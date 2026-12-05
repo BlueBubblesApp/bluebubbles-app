@@ -32,7 +32,8 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
   // The padding applied to the ConversationTextField in its closed state
   // (bottom: 10 + top: 10) plus
   // the visual gap between the text field top edge and the bottom of the message list.
-  static const double _textFieldVerticalPadding = 17.5;
+  // Doesn't include the padding below the newest bubble inside its row (TranscriptMetrics.partSpacing).
+  static const double _textFieldVerticalPadding = 15.5;
 
   // Fallback typing-indicator height when the row hasn't been laid out yet.
   static const double _typingIndicatorFallbackHeight = 50.0;
@@ -96,6 +97,8 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
       _textFieldSize +
       focusInfoSize +
       _textFieldVerticalPadding +
+      // The newest bubble sits this far above the bottom of the list
+      TranscriptMetrics.current.partSpacing +
       _typingIndicatorOffset +
       _pillRowOffset +
       _platformVerticalOffset;
