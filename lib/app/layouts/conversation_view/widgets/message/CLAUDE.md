@@ -25,12 +25,17 @@ Like native Messages' per-balloon chat items, the conversation list (`pages/mess
 displayed part: a `MessagePartRow` (`message_part_row.dart`) keyed `guid#partId`, so a long multi-attachment message
 is virtualized part by part and a part can be inserted or removed on its own. Pieces that aren't bubbles ride on a
 part row: the date separator on the first part, the delivered label on the last. Message-wide controls (select
-checkbox, error indicator, iOS slide timestamp) belong to the last part; the other parts lay out an invisible copy
+checkbox, error indicator) belong to the last part; the other parts lay out an invisible copy
 (`Visibility` with `maintainSize`) so every part gets the same width.
 
 `MessageHolder` stacks a message's part rows in one widget. It's used where the list is one row per message (the
 reply thread view, the conversation peek) and, in the conversation list, for messages that draw as one piece
 (`MessageHolder.drawsWhole`: kept audio, an earlier game turn).
+
+On the iOS skin, dragging the list sideways pulls every part row aside to show the time on the last one
+(`timestamp/timestamp_drawer.dart`). Rows slide with a paint-only translation driven by one animation the list owns
+(`ConversationViewController.timestampDrawer`), so a drag repaints rows instead of laying them out again, as native
+Messages' transcript drawer only moves its label. `ThreadLineSliver` slides its lines by the same value.
 
 All rows of a message share its `MessageState`. A part row checks the message's displayed part ids against the ones
 the list built it for when it mounts and whenever `MessageState.parts` changes (a GetX `ever` worker, not from

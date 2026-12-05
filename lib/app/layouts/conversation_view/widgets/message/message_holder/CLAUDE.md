@@ -23,6 +23,7 @@ lists that show one row per message. See `../CLAUDE.md` → Message Rows.
 
 ```
 TimestampSeparator                ← first part only: large date header between days
+TimestampDrawer                   ← iOS: slides the row aside while the list is dragged; label on the last part
 Row
   SelectCheckbox (if not fromMe)  ← last part; invisible placeholder on the others
   Expanded → Column:
@@ -41,7 +42,7 @@ Row
       MessageReactions            ← tapback row
     MessageProperties             ← effect label, reply count, edit indicator
     DeliveredIndicator            ← last part only (sent/delivered/read)
-  SelectCheckbox (if fromMe), ErrorIndicator, MessageTimestamp (iOS)  ← last part; placeholders on the others
+  SelectCheckbox (if fromMe), ErrorIndicator  ← last part; placeholders on the others
 ```
 
 The delivered label a tap reveals is per message (`ConversationViewController.receiptsShown`), so tapping any part

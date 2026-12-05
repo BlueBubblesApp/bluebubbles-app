@@ -67,6 +67,10 @@ class TranscriptMetrics {
   /// Padding around the timestamp shown between messages far apart in time.
   final double timestampSeparatorPadding = 14;
 
+  /// How far a drag pulls rows aside to show each message's time ([TimestampDrawer]), like native Messages'
+  /// transcript drawer.
+  final double timestampDrawerWidth = 70;
+
   // Row gaps (TranscriptSpacing)
 
   /// Between rows from different senders.

@@ -22,7 +22,7 @@ import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/reply/
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/reply/thread_lines.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_metrics.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/text/text_bubble.dart';
-import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/timestamp/message_timestamp.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/timestamp/timestamp_drawer.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/timestamp/timestamp_separator.dart';
 import 'package:bluebubbles/app/components/avatars/contact_avatar_widget.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
@@ -198,6 +198,17 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
       _partsCheckScheduled = false;
       if (mounted) widget.onPartsChanged?.call();
     });
+  }
+
+  /// [child] sliding with the list's timestamp drawer (iOS skin). Every part slides; the last carries the label.
+  Widget _timestampDrawer({required bool isLast, required Widget child}) {
+    final reveal = widget.cvController.timestampDrawer;
+    if (!iOS || reveal == null || message.isGroupEvent) return child;
+    return TimestampDrawer(
+      reveal: reveal,
+      time: isLast ? TimestampDrawer.labelFor(controller.dateCreated.value) : null,
+      child: child,
+    );
   }
 
   /// [child] on the row that owns it (the last part), otherwise the same room, empty.
@@ -391,33 +402,34 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
           children: [
             // large timestamp between messages
             if (isFirst) TimestampSeparator(olderMessage: olderMessage),
-            Row(
-              children: [
-                if (!isFromMe && !message.isGroupEvent)
-                  _ownedBy(isLast, SelectCheckbox(controller: widget.cvController)),
-                Expanded(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: isFromMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-                    children: [
-                      part,
-                      // delivered / read receipt
-                      if (isLast)
-                        DeliveredIndicatorObserver(
-                          cvController: widget.cvController,
-                          // Below the last part: in the way only if the run continues to the row below
-                          threadLineInset: threadLines &&
-                              ThreadLines.labelInsetBelow(message, newerMessage, part: e, isLastPart: true),
-                        ),
-                    ],
+            _timestampDrawer(
+              isLast: isLast,
+              child: Row(
+                children: [
+                  if (!isFromMe && !message.isGroupEvent)
+                    _ownedBy(isLast, SelectCheckbox(controller: widget.cvController)),
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: isFromMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+                      children: [
+                        part,
+                        // delivered / read receipt
+                        if (isLast)
+                          DeliveredIndicatorObserver(
+                            cvController: widget.cvController,
+                            // Below the last part: in the way only if the run continues to the row below
+                            threadLineInset: threadLines &&
+                                ThreadLines.labelInsetBelow(message, newerMessage, part: e, isLastPart: true),
+                          ),
+                      ],
+                    ),
                   ),
-                ),
-                if (isFromMe && !message.isGroupEvent)
-                  _ownedBy(isLast, SelectCheckbox(controller: widget.cvController)),
-                _ownedBy(isLast, ErrorIndicatorObserver(chat: chat, service: service)),
-                // slide to view timestamp
-                if (iOS) _ownedBy(isLast, MessageTimestamp(controller: controller, cvController: widget.cvController)),
-              ],
+                  if (isFromMe && !message.isGroupEvent)
+                    _ownedBy(isLast, SelectCheckbox(controller: widget.cvController)),
+                  _ownedBy(isLast, ErrorIndicatorObserver(chat: chat, service: service)),
+                ],
+              ),
             ),
           ],
         );

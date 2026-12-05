@@ -6,7 +6,8 @@ Shows when a message was sent and its delivery/read status.
 
 | File | Purpose |
 |------|---------|
-| `message_timestamp.dart` | Timestamp label (iOS: slides in from right on tap; Samsung: always visible) |
+| `message_timestamp.dart` | Time beside each bubble, always visible (Samsung) |
+| `timestamp_drawer.dart` | `TimestampDrawer` — iOS: slides a row aside while the list is dragged and fades in its time label, with paint-only changes |
 | `delivered_indicator.dart` | Delivery status checkmarks (sent / delivered / read) |
 | `timestamp_separator.dart` | Full-width date header between messages from different days ("Today", "Yesterday", etc.) |
 
