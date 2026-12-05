@@ -24,8 +24,8 @@ import 'package:get/get.dart';
 /// votes ticked. Drawn by the poll's newest state; the states it replaced are hidden (`AppSessionTypes.isEarlierTurn`).
 ///
 /// The choices and votes come from the poll's [PollState], which the message flows keep current, reading each message's
-/// payload (`PollPayload`) as it comes. Every server sends those payloads, so any server can show a poll. Voting and adding a choice need a server that can send them (`ServerDetails.supportsPolls`) and the
-/// Private API; elsewhere the poll is read-only.
+/// payload (`PollPayload`) as it comes. Every server sends those payloads, so any server can show a poll. Voting and
+/// adding a choice need `MessagesService.canSendPolls`; elsewhere the poll is read-only.
 class PollBubble extends StatefulWidget {
   const PollBubble({super.key});
 
@@ -88,9 +88,7 @@ class _PollBubbleState extends State<PollBubble> with ThemeHelpers {
       !_inReply &&
       !_isClone &&
       !_ms.isSending.value &&
-      SettingsSvc.serverDetails.supportsPolls &&
-      SettingsSvc.settings.enablePrivateAPI.value &&
-      (_chat?.isIMessage ?? false) &&
+      (_chat != null && (maybeFindMessagesSvc(_chat!.guid)?.canSendPolls ?? false)) &&
       !(_ms.cvController?.inSelectMode.value ?? true);
 
   /// The poll as it stands. Reactive when read in an Obx.

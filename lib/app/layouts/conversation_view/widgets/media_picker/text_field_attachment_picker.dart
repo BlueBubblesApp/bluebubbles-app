@@ -6,6 +6,7 @@ import 'package:bluebubbles/app/components/subscription_required.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/media_picker/attachment_actions.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/media_picker/attachment_picker_file.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/media_picker/genmoji_library_tile.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/media_picker/poll_creator.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/media_picker/sticker_library_tile.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/interactive/open_pigeon_view.dart';
 import 'package:bluebubbles/app/wrappers/theme_switcher.dart';
@@ -279,6 +280,13 @@ class _AttachmentPickerState extends State<AttachmentPicker> with ThemeHelpers {
                 color: const Color(0xFFAF52DE),
                 onTap: () => AttachmentActions.handwritten(context, controller),
               ),
+              if (maybeFindMessagesSvc(controller.chat.guid)?.canSendPolls ?? false)
+                _QuickActionItem(
+                  icon: Icons.poll_rounded,
+                  label: 'Poll',
+                  color: const Color(0xFF30B0C7),
+                  onTap: () => showPollCreator(context, controller),
+                ),
               if (OpenPigeon.offered && controller.chat.isIMessage)
                 _QuickActionItem(
                   icon: Icons.sports_esports_rounded,

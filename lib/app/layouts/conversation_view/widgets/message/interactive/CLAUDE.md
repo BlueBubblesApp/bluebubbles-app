@@ -214,10 +214,15 @@ the socket's) all reach the card. Each message's payload is read once, as it's a
 card only reads `PollState.poll`. In redacted mode with message content hidden, the choices show as stand-in words
 (`PollOption.fakeText`).
 
-Viewing works on any server whose messages carry `payloadData` (v1.9 included). Interacting is gated:
-- `ServerDetails.supportsPolls` (v2 server on macOS 26+), with the Private API on.
-- An iMessage chat.
-- Not a reply preview, popup clone or select mode.
+Viewing works on any server whose messages carry `payloadData` (v1.9 included). Sending one, voting and adding a
+choice need `MessagesService.canSendPolls`: a v2 server on macOS 26+ (`ServerDetails.supportsPolls`), the Private API
+on, and an iMessage chat (`pollsUnavailableReason` says which is missing). The card is also read-only in a reply
+preview, a popup clone and select mode.
+
+New polls are written in `showPollCreator` (`../../media_picker/poll_creator.dart`), from the attachment picker's
+"Poll" action or desktop's `Poll` composer button, and sent with `MessagesService.createPoll`
+(`POST /api/v2/message/poll`). Like "Add Choice", the server's answer is saved through `IncomingMsgHandler`, so the
+poll appears when it has been sent.
 
 Votes go through `OutgoingMsgHandler.queuePollVote` as an `OutgoingReaction`, so they draw optimistically and swap
 GUIDs like tapbacks. Taps are debounced, and only the final selection is sent. A vote that fails is deleted by the

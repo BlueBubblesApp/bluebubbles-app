@@ -1431,6 +1431,29 @@ class MessagesService extends GetxController {
     return state == null ? null : pollStates[AppSessionTypes.pollRootGuid(state)];
   }
 
+  /// Why polls can't be sent, voted in or added to here, or null when they can: that takes a v2 server on macOS 26 or
+  /// newer, with the Private API on, in an iMessage chat. Reactive when read in an Obx. Showing a poll needs none of
+  /// this.
+  String? get pollsUnavailableReason {
+    if (!SettingsSvc.serverDetails.supportsPolls) return "Polls need a v2 server on macOS 26 or newer";
+    if (!SettingsSvc.settings.enablePrivateAPI.value) return "Polls need the Private API";
+    if (!chat.isIMessage) return "Polls are only for iMessage chats";
+    return null;
+  }
+
+  bool get canSendPolls => pollsUnavailableReason == null;
+
+  /// Sends a new poll with the choices [options], in order. It's saved like any new message once the server has sent
+  /// it. Throws when the server refuses.
+  Future<void> createPoll(List<String> options) async {
+    final response = await HttpSvc.message.createPoll(
+      chatGuid: chat.guid,
+      options: options,
+      tempGuid: "temp-${randomString(8)}",
+    );
+    await _handleSentPollMessage(response);
+  }
+
   /// Adds the choice [text] to the poll [state] is part of. The server re-sends the poll in its new state, which is
   /// saved like any new message and replaces the states before it (`AppSessionTypes.replacesEarlierTurns`). Throws
   /// when the server refuses.
@@ -1441,16 +1464,19 @@ class MessagesService extends GetxController {
       text: text,
       tempGuid: "temp-${randomString(8)}",
     );
-    // The socket's copy may come first; the handler keeps whichever arrives second from saving it twice
-    await IncomingMsgHandler.handle(
-      IncomingPayload(
-        type: MessageEventType.newMessage,
-        source: MessageSource.apiResponse,
-        chat: chat,
-        message: Message.fromMap(response.data['data']),
-      ),
-    );
+    await _handleSentPollMessage(response);
   }
+
+  /// A poll message the server sent for this app, saved through the incoming flow. The socket's copy may come first;
+  /// the handler keeps whichever arrives second from saving it twice.
+  Future<void> _handleSentPollMessage(Response response) => IncomingMsgHandler.handle(
+    IncomingPayload(
+      type: MessageEventType.newMessage,
+      source: MessageSource.apiResponse,
+      chat: chat,
+      message: Message.fromMap(response.data['data']),
+    ),
+  );
 
   /// Edits the text of [partIndex] on [message] and updates the UI reactively.
   ///

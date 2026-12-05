@@ -5,6 +5,7 @@ import 'package:bluebubbles/app/layouts/conversation_details/dialogs/timeframe_p
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/media_picker/emoji_picker_popover.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/media_picker/genmoji_dialog.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/media_picker/genmoji_library_popover.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/media_picker/poll_creator.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/media_picker/sticker_library_dialog.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/text_field/buttons/text_field_button.dart';
 import 'package:bluebubbles/database/io/klipy.dart';
@@ -73,6 +74,7 @@ class AttachmentActions {
         TextFieldButton.Location => shareLocation(controller),
         TextFieldButton.Gif => pickGif(context, controller),
         TextFieldButton.Emoji => showEmojiPickerPopover(context, controller),
+        TextFieldButton.Poll => showPollCreator(context, controller),
       };
 
   static Future<void> pickGif(BuildContext context, ConversationViewController controller) async {

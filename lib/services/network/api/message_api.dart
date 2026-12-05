@@ -428,6 +428,26 @@ class MessageApi {
     });
   }
 
+  /// Send a new poll to [chatGuid] with the choices [options], in order (at least two, none empty). Answers with the
+  /// poll's message row. v2 servers on macOS 26 or newer, through the Private API.
+  Future<Response> createPoll({
+    required String chatGuid,
+    required List<String> options,
+    String? tempGuid,
+    CancelToken? cancelToken,
+  }) async {
+    return _svc.runApiGuarded(() async {
+      final response = await _svc.dio.post(
+        "${_svc.apiRootV2}/message/poll",
+        queryParameters: _svc.buildQueryParams(),
+        data: {"chatGuid": chatGuid, "options": options, "tempGuid": ?tempGuid},
+        options: _awaitsIMessage,
+        cancelToken: cancelToken,
+      );
+      return _svc.returnSuccessOrError(response);
+    });
+  }
+
   /// Add the choice [text] to the poll [pollGuid] (any message of it), which re-sends the poll in its new state.
   /// Answers with that state's message row (`associatedMessageType` `"2"`, pointing at the poll's first message).
   /// v2 servers on macOS 26 or newer, through the Private API.
