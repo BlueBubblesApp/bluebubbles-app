@@ -16,6 +16,7 @@ import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/helpers/ui/attributed_body_helpers.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/bubble_style.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -343,8 +344,7 @@ class _AttachmentHolderState extends State<AttachmentHolder> with ThemeHelpers {
   Widget build(BuildContext context) {
     final bool isInReply = ReplyScope.maybeOf(context) != null;
     final bool isPass = attachment.isPkPass;
-    final bool showTail =
-        !isInReply && !isPass && message.showTail(newerMessage) && controller.isTrailingMessagePart(part);
+    final bool showTail = !isInReply && !isPass && BubbleStyle.endsGroup(controller, part, newer: newerMessage);
 
     // Resolve state once for the scope.  The AttachmentState object is updated
     // in-place by the service layer; no re-lookup is needed on reactive changes.

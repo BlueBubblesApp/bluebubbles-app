@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:bluebubbles/app/state/chat_state_scope.dart';
 import 'package:bluebubbles/app/state/message_state_scope.dart';
 import 'package:bluebubbles/database/models.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_metrics.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -17,7 +18,8 @@ class MessageSender extends StatelessWidget {
     if (state == null) return const SizedBox.shrink();
     final chatState = ChatStateScope.maybeOf(context);
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 25).add(const EdgeInsets.only(bottom: 3)),
+      padding: EdgeInsets.symmetric(horizontal: TranscriptMetrics.current.senderLabelInset)
+          .add(const EdgeInsets.only(bottom: 3)),
       // Obx makes the sender name reactive: updates when contact data syncs.
       child: Obx(() {
         final hasCustomBackground = chatState?.hasCustomWallpaper ?? false;

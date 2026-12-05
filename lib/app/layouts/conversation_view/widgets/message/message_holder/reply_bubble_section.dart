@@ -1,9 +1,9 @@
 import 'package:bluebubbles/app/state/message_state_scope.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/reply/reply_bubble.dart';
-import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/reply/reply_line_painter.dart';
 import 'package:bluebubbles/app/state/chat_state_scope.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_metrics.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -52,28 +52,20 @@ class ReplyBubbleSection extends StatelessWidget {
     if (isIOS) {
       // iOS style - integrated with message bubble
       // Note: Padding is handled by the parent MessageHolder, not here
-      return DecoratedBox(
-        decoration: ReplyLineDecoration(
-          isFromMe: message.isFromMe!,
-          color: context.theme.colorScheme.surfaceContainerHighest,
-          connectUpper: false,
-          connectLower: false,
-          context: context,
-        ),
-        child: Container(
-          width: double.infinity,
-          alignment: replyTo.isFromMe! ? Alignment.centerRight : Alignment.centerLeft,
-          child: replyBubble,
-        ),
+      return Container(
+        width: double.infinity,
+        alignment: replyTo.isFromMe! ? Alignment.centerRight : Alignment.centerLeft,
+        child: replyBubble,
       );
     } else {
       // Android/Material style - separate decorative box
       final hasBackground = ChatStateScope.maybeOf(context)?.hasCustomWallpaper ?? false;
+      final metrics = TranscriptMetrics.current;
       return Padding(
-        padding: (showAvatar || alwaysShowAvatars
-                ? const EdgeInsets.only(left: 45.0, right: 10)
-                : const EdgeInsets.symmetric(horizontal: 10))
-            .add(const EdgeInsets.only(bottom: 6)),
+        // Lines up with the bubble: past the avatar column and the tail gutter
+        padding: EdgeInsets.symmetric(horizontal: metrics.tailGutter).add(EdgeInsets.only(
+            left: metrics.avatarInset(showAvatars: showAvatar || alwaysShowAvatars, avatarScale: avatarScale),
+            bottom: 6)),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(25),
           child: DecoratedBox(

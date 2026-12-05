@@ -66,6 +66,6 @@ One instance per `ConversationViewController`, reached as `controller.messageLis
 
 **Rules:**
 - Anything representing the send itself must bypass the gate — the send takes precedence over everything.
-- Only submit work that is order-independent with respect to bypassing work. Insertions qualify (`_applyNewMessage` re-sorts and recomputes the index); removals do not — see the comment on `MessagesView.handleDeletedMessage`.
+- Only submit work that is order-independent with respect to bypassing work. Insertions qualify (`_applyNewMessage` merges at the sorted position and the list diff derives the index); removals do not — see the comment on `MessagesView.handleDeletedMessage`.
 
 Full rationale and the current list of gated/bypassing call sites: **Step 8b** of `docs/MESSAGE_RECEIVE_FLOW.md`.

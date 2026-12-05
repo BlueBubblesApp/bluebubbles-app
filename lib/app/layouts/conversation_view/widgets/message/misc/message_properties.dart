@@ -5,6 +5,7 @@ import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/reply/
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_metrics.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -105,7 +106,8 @@ class _MessagePropertiesState extends State<MessageProperties> with ThemeHelpers
         duration: const Duration(milliseconds: 250),
         child: props.isNotEmpty
             ? Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 15).add(const EdgeInsets.only(top: 3)),
+                padding: EdgeInsets.symmetric(horizontal: TranscriptMetrics.current.labelInset)
+                    .add(const EdgeInsets.only(top: 3)),
                 child: Text.rich(
                   TextSpan(
                     children: intersperse(const TextSpan(text: " • "), props).toList(),

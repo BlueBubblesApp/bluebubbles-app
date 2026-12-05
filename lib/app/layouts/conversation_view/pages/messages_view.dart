@@ -4,6 +4,9 @@ import 'dart:math';
 import 'package:audio_waveforms/audio_waveforms.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/mixins/messages_service_mixin.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/message_holder.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/reply/thread_line_sliver.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_metrics.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_spacing.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/messages_view_components.dart';
 import 'package:bluebubbles/app/wrappers/scrollbar_wrapper.dart';
 import 'package:bluebubbles/app/wrappers/theme_switcher.dart';
@@ -25,6 +28,7 @@ import 'package:scroll_to_index/scroll_to_index.dart';
 
 import 'handlers/drop_zone_manager.dart';
 import 'handlers/message_animation_orchestrator.dart';
+import 'handlers/message_list_diff.dart';
 import 'handlers/smart_replies_manager.dart';
 
 class MessagesView extends StatefulWidget {
@@ -47,20 +51,29 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
   bool handlersInitialized = false;
   bool fetching = false;
   bool noMoreMessages = false;
-  List<Message> _messages = <Message>[];
+  /// The list's rows, newest first. One instance for the view's lifetime ([MessagesService.messagesRef] holds it);
+  /// change it only through [_setRows].
+  final List<Message> _messages = <Message>[];
+
+  /// The key (GUID) of each row as of the last [_setRows]. Diffs compare against these rather than the messages'
+  /// current GUIDs, because sending and retrying rewrite a message's GUID in place.
+  final List<String> _rowKeys = <String>[];
 
   // GlobalKey for SliverAnimatedList
   GlobalKey<SliverAnimatedListState> _listKey = GlobalKey<SliverAnimatedListState>();
 
-  // Notifier for list structure changes only (add/remove)
-  final ValueNotifier<int> _listVersion = ValueNotifier<int>(0);
-
-  // Per-message GlobalKeys so that element state (e.g. UrlPreview) survives
-  // index shifts when a new message is inserted at the front of the list.
+  // Per-row GlobalKeys, by row key, so that element state (e.g. UrlPreview) survives index shifts when rows are
+  // inserted or removed around it, and a temp -> real GUID swap.
   final Map<String, GlobalKey> _messageKeys = {};
 
-  // Debounce setState calls to prevent rapid rebuilds
-  Timer? _setStateDebouncer;
+  /// How long a deleted row takes to close its gap.
+  static const Duration _removeDuration = Duration(milliseconds: 200);
+
+  /// Above this many edits the list is rebuilt instead of edited. Every edit is an animation controller plus a re-sort
+  /// of the list's pending edits, so a large batch is a visible stall; a rebuild only costs re-decoding the media of
+  /// rows that were kept alive.
+  static const int _maxEdits = 100;
+
   StreamSubscription? _eventSubscription;
 
   // Managers for different responsibilities
@@ -103,7 +116,7 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
       if ((e.type == "refresh-messagebloc" && e.data == chat.guid) || e.type == "storage-attachments-purged") {
         // Clear state items
         noMoreMessages = false;
-        _messages = [];
+        _setRows(const []);
         _messageKeys.clear();
         // Reload the state after refreshing
         await reloadMessagesService(
@@ -162,27 +175,26 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
               error: e, trace: s, tag: 'MessagesView');
         }
 
-        _messages = service.struct.messages;
-        _messages.sort(Message.sort);
+        final initial = service.struct.messages..sort(Message.sort);
 
         // Initialize the mixin's service reference and create controllers.
         // This MUST always run so _messageService is non-null when
         // handleNewMessage → createStateForMessage is later called.
         initializeMessagesService(
           chat,
-          _messages,
+          initial,
           controller,
           customService: service,
           onNewMessage: handleNewMessage,
           onUpdatedMessage: handleUpdatedMessage,
           onDeletedMessage: handleDeletedMessage,
           onJumpToMessage: jumpToMessage,
+          messagesRef: _messages,
         );
 
-        // Recreate the list key to force SliverAnimatedList to rebuild with correct item count
-        _listKey = GlobalKey<SliverAnimatedListState>();
         handlersInitialized = true;
         if (!mounted) return;
+        _setRows(_withAdded(initial));
         setState(() {});
 
         // Notify SendAnimation that handlers + list key are fully ready so that
@@ -239,9 +251,7 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
     );
 
     // Controllers are now disposed by MessagesService.onClose()
-    _setStateDebouncer?.cancel();
     _eventSubscription?.cancel();
-    _listVersion.dispose();
     super.dispose();
   }
 
@@ -258,17 +268,12 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
 
     if (!mounted) return;
 
-    // Merge newly loaded messages into the local list
-    final oldGuids = Set<String>.from(_messages.map((m) => m.guid).whereType<String>());
-    final newMessages =
-        messageService.struct.messages.where((m) => m.guid != null && !oldGuids.contains(m.guid)).toList();
+    // Merge newly loaded messages into the list
+    final newMessages = _notInRows(messageService.struct.messages);
 
     if (newMessages.isNotEmpty) {
       createStatesForMessages(newMessages, controller);
-      _messages = List<Message>.from(messageService.struct.messages);
-      _messages.sort(Message.sort);
-      _listKey = GlobalKey<SliverAnimatedListState>();
-      if (mounted) setState(() {});
+      _setRows(_withAdded(newMessages));
       // Allow the list to render before scrolling
       await Future.delayed(const Duration(milliseconds: 300));
     }
@@ -365,49 +370,20 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
       return;
     }
 
-    final oldLength = _messages.length;
-    final oldMessageGuids = Set<String>.from(_messages.map((m) => m.guid).whereType<String>());
-
-    final newMessagesFromService = messageService.struct.messages;
-    final newMessages = newMessagesFromService.where((m) => !oldMessageGuids.contains(m.guid)).toList();
-
-    Logger.debug(
-        "loadNextChunk: Found ${newMessages.length} new messages (old: $oldLength, new: ${newMessagesFromService.length})");
+    final newMessages = _notInRows(messageService.struct.messages);
+    Logger.debug("loadNextChunk: Found ${newMessages.length} new messages (had $previousLength)");
 
     // Initialize message widget controllers for new messages
     for (final newMsg in newMessages) {
       createStateForMessage(newMsg, controller);
     }
-
-    // Update the list without animation (bulk load)
-    final previousMessages = _messages;
-    _messages = newMessagesFromService;
-    _messages.sort(Message.sort);
     fetching = false;
 
     if (!mounted) return;
 
-    // Older (paginated) messages are appended after the already-loaded ones since
-    // the list is sorted newest-first. When that holds, insert only the new items
-    // via the SliverAnimatedList API instead of swapping _listKey, which would tear
-    // down the whole sliver (and its AutomaticKeepAlive cache of loaded images/url
-    // previews), causing them to redecode when scrolling back down.
-    // An empty list needs the setState below anyway: it's what lifts the list's empty-state opacity.
-    final addedCount = _messages.length - previousLength;
-    final isSimpleAppend = previousLength > 0 &&
-        addedCount > 0 &&
-        const ListEquality().equals(_messages.sublist(0, previousLength), previousMessages);
-
-    if (isSimpleAppend) {
-      for (int i = 0; i < addedCount; i++) {
-        _listKey.currentState?.insertItem(previousLength + i, duration: Duration.zero);
-      }
-      _listVersion.value++;
-    } else {
-      // Fallback: structure changed in a way we can't express as a simple append.
-      _listKey = GlobalKey<SliverAnimatedListState>();
-      setState(() {});
-    }
+    // Bulk load: inserted without animation, and without rebuilding the list, which would tear down the sliver and
+    // its AutomaticKeepAlive cache of loaded images / URL previews (they'd redecode when scrolling back down)
+    _setRows(_withAdded(newMessages));
   }
 
   /// Entry point registered as [MessagesService.newFunc].
@@ -451,45 +427,29 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
     Logger.debug("handleNewMessage: Received new message ${message.guid}, current count: ${_messages.length}");
 
     // Check if message already exists to prevent duplicates
-    final existingIndex = _messages.indexWhere((m) => m.guid == message.guid);
+    final key = _keyOf(message);
+    final existingIndex = _rowKeys.indexOf(key);
     if (existingIndex != -1) {
-      Logger.debug(
-          "handleNewMessage: Message ${message.guid} already exists at index $existingIndex, skipping duplicate");
+      Logger.debug("handleNewMessage: Message $key already exists at index $existingIndex, skipping duplicate");
       return;
     }
-
-    // Capture before adding so we know whether a rebuild is needed to hide the loader.
-    final wasEmpty = _messages.isEmpty;
-    _messages.add(message);
-    _messages.sort(Message.sort);
-    final insertIndex = _messages.indexOf(message);
 
     // Initialize message widget controller
     createStateForMessage(message, controller);
 
-    // Mark this message for animation (all new messages)
-    animationOrchestrator.markAnimating(message);
+    // Mark this message for animation (all new messages). Outgoing ones from this device also fade in, under the
+    // landing send bubble.
+    animationOrchestrator.markAnimating(message, sent: message.isFromMe == true && message.isSending);
 
-    // Use insertItem to animate the list sliding up to make space (all messages)
+    // Animate the list sliding up to make space (all messages)
     final duration = animationOrchestrator.getInsertionDuration();
-    _listKey.currentState?.insertItem(
-      insertIndex,
-      duration: duration,
-    );
-
-    // Update version tracker
-    _listVersion.value++;
-
-    // When the first message arrives via socket into an empty view, the
-    // "Loading surrounding message context..." SliverToBoxAdapter won't
-    // disappear on its own (insertItem only updates the SliverAnimatedList,
-    // not sibling slivers). Force a full rebuild to hide the loader.
-    if (wasEmpty && mounted) setState(() {});
+    final inserted = _setRows(_withAdded([message]), insertDuration: duration);
 
     // Clear animation flag after animation completes
-    Future.delayed(duration, () {
-      animationOrchestrator.clearAnimating(message, mounted: mounted);
-    });
+    Future.delayed(duration, () => animationOrchestrator.clearAnimating(key));
+
+    if (inserted.isEmpty) return;
+    final insertIndex = inserted.first;
 
     if (insertIndex == 0 && smartRepliesEnabled) {
       smartRepliesManager.addMessageToContext(message);
@@ -524,13 +484,7 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
     if (!mounted) return;
 
     Logger.debug("handleUpdatedMessage: Updating message ${oldGuid ?? message.guid}");
-    final index = _messages.indexWhere((e) => e.guid == (oldGuid ?? message.guid));
-    if (index != -1) {
-      _messages[index] = message;
-      Logger.debug("handleUpdatedMessage: Updated message at index $index");
-    } else {
-      Logger.warn("handleUpdatedMessage: Message ${oldGuid ?? message.guid} not found in list");
-    }
+    _updateRow(message, oldGuid: oldGuid);
     if (message.wasDeliveredQuietly != latestMessageDeliveredState.value) {
       latestMessageDeliveredState.value = message.wasDeliveredQuietly;
     }
@@ -554,19 +508,154 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
     if (!mounted) return;
 
     Logger.debug("handleDeletedMessage: Deleting message ${message.guid}");
-    final index = _messages.indexWhere((e) => e.guid == message.guid);
-    if (index != -1) {
-      _messages.removeAt(index);
-      _messageKeys.remove(message.guid);
-      Logger.debug("handleDeletedMessage: Removed message at index $index");
-      _listVersion.value++;
-      _setStateDebouncer?.cancel();
-      _setStateDebouncer = Timer(const Duration(milliseconds: 16), () {
-        if (mounted) setState(() {});
-      });
-    } else {
+    final index = _rowKeys.indexOf(_keyOf(message));
+    if (index == -1) {
       Logger.warn("handleDeletedMessage: Message ${message.guid} not found in list");
+      return;
     }
+    _setRows(List.of(_messages)..removeAt(index), removeDuration: _removeDuration);
+    Logger.debug("handleDeletedMessage: Removed message at index $index");
+  }
+
+  // ========== List rows ==========
+  //
+  // Every change to which messages are in the list, and where, goes through [_setRows]: handlers work out the rows
+  // they want and the diff ([MessageListDiff]) tells the animated list what changed. Content changes to a row that
+  // stays (reactions, receipts, edits, a GUID swap) are MessageState's job and don't touch the list.
+
+  static String _keyOf(Message message) => message.guid ?? 'unknown-${identityHashCode(message)}';
+
+  /// The messages in [candidates] that aren't rows yet.
+  List<Message> _notInRows(Iterable<Message> candidates) {
+    final present = _rowKeys.toSet();
+    return candidates.where((m) => !present.contains(_keyOf(m))).toList();
+  }
+
+  /// The rows with [additions] merged in at their sorted positions, skipping any already present. Existing rows keep
+  /// their relative order, so messages that tie on date never come out of a merge as moves.
+  List<Message> _withAdded(Iterable<Message> additions) {
+    final present = _rowKeys.toSet();
+    final added = additions.where((m) => present.add(_keyOf(m))).toList()..sort(Message.sort);
+    if (added.isEmpty) return List.of(_messages);
+    final merged = <Message>[];
+    int a = 0;
+    for (final row in _messages) {
+      while (a < added.length && Message.sort(added[a], row) < 0) {
+        merged.add(added[a++]);
+      }
+      merged.add(row);
+    }
+    merged.addAll(added.skip(a));
+    return merged;
+  }
+
+  /// Makes [next] the list's rows, telling the animated list only what changed. Returns the inserted rows' indices.
+  ///
+  /// Rows that stay get no edit, and the animated list's own rebuild after the edits refreshes their neighbours.
+  /// Inserted rows animate over [insertDuration]. A removed row on screen closes its gap over [removeDuration]; its
+  /// content goes at once, since its MessageState is already disposed.
+  List<int> _setRows(
+    List<Message> next, {
+    Duration insertDuration = Duration.zero,
+    Duration removeDuration = Duration.zero,
+  }) {
+    final nextRows = List<Message>.of(next);
+    final nextKeys = [for (final m in nextRows) _keyOf(m)];
+    final diff = MessageListDiff.between(_rowKeys, nextKeys);
+    if (diff.isEmpty) {
+      _messages
+        ..clear()
+        ..addAll(nextRows);
+      return const [];
+    }
+
+    final oldKeys = List<String>.of(_rowKeys);
+    final wasEmpty = _messages.isEmpty;
+    final removedHeights = <int, double?>{
+      for (final i in diff.removals) i: removeDuration == Duration.zero ? null : _rowHeight(oldKeys[i]),
+    };
+
+    _messages
+      ..clear()
+      ..addAll(nextRows);
+    _rowKeys
+      ..clear()
+      ..addAll(nextKeys);
+    // A moved row comes back with a new key: its old element is still in the list until the next build
+    for (final i in diff.removals) {
+      _messageKeys.remove(oldKeys[i]);
+    }
+
+    final list = _listKey.currentState;
+    // Filling an empty list without animation (the first chunk, a refresh): there's no row state to keep, so one
+    // rebuild is cheaper than an edit per row. Animated inserts (a first message, a send into a new chat) still go
+    // through the list so they animate.
+    final fillingEmpty = oldKeys.isEmpty && insertDuration == Duration.zero;
+    if (list == null || fillingEmpty || diff.length > _maxEdits) {
+      // Rebuild the list from the rows instead (also the recovery path, like native's TranscriptBatchUpdateRecovered)
+      _listKey = GlobalKey<SliverAnimatedListState>();
+      if (mounted) setState(() {});
+      return diff.insertions;
+    }
+
+    for (final i in diff.removals) {
+      final height = removedHeights[i];
+      list.removeItem(
+        i,
+        (context, animation) => _ClosingGap(height: height ?? 0, animation: animation),
+        duration: height == null ? Duration.zero : removeDuration,
+      );
+    }
+    for (final j in diff.insertions) {
+      list.insertItem(j, duration: insertDuration);
+    }
+
+    // The loader and empty-state opacity are siblings of the animated list, which its edits don't rebuild
+    if (wasEmpty != _messages.isEmpty && mounted) setState(() {});
+    return diff.insertions;
+  }
+
+  /// Swaps in [message]'s new object for its row (found by [oldGuid] when its GUID changed), without rebuilding
+  /// anything: the row itself renders from its MessageState.
+  void _updateRow(Message message, {String? oldGuid}) {
+    int index = oldGuid != null ? _rowKeys.indexOf(oldGuid) : -1;
+    if (index == -1) index = _rowKeys.indexOf(_keyOf(message));
+    if (index == -1) {
+      Logger.warn("handleUpdatedMessage: Message ${oldGuid ?? message.guid} not found in list");
+      return;
+    }
+
+    final oldKey = _rowKeys[index];
+    final newKey = _keyOf(message);
+    if (newKey != oldKey) {
+      final duplicate = _rowKeys.indexOf(newKey);
+      if (duplicate != -1) {
+        // The confirmed message was already added as a row of its own; keep this one, which a send may be landing on
+        Logger.warn("handleUpdatedMessage: $newKey is already a row, removing the duplicate", tag: 'MessagesView');
+        _setRows(List.of(_messages)..removeAt(duplicate));
+        if (duplicate < index) index--;
+      }
+      _rowKeys[index] = newKey;
+      final rowKey = _messageKeys.remove(oldKey);
+      if (rowKey != null) _messageKeys[newKey] = rowKey;
+      animationOrchestrator.renameGuid(oldKey, newKey);
+    }
+    _messages[index] = message;
+
+    // The rows either side keep their own reference to this message as a neighbour; point them at the new object
+    if (isMessagesServiceInitialized) {
+      if (index > 0) messageService.getMessageStateIfExists(_rowKeys[index - 1])?.oldMessage = message;
+      if (index + 1 < _rowKeys.length) {
+        messageService.getMessageStateIfExists(_rowKeys[index + 1])?.newMessage = message;
+      }
+    }
+    Logger.debug("handleUpdatedMessage: Updated message at index $index");
+  }
+
+  /// The laid-out height of a row's widget, if it has one.
+  double? _rowHeight(String key) {
+    final box = _messageKeys[key]?.currentContext?.findRenderObject();
+    return box is RenderBox && box.attached && box.hasSize ? box.size.height : null;
   }
 
   Widget _buildQuickAction(String text, {Function()? onTap}) => Builder(
@@ -703,9 +792,11 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
                             const SliverToBoxAdapter(
                               child: Loader(text: "Loading surrounding message context..."),
                             ),
-                          Builder(
-                            builder: (context) {
-                              return SliverAnimatedList(
+                          ThreadLineSliver(
+                            enabled: iOS,
+                            color: context.theme.colorScheme.surfaceContainerHighest,
+                            metrics: TranscriptMetrics.current,
+                            sliver: SliverAnimatedList(
                                 key: _listKey,
                                 initialItemCount: _messages.length + 1,
                                 itemBuilder: (BuildContext context, int index, Animation<double> animation) {
@@ -732,13 +823,19 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
                                     }
 
                                     final message = _messages[index];
-                                    final messageId = message.guid ?? 'unknown-$index';
+                                    final rowKey = _messageKeys.putIfAbsent(_rowKeys[index], () => GlobalKey());
                                     final messageWidget = RepaintBoundary(
-                                      key: _messageKeys.putIfAbsent(messageId, () => GlobalKey()),
-                                      child: Padding(
-                                        padding: const EdgeInsets.only(left: 5.0, right: 5.0),
+                                      key: rowKey,
+                                      child: AnimatedPadding(
+                                        duration: const Duration(milliseconds: 100),
+                                        padding: EdgeInsets.only(
+                                          left: TranscriptMetrics.current.listEdgeInset,
+                                          right: TranscriptMetrics.current.listEdgeInset,
+                                          top: TranscriptSpacing.above(message, olderMessage, threadLines: iOS),
+                                        ),
                                         child: AutoScrollTag(
-                                          key: ValueKey("$messageId-scrolling"),
+                                          // Stable across a GUID swap, so the row keeps its state
+                                          key: ObjectKey(rowKey),
                                           index: index,
                                           controller: scrollController,
                                           highlightColor: context.theme.colorScheme.surface.withValues(alpha: 0.7),
@@ -752,19 +849,15 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
                                       ),
                                     );
 
-                                    // Animate sent messages with size + slide + fade (only if outgoing from this device)
-                                    final isFromMe = message.isFromMe ?? false;
-                                    if (isFromMe &&
-                                        message.isSending &&
-                                        animationOrchestrator.isMessageAnimating(message)) {
-                                      return animationOrchestrator.buildSentMessageAnimation(
-                                        child: messageWidget,
-                                        animation: animation,
-                                      );
-                                    }
-
-                                    // Animate other messages with size + slide only (received or from other devices)
                                     if (animationOrchestrator.isMessageAnimating(message)) {
+                                      // Sent from this device: size + slide + fade
+                                      if (animationOrchestrator.isSentAnimation(message)) {
+                                        return animationOrchestrator.buildSentMessageAnimation(
+                                          child: messageWidget,
+                                          animation: animation,
+                                        );
+                                      }
+                                      // Received or from other devices: size + slide only
                                       return animationOrchestrator.buildReceivedMessageAnimation(
                                         child: messageWidget,
                                         animation: animation,
@@ -784,8 +877,7 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
                                     );
                                   }
                                 },
-                              );
-                            },
+                            ),
                           ),
                           const SliverPadding(
                             padding: EdgeInsets.all(70),
@@ -803,6 +895,20 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
           )),
     );
   }
+}
+
+/// What a deleted row leaves behind while the list closes its gap: the row's height, shrinking to nothing.
+class _ClosingGap extends StatelessWidget {
+  const _ClosingGap({required this.height, required this.animation});
+
+  final double height;
+  final Animation<double> animation;
+
+  @override
+  Widget build(BuildContext context) => SizeTransition(
+        sizeFactor: animation.drive(CurveTween(curve: Curves.easeInOut)),
+        child: SizedBox(height: height, width: double.infinity),
+      );
 }
 
 class Loader extends StatelessWidget {

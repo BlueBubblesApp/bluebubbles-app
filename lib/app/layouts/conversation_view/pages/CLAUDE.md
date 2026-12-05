@@ -12,9 +12,26 @@ Two entry-point widgets for the conversation screen.
 ## Handlers (`handlers/`)
 Extracted orchestration logic used by `messages_view.dart` / `conversation_view.dart`:
 - `drop_zone_manager.dart` — desktop drag-and-drop file target handling
-- `message_animation_orchestrator.dart` — coordinates entrance/highlight animations for messages in the list
+- `message_animation_orchestrator.dart` — coordinates entrance/highlight animations for messages in the list; the kind (sent = fades in) is fixed at insert and follows a GUID swap
+- `message_list_diff.dart` — `MessageListDiff`: the removals / insertions that turn one list of row keys into another
 - `message_list_animation_config.dart` — animation timing/curve constants for the message list
 - `smart_replies_manager.dart` — fetches and manages Smart Reply suggestion state
+
+## Message List Rows
+
+`MessagesView._messages` (newest first) is changed **only** through `_setRows(next, …)`: handlers compute the rows
+they want (`_withAdded` merges messages in at their sorted positions; deletes drop one) and the diff decides the
+`SliverAnimatedList` edits. Never call `insertItem` / `removeItem` or mutate `_messages` directly, and don't replace
+`_listKey` (that tears down the keep-alive cache); `_setRows` does that itself only when filling an empty list
+without animation, past `_maxEdits` (100), or if the list isn't mounted.
+
+- Rows are keyed by GUID as of the last apply (`_rowKeys`), not `message.guid`: sending and retrying rewrite a
+  message's GUID in place. A GUID swap (`handleUpdatedMessage` with `oldGuid`) renames the row's key, its
+  `GlobalKey` and its animation, so the row keeps its state.
+- Content updates (reactions, receipts, edits) never touch the list: rows render from `MessageState`. An update only
+  points the neighbouring rows' `MessageState.oldMessage` / `newMessage` at the new object, without rebuilding.
+- Structural edits rebuild the visible rows (the animated list does that itself), which is how neighbours of an
+  inserted / removed row pick up their new `oldMessage` / `newMessage`.
 
 ## Relationship
 `ConversationView` renders `MessagesView` as its body. `MessagesView` does **not** create the controller — it receives it from the parent via `ConversationViewController`.
