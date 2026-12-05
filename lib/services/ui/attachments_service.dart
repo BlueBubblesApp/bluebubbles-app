@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 
 import 'package:bluebubbles/database/models.dart';
@@ -646,6 +647,33 @@ class AttachmentsService extends GetxService {
 
   static final _useSystemFfmpeg = Platform.isLinux && Platform.version.contains('linux_arm64');
 
+  // FFmpegKit keeps only the last 10 sessions it created, running or not, and getReturnCode on an
+  // evicted one throws SESSION_NOT_FOUND. A run waits while starting would evict an in-flight one.
+  static const _ffmpegSessionHistorySize = 10;
+  static int _ffmpegStarted = 0;
+  static final _ffmpegInFlight = SplayTreeSet<int>();
+  static final _ffmpegWaiters = <Completer<void>>[];
+
+  static Future<T> _withinFfmpegHistory<T>(Future<T> Function() task) async {
+    while (_ffmpegInFlight.isNotEmpty && _ffmpegStarted - _ffmpegInFlight.first >= _ffmpegSessionHistorySize) {
+      final waiter = Completer<void>();
+      _ffmpegWaiters.add(waiter);
+      await waiter.future;
+    }
+    final index = _ffmpegStarted++;
+    _ffmpegInFlight.add(index);
+    try {
+      return await task();
+    } finally {
+      _ffmpegInFlight.remove(index);
+      final waiters = List.of(_ffmpegWaiters);
+      _ffmpegWaiters.clear();
+      for (final waiter in waiters) {
+        waiter.complete();
+      }
+    }
+  }
+
   /// Generates (or reuses) a video thumbnail and returns the path to it on disk -- never loads
   /// the decoded thumbnail into memory as bytes, so callers must render it via [Image.file].
   ///
@@ -669,43 +697,10 @@ class AttachmentsService extends GetxService {
         : join(FilesystemSvc.sysTempPath,
             "${basenameWithoutExtension(filePath)}_${DateTime.now().microsecondsSinceEpoch}.thumbnail.jpg");
 
-    bool success;
+    final bool success;
 
     try {
-      if (_useSystemFfmpeg) {
-        // Process.run bypasses the shell and resolves `ffmpeg` on PATH, so the args go in as a
-        // list and the paths need no quoting or escaping.
-        final result = await Process.run('ffmpeg', [
-          '-y',
-          '-i', filePath,
-          '-vf', _thumbnailFilter,
-          '-frames:v', '1',
-          '-q:v', '2',
-          // Forces the output muxer -- the cached dest path has no image extension for ffmpeg to
-          // infer a format from.
-          '-f', 'mjpeg',
-          destPath,
-        ]);
-        success = result.exitCode == 0;
-        if (!success) {
-          Logger.warn('ffmpeg thumbnail failed for $filePath (rc=${result.exitCode}) stderr=${result.stderr}',
-              tag: 'VideoThumbnail');
-        }
-      } else {
-        final command = '-y '
-            '-i "${_ffmpegEscapePath(filePath)}" '
-            '-vf "$_thumbnailFilter" '
-            '-frames:v 1 -q:v 2 -f mjpeg '
-            '"${_ffmpegEscapePath(destPath)}"';
-        final session = await FFmpegKit.execute(command);
-        final returnCode = await session.getReturnCode();
-        success = ReturnCode.isSuccess(returnCode);
-        if (!success) {
-          final logs = await session.getAllLogsAsString();
-          Logger.warn('ffmpeg thumbnail failed for $filePath (rc=$returnCode) command="$command" logs=$logs',
-              tag: 'VideoThumbnail');
-        }
-      }
+      success = await _withinFfmpegHistory(() => _runThumbnailFfmpeg(filePath, destPath));
     } catch (ex, stacktrace) {
       Logger.error('ffmpeg thumbnail threw for $filePath -> $destPath', error: ex, trace: stacktrace, tag: 'VideoThumbnail');
       rethrow;
@@ -718,6 +713,45 @@ class AttachmentsService extends GetxService {
       PaintingBinding.instance.imageCache.evict(FileImage(File(destPath)));
     }
     return destPath;
+  }
+
+  Future<bool> _runThumbnailFfmpeg(String filePath, String destPath) async {
+    bool success;
+    if (_useSystemFfmpeg) {
+      // Process.run bypasses the shell and resolves `ffmpeg` on PATH, so the args go in as a
+      // list and the paths need no quoting or escaping.
+      final result = await Process.run('ffmpeg', [
+        '-y',
+        '-i', filePath,
+        '-vf', _thumbnailFilter,
+        '-frames:v', '1',
+        '-q:v', '2',
+        // Forces the output muxer -- the cached dest path has no image extension for ffmpeg to
+        // infer a format from.
+        '-f', 'mjpeg',
+        destPath,
+      ]);
+      success = result.exitCode == 0;
+      if (!success) {
+        Logger.warn('ffmpeg thumbnail failed for $filePath (rc=${result.exitCode}) stderr=${result.stderr}',
+            tag: 'VideoThumbnail');
+      }
+    } else {
+      final command = '-y '
+          '-i "${_ffmpegEscapePath(filePath)}" '
+          '-vf "$_thumbnailFilter" '
+          '-frames:v 1 -q:v 2 -f mjpeg '
+          '"${_ffmpegEscapePath(destPath)}"';
+      final session = await FFmpegKit.execute(command);
+      final returnCode = await session.getReturnCode();
+      success = ReturnCode.isSuccess(returnCode);
+      if (!success) {
+        final logs = await session.getAllLogsAsString();
+        Logger.warn('ffmpeg thumbnail failed for $filePath (rc=$returnCode) command="$command" logs=$logs',
+            tag: 'VideoThumbnail');
+      }
+    }
+    return success;
   }
 
   /// Escapes a path for safe interpolation inside a double-quoted ffmpeg command argument.
