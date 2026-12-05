@@ -129,18 +129,34 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
   /// Locates this part's bubble for its popup, effects and properties.
   final GlobalKey partKey = GlobalKey();
 
+  Worker? _partsWorker;
   bool _partsCheckScheduled = false;
 
   @override
   void initState() {
     super.initState();
+    controller.built = true;
     _syncNeighbours();
+    _watchParts();
   }
 
   @override
   void didUpdateWidget(MessagePartRow old) {
     super.didUpdateWidget(old);
     _syncNeighbours();
+    if (old.ms != widget.ms ||
+        old.partId != widget.partId ||
+        old.onPartsChanged != widget.onPartsChanged ||
+        !listEquals(old.expectedPartIds, widget.expectedPartIds)) {
+      controller.built = true;
+      _watchParts();
+    }
+  }
+
+  @override
+  void dispose() {
+    _partsWorker?.dispose();
+    super.dispose();
   }
 
   void _syncNeighbours() {
@@ -158,13 +174,25 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
     widget.cvController.lastFocusedNode.requestFocus();
   }
 
-  /// Tells the list when the message's parts no longer match its rows. Only the message's first row (or a row whose
-  /// part is gone) reports, once per frame.
-  void _checkParts(List<MessagePart> parts, bool found) {
-    final expected = widget.expectedPartIds;
-    if (expected == null || widget.onPartsChanged == null || _partsCheckScheduled) return;
+  /// Checks the message's parts against the ones the list built its rows for, now (they may have changed while the
+  /// row was off-screen) and whenever they change, when the list asked to hear about it.
+  void _watchParts() {
+    _partsWorker?.dispose();
+    _partsWorker = null;
+    if (widget.expectedPartIds == null || widget.onPartsChanged == null || widget.parts != null) return;
+    _partsWorker = ever<List<MessagePart>>(controller.parts, (_) => _checkParts());
+    _checkParts();
+  }
+
+  /// Tells the list, after this frame, when the message's displayed parts no longer match its rows. Only the
+  /// message's first row (or a row whose part is gone) reports, once per frame.
+  void _checkParts() {
+    final expected = widget.expectedPartIds!;
+    if (_partsCheckScheduled) return;
+    final ids = [for (final p in controller.displayParts) p.part];
+    final found = ids.contains(widget.partId);
     if (found && (expected.isEmpty || expected.first != widget.partId)) return;
-    if (found && listEquals([for (final p in parts) p.part], expected)) return;
+    if (found && listEquals(ids, expected)) return;
     _partsCheckScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _partsCheckScheduled = false;
@@ -180,7 +208,6 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    controller.built = true;
 
     final alwaysShowAvatars = SettingsSvc.settings.alwaysShowAvatars.value;
     final avatarScale = SettingsSvc.settings.avatarScale.value;
@@ -197,7 +224,7 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
         // displayParts is memoized, so a part keeps its identity across rebuilds of this Obx
         final messageParts = widget.parts ?? controller.displayParts;
         final index = messageParts.indexWhere((p) => p.part == widget.partId);
-        _checkParts(messageParts, index != -1);
+        // A part that's gone draws nothing until the list rebuilds the message's rows (see _checkParts)
         if (index == -1) return const SizedBox.shrink();
 
         final e = messageParts[index];

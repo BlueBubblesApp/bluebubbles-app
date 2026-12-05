@@ -7,7 +7,11 @@
 | `text_bubble.dart` | Renders the text content for a single message part; handles plain text, rich text (attributed body), mentions, and edit-unsent styling |
 
 ## How Text is Rendered
-`TextBubble` uses `buildMessageSpans()` immediately, then `buildEnrichedMessageSpans()` for detected entities.
+`TextBubble` (and the iOS quoted preview) read `messageSpansFor()` in an `Obx`: an `Rx` of the part's spans, built
+once per part and style and cached on the part (like native Messages caches a chat item's transcript text). It holds
+the pattern-matched spans at once and the enriched ones (ML Kit entities) when extraction finishes. A rebuild with the
+same inputs gets the same observable back; one-off renders (send animation, effect picker) still call
+`buildMessageSpans()` directly.
 Both share `message_run_spans.dart`: split part text at attributed-run and entity boundaries, combine bold,
 italic, underline, and strikethrough, and read mentions directly from runs. URL detection remains a fallback.
 Emoji fonts are applied per segment; inline Genmoji placeholders are substituted afterward.

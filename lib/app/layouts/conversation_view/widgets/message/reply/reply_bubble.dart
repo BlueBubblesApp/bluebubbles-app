@@ -212,35 +212,19 @@ class _ReplyBubbleState extends State<ReplyBubble> with ThemeHelpers {
                                                 EdgeInsets.only(
                                                     left: message.isFromMe! ? 0 : 10,
                                                     right: message.isFromMe! ? 10 : 0)),
-                                            child: FutureBuilder<List<InlineSpan>>(
-                                                future: buildEnrichedMessageSpans(
-                                                  context,
-                                                  resolvedPart,
-                                                  message,
-                                                  colorOverride: (message.isFromMe!
-                                                          ? context.theme.colorScheme.primary
-                                                          : getBubbleColor())
-                                                      .themeLightenOrDarken(context, hasBackground ? 70 : 30),
-                                                ),
-                                                initialData: buildMessageSpans(
-                                                  context,
-                                                  resolvedPart,
-                                                  message,
-                                                  colorOverride: (message.isFromMe!
-                                                          ? context.theme.colorScheme.primary
-                                                          : getBubbleColor())
-                                                      .themeLightenOrDarken(context, hasBackground ? 70 : 30),
-                                                ),
-                                                builder: (context, snapshot) {
-                                                  if (snapshot.data != null) {
-                                                    return RichText(
-                                                      text: TextSpan(
-                                                        children: snapshot.data!,
-                                                      ),
-                                                    );
-                                                  }
-                                                  return const SizedBox.shrink();
-                                                }),
+                                            child: Obx(() => RichText(
+                                                  text: TextSpan(
+                                                    children: messageSpansFor(
+                                                      context,
+                                                      resolvedPart,
+                                                      message,
+                                                      colorOverride: (message.isFromMe!
+                                                              ? context.theme.colorScheme.primary
+                                                              : getBubbleColor())
+                                                          .themeLightenOrDarken(context, hasBackground ? 70 : 30),
+                                                    ).value,
+                                                  ),
+                                                )),
                                           ),
                                         ),
                                       )

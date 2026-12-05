@@ -167,6 +167,8 @@ class _TextBubbleState extends State<TextBubble> with SingleTickerProviderStateM
       final isFromMe = controller.isFromMe.value;
       // Reads isFromMe, isSending, the sender's colour and the colorful-bubbles setting
       final fill = BubbleFill.forPart(context, controller, selected: selected);
+      final spans =
+          messageSpansFor(context, part, message, colorOverride: fill.foreground, hideBodyText: widget.subjectOnly);
 
       return Container(
         constraints: BoxConstraints(
@@ -179,50 +181,33 @@ class _TextBubbleState extends State<TextBubble> with SingleTickerProviderStateM
             left: isFromMe || message.isBigEmoji ? 0 : 10, right: isFromMe && !message.isBigEmoji ? 10 : 0)),
         decoration: fill.decoration,
         // alignment: Alignment.center,
-        child: FutureBuilder<List<InlineSpan>>(
-            future: buildEnrichedMessageSpans(
-              context,
-              part,
-              message,
-              colorOverride: fill.foreground,
-              hideBodyText: widget.subjectOnly,
-            ),
-            initialData: buildMessageSpans(
-              context,
-              part,
-              message,
-              colorOverride: fill.foreground,
-              hideBodyText: widget.subjectOnly,
-            ),
-            builder: (context, snapshot) {
-              if (snapshot.data != null) {
-                if (effect == MessageEffect.gentle) {
-                  return Obx(() => CustomAnimationBuilder<Movie>(
-                        control: rxAnim.value,
-                        tween: tween,
-                        duration: const Duration(milliseconds: 1800),
-                        animationStatusListener: (status) {
-                          if (status == AnimationStatus.completed) {
-                            rxAnim.value = Control.stop;
-                          }
-                        },
-                        builder: (context, anim, child) {
-                          final value1 = anim.get("size");
-                          return Transform.scale(scale: value1, alignment: Alignment.center, child: child);
-                        },
-                        child: _richText(snapshot.data!),
-                      ));
-                }
-                return Center(
-                  widthFactor: 1,
-                  child: Padding(
-                      padding:
-                          message.fullText.length == 1 ? const EdgeInsets.only(left: 3, right: 3) : EdgeInsets.zero,
-                      child: _richText(snapshot.data!)),
-                );
-              }
-              return const SizedBox.shrink();
-            }),
+        // Its own Obx, so the enriched spans arriving rebuilds only the text
+        child: Obx(() {
+          final current = spans.value;
+          if (effect == MessageEffect.gentle) {
+            return Obx(() => CustomAnimationBuilder<Movie>(
+                  control: rxAnim.value,
+                  tween: tween,
+                  duration: const Duration(milliseconds: 1800),
+                  animationStatusListener: (status) {
+                    if (status == AnimationStatus.completed) {
+                      rxAnim.value = Control.stop;
+                    }
+                  },
+                  builder: (context, anim, child) {
+                    final value1 = anim.get("size");
+                    return Transform.scale(scale: value1, alignment: Alignment.center, child: child);
+                  },
+                  child: _richText(current),
+                ));
+          }
+          return Center(
+            widthFactor: 1,
+            child: Padding(
+                padding: message.fullText.length == 1 ? const EdgeInsets.only(left: 3, right: 3) : EdgeInsets.zero,
+                child: _richText(current)),
+          );
+        }),
       );
     });
   }

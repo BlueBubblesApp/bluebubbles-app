@@ -8,7 +8,7 @@ Pure helper functions and small utility classes for the UI layer. No service dep
 |------|---------------|
 | `ui_helpers.dart` | General widget utilities; custom back button with gesture support |
 | `theme_helpers.dart` | `HexColor` (hex string → `Color`), `BubbleColors` theme extension, desktop window effects (Mica/acrylic) |
-| `message_widget_helpers.dart` | `buildMessageSpans()` — rich text for message bubbles; `resolveMediaCollectionLayout()` — collage/stack/grid for multi-attachment parts |
+| `message_widget_helpers.dart` | `messageSpansFor()` — a part's rich text as an `Rx` to read in an `Obx`, cached on the part per style (initial, then enriched); `buildMessageSpans()` — uncached, for one-off renders; `resolveMediaCollectionLayout()` — collage/stack/grid for multi-attachment parts |
 | `message_run_spans.dart` | Splits text at attributed-run and detected-entity boundaries, composes formatting, and reads mentions from runs; shared by initial and enriched rendering |
 | `html_runs.dart` | `htmlRuns(html, plain)` — bold/italic/underline/strikethrough runs over pasted plain text from another app's HTML copy (Windows CF_HTML or Android HTML clip), matched ignoring whitespace |
 | `attributed_body_helpers.dart` | Extracts audio transcripts from `AttributedBody` rich text; parses `Run` objects by part number |
