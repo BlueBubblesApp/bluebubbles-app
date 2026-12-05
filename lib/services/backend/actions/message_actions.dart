@@ -55,7 +55,7 @@ class MessageActions {
         final votesQuery = Database.messages
             .query(
               Message_.associatedMessageGuid.oneOf(laterStates) &
-                  Message_.associatedMessageType.equals(AppSessionTypes.POLL_VOTE) &
+                  Message_.associatedMessageType.oneOf(AppSessionTypes.pollVoteTypes) &
                   Message_.dateDeleted.isNull(),
             )
             .build();

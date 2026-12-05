@@ -129,7 +129,7 @@ class ReactionTypes {
 
   /// Every associated message type that's a reaction to another message: the tapbacks and their removals by name,
   /// IMCore's raw ids for those (tapbacks 2000-2007, removals 3000-3007, including emoji and sticker tapbacks), the
-  /// legacy sticker and a poll vote, which has no bubble of its own and was kept with the reactions before app turns
+  /// legacy sticker and poll votes, which have no bubble of their own and were kept with the reactions before app turns
   /// were told apart. Other types, like the iMessage app session links ([AppSessionTypes.UPDATE] and
   /// [AppSessionTypes.SUPERSEDED]), are messages in their own right.
   static final List<String> associatedTypes = [
@@ -138,7 +138,7 @@ class ReactionTypes {
     for (int i = 0; i <= 7; i++) ...["${2000 + i}", "${3000 + i}"],
     "sticker",
     "1000",
-    AppSessionTypes.POLL_VOTE,
+    ...AppSessionTypes.pollVoteTypes,
   ];
 
   static bool isReactionType(String? type) => associatedTypes.contains(type);
@@ -153,9 +153,15 @@ class AppSessionTypes {
   // ignore: non_constant_identifier_names
   static const String SUPERSEDED = "3";
 
-  /// One participant's vote on a poll, pointing at the poll's latest state
+  /// One participant's vote on a poll, pointing at the poll's latest state. What this app sends.
   // ignore: non_constant_identifier_names
   static const String POLL_VOTE = "4000";
+
+  /// Every type a vote arrives as. Messages also writes votes as 4001, the same shape as [POLL_VOTE] (pointing at the
+  /// latest state, carrying the voter's whole selection), seen a second or two before a 4000 from the same voter as
+  /// they change their selection. What tells the two apart isn't known, and both count as votes: the voter's newest
+  /// one stands.
+  static const List<String> pollVoteTypes = [POLL_VOTE, "4001"];
 
   /// In the balloon bundle id of every iMessage app message, and of no built-in balloon
   static const String extensionBalloonPlugin = "MSMessageExtensionBalloonPlugin";
@@ -177,11 +183,12 @@ class AppSessionTypes {
   static bool isPolls(String? balloonBundleId) => balloonBundleId?.endsWith(_pollsSuffix) ?? false;
 
   /// A poll as created or re-sent with a new choice (one of its states), rather than a vote on it
-  static bool isPoll(Message message) => isPolls(message.balloonBundleId) && message.associatedMessageType != POLL_VOTE;
+  static bool isPoll(Message message) =>
+      isPolls(message.balloonBundleId) && !pollVoteTypes.contains(message.associatedMessageType);
 
   /// One participant's vote on a poll: their whole selection, replacing any vote of theirs before
   static bool isPollVote(Message message) =>
-      message.associatedMessageType == POLL_VOTE && isPolls(message.balloonBundleId);
+      pollVoteTypes.contains(message.associatedMessageType) && isPolls(message.balloonBundleId);
 
   /// The GUID a poll is known by, its first message, from any of its states. A re-sent state points at it as an
   /// [UPDATE] (or as [SUPERSEDED] once a newer one replaced it); the first message points at itself once replaced, or

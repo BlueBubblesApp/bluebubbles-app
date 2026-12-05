@@ -198,9 +198,11 @@ A poll is a thread of app messages, all linked to its first message (`AppSession
 - **States.** The first message, plus a full copy re-sent each time someone adds a choice (type 2, pointing at the
   first). Each newer state replaces the older ones (`AppSessionTypes.replacesEarlierTurns`), which then draw as
   hidden earlier turns (`MessageHolder._earlierTurn`). Only the newest state shows the poll.
-- **Votes.** Type `POLL_VOTE` (4000), pointing at the state that was newest when the vote was cast. A vote is a
-  reaction, so it's hidden from the transcript. Its payload is the voter's whole selection (empty when they took the
-  vote back).
+- **Votes.** Type 4000 (`POLL_VOTE`) or 4001 (`AppSessionTypes.pollVoteTypes`), pointing at the state that was newest
+  when the vote was cast. Messages writes a 4001 a second or two before a 4000 as a voter changes their selection;
+  both have the same shape. A vote is a reaction, so it's hidden from the transcript, as in Messages, which shows
+  votes only in the poll. Its payload is the voter's whole selection (empty when they took the vote back), and their
+  newest vote of either type stands.
 
 `PollBubble` draws the poll's `PollState` (`lib/app/state/poll_state.dart`), one per poll, shared by all its
 states and owned by the chat's `MessagesService` (`getOrCreatePollState`). The first time it's asked for, it loads
