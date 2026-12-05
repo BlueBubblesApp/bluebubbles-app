@@ -43,8 +43,11 @@ class FindMyDeviceListTile extends StatelessWidget {
                 await controller.completer.future;
                 final marker = controller.markers[item.id];
                 if (marker == null) return;
-                controller.popupController.showPopupsOnlyFor([marker]);
-                controller.mapController.move(markerPoint, 10);
+                // Purpose: preserve list selection across Android/desktop providers.
+                // Invocation: device/item row tap. Contract: awaits map readiness;
+                // redacted coordinates come from the existing controller helper.
+                // Visual: chosen pin popup and centered map. Verification: source only.
+                controller.selectMapMarker(marker, markerPoint);
               }
             : null,
         trailing: markerPoint != null

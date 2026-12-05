@@ -1,0 +1,54 @@
+// Purpose: compile the pinned renderer through its existing CMake/source owners.
+// Invocation: Flutter's plugin loader. Contract: no copied engine, app Activity,
+// navigation service, crash-reporter Application, or private diagnostic destination.
+// Verification: source contracts reviewed; Android compilation is not yet authorized.
+group = 'com.iosmaps.renderer.demo'
+version = '0.1.0'
+
+apply plugin: 'com.android.library'
+apply plugin: 'kotlin-android'
+
+android {
+    namespace 'com.iosmaps.renderer.demo'
+    compileSdk 37
+    ndkVersion '28.2.13676358'
+    defaultConfig {
+        minSdk 26
+        externalNativeBuild { cmake { cppFlags '-std=c++17' } }
+        buildConfigField 'String', 'DIAGNOSTIC_URL', '""'
+        buildConfigField 'String', 'DIAGNOSTIC_BUILD_ID', '"flutter-findmy"'
+    }
+    buildFeatures { buildConfig true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = '17' }
+    sourceSets {
+        main {
+            java.srcDir '../native/renderer-core/android-demo/app/src/main/java'
+            java.exclude '**/MapActivity.java', '**/IosNav*.java', '**/Nav*.java', '**/*.kt'
+            assets.srcDir '../native/renderer-core/android-demo/app/src/main/assets'
+        }
+    }
+    externalNativeBuild { cmake { path '../native/renderer-core/CMakeLists.txt' } }
+}
+
+// Purpose: give the Kotlin compiler its own filtered source set. Invocation:
+// plugin compilation. Contract: Java exclusions do not stand in for Kotlin
+// exclusions; the standalone ACRA Application is never a library collaborator.
+// Verification: Kotlin/Gradle source-set contract reviewed; compile pending.
+kotlin {
+    sourceSets {
+        main {
+            kotlin.srcDir '../native/renderer-core/android-demo/app/src/main/java'
+            kotlin.exclude '**/RendererApp.kt'
+        }
+    }
+}
+
+dependencies {
+    implementation 'com.google.protobuf:protobuf-javalite:3.22.3'
+    implementation 'com.squareup.okhttp3:okhttp:5.5.1'
+    implementation 'org.tukaani:xz:1.10'
+}

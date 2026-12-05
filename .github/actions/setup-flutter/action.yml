@@ -12,6 +12,13 @@ inputs:
 runs:
   using: composite
   steps:
+    # Purpose: materialize the pinned renderer before Pub/Android source discovery.
+    # Invocation: existing setup action. Contract: exact gitlink, no floating pull;
+    # this step performs no compilation. Verification: YAML/source review only.
+    - name: Initialize pinned native map source
+      run: git submodule update --init --recursive
+      shell: bash
+
     - name: Setup Dart
       uses: dart-lang/setup-dart@65eb853c7ba17dde3be364c3d2858773e7144260
 

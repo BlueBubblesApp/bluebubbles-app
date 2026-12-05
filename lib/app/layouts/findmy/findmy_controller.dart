@@ -11,6 +11,7 @@ import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:get/get.dart' hide Response;
 import 'package:latlong2/latlong.dart';
+import 'package:iosmaps_native/iosmaps_native.dart';
 import 'package:sliding_up_panel2/sliding_up_panel2.dart';
 import 'package:universal_io/io.dart';
 import 'package:flutter/foundation.dart';
@@ -30,6 +31,61 @@ class FindMyController extends GetxController {
   final MapController mapController = MapController();
   final PanelController panelController = PanelController();
   final completer = Completer<void>();
+
+  /// Purpose: route Find My camera/selection to the current map provider.
+  /// Invocation: native map readiness, current-location stream and list/marker taps.
+  /// Contract: native controller belongs to its widget; identity-checked detach
+  /// prevents an old layout disposing the new layout's controller. Location data
+  /// and redaction remain owned by the existing marker builders.
+  /// Visual: selected person's/device's existing popup over the Android map.
+  /// Verification: source and Dart checks; Android lifecycle/UI pending.
+  IosMapController? nativeMapController;
+  final Rxn<Marker> nativeMapPopup = Rxn<Marker>();
+  final RxnString nativeMapError = RxnString();
+  (LatLng, double)? _pendingNativeCamera;
+
+  void attachNativeMap(IosMapController value) {
+    nativeMapController = value;
+    final pending = _pendingNativeCamera;
+    _pendingNativeCamera = null;
+    if (pending != null) moveMap(pending.$1, pending.$2);
+    if (!completer.isCompleted) completer.complete();
+  }
+
+  void detachNativeMap(IosMapController value) {
+    if (identical(nativeMapController, value)) nativeMapController = null;
+  }
+
+  void moveMap(LatLng point, double zoom) {
+    // Purpose: retain the latest camera request through native layout recreation.
+    // Invocation: list selection/current-location pan. Contract: never call the
+    // unattached desktop MapController during an Android view handover; errors
+    // are visible and only the active view may publish them.
+    // Visual: requested center appears when the replacement map is ready.
+    // Verification: source review; real Activity recreation pending.
+    if (!_isAlive) return;
+    final native = nativeMapController;
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      if (native == null) {
+        _pendingNativeCamera = (point, zoom);
+        return;
+      }
+      unawaited(native.move(point.latitude, point.longitude, zoom).catchError((Object error) {
+        if (_isAlive && identical(nativeMapController, native)) nativeMapError.value = error.toString();
+      }));
+    } else {
+      mapController.move(point, zoom);
+    }
+  }
+
+  void selectMapMarker(Marker marker, LatLng point, {bool move = true}) {
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      nativeMapPopup.value = marker;
+    } else {
+      popupController.showPopupsOnlyFor([marker]);
+    }
+    if (move) moveMap(point, 10);
+  }
 
   // Tab Controller (needs to be created with vsync in the widget)
   TabController? tabController;
@@ -224,7 +280,10 @@ class FindMyController extends GetxController {
               buildLocationMarker(event);
 
               if (!hasMovedToCurrentLocation.value) {
-                mapController.move(LatLng(event.latitude, event.longitude), 10);
+                // Both providers must be ready before the first location pan.
+                unawaited(completer.future.then((_) {
+                  if (_isAlive) moveMap(LatLng(event.latitude, event.longitude), 10);
+                }));
                 hasMovedToCurrentLocation.value = true;
               }
             });

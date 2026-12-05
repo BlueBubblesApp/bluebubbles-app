@@ -21,6 +21,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  iosmaps_native:
+    path: packages/iosmaps_native
   adaptive_theme: ">=3.7.2 <3.8.0" # 3.8 moved to material_ui's ThemeData, which isn't Flutter's ThemeData
   animated_size_and_fade: ^5.1.1
   animations: ^2.0.11

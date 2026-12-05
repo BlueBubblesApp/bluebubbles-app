@@ -1,0 +1,10 @@
+# Purpose: resolve lint settings within the reusable package, not the host app.
+# Invocation: Dart analysis/formatting. Contract: follows the host's 120 columns.
+# Verification: package analyzer and projection tests.
+include: package:flutter_lints/flutter.yaml
+formatter:
+  page_width: 120
+analyzer:
+  exclude:
+    - build/**
+    - android/**

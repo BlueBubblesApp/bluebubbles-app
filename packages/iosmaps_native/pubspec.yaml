@@ -1,0 +1,20 @@
+name: iosmaps_native
+description: Android native map host for BlueBubbles Find My.
+version: 0.1.0
+publish_to: none
+environment:
+  sdk: '>=3.12.2 <4.0.0'
+  flutter: '>=3.44.0'
+dependencies:
+  flutter:
+    sdk: flutter
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.iosmaps.renderer.demo
+        pluginClass: IosMapsPlugin

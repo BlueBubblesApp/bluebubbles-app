@@ -77,8 +77,11 @@ class FindMyFriendListTile extends StatelessWidget {
                 await controller.completer.future;
                 final marker = controller.markers[item.stableId];
                 if (marker == null) return;
-                controller.popupController.showPopupsOnlyFor([marker]);
-                controller.mapController.move(markerPoint, 10);
+                // Purpose: preserve friend selection across native/desktop maps.
+                // Invocation: friend row tap. Contract: uses existing redacted point
+                // after map readiness. Visual: existing popup and centered friend.
+                // Verification: source only; Android interaction pending.
+                controller.selectMapMarker(marker, markerPoint);
               }
             : null,
         onLongPress: hideContactInfo

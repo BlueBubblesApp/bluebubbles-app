@@ -1,9 +1,11 @@
 import 'package:bluebubbles/app/layouts/findmy/findmy_controller.dart';
+import 'package:bluebubbles/app/layouts/findmy/widgets/findmy_native_map_widget.dart';
 import 'package:bluebubbles/app/wrappers/trackpad_bug_wrapper.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_map_marker_popup/flutter_map_marker_popup.dart';
 import 'package:get/get.dart';
@@ -17,6 +19,14 @@ class FindMyMapWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Purpose: use the native renderer only in Android Find My map areas.
+    // Invocation: both existing page layouts. Contract: desktop keeps FlutterMap;
+    // marker children, redaction and popup content reuse their existing owners.
+    // Visual: iOS-style map beneath the same lists/avatars. Verification: source;
+    // native composition and gestures still require Android acceptance.
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      return FindMyNativeMapWidget(controller: controller, popupBuilder: _buildMarkerPopup);
+    }
     return TrackpadBugWrapper(builder: (context, bugDetected) {
       return Obx(() => FlutterMap(
             mapController: controller.mapController,

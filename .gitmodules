@@ -1,0 +1,3 @@
+[submodule "packages/iosmaps_native/native"]
+	path = packages/iosmaps_native/native
+	url = https://github.com/IvanChanPing/iosmaps-native-test.git
