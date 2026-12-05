@@ -8,6 +8,7 @@ import 'package:bluebubbles/app/layouts/settings/pages/misc/cache_tuning_panel.d
 import 'package:bluebubbles/app/layouts/settings/pages/misc/handle_audit_panel.dart';
 import 'package:bluebubbles/app/layouts/settings/pages/misc/soft_deleted_chats_panel.dart';
 import 'package:bluebubbles/app/layouts/settings/pages/misc/logging_panel.dart';
+import 'package:bluebubbles/app/layouts/settings/pages/misc/transcript_dynamics_tuning_panel.dart';
 import 'package:bluebubbles/app/layouts/settings/widgets/content/log_level_selector.dart';
 import 'package:bluebubbles/app/layouts/settings/widgets/content/next_button.dart';
 import 'package:bluebubbles/database/models.dart';
@@ -577,6 +578,23 @@ class _TroubleshootPanelState extends State<TroubleshootPanel> with ThemeHelpers
                     trailing: const NextButton(),
                   ),
                 ]),
+                // TEMPORARY: remove with TranscriptDynamicsTuningPanel
+                if (!kIsDesktop)
+                  SettingsHeader(iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Tuning"),
+                if (!kIsDesktop)
+                  SettingsSection(backgroundColor: tileColor, children: [
+                    SettingsTile(
+                      onTap: () => NavigationSvc.pushSettings(context, const TranscriptDynamicsTuningPanel()),
+                      leading: const SettingsLeadingIcon(
+                        iosIcon: CupertinoIcons.waveform_path,
+                        materialIcon: Icons.waves,
+                        containerColor: Colors.indigo,
+                      ),
+                      title: "Scroll Jiggle",
+                      subtitle: "Adjust how much messages lag and settle while scrolling (iOS skin). Temporary.",
+                      trailing: const NextButton(),
+                    ),
+                  ]),
                 if (kIsDesktop) const SizedBox(height: 100),
               ],
             ),
