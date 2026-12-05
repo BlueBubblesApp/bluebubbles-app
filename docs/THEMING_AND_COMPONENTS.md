@@ -189,6 +189,15 @@ showAreYouSure(
 );
 ```
 
+### `showBBTextInputDialog()`
+
+Asks for one line of text (a name, a poll choice). Returns it trimmed, or `null` when cancelled; the confirm
+action ignores empty text. The field owns its controller, so callers have nothing to dispose.
+
+```dart
+final name = await showBBTextInputDialog(context, title: 'Rename Group', label: 'Group Name', initialText: group.name);
+```
+
 ### `showBBListSelector<T>()`
 
 Skin-aware single-selection list dialog.

@@ -107,7 +107,7 @@ theming, platform, and skin conventions. Full reference: `docs/THEMING_AND_COMPO
 | `AppBar` | `BBAppBar` | `lib/app/wrappers/bb_app_bar.dart` |
 | `RawChip` | `BBChip` | `lib/app/components/bb_chip.dart` |
 | `Switch` / `CupertinoSwitch` | `BBSwitch` | `lib/app/components/bb_switch.dart` |
-| `AlertDialog` / `CupertinoAlertDialog` | `showBBDialog<T>()`, `showAreYouSure()`, `showBBListSelector<T>()`, `BBProgressDialog` | `lib/helpers/ui/dialog_helpers.dart` |
+| `AlertDialog` / `CupertinoAlertDialog` | `showBBDialog<T>()`, `showAreYouSure()`, `showBBTextInputDialog()`, `showBBListSelector<T>()`, `BBProgressDialog` | `lib/helpers/ui/dialog_helpers.dart` |
 
 Dialog helpers are skin-aware (Cupertino on iOS skin, Material on Material/Samsung) — don't
 branch on skin manually when one of these already exists.
