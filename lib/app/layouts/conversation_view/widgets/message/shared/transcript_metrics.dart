@@ -92,9 +92,9 @@ class TranscriptMetrics {
   final double threadHookWidth = 30;
 
   /// Clear space between the line's end and a received bubble it runs into or out of, measured from the bubble's
-  /// edge where the lane crosses it (inside the rounded corner) to the end of the line's round cap. Native leaves the
-  /// same line padding (5) between the line and a balloon.
-  final double threadBubbleGap = 5;
+  /// edge where the lane crosses it (inside the rounded corner) to the end of the line's round cap. Native leaves a
+  /// line padding of 5 between the line and a balloon; a little more reads better here.
+  final double threadBubbleGap = 8;
 
   /// Largest corner radius of a bubble ([BubbleStyle.outline]); the line's ends follow the corner it crosses.
   final double bubbleCornerRadius = 22;
