@@ -5,12 +5,12 @@ import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 
-/// The vertical gap between two message rows, decided from both rows at once and applied by the list, the way native
-/// Messages decides spacing in its layout rather than in its cells. [MessageHolder] doesn't pad itself against its
-/// neighbours.
+/// The vertical gap between two messages, decided from both at once and applied by the list above a message's top
+/// row, the way native Messages decides spacing in its layout rather than in its cells. Rows don't pad themselves
+/// against their neighbours.
 ///
-/// Spacing inside a row (between parts, around the sender name, properties and delivered labels) still belongs to
-/// [MessageHolder] while a message renders as a single row.
+/// Spacing between the parts of one message (and around the sender name, properties and delivered labels) belongs
+/// to [MessagePartRow].
 ///
 /// Gaps only ever go *above* a row. The newest row has nothing below it, which [SendAnimation] relies on: its
 /// landing target is measured up from the composer to the bottom edge of the list, so any space under the newest row
@@ -34,7 +34,7 @@ abstract final class TranscriptSpacing {
     return gap;
   }
 
-  /// Rows [MessageHolder] collapses (a kept audio message, an earlier game turn) take no gap above them.
+  /// Messages that render collapsed (a kept audio message, an earlier game turn) take no gap above them.
   static bool _rendersCompact(Message message, {required bool isReplyThread}) =>
       (message.itemType == 5 && message.subject != null) || (!isReplyThread && AppSessionTypes.isEarlierTurn(message));
 }

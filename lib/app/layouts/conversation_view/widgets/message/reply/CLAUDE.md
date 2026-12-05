@@ -28,7 +28,7 @@ Modelled on native Messages: rows never paint or pad for the line.
   or out of, measured from the bubble's edge where the lane crosses its rounded corner, not from the anchor's box
   (a preview's box has `ReplyBubble.iosPreviewPadding` around its bubble). Bubbles too close together for a visible
   piece of line between them aren't joined.
-- `MessageHolder` wraps each part's full-width box (inside the avatar inset) and the iOS quoted preview in a
+- `MessagePartRow` wraps each part's full-width box (inside the avatar inset) and the iOS quoted preview in a
   `ThreadLineAnchor`. Anchors only report geometry + message; outside a `ThreadLineSliver` (popup clones, the
   reply thread view) they do nothing.
 - Which rows join is `ThreadLines.joinsAbove(message, older)`: a reply joins the row above when it doesn't show a
@@ -45,7 +45,7 @@ Modelled on native Messages: rows never paint or pad for the line.
 
 `ReplyThreadPopup` is a bottom sheet / modal that shows all messages with the same `threadOriginatorGuid`. Opened from `MessageProperties` when the user taps the reply-count badge.
 
-## Placement in MessageHolder
+## Placement in MessagePartRow
 
 `ReplyBubbleSection` (in `message_holder/`) positions the reply bubble:
 - **iOS**: above the message bubble
