@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
+import 'package:get/get.dart';
 
 /// The give native Messages' transcript has while it scrolls ("transcript dynamics"): rows lag behind the scroll and
 /// catch up, the ones far from the finger more slowly, so the list stretches and settles like jelly.
@@ -22,21 +23,6 @@ class TranscriptDynamics extends ChangeNotifier {
   TranscriptDynamics({required TickerProvider vsync}) {
     _ticker = vsync.createTicker((_) => _scheduleStep());
   }
-
-  /// How far a row trails a steady scroll, in scroll steps (per 60 Hz frame), for each screen it is from the anchor:
-  /// a row half a screen from the finger trails a drag by half this many frames' worth of movement. Growing in
-  /// proportion to the distance, so the list stretches evenly between the finger and the rows far from it.
-  static const double _lagPerScreen = 3.5;
-
-  /// Rows further than this many frames behind don't lag more.
-  static const double _maxLag = 3;
-
-  /// No row lags further than this many pixels, however fast the scroll.
-  static const double _maxOffset = 40;
-
-  /// Scroll steps faster than this (pixels per second) don't lag rows; rows keep settling, and lag again once the
-  /// scroll slows.
-  static const double _fastVelocity = 4000;
 
   /// Below this, an offset is gone.
   static const double _restThreshold = 0.1;
@@ -74,9 +60,10 @@ class TranscriptDynamics extends ChangeNotifier {
     _sinceScroll
       ..reset()
       ..start();
-    if (delta.abs() / seconds > _fastVelocity) return;
+    if (delta.abs() / seconds > TranscriptDynamicsTuning.fastVelocity.value) return;
+    final maxOffset = TranscriptDynamicsTuning.maxOffset.value;
     for (final item in _items) {
-      if (item._isLive) item.offset = (item.offset - delta).clamp(-_maxOffset, _maxOffset);
+      if (item._isLive) item.offset = (item.offset - delta).clamp(-maxOffset, maxOffset);
     }
     if (!_ticker.isActive) {
       _lastStep = null;
@@ -111,6 +98,8 @@ class TranscriptDynamics extends ChangeNotifier {
         if (item._isLive) (item: item, y: item.localToGlobal(Offset(0, item.size.height / 2)).dy),
     ]..sort((a, b) => a.y.compareTo(b.y));
 
+    final lagPerScreen = TranscriptDynamicsTuning.lagPerScreen.value;
+    final maxLag = TranscriptDynamicsTuning.maxLag.value;
     var moving = false;
     double? groupRetain;
     for (final (:item, :y) in rows) {
@@ -120,7 +109,7 @@ class TranscriptDynamics extends ChangeNotifier {
       if (item.continuesAbove && groupRetain != null) {
         retain = groupRetain;
       } else {
-        final lag = min((y - _anchorY).abs() / _span * _lagPerScreen, _maxLag);
+        final lag = min((y - _anchorY).abs() / _span * lagPerScreen, maxLag);
         retain = pow(lag / (1 + lag), frames).toDouble();
       }
       groupRetain = retain;
@@ -146,6 +135,44 @@ class TranscriptDynamics extends ChangeNotifier {
   void dispose() {
     _ticker.dispose();
     super.dispose();
+  }
+}
+
+/// TEMPORARY: [TranscriptDynamics]'s feel, adjustable on a device from Developer Tools → Scroll Jiggle
+/// (`settings/pages/misc/transcript_dynamics_tuning_panel.dart`) while the right values are found. Not saved: back to
+/// the defaults on restart. Once settled, fold the values into constants on [TranscriptDynamics] and delete this and
+/// the panel.
+abstract final class TranscriptDynamicsTuning {
+  static const bool defaultEnabled = true;
+  static const double defaultLagPerScreen = 3.5;
+  static const double defaultMaxLag = 3;
+  static const double defaultMaxOffset = 40;
+  static const double defaultFastVelocity = 4000;
+
+  /// On / off, to compare against no give at all.
+  static final RxBool enabled = defaultEnabled.obs;
+
+  /// How far a row trails a steady scroll, in scroll steps (per 60 Hz frame), for each screen it is from the anchor:
+  /// a row half a screen from the finger trails a drag by half this many frames' worth of movement. Growing in
+  /// proportion to the distance, so the list stretches evenly between the finger and the rows far from it.
+  static final RxDouble lagPerScreen = defaultLagPerScreen.obs;
+
+  /// Rows further than this many frames behind don't lag more.
+  static final RxDouble maxLag = defaultMaxLag.obs;
+
+  /// No row lags further than this many pixels, however fast the scroll.
+  static final RxDouble maxOffset = defaultMaxOffset.obs;
+
+  /// Scroll steps faster than this (pixels per second) don't lag rows; rows keep settling, and lag again once the
+  /// scroll slows.
+  static final RxDouble fastVelocity = defaultFastVelocity.obs;
+
+  static void reset() {
+    enabled.value = defaultEnabled;
+    lagPerScreen.value = defaultLagPerScreen;
+    maxLag.value = defaultMaxLag;
+    maxOffset.value = defaultMaxOffset;
+    fastVelocity.value = defaultFastVelocity;
   }
 }
 
