@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/reply/reply_bubble.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/reply/thread_lines.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_dynamics.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_metrics.dart';
 import 'package:bluebubbles/app/state/message_state.dart';
 import 'package:flutter/foundation.dart';
@@ -20,6 +21,7 @@ class ThreadLineSliver extends SingleChildRenderObjectWidget {
     required this.color,
     required this.metrics,
     this.drawer,
+    this.dynamics,
     required Widget sliver,
   }) : super(child: sliver);
 
@@ -31,9 +33,12 @@ class ThreadLineSliver extends SingleChildRenderObjectWidget {
   /// The timestamp drawer ([TimestampDrawer]): rows slide aside by its value, and the lines slide with them.
   final Animation<double>? drawer;
 
+  /// The rows' give while scrolling ([TranscriptDynamics]): the lines follow the rows while they settle.
+  final TranscriptDynamics? dynamics;
+
   @override
   RenderThreadLineSliver createRenderObject(BuildContext context) =>
-      RenderThreadLineSliver(enabled: enabled, color: color, metrics: metrics, drawer: drawer);
+      RenderThreadLineSliver(enabled: enabled, color: color, metrics: metrics, drawer: drawer, dynamics: dynamics);
 
   @override
   void updateRenderObject(BuildContext context, RenderThreadLineSliver renderObject) {
@@ -41,7 +46,8 @@ class ThreadLineSliver extends SingleChildRenderObjectWidget {
       ..enabled = enabled
       ..color = color
       ..metrics = metrics
-      ..drawer = drawer;
+      ..drawer = drawer
+      ..dynamics = dynamics;
   }
 }
 
@@ -193,6 +199,7 @@ class RenderThreadLineSliver extends RenderProxySliver {
     required Color color,
     required this._metrics,
     this._drawer,
+    this._dynamics,
   }) : _paint = Paint()
           ..color = color
           ..style = PaintingStyle.stroke
@@ -257,15 +264,32 @@ class RenderThreadLineSliver extends RenderProxySliver {
     if (_enabled) markNeedsPaint();
   }
 
+  // Settling rows move by their layer's transform, which anchors' positions include, but each by its own amount, so
+  // the cached path can't just be shifted: it's rebuilt every frame until they're at rest, while a line is showing.
+  TranscriptDynamics? _dynamics;
+  set dynamics(TranscriptDynamics? value) {
+    if (identical(value, _dynamics)) return;
+    if (attached) _dynamics?.removeListener(_rowsSettling);
+    _dynamics = value;
+    if (attached) _dynamics?.addListener(_rowsSettling);
+    _anchorsChanged();
+  }
+
+  void _rowsSettling() {
+    if (_cachedPath != null) _anchorsChanged();
+  }
+
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
     _drawer?.addListener(_drawerMoved);
+    _dynamics?.addListener(_rowsSettling);
   }
 
   @override
   void detach() {
     _drawer?.removeListener(_drawerMoved);
+    _dynamics?.removeListener(_rowsSettling);
     super.detach();
   }
 
@@ -321,7 +345,8 @@ class RenderThreadLineSliver extends RenderProxySliver {
       _reference = null;
       return (null, 0);
     }
-    if (_cacheValid && _reference == reference && listEquals(key, _cachedKey)) {
+    final settled = _dynamics?.isSettled ?? true;
+    if (settled && _cacheValid && _reference == reference && listEquals(key, _cachedKey)) {
       return (_cachedPath, _originY(reference!) - _referenceY);
     }
     _cachedPath = _buildPath(bounds);

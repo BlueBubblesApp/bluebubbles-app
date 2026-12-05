@@ -37,6 +37,14 @@ On the iOS skin, dragging the list sideways pulls every part row aside to show t
 (`ConversationViewController.timestampDrawer`), so a drag repaints rows instead of laying them out again, as native
 Messages' transcript drawer only moves its label. `ThreadLineSliver` slides its lines by the same value.
 
+Also on the iOS skin, rows have some give while the list scrolls, as in native Messages ("transcript dynamics",
+`shared/transcript_dynamics.dart`): each scroll step is added to every row's offset and eases back out, more slowly
+the further the row is from the finger, and a message's parts move together. `MessagesView` wraps each row in a
+`TranscriptDynamicsItem` and feeds it scroll steps. A row moves by its layer's transform
+(`markNeedsCompositedLayerUpdate`, as `FadeTransition` changes opacity), so settling never rebuilds, lays out or
+repaints rows, and the ticker stops once they're at rest. It's off with reduced motion (the app's setting or the
+system's), high performance mode, desktop and fast scrolls, and it isn't used outside the conversation list.
+
 All rows of a message share its `MessageState`. A part row checks the message's displayed part ids against the ones
 the list built it for when it mounts and whenever `MessageState.parts` changes (a GetX `ever` worker, not from
 `build`); when they differ (an edit adds a part, an unsend removes one) it asks the list, after the frame, to rebuild
