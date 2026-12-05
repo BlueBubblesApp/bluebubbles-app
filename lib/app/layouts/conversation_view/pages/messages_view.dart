@@ -48,7 +48,8 @@ class MessagesView extends StatefulWidget {
   MessagesViewState createState() => MessagesViewState();
 }
 
-class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, ThemeHelpers {
+class MessagesViewState extends State<MessagesView>
+    with MessagesServiceMixin, ThemeHelpers, SingleTickerProviderStateMixin {
   bool handlersInitialized = false;
   bool fetching = false;
   bool noMoreMessages = false;
@@ -106,9 +107,14 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
 
   bool get showSmartReplies => smartRepliesEnabled && smartRepliesManager.shouldShowSmartReplies(_messages.isEmpty);
 
+  /// How far the iOS timestamp drawer is pulled, in pixels; every row reads it through
+  /// [ConversationViewController.timestampDrawer].
+  late final AnimationController _timestampDrawer = AnimationController.unbounded(vsync: this);
+
   @override
   void initState() {
     super.initState();
+    controller.timestampDrawer = _timestampDrawer;
     smartRepliesManager = SmartRepliesManager();
     dropZoneManager = DropZoneManager(controller: controller);
     animationOrchestrator = MessageAnimationOrchestrator();
@@ -245,6 +251,8 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
 
   @override
   void dispose() {
+    if (identical(controller.timestampDrawer, _timestampDrawer)) controller.timestampDrawer = null;
+    _timestampDrawer.dispose();
     // Clean up managers
     if (_messages.isNotEmpty) {
       chat.lastReadMessageGuid = _messages.first.guid;
@@ -410,6 +418,11 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
       t += 0.1;
     }
     _loadHistoryIfNeeded(metrics, target: simulation.x(t));
+  }
+
+  void _closeTimestampDrawer() {
+    if (_timestampDrawer.value == 0) return;
+    _timestampDrawer.animateTo(0, duration: const Duration(milliseconds: 150), curve: Curves.easeOut);
   }
 
   Future<void> _loadMoreMessages({int limit = 25}) async {
@@ -853,20 +866,14 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
           behavior: HitTestBehavior.deferToChild,
           onHorizontalDragUpdate: (details) {
             if (controller.isCollectionDragging) return;
-            if (SettingsSvc.settings.skin.value != Skins.Samsung && !kIsWeb && !kIsDesktop) {
-              controller.timestampOffset.value += details.delta.dx * 0.3;
+            if (iOS && !kIsWeb && !kIsDesktop) {
+              // Setting the value stops a snap-back still running
+              _timestampDrawer.value = (_timestampDrawer.value - details.delta.dx * 0.3)
+                  .clamp(0.0, TranscriptMetrics.current.timestampDrawerWidth);
             }
           },
-          onHorizontalDragEnd: (details) {
-            if (SettingsSvc.settings.skin.value != Skins.Samsung) {
-              controller.timestampOffset.value = 0;
-            }
-          },
-          onHorizontalDragCancel: () {
-            if (SettingsSvc.settings.skin.value != Skins.Samsung) {
-              controller.timestampOffset.value = 0;
-            }
-          },
+          onHorizontalDragEnd: (_) => _closeTimestampDrawer(),
+          onHorizontalDragCancel: _closeTimestampDrawer,
           child: Stack(
             children: [
               Obx(
@@ -924,6 +931,7 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
                               enabled: iOS,
                               color: context.theme.colorScheme.surfaceContainerHighest,
                               metrics: TranscriptMetrics.current,
+                              drawer: _timestampDrawer,
                               sliver: SliverAnimatedList(
                                   key: _listKey,
                                   initialItemCount: _rows.length + 1,

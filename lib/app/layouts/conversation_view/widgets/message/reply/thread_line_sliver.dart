@@ -19,6 +19,7 @@ class ThreadLineSliver extends SingleChildRenderObjectWidget {
     required this.enabled,
     required this.color,
     required this.metrics,
+    this.drawer,
     required Widget sliver,
   }) : super(child: sliver);
 
@@ -27,16 +28,20 @@ class ThreadLineSliver extends SingleChildRenderObjectWidget {
   final Color color;
   final TranscriptMetrics metrics;
 
+  /// The timestamp drawer ([TimestampDrawer]): rows slide aside by its value, and the lines slide with them.
+  final Animation<double>? drawer;
+
   @override
   RenderThreadLineSliver createRenderObject(BuildContext context) =>
-      RenderThreadLineSliver(enabled: enabled, color: color, metrics: metrics);
+      RenderThreadLineSliver(enabled: enabled, color: color, metrics: metrics, drawer: drawer);
 
   @override
   void updateRenderObject(BuildContext context, RenderThreadLineSliver renderObject) {
     renderObject
       ..enabled = enabled
       ..color = color
-      ..metrics = metrics;
+      ..metrics = metrics
+      ..drawer = drawer;
   }
 }
 
@@ -183,8 +188,12 @@ class RenderThreadLineAnchor extends RenderProxyBox {
 }
 
 class RenderThreadLineSliver extends RenderProxySliver {
-  RenderThreadLineSliver({required this._enabled, required Color color, required this._metrics})
-      : _paint = Paint()
+  RenderThreadLineSliver({
+    required this._enabled,
+    required Color color,
+    required this._metrics,
+    this._drawer,
+  }) : _paint = Paint()
           ..color = color
           ..style = PaintingStyle.stroke
           ..strokeWidth = _metrics.threadLineWidth
@@ -230,6 +239,36 @@ class RenderThreadLineSliver extends RenderProxySliver {
     markNeedsPaint();
   }
 
+  // Rows slide aside by the drawer with a paint-only translation, which moves anchors without a layout. The path is
+  // built with the slide taken back out ([_drawerX]) and painted slid, so dragging the drawer only repaints.
+  Animation<double>? _drawer;
+  set drawer(Animation<double>? value) {
+    if (identical(value, _drawer)) return;
+    if (attached) _drawer?.removeListener(_drawerMoved);
+    _drawer = value;
+    if (attached) _drawer?.addListener(_drawerMoved);
+    _cacheValid = false;
+    markNeedsPaint();
+  }
+
+  double get _drawerX => _drawer?.value ?? 0;
+
+  void _drawerMoved() {
+    if (_enabled) markNeedsPaint();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _drawer?.addListener(_drawerMoved);
+  }
+
+  @override
+  void detach() {
+    _drawer?.removeListener(_drawerMoved);
+    super.detach();
+  }
+
   void _register(RenderThreadLineAnchor anchor) {
     _anchors.add(anchor);
     _anchorsChanged();
@@ -262,7 +301,7 @@ class RenderThreadLineSliver extends RenderProxySliver {
         canvas.save();
         canvas.translate(offset.dx, offset.dy);
         canvas.clipRect(bounds);
-        canvas.translate(0, shift);
+        canvas.translate(-_drawerX, shift);
         canvas.drawPath(path, _paint);
         canvas.restore();
       }
@@ -400,7 +439,8 @@ class RenderThreadLineSliver extends RenderProxySliver {
     final members = run.members
         .map((anchor) {
           final isPreview = anchor._kind == ThreadLineAnchorKind.preview;
-          var rect = MatrixUtils.transformRect(anchor.getTransformTo(this), Offset.zero & anchor.size);
+          var rect = MatrixUtils.transformRect(anchor.getTransformTo(this), Offset.zero & anchor.size)
+              .translate(_drawerX, 0);
           // A preview's bubble sits inside padding in its box
           if (isPreview && rect.height > 2 * ReplyBubble.iosPreviewPadding) {
             rect = Rect.fromLTRB(rect.left, rect.top + ReplyBubble.iosPreviewPadding, rect.right,
