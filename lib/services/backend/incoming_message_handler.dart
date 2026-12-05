@@ -582,7 +582,19 @@ class IncomingMessageHandler {
       _dispatchUpdatedMessage(c, m, oldGuid: tempGuid);
 
       // 8. Refresh chat-list ordering and subtitle (only if this message is the latest).
-      ChatsSvc.updateChat(c, override: true);
+      //
+      // The chat can be missing from the list when another engine (a bubble, or the DartWorker handling a push)
+      // saved this message, and the chat with it, first: this copy then arrives as an update. updateChat does
+      // nothing for a chat with no state, so add it, as the new-message path does.
+      if (ChatsSvc.findChatByGuid(c.guid) != null) {
+        ChatsSvc.updateChat(c, override: true);
+      } else {
+        await ChatsSvc.addChat(c, immediate: true);
+        // Sent again now that the chat has state: updateChat drops a contact link for a chat it doesn't know
+        if (hydrated.affectedHandleIds.isNotEmpty) {
+          ContactsSvcV2.notifyHandlesUpdated(hydrated.affectedHandleIds);
+        }
+      }
       final chatState = ChatsSvc.getChatState(c.guid);
       if (chatState != null && chatState.latestMessage.value?.guid == m.guid) {
         ChatsSvc.updateChatLatestMessage(c.guid, m);
