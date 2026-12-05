@@ -167,6 +167,33 @@ class AppSessionTypes {
 
   static bool isGamePigeon(String? balloonBundleId) => balloonBundleId?.endsWith(_gamePigeonSuffix) ?? false;
 
+  /// Apple's built-in Polls extension (macOS 26 / iOS 26), whose team id slot is `0000000000`
+  static const String _pollsSuffix = ":com.apple.messages.Polls";
+
+  /// The balloon bundle id Messages writes on every message of a poll: its states and its votes
+  static const String pollsBalloonBundleId =
+      "com.apple.messages.MSMessageExtensionBalloonPlugin:0000000000$_pollsSuffix";
+
+  static bool isPolls(String? balloonBundleId) => balloonBundleId?.endsWith(_pollsSuffix) ?? false;
+
+  /// A poll as created or re-sent with a new choice (one of its states), rather than a vote on it
+  static bool isPoll(Message message) => isPolls(message.balloonBundleId) && message.associatedMessageType != POLL_VOTE;
+
+  /// One participant's vote on a poll: their whole selection, replacing any vote of theirs before
+  static bool isPollVote(Message message) =>
+      message.associatedMessageType == POLL_VOTE && isPolls(message.balloonBundleId);
+
+  /// The GUID a poll is known by, its first message, from any of its states. A re-sent state points at it as an
+  /// [UPDATE] (or as [SUPERSEDED] once a newer one replaced it); the first message points at itself once replaced, or
+  /// at nothing before.
+  static String? pollRootGuid(Message state) {
+    final type = state.associatedMessageType;
+    if ((type == UPDATE || type == SUPERSEDED) && state.associatedMessageGuid != null) {
+      return state.associatedMessageGuid;
+    }
+    return state.guid;
+  }
+
   /// GamePigeon's App Store id, sent as a game balloon's app id
   static const int gamePigeonAppId = 1124197642;
 
@@ -177,12 +204,14 @@ class AppSessionTypes {
   /// the app's icon and the game when received. Messages links every turn to the session's first message as
   /// [UPDATE], then rewrites the replaced ones to [SUPERSEDED] (MessageActions.retireEarlierTurns does the same for
   /// turns sync brings in).
-  static bool isEarlierTurn(Message message) => isGame(message) && message.associatedMessageType == SUPERSEDED;
+  static bool isEarlierTurn(Message message) =>
+      (isGame(message) || isPoll(message)) && message.associatedMessageType == SUPERSEDED;
 
-  /// Whether [turn] replaces the earlier turns of its session, which are then [isReplacedBy] it. GamePigeon only: a
-  /// poll keeps every state it was re-sent in as an [UPDATE] (its votes name the latest), and other apps are unmeasured.
+  /// Whether [turn] replaces the earlier turns of its session, which are then [isReplacedBy] it. GamePigeon and polls:
+  /// a poll re-sent with a new choice replaces its earlier states (Messages rewrites the first to type 3 pointing at
+  /// itself; votes name the newest state), and other apps are unmeasured.
   static bool replacesEarlierTurns(Message turn) =>
-      isGamePigeon(turn.balloonBundleId) &&
+      (isGamePigeon(turn.balloonBundleId) || isPoll(turn)) &&
       turn.associatedMessageType == UPDATE &&
       turn.associatedMessageGuid != null &&
       turn.guid != null &&
@@ -195,7 +224,8 @@ class AppSessionTypes {
     final first = turn.associatedMessageGuid;
     if (earlier.guid == null || earlier.guid == turn.guid) return false;
     if (earlier.guid != first && earlier.associatedMessageGuid != first) return false;
-    final type = earlier.associatedMessageType;
+    // A first message nobody replaced yet has no type, or type 0
+    final type = earlier.associatedMessageType == "0" ? null : earlier.associatedMessageType;
     if (type != null && type != UPDATE) return false;
     if (earlier.guid != first && type != UPDATE) return false;
     final sameApp = earlier.balloonBundleId == turn.balloonBundleId ||

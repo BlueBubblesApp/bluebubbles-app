@@ -6,6 +6,7 @@ import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/intera
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/interactive/game_pigeon.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/interactive/open_pigeon_view.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/interactive/photo_slideshow.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/interactive/poll_bubble.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/interactive/supported_interactive.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/interactive/unsupported_interactive.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/interactive/url_preview.dart';
@@ -68,7 +69,9 @@ class _InteractiveHolderState extends State<InteractiveHolder> with AutomaticKee
             // A game's payload URL means nothing outside GamePigeon, so where OpenPigeon can't open it the tile is inert
             onTap: _opensWithOpenPigeon
                 ? () => openOpenPigeonGame(context, message, controller.cvController!.chat)
-                : (payloadData == null && !message.isLegacyUrlPreview) || AppSessionTypes.isGame(message)
+                : (payloadData == null && !message.isLegacyUrlPreview) ||
+                        AppSessionTypes.isGame(message) ||
+                        AppSessionTypes.isPoll(message)
                     ? null
                     : () async {
                     String? url;
@@ -119,6 +122,8 @@ class _InteractiveHolderState extends State<InteractiveHolder> with AutomaticKee
                                     if (AppSessionTypes.isGame(message) && (payloadData?.appData?.isEmpty ?? true)) {
                                       return const OpenPigeonCollapsedGame();
                                     }
+                                    // A poll draws its choices from its whole thread, and a placeholder until they come
+                                    if (AppSessionTypes.isPoll(message)) return const PollBubble();
                                     if (payloadData == null && !(message.isLegacyUrlPreview)) {
                                       switch (message.interactiveText) {
                                         case "Handwriten Message":

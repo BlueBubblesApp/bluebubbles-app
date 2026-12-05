@@ -1,4 +1,4 @@
-import 'package:bluebubbles/models/models.dart' show AttachmentUploadProgress;
+import 'package:bluebubbles/models/models.dart' show AttachmentUploadProgress, PollPayload;
 import 'package:bluebubbles/models/sticker_placement.dart';
 import 'dart:async';
 import 'dart:collection';
@@ -223,6 +223,29 @@ class OutgoingMessageHandler {
           totalBytes: bytes.length,
           bytes: bytes,
         ),
+      ),
+    );
+  }
+
+  /// Votes in the poll whose newest state is [state] with [optionIds], your whole selection (empty takes your vote
+  /// back). The vote is a reaction on [state], as Messages links it, and carries the selection in its payload so the
+  /// poll counts it while it sends. Completes once it's queued, by which time the poll shows it.
+  Future<void> queuePollVote({required Chat chat, required Message state, required Set<String> optionIds}) {
+    return queue(
+      OutgoingReaction(
+        chat: chat,
+        message: Message(
+          associatedMessageGuid: state.guid,
+          associatedMessageType: AppSessionTypes.POLL_VOTE,
+          balloonBundleId: AppSessionTypes.pollsBalloonBundleId,
+          payloadData: PollPayload.votePayload(optionIds),
+          dateCreated: DateTime.now(),
+          hasAttachments: false,
+          isFromMe: true,
+          handleId: 0,
+        ),
+        selectedMessage: state,
+        reaction: AppSessionTypes.POLL_VOTE,
       ),
     );
   }
@@ -737,6 +760,8 @@ class OutgoingMessageHandler {
         // waiting for the chat's send queue (fixes back-to-back text+reaction send delay).
         final parentState = MessagesSvc(c.guid).getMessageStateIfExists(message.associatedMessageGuid!);
         parentState?.addAssociatedMessageInternal(hydrated);
+        // A vote counts in its poll while it sends
+        MessagesSvc(c.guid).updatePollStateFor(hydrated);
       } else if (!message.isReaction && msgSvcRegistered) {
         await MessagesSvc(c.guid).addNewMessage(hydrated);
       }
@@ -901,6 +926,8 @@ class OutgoingMessageHandler {
             )
           : ReactionTypes.sendsSticker(r)
           ? _sendSticker(c, m, selected!, r)
+          : r == AppSessionTypes.POLL_VOTE
+          ? _sendPollVote(c, m, selected!)
           : SendMessageInterface.sendTapback(
               chatGuid: c.guid,
               selectedMessageText: selected!.text ?? '',
@@ -927,9 +954,13 @@ class OutgoingMessageHandler {
           onExtra: r != null
               ? (confirmed) async {
                   if (confirmed.isReaction) {
-                    // The saved sticker links its image; the server's copy has no dbAttachments
-                    if (ReactionTypes.sendsSticker(r)) {
+                    // The saved sticker links its image; the server's copy has no dbAttachments. A saved vote
+                    // keeps the selection it was sent with when the server's copy leaves its payload out
+                    if (ReactionTypes.sendsSticker(r) || r == AppSessionTypes.POLL_VOTE) {
                       confirmed = Message.findOne(guid: confirmed.guid) ?? confirmed;
+                    }
+                    if (r == AppSessionTypes.POLL_VOTE) {
+                      maybeFindMessagesSvc(c.guid)?.updatePollStateFor(confirmed, oldGuid: tempGuid);
                     }
                     final parentState =
                         maybeFindMessagesSvc(c.guid)?.getMessageStateIfExists(confirmed.associatedMessageGuid!);
@@ -957,6 +988,7 @@ class OutgoingMessageHandler {
         // update the parent so the error badge propagates to the UI.
         onExtra: r != null && m.isReaction
             ? (errorMsg) async {
+                if (r == AppSessionTypes.POLL_VOTE) return _dropFailedPollVote(c, errorMsg);
                 maybeFindMessagesSvc(c.guid)
                     ?.getMessageStateIfExists(m.associatedMessageGuid!)
                     ?.updateAssociatedMessageInternal(errorMsg, tempGuid: tempGuid);
@@ -964,6 +996,19 @@ class OutgoingMessageHandler {
             : null,
       ),
     );
+  }
+
+  /// A failed vote has nowhere to show its error, unlike a tapback's badge, and nothing to retry from: it's deleted,
+  /// so the poll shows your vote before it again, and you're told.
+  Future<void> _dropFailedPollVote(Chat c, Message vote) async {
+    final service = maybeFindMessagesSvc(c.guid);
+    if (service != null) {
+      await service.deleteMessage(vote);
+      service.getMessageStateIfExists(vote.associatedMessageGuid!)?.removeAssociatedMessageInternal(vote);
+    } else {
+      await Message.delete(vote.guid!);
+    }
+    showSnackbar("Couldn't vote", vote.errorMessage ?? "Your vote didn't send", type: SnackbarType.error);
   }
 
   /// A sticker tapback, its removal, or a placed sticker sends the sticker image itself: the temp reaction's
@@ -982,6 +1027,17 @@ class OutgoingMessageHandler {
       tapback: ReactionTypes.isStickerTapback(r),
       remove: r == ReactionTypes.REMOVED_STICKER,
       placement: StickerPlacement.tryParse(sticker.stickerPlacement),
+    );
+    return (response.data as Map).cast<String, dynamic>();
+  }
+
+  /// A poll vote names any message of the poll; the server associates it with the newest state.
+  Future<Map<String, dynamic>> _sendPollVote(Chat c, Message m, Message state) async {
+    final response = await HttpSvc.message.votePoll(
+      state.guid!,
+      chatGuid: c.guid,
+      optionIds: PollPayload.selectionOf(m) ?? const {},
+      tempGuid: m.guid,
     );
     return (response.data as Map).cast<String, dynamic>();
   }
@@ -1537,6 +1593,11 @@ class OutgoingMessageHandler {
 
   /// Why tapback [type] on [m] can't be sent, or null if it can.
   static String? _unsendableTapbackReason(String type, Message m) {
+    if (type == AppSessionTypes.POLL_VOTE) {
+      if (!SettingsSvc.serverDetails.supportsPolls) return "Voting in polls needs a v2 server on macOS 26 or newer";
+      if (!SettingsSvc.settings.enablePrivateAPI.value) return "Voting in polls needs the Private API";
+      return PollPayload.selectionOf(m) == null ? "This vote has no choices" : null;
+    }
     if (type == ReactionTypes.PLACED_STICKER) {
       return SettingsSvc.serverDetails.supportsStickers ? null : "Stickers need a v2 server";
     }

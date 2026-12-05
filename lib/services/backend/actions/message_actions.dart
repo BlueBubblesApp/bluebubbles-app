@@ -28,6 +28,44 @@ class MessageActions {
     return earlier;
   }
 
+  /// The messages of the poll first sent as `rootGuid`: its states (the first message and every re-send with a new
+  /// choice, which link to it) and the votes on any of them (a vote names the state that was newest when it was cast).
+  /// Returns their IDs.
+  static Future<List<int>> loadPollThread(dynamic data) async {
+    final rootGuid = data['rootGuid'] as String;
+    return Database.runInTransaction(TxMode.read, () {
+      final threadQuery = Database.messages
+          .query(
+            (Message_.guid.equals(rootGuid) | Message_.associatedMessageGuid.equals(rootGuid)) &
+                Message_.dateDeleted.isNull(),
+          )
+          .build();
+      final thread = threadQuery
+          .find()
+          .where((m) => AppSessionTypes.isPoll(m) || AppSessionTypes.isPollVote(m))
+          .toList();
+      threadQuery.close();
+
+      final laterStates = thread
+          .where((m) => AppSessionTypes.isPoll(m) && m.guid != rootGuid)
+          .map((m) => m.guid!)
+          .toList();
+      final ids = thread.map((m) => m.id!).toList();
+      if (laterStates.isNotEmpty) {
+        final votesQuery = Database.messages
+            .query(
+              Message_.associatedMessageGuid.oneOf(laterStates) &
+                  Message_.associatedMessageType.equals(AppSessionTypes.POLL_VOTE) &
+                  Message_.dateDeleted.isNull(),
+            )
+            .build();
+        ids.addAll(votesQuery.findIds());
+        votesQuery.close();
+      }
+      return ids;
+    });
+  }
+
   static Future<List<Message>?> getMessages() async {
     // Fetch a message with a limit of 1 using ObjectBox
     final oneDayAgo = DateTime.now().subtract(const Duration(days: 1));

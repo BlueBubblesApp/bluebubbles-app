@@ -406,6 +406,50 @@ class MessageApi {
     });
   }
 
+  /// Vote in the poll [pollGuid] (any message of it: the server finds its newest state) with [optionIds], this
+  /// account's whole selection: an empty list takes every vote back. Answers with the vote's own message row
+  /// (`associatedMessageType` `"4000"`). v2 servers on macOS 26 or newer, through the Private API.
+  Future<Response> votePoll(
+    String pollGuid, {
+    required String chatGuid,
+    required Iterable<String> optionIds,
+    String? tempGuid,
+    CancelToken? cancelToken,
+  }) async {
+    return _svc.runApiGuarded(() async {
+      final response = await _svc.dio.post(
+        "${_svc.apiRootV2}/message/poll/${Uri.encodeComponent(pollGuid)}/vote",
+        queryParameters: _svc.buildQueryParams(),
+        data: {"chatGuid": chatGuid, "optionIds": optionIds.toList(), "tempGuid": ?tempGuid},
+        options: _awaitsIMessage,
+        cancelToken: cancelToken,
+      );
+      return _svc.returnSuccessOrError(response);
+    });
+  }
+
+  /// Add the choice [text] to the poll [pollGuid] (any message of it), which re-sends the poll in its new state.
+  /// Answers with that state's message row (`associatedMessageType` `"2"`, pointing at the poll's first message).
+  /// v2 servers on macOS 26 or newer, through the Private API.
+  Future<Response> addPollOption(
+    String pollGuid, {
+    required String chatGuid,
+    required String text,
+    String? tempGuid,
+    CancelToken? cancelToken,
+  }) async {
+    return _svc.runApiGuarded(() async {
+      final response = await _svc.dio.post(
+        "${_svc.apiRootV2}/message/poll/${Uri.encodeComponent(pollGuid)}/option",
+        queryParameters: _svc.buildQueryParams(),
+        data: {"chatGuid": chatGuid, "text": text, "tempGuid": ?tempGuid},
+        options: _awaitsIMessage,
+        cancelToken: cancelToken,
+      );
+      return _svc.returnSuccessOrError(response);
+    });
+  }
+
   /// Send a reaction. [chatGuid] specifies the chat, [selectedMessageText]
   /// specifies the text of the message being reacted on, [selectedMessageGuid]
   /// is the guid of the message, and [reaction] is the reaction type.

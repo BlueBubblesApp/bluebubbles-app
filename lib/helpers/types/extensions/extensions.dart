@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/models.dart';
+import 'package:bluebubbles/models/models.dart' show PollOption, PollPayload;
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -407,9 +408,32 @@ extension MessageNotificationExtension on Message {
     return keepPlaceholders ? text.trim() : withoutInlineAttachments(text);
   }
 
-  /// A game by its title, like "Anagrams", rather than "GamePigeon"; any other app by its name
-  String get _interactivePreviewText =>
-      (AppSessionTypes.isGame(this) ? payloadData?.appData?.firstOrNull?.ldText : null) ?? interactiveText;
+  /// A game by its title, like "Anagrams", rather than "GamePigeon"; a poll by its choices; any other app by its name
+  String get _interactivePreviewText {
+    if (AppSessionTypes.isPoll(this)) {
+      final options = PollPayload.optionsOf(this)?.map((o) => o.text.withoutInvisibleFormatting.trim()).toList();
+      return isNullOrEmpty(options) ? "Poll" : "Poll: ${options!.join(", ").shorten(80)}";
+    }
+    return (AppSessionTypes.isGame(this) ? payloadData?.appData?.firstOrNull?.ldText : null) ?? interactiveText;
+  }
+
+  /// A vote reads like a tapback: who voted, for which choices of the poll state it names.
+  String _pollVoteText({required bool hideContactInfo}) {
+    final voter = isFromMe!
+        ? "You"
+        : (hideContactInfo ? "Someone" : (handleRelation.target?.reactionDisplayName ?? "Someone"));
+    final selection = PollPayload.selectionOf(this);
+    if (selection == null) return "$voter voted in a poll";
+    if (selection.isEmpty) return "$voter removed ${isFromMe! ? "your" : "their"} vote in a poll";
+    final state = associatedMessageGuid == null ? null : Message.findOne(guid: associatedMessageGuid);
+    final options = state == null ? null : PollPayload.optionsOf(state);
+    final chosen = [
+      for (final o in options ?? const <PollOption>[])
+        if (selection.contains(o.id)) "“${o.text.withoutInvisibleFormatting.trim().shorten(40)}”",
+    ];
+    if (chosen.isEmpty) return "$voter voted in a poll";
+    return "$voter voted for ${chosen.join(", ")}";
+  }
 
   /// [keepInlineAttachments] keeps a U+FFFC where each Genmoji goes, for a preview that draws them.
   String getNotificationText({
@@ -430,6 +454,8 @@ extension MessageNotificationExtension on Message {
               ? "You: "
               : (hideContactInfo ? "Someone: " : "${handleRelation.target?.displayName ?? "Someone"}: ");
 
+      // A vote is an app message too, but reads like a reaction
+      if (AppSessionTypes.isPollVote(this)) return _pollVoteText(hideContactInfo: hideContactInfo);
       if (isInteractive) {
         return "$sender$_interactivePreviewText";
       }

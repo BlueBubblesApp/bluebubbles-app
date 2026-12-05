@@ -3,13 +3,16 @@ import 'dart:io';
 
 import 'package:bluebubbles/app/state/attachment_state.dart';
 import 'package:bluebubbles/app/state/message_state.dart';
+import 'package:bluebubbles/app/state/poll_state.dart';
 import 'package:bluebubbles/helpers/types/extensions/extensions.dart';
 import 'package:bluebubbles/helpers/types/constants.dart';
 import 'package:bluebubbles/helpers/types/helpers/message_helper.dart';
+import 'package:bluebubbles/helpers/types/helpers/string_helpers.dart';
 import 'package:bluebubbles/helpers/ui/reaction_helpers.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/services/backend/interfaces/chat_interface.dart';
+import 'package:bluebubbles/services/backend/interfaces/message_interface.dart';
 import 'package:bluebubbles/services/backend/interfaces/sync_interface.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:collection/collection.dart';
@@ -80,6 +83,9 @@ class MessagesService extends GetxController {
   /// Key is message GUID, value is MessageState
   /// Provides O(1) lookups and granular observable fields
   final Map<String, MessageState> messageStates = {};
+
+  /// The polls shown in this chat, by the GUID of each poll's first message. See [getOrCreatePollState].
+  final Map<String, PollState> pollStates = {};
 
   /// Listeners for redacted mode settings to update all MessageStates
   StreamSubscription? _redactedModeListener;
@@ -730,6 +736,7 @@ class MessagesService extends GetxController {
       messageState.onClose();
     }
     messageStates.clear();
+    pollStates.clear();
     super.onClose();
   }
 
@@ -746,6 +753,7 @@ class MessagesService extends GetxController {
       state.onClose();
     }
     messageStates.clear();
+    pollStates.clear();
   }
 
   void reload() {
@@ -825,6 +833,7 @@ class MessagesService extends GetxController {
     }
 
     _retireEarlierTurns(message);
+    updatePollStateFor(message);
 
     // Handle reactions with improved reactivity
     if (message.isReaction) {
@@ -880,6 +889,7 @@ class MessagesService extends GetxController {
     if (updated.isReaction && updated.associatedMessageGuid != null) {
       messageStates[updated.associatedMessageGuid!]?.updateAssociatedMessageInternal(updated, tempGuid: oldGuid);
     }
+    updatePollStateFor(updated, oldGuid: oldGuid);
     // Try to find the message - check oldGuid first, then fallback to updated.guid
     // This handles race conditions where the GUID was already replaced
     Message? toUpdate;
@@ -974,6 +984,9 @@ class MessagesService extends GetxController {
   }
 
   void removeMessage(Message toRemove) {
+    for (final pollState in pollStates.values) {
+      pollState.removeMessageInternal(toRemove.guid!);
+    }
     struct.removeMessage(toRemove.guid!);
     struct.removeAttachments(toRemove.dbAttachments.map((e) => e.guid!));
     messageUpdateTrigger.remove(toRemove.guid!);
@@ -1378,6 +1391,65 @@ class MessagesService extends GetxController {
     // Update MessageState if it exists
     final messageState = getMessageStateIfExists(message.guid!);
     messageState?.updateIsBookmarkedInternal(message.isBookmarked);
+  }
+
+  /// The state of the poll [state] is a state of. The first time, it loads the poll's saved messages; from then on the
+  /// message flows keep it current through [updatePollStateFor].
+  PollState getOrCreatePollState(Message state) {
+    final root = AppSessionTypes.pollRootGuid(state)!;
+    final existing = pollStates[root];
+    if (existing != null) return existing;
+    final pollState = pollStates[root] = PollState(root)..updateMessagesInternal([state]);
+    unawaited(_loadPollThread(pollState));
+    return pollState;
+  }
+
+  Future<void> _loadPollThread(PollState pollState) async {
+    try {
+      final thread = await MessageInterface.loadPollThread(rootGuid: pollState.rootGuid);
+      pollState.updateMessagesInternal(thread, fromDatabase: true);
+    } catch (e, s) {
+      Logger.error("Failed to load poll ${pollState.rootGuid}", error: e, trace: s, tag: "MessageReactivity");
+    }
+  }
+
+  /// Applies [message] to the poll it's part of, if that poll is shown here: where every message flow (incoming,
+  /// sync, and votes being sent) updates polls. [oldGuid] is the temp GUID a sent vote had.
+  void updatePollStateFor(Message message, {String? oldGuid}) {
+    if (pollStates.isEmpty) return;
+    _pollStateFor(message)?.updateMessagesInternal([message], replacing: oldGuid);
+  }
+
+  PollState? _pollStateFor(Message message) {
+    if (AppSessionTypes.isPoll(message)) return pollStates[AppSessionTypes.pollRootGuid(message)];
+    final stateGuid = message.associatedMessageGuid;
+    if (!AppSessionTypes.isPollVote(message) || stateGuid == null) return null;
+    final known = pollStates.values.firstWhereOrNull((p) => p.hasState(stateGuid));
+    if (known != null) return known;
+    // A vote on a state this poll hasn't got yet
+    final state = Message.findOne(guid: stateGuid);
+    return state == null ? null : pollStates[AppSessionTypes.pollRootGuid(state)];
+  }
+
+  /// Adds the choice [text] to the poll [state] is part of. The server re-sends the poll in its new state, which is
+  /// saved like any new message and replaces the states before it (`AppSessionTypes.replacesEarlierTurns`). Throws
+  /// when the server refuses.
+  Future<void> addPollOption(Message state, String text) async {
+    final response = await HttpSvc.message.addPollOption(
+      state.guid!,
+      chatGuid: chat.guid,
+      text: text,
+      tempGuid: "temp-${randomString(8)}",
+    );
+    // The socket's copy may come first; the handler keeps whichever arrives second from saving it twice
+    await IncomingMsgHandler.handle(
+      IncomingPayload(
+        type: MessageEventType.newMessage,
+        source: MessageSource.apiResponse,
+        chat: chat,
+        message: Message.fromMap(response.data['data']),
+      ),
+    );
   }
 
   /// Edits the text of [partIndex] on [message] and updates the UI reactively.
