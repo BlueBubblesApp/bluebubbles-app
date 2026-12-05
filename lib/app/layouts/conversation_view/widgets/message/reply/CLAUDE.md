@@ -7,7 +7,8 @@ Displays reply threading: the quoted preview above a message and the thread conn
 | File | Purpose |
 |------|---------|
 | `reply_bubble.dart` | Quoted reply preview widget (shows target message's text/attachment snippet) |
-| `reply_line_painter.dart` | `CustomPainter` that draws the vertical thread connector line (iOS only) |
+| `thread_lines.dart` | `ThreadLines` — which rows form a thread run (pure functions over message data); line measurements are in `shared/transcript_metrics.dart` |
+| `thread_line_sliver.dart` | `ThreadLineSliver` (paints every thread line for the list) and `ThreadLineAnchor` (marks a bubble / preview for it) |
 | `reply_thread_popup.dart` | Full-screen modal showing all messages in a reply thread |
 
 ## How `ReplyBubble` Works
@@ -18,7 +19,27 @@ Displays reply threading: the quoted preview above a message and the thread conn
 
 ## Thread Lines (iOS)
 
-`ReplyLineDecoration` wraps `CustomPaint(_ReplyLinePainter)` to draw a vertical line connecting a series of replies. Only rendered when `iOS == true` and `message.threadOriginatorGuid != null`.
+Modelled on native Messages: rows never paint or pad for the line.
+
+- `ThreadLineSliver` wraps the message list's `SliverAnimatedList` in `messages_view.dart` and paints one path per
+  run behind the rows: upper bracket / loop / lower bracket hooks toward sent members, a straight line through
+  received ones, extended to the edge when the run continues off-screen.
+- The line stops `TranscriptMetrics.threadBubbleGap` short of every received bubble and quoted preview it runs into
+  or out of, measured from the bubble's edge where the lane crosses its rounded corner, not from the anchor's box
+  (a preview's box has `ReplyBubble.iosPreviewPadding` around its bubble). Bubbles too close together for a visible
+  piece of line between them aren't joined.
+- `MessageHolder` wraps each part's full-width box (inside the avatar inset) and the iOS quoted preview in a
+  `ThreadLineAnchor`. Anchors only report geometry + message; outside a `ThreadLineSliver` (popup clones, the
+  reply thread view) they do nothing.
+- Which rows join is `ThreadLines.joinsAbove(message, older)`: a reply joins the row above when it doesn't show a
+  quoted preview (`Message.showUpperMessage`) — the same rule that decides the preview, so they can't disagree.
+- A row still fading in (the outgoing insert animation) isn't connected yet: the run ends at the row above until
+  the new bubble is visible, so a sent reply's hook doesn't point at empty space while the send bubble is in flight.
+- The sliver caches the path between frames: while only scrolling, it shifts the last path instead of rebuilding
+  it. Anything that changes the rows in a run (an anchor added, removed, resized, its row moved or resized, a fade
+  completing) invalidates it via `_anchorsChanged` or the layout key, so new geometry inputs must be reflected there.
+- Labels the line passes through (sender name, "N Replies" / "Edited", the delivered / received label) get `TranscriptMetrics.threadLabelInset` via
+  `labelInsetAbove` / `labelInsetBelow`. That's the only thing a row decides about the line.
 
 ## Thread Popup
 

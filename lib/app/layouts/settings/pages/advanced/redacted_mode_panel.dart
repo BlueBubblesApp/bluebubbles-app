@@ -8,8 +8,8 @@ import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/misc/t
 import 'package:bluebubbles/app/layouts/settings/widgets/settings_widgets.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/models.dart';
-import 'package:bluebubbles/app/state/message_state.dart';
 import 'package:bluebubbles/services/services.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_metrics.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -125,12 +125,7 @@ class _RedactedModePanelState extends State<RedactedModePanel> with ThemeHelpers
                                     child: MessageSender(olderMessage: null),
                                   ),
                                   ClipPath(
-                                    clipper: TailClipper(
-                                      isFromMe: false,
-                                      showTail: false,
-                                      connectLower: false,
-                                      connectUpper: false,
-                                    ),
+                                    clipper: TailClipper(BubbleStyle.current(isFromMe: false)),
                                     child: Container(
                                       constraints: BoxConstraints(
                                         maxWidth: NavigationSvc.width(context) * 0.3,
@@ -160,15 +155,10 @@ class _RedactedModePanelState extends State<RedactedModePanel> with ThemeHelpers
                                   ),
                                   const SizedBox(height: 2),
                                   ClipPath(
-                                    clipper: TailClipper(
-                                      isFromMe: false,
-                                      showTail: true,
-                                      connectLower: false,
-                                      connectUpper: false,
-                                    ),
+                                    clipper: TailClipper(BubbleStyle.current(isFromMe: false, hasTail: true)),
                                     child: Container(
                                       constraints: BoxConstraints(
-                                        maxWidth: NavigationSvc.width(context) * MessageState.maxBubbleSizeFactor - 40,
+                                        maxWidth: TranscriptMetrics.current.maxBubbleWidth(context) - 40,
                                         minHeight: 40,
                                       ),
                                       padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 15)

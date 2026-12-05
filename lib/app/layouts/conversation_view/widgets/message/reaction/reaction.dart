@@ -1,3 +1,4 @@
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/bubble_fill.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/widgets/reaction_details.dart';
 import 'package:bluebubbles/app/state/message_state.dart';
 import 'package:bluebubbles/app/state/chat_state_scope.dart';
@@ -163,8 +164,7 @@ class ReactionWidgetState extends State<ReactionWidget> with ThemeHelpers {
             decoration: BoxDecoration(
               color: reactionIsFromMe
                   ? context.theme.colorScheme.primary
-                  : ((context.theme.extensions[BubbleColors] as BubbleColors?)?.receivedBubbleColor ??
-                      context.theme.colorScheme.surfaceContainerHighest),
+                  : BubbleFill.receivedColor(context),
               border: Border.all(color: context.theme.colorScheme.surface),
               shape: BoxShape.circle,
             ),
@@ -258,8 +258,7 @@ class ReactionWidgetState extends State<ReactionWidget> with ThemeHelpers {
                     height: _clipHeight,
                     color: reactionIsFromMe
                         ? context.theme.colorScheme.primary.darkenAmount(isSending ? 0.2 : 0)
-                        : ((context.theme.extensions[BubbleColors] as BubbleColors?)?.receivedBubbleColor ??
-                            context.theme.colorScheme.surfaceContainerHighest),
+                        : BubbleFill.receivedColor(context),
                     alignment: _alignToEnd ? Alignment.topRight : Alignment.topLeft,
                     child: SizedBox(
                       width: iosSize * 0.8,
@@ -349,8 +348,7 @@ class ReactionWidgetState extends State<ReactionWidget> with ThemeHelpers {
         decoration: BoxDecoration(
           color: isFromMe
               ? context.theme.colorScheme.primary
-              : ((context.theme.extensions[BubbleColors] as BubbleColors?)?.receivedBubbleColor ??
-                  context.theme.colorScheme.surfaceContainerHighest),
+              : BubbleFill.receivedColor(context),
           border: Border.all(color: context.theme.colorScheme.surface),
           shape: BoxShape.circle,
           boxShadow: [
@@ -412,8 +410,7 @@ class ReactionWidgetState extends State<ReactionWidget> with ThemeHelpers {
               height: _clipHeight,
               color: isFromMe
                   ? context.theme.colorScheme.primary
-                  : ((context.theme.extensions[BubbleColors] as BubbleColors?)?.receivedBubbleColor ??
-                      context.theme.colorScheme.surfaceContainerHighest),
+                  : BubbleFill.receivedColor(context),
               alignment: !tailIsRight ? Alignment.topRight : Alignment.topLeft,
               child: SizedBox(
                 width: iosSize * 0.8,

@@ -1,5 +1,6 @@
 import 'package:bluebubbles/database/models.dart' hide Entity;
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/reaction/sticker_tapback_image.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/bubble_fill.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
@@ -137,13 +138,14 @@ List<InlineSpan> _renderMessageSpans(
   Color? colorOverride,
   bool hideBodyText = false,
 }) {
-  final bubbleColors = context.theme.extensions[BubbleColors] as BubbleColors?;
   final textStyle = (context.theme.extensions[BubbleText] as BubbleText).bubbleText.apply(
     color:
         colorOverride ??
-        (message.isFromMe!
-            ? context.theme.colorScheme.onBubble(context, message.chat.target?.isIMessage ?? true)
-            : bubbleColors?.onReceivedBubbleColor ?? context.theme.colorScheme.onSurfaceVariant),
+        BubbleFill.defaultTextColor(
+          context,
+          isFromMe: message.isFromMe!,
+          iMessage: message.chat.target?.isIMessage ?? true,
+        ),
     fontSizeFactor: message.isBigEmoji ? 3 : 1,
   );
   final spans = <InlineSpan>[];

@@ -5,6 +5,7 @@ import 'package:bluebubbles/app/state/message_state_scope.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/models/models.dart' show StickerPlacement;
 import 'package:bluebubbles/services/services.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_metrics.dart';
 import 'package:flutter/material.dart';
 import 'package:universal_io/io.dart';
 
@@ -133,9 +134,9 @@ class StickerHolder extends StatefulWidget {
   /// Pixels per point of a sticker image at scale 1, as Messages draws it on an iPhone
   static const double _stickerPixelRatio = 3;
 
-  /// Kept clear on the tail side of a bubble: [TailClipper] draws its tail in the outer 10, and 2 more matched by eye
-  /// against an iPhone's placement of the same stickers
-  static const double _tailGutter = 12;
+  /// Kept clear on the tail side of a bubble: [TailClipper] draws its tail in the tail gutter, and 2 more matched by
+  /// eye against an iPhone's placement of the same stickers
+  static double get _tailGutter => TranscriptMetrics.current.tailGutter + 2;
 
   /// Matched by eye against an iPhone's placement of the same stickers
   static const double _bodyInset = 4;

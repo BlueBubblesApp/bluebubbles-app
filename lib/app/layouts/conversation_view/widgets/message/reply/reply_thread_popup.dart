@@ -1,6 +1,8 @@
 import 'dart:ui';
 
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/message_holder.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_metrics.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_spacing.dart';
 import 'package:bluebubbles/app/state/chat_state_scope.dart';
 import 'package:bluebubbles/app/wrappers/bb_scaffold.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
@@ -123,8 +125,17 @@ void _buildThreadView(
                                                 },
                                                 child: AbsorbPointer(
                                                   absorbing: true,
-                                                  child: Padding(
-                                                    padding: const EdgeInsets.only(left: 5.0, right: 5.0),
+                                                  child: AnimatedPadding(
+                                                    duration: const Duration(milliseconds: 100),
+                                                    padding: EdgeInsets.only(
+                                                      left: TranscriptMetrics.current.listEdgeInset,
+                                                      right: TranscriptMetrics.current.listEdgeInset,
+                                                      top: TranscriptSpacing.above(
+                                                        _messages[index],
+                                                        index > 0 ? _messages[index - 1] : null,
+                                                        isReplyThread: true,
+                                                      ),
+                                                    ),
                                                     child: MessageHolder(
                                                       cvController: cvController,
                                                       message: _messages[index],

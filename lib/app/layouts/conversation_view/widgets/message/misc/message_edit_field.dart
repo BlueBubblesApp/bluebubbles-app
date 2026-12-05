@@ -5,6 +5,7 @@ import 'package:bluebubbles/app/state/message_state_scope.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_metrics.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -83,7 +84,7 @@ class MessageEditField extends StatelessWidget {
                   : context.theme.colorScheme.surface,
             ),
             constraints: BoxConstraints(
-              maxWidth: NavigationSvc.width(context) * 0.75 - 40,
+              maxWidth: TranscriptMetrics.current.maxBubbleWidth(context) - 40,
               minHeight: 40,
             ),
             padding: const EdgeInsets.only(right: 10).add(const EdgeInsets.all(5)),

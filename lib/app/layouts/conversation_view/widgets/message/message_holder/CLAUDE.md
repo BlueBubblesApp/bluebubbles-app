@@ -15,7 +15,8 @@
 
 ## Layout Structure
 
-`MessageHolder` assembles this tree (simplified):
+`MessageHolder` assembles this tree (simplified). The gap to neighbouring rows is not part of it: the list applies
+`TranscriptSpacing.above` (see `../CLAUDE.md` → Row Spacing).
 
 ```
 TimestampSeparator                ← large date header between days
@@ -72,6 +73,6 @@ Per-part UI data (reply offsets, animation keys) are stored as `_MessageHolderSt
 ## Skin Branching
 
 No `ThemeSwitcher` here — message widgets branch inline using the `iOS`, `material`, `samsung` boolean getters from `ThemeHelpers`:
-- iOS: no bubble tails, reply-lines drawn by painter
+- iOS: reply-thread lines are painted by the list (`reply/thread_line_sliver.dart`); the holder only wraps bubbles in `ThreadLineAnchor`
 - Material: bubble tails via `TailClipper`
 - Samsung: always-visible timestamp via `SamsungTimestampObserver`

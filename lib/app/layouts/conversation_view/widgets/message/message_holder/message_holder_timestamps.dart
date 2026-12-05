@@ -1,10 +1,10 @@
-import 'package:bluebubbles/app/state/message_state.dart';
 import 'package:bluebubbles/app/state/message_state_scope.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/misc/tail_clipper.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/text/text_bubble.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/timestamp/message_timestamp.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_metrics.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -57,7 +57,9 @@ class EditHistoryObserver extends StatelessWidget {
     final ms = MessageStateScope.of(context);
     final message = MessageStateScope.messageOf(context);
     return Padding(
-      padding: showAvatar || alwaysShowAvatars ? EdgeInsets.only(left: 35.0 * avatarScale) : EdgeInsets.zero,
+      padding: EdgeInsets.only(
+          left: TranscriptMetrics.current
+              .avatarInset(showAvatars: showAvatar || alwaysShowAvatars, avatarScale: avatarScale)),
       child: Obx(() => AnimatedSize(
             duration: const Duration(milliseconds: 250),
             alignment: Alignment.bottomCenter,
@@ -70,14 +72,7 @@ class EditHistoryObserver extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: part.edits
                           .map((edit) => ClipPath(
-                                clipper: TailClipper(
-                                  isFromMe: message.isFromMe!,
-                                  showTail: !part.isPkPass &&
-                                      message.showTail(newerMessage) &&
-                                      ms.isTrailingMessagePart(part),
-                                  connectLower: BubbleConnect.lower(ms, part),
-                                  connectUpper: BubbleConnect.upper(ms, part),
-                                ),
+                                clipper: TailClipper(BubbleStyle.forPart(ms, part, newer: newerMessage)),
                                 child: TextBubble(
                                   message: edit,
                                 ),
@@ -88,7 +83,7 @@ class EditHistoryObserver extends StatelessWidget {
                 : Container(
                     height: 0,
                     constraints:
-                        BoxConstraints(maxWidth: NavigationSvc.width(context) * MessageState.maxBubbleSizeFactor - 30)),
+                        BoxConstraints(maxWidth: TranscriptMetrics.current.maxBubbleWidth(context) - 30)),
           )),
     );
   }
