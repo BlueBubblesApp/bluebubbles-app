@@ -222,7 +222,9 @@ preview, a popup clone and select mode.
 New polls are written in `showPollCreator` (`../../media_picker/poll_creator.dart`), from the attachment picker's
 "Poll" action or desktop's `Poll` composer button, and sent with `MessagesService.createPoll`
 (`POST /api/v2/message/poll`). Like "Add Choice", the server's answer is saved through `IncomingMsgHandler`, so the
-poll appears when it has been sent.
+poll appears when it has been sent. Polls on macOS 26 have no title, so the creator's optional question is queued
+as an ordinary text message first and the poll waits for it; if the question fails it stays as a failed message to
+retry, and the poll isn't sent (`PollQuestionNotSentException`).
 
 Votes go through `OutgoingMsgHandler.queuePollVote` as an `OutgoingReaction`, so they draw optimistically and swap
 GUIDs like tapbacks. Taps are debounced, and only the final selection is sent. A vote that fails is deleted by the

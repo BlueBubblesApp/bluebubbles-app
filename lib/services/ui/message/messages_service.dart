@@ -52,6 +52,14 @@ MessagesService MessagesSvc(String chatGuid) {
   return service;
 }
 
+/// The question sent ahead of a poll ([MessagesService.createPoll]) failed, so the poll wasn't sent.
+class PollQuestionNotSentException implements Exception {
+  const PollQuestionNotSentException();
+
+  @override
+  String toString() => "PollQuestionNotSentException: the question didn't send, so the poll wasn't sent";
+}
+
 String? lastReloadedChat() =>
     Get.isRegistered<String>(tag: 'lastReloadedChat') ? Get.find<String>(tag: 'lastReloadedChat') : null;
 
@@ -1445,7 +1453,12 @@ class MessagesService extends GetxController {
 
   /// Sends a new poll with the choices [options], in order. It's saved like any new message once the server has sent
   /// it. Throws when the server refuses.
-  Future<void> createPoll(List<String> options) async {
+  ///
+  /// Polls on macOS 26 have no title, so a [question] goes ahead of the poll as an ordinary text message, through the
+  /// send queue like one typed in the composer. The poll waits until it's sent, so the two arrive in order; if it fails
+  /// it stays as a failed message to retry and the poll isn't sent ([PollQuestionNotSentException]).
+  Future<void> createPoll(List<String> options, {String? question}) async {
+    if (question != null && question.isNotEmpty) await _sendPollQuestion(question);
     final response = await HttpSvc.message.createPoll(
       chatGuid: chat.guid,
       options: options,
@@ -1477,6 +1490,24 @@ class MessagesService extends GetxController {
       message: Message.fromMap(response.data['data']),
     ),
   );
+
+  /// Queues [question] as a text message and waits for it to go. Throws [PollQuestionNotSentException] when it fails.
+  Future<void> _sendPollQuestion(String question) async {
+    final message = Message(
+      text: question,
+      dateCreated: DateTime.now(),
+      hasAttachments: false,
+      isFromMe: true,
+      handleId: 0,
+    )..generateTempGuid();
+    final tempGuid = message.guid!;
+    final sent = Completer<void>();
+    await OutgoingMsgHandler.queue(OutgoingMessage(chat: chat, message: message, completer: sent));
+    await sent.future;
+    // The queue completes a failed send too. A sent message has taken its real GUID; a failed one keeps the temp GUID
+    // and carries the error
+    if ((Message.findOne(guid: tempGuid)?.error ?? 0) != 0) throw const PollQuestionNotSentException();
+  }
 
   /// Edits the text of [partIndex] on [message] and updates the UI reactively.
   ///
