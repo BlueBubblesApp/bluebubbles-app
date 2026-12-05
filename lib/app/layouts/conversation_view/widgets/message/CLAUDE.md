@@ -46,7 +46,8 @@ between a message's parts (and around the sender name, properties, delivered lab
 
 Gaps only go above a row, never below: the send animation's landing target (`send_animation.dart`,
 `_animationBottomOffset`) is measured from the composer to the bottom edge of the list, which is the bottom of the
-newest row. The outgoing insert animation keeps a sent row at opacity 0 until 90% through; `ThreadLineAnchor` treats a
+newest row, plus `TranscriptMetrics.partSpacing` below the bubble inside it; change that spacing through the metric so
+the landing follows. The outgoing insert animation keeps a sent row at opacity 0 until 90% through; `ThreadLineAnchor` treats a
 row as not there yet while it fades in, so a thread hook doesn't appear before the bubble it points at.
 
 ## Transcript Metrics
