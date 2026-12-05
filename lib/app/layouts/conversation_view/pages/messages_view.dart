@@ -6,6 +6,7 @@ import 'package:bluebubbles/app/layouts/conversation_view/mixins/messages_servic
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/message_holder.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/message_part_row.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/reply/thread_line_sliver.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_dynamics.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_metrics.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_spacing.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/messages_view_components.dart';
@@ -49,7 +50,7 @@ class MessagesView extends StatefulWidget {
 }
 
 class MessagesViewState extends State<MessagesView>
-    with MessagesServiceMixin, ThemeHelpers, SingleTickerProviderStateMixin {
+    with MessagesServiceMixin, ThemeHelpers, TickerProviderStateMixin {
   bool handlersInitialized = false;
   bool fetching = false;
   bool noMoreMessages = false;
@@ -110,6 +111,12 @@ class MessagesViewState extends State<MessagesView>
   /// How far the iOS timestamp drawer is pulled, in pixels; every row reads it through
   /// [ConversationViewController.timestampDrawer].
   late final AnimationController _timestampDrawer = AnimationController.unbounded(vsync: this);
+
+  /// The give rows have while the list scrolls (iOS skin); see [TranscriptDynamics].
+  late final TranscriptDynamics _dynamics = TranscriptDynamics(vsync: this);
+
+  /// Where the finger was in the current scroll gesture, in global coordinates: the rows near it lag least.
+  double? _dragY;
 
   @override
   void initState() {
@@ -253,6 +260,7 @@ class MessagesViewState extends State<MessagesView>
   void dispose() {
     if (identical(controller.timestampDrawer, _timestampDrawer)) controller.timestampDrawer = null;
     _timestampDrawer.dispose();
+    _dynamics.dispose();
     // Clean up managers
     if (_messages.isNotEmpty) {
       chat.lastReadMessageGuid = _messages.first.guid;
@@ -405,10 +413,41 @@ class MessagesViewState extends State<MessagesView>
   bool _onScrollNotification(Notification notification) {
     switch (notification) {
       case ScrollUpdateNotification(depth: 0, :final metrics):
+        _loadHistoryIfNeeded(metrics);
+        _scrollDynamics(notification);
       case ScrollMetricsNotification(depth: 0, :final metrics):
         _loadHistoryIfNeeded(metrics);
+      case ScrollStartNotification(depth: 0, :final dragDetails):
+        _dragY = dragDetails?.globalPosition.dy;
+      case ScrollEndNotification(depth: 0):
+        _dragY = null;
     }
     return false;
+  }
+
+  /// Off for reduced motion (the app's setting or the system's), high performance mode, and where native Messages
+  /// doesn't have it: other skins, desktop.
+  bool get _dynamicsAllowed =>
+      iOS &&
+      !kIsDesktop &&
+      !kIsWeb &&
+      !SettingsSvc.settings.reduceMotion.value &&
+      !SettingsSvc.settings.highPerfMode.value &&
+      !MediaQuery.disableAnimationsOf(context);
+
+  void _scrollDynamics(ScrollUpdateNotification notification) {
+    _dynamics.enabled = _dynamicsAllowed;
+    final delta = notification.scrollDelta;
+    if (!_dynamics.enabled || delta == null) return;
+    final drag = notification.dragDetails;
+    if (drag != null) _dragY = drag.globalPosition.dy;
+    final metrics = notification.metrics;
+    // Without a finger (a scroll to the bottom, say), the rows by the composer lead
+    final box = context.findRenderObject() as RenderBox?;
+    final anchorY = _dragY ?? box?.localToGlobal(Offset(0, box.size.height)).dy ?? 0;
+    // The list is reversed: scrolling toward older messages moves its content down
+    final onScreen = metrics.axisDirection == AxisDirection.up ? delta : -delta;
+    _dynamics.scrolled(onScreen, anchorY: anchorY, span: metrics.viewportDimension);
   }
 
   /// A fling starts loading as it begins if it will come to rest within range.
@@ -932,6 +971,7 @@ class MessagesViewState extends State<MessagesView>
                               color: context.theme.colorScheme.surfaceContainerHighest,
                               metrics: TranscriptMetrics.current,
                               drawer: _timestampDrawer,
+                              dynamics: _dynamics,
                               sliver: SliverAnimatedList(
                                   key: _listKey,
                                   initialItemCount: _rows.length + 1,
@@ -992,22 +1032,27 @@ class MessagesViewState extends State<MessagesView>
                                         ),
                                       );
 
+                                      Widget item = messageWidget;
                                       if (animationOrchestrator.isMessageAnimating(message)) {
-                                        // Sent from this device: size + slide + fade
-                                        if (animationOrchestrator.isSentAnimation(message)) {
-                                          return animationOrchestrator.buildSentMessageAnimation(
-                                            child: messageWidget,
-                                            animation: animation,
-                                          );
-                                        }
-                                        // Received or from other devices: size + slide only
-                                        return animationOrchestrator.buildReceivedMessageAnimation(
-                                          child: messageWidget,
-                                          animation: animation,
-                                        );
+                                        // Sent from this device: size + slide + fade. Received or from other
+                                        // devices: size + slide only
+                                        item = animationOrchestrator.isSentAnimation(message)
+                                            ? animationOrchestrator.buildSentMessageAnimation(
+                                                child: messageWidget,
+                                                animation: animation,
+                                              )
+                                            : animationOrchestrator.buildReceivedMessageAnimation(
+                                                child: messageWidget,
+                                                animation: animation,
+                                              );
                                       }
-
-                                      return messageWidget;
+                                      if (!iOS || kIsDesktop || kIsWeb) return item;
+                                      return TranscriptDynamicsItem(
+                                        dynamics: _dynamics,
+                                        // A message's parts move together
+                                        continuesAbove: !row.isTop,
+                                        child: item,
+                                      );
                                     } catch (e, stack) {
                                       Logger.error("Error in SliverAnimatedList itemBuilder at index $index",
                                           error: e, trace: stack);
