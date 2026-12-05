@@ -24,6 +24,8 @@ Future<void> remindLater(MessagePopupActionContext ctx) async {
       return;
     }
   }
+  // The permission prompt can outlast the popup
+  if (!ctx.context.mounted) return;
 
   final finalDate = await showTimeframePicker(
     "Select Reminder Time",

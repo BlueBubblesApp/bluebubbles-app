@@ -7,7 +7,8 @@ Handles the action sheet / context menu shown when the user long-presses (or rig
 | File | Purpose |
 |------|---------|
 | `message_popup_holder.dart` | `GestureDetector` wrapper inside message bubbles; triggers popup presentation |
-| `message_popup.dart` | Core popup layout/composition and action availability rules |
+| `message_popup.dart` | Core popup composition and action availability rules |
+| `popup_layout.dart` | `IosPopupLayout` — places the iOS popup's pieces in one layout pass; `splitMenuActions` — which actions a menu shows and which go behind "More..." |
 | `message_popup_action_context.dart` | Shared typed context passed to extracted action functions |
 | `details_menu_action.dart` | Individual menu action row widget |
 | `reaction_picker_clipper.dart` | `CustomClipper` for tapback picker shape |
@@ -34,6 +35,19 @@ Handles the action sheet / context menu shown when the user long-presses (or rig
 2. `MessagePopup` computes action availability and ordering in `_allActions`.
 3. Each menu action callback builds a `MessagePopupActionContext` and dispatches into `actions/*.dart`.
 4. Action functions own behavior; `message_popup.dart` owns visibility conditions and layout.
+
+## Layout (iOS skin)
+
+`IosPopupLayout` (a `MultiChildLayoutDelegate`) places the popup in one layout pass from the pieces' real sizes, like
+UIKit's context menu: reaction details at the top, the actions menu at the bottom, the preview just above the menu
+(lifted there from the bubble's spot in the list as `_lift` runs) and the tapback picker just above the preview. The
+menu is laid out with whatever height the others leave and picks its rows from that (`LayoutBuilder`), all rows one
+height (`_menuRowHeight`, which grows with the text size), at most `_maxMenuRows`, the rest behind "More...".
+
+Don't position these pieces from measurements taken after a frame (`GlobalKey` sizes, post-frame `setState`): give the
+delegate what it needs instead. Entrance animations are paint-only (`Transform.scale`, fades), so they don't change the
+layout. Material / Samsung show the first actions as app bar icons (`_appBarActions`) and the rest in an overflow menu,
+split by the same `splitMenuActions`.
 
 ## Adding a New Popup Action
 

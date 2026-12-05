@@ -13,6 +13,7 @@ import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/
     as popup_text_actions;
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/details_menu_action.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/message_popup_action_context.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/popup_layout.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/reaction_picker_clipper.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/widgets/emoji_tapback_picker.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/widgets/reaction_details.dart';
@@ -72,25 +73,46 @@ class MessagePopup extends StatefulWidget {
   State<StatefulWidget> createState() => _MessagePopupState();
 }
 
-class _MessagePopupState extends State<MessagePopup> with SingleTickerProviderStateMixin, ThemeHelpers {
+class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMixin, ThemeHelpers {
   late final AnimationController controller = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 150),
     animationBehavior: AnimationBehavior.preserve,
   );
-  final double itemHeight = kIsDesktop || kIsWeb ? 56 : 48;
 
+  /// The iOS menu fading in as the popup opens.
+  late final Animation<double> _menuFade = CurvedAnimation(
+    parent: controller,
+    curve: const Interval(0.0, .9, curve: Curves.ease),
+    reverseCurve: Curves.easeInCubic,
+  );
+
+  /// The iOS preview lifting from where the bubble sat in the list to above the menu ([IosPopupLayout.lift]).
+  late final AnimationController _liftController =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 250));
+  late final Animation<double> _lift = CurvedAnimation(parent: _liftController, curve: Curves.easeOutBack);
+
+  /// Most actions the iOS menu shows, "More..." included; the rest are behind "More...".
+  static const int _maxMenuRows = 5;
+
+  /// Actions the Material / Samsung app bar shows as icons, the overflow menu included.
+  static const int _appBarActions = 5;
+
+  /// The shortest a menu row is; rows grow with the text size ([_menuRowHeight]).
+  static double get _minMenuRowHeight => kIsDesktop || kIsWeb ? 56 : 48;
+
+  /// Tapbacks on this part.
   List<Message> reactions = [];
-  late double messageOffset = Get.height - widget.childPosition.dy - widget.size.height;
   late double materialOffset = widget.childPosition.dy +
       EdgeInsets.fromViewPadding(
         View.of(context).viewInsets,
         View.of(context).devicePixelRatio,
       ).bottom;
-  late int numberToShow = 5;
   late Chat? dmChat = ChatsSvc.allChats.firstWhereOrNull((chat) =>
       !chat.isGroup &&
       chat.handles.firstWhereOrNull((handle) => handle.address == message.handleRelation.target?.address) != null);
+
+  /// Your tapback on this part (a [ReactionTypes] value), and its emoji when it's an emoji tapback.
   String? selfReaction;
   String? selfEmoji;
 
@@ -101,13 +123,6 @@ class _MessagePopupState extends State<MessagePopup> with SingleTickerProviderSt
   String? _selfStickerIdentifier;
   // Emoji you've reacted with, newest first (not the pickers' typed-emoji recents)
   late final List<String> recentEmojis = PrefsSvc.messaging.getRecentTapbackEmojis(chatGuid: chat.guid);
-  String? currentlySelectedReaction = "init";
-  final GlobalKey _childKey = GlobalKey();
-  final GlobalKey _detailsKey = GlobalKey();
-  final GlobalKey _menuKey = GlobalKey();
-  double? _measuredChildHeight;
-  double? _measuredChildWidth;
-  double? _measuredMenuHeight;
 
   ConversationViewController get cvController => widget.cvController;
 
@@ -151,110 +166,60 @@ class _MessagePopupState extends State<MessagePopup> with SingleTickerProviderSt
 
   BuildContext get widthContext => widget.widthContext.call() ?? context;
 
+  bool get _canReply => SettingsSvc.settings.enablePrivateAPI.value && minBigSur && chat.isIMessage && isSent;
+
+  bool get _showTapbackPicker => SettingsSvc.settings.enablePrivateAPI.value && isSent && minSierra && chat.isIMessage;
+
   @override
   void initState() {
     super.initState();
     controller.forward();
+    _liftController.forward();
     // Recent sticker tapbacks draw from, and send, the library's copies
     if (SettingsSvc.serverDetails.supportsStickerTapbacks) {
       StickerLibrarySvc.load().then((_) {
         if (mounted) setState(() {});
       });
     }
-    if (iOS) {
-      _fitMenu();
-    } else {
-      // Potentially make this dynamic in the future
-      numberToShow = 5;
+    _loadReactions();
+  }
+
+  @override
+  void dispose() {
+    _liftController.dispose();
+    controller.dispose();
+    super.dispose();
+  }
+
+  /// This part's tapbacks, and which of them is yours.
+  void _loadReactions() {
+    reactions = getUniqueReactionMessages(message.associatedMessages
+        .where((e) =>
+            ReactionTypes.isTapbackType(e.associatedMessageType) && (e.associatedMessagePart ?? 0) == part.part)
+        .toList());
+    final selfMessage = reactions.firstWhereOrNull((e) => e.isFromMe!);
+    final selfType = selfMessage?.associatedMessageType;
+    // A removal is only listed when it failed, standing in for the tapback it was taking back: that one is still
+    // yours, so choosing it again retries the removal
+    final self = ReactionTypes.addedType(selfType);
+    if (self == null) return;
+    selfReaction = self;
+    selfEmoji = selfMessage!.associatedMessageEmoji;
+    if (self == ReactionTypes.STICKER) {
+      selfSticker = selfType == ReactionTypes.STICKER
+          ? selfMessage
+          : Message.findRemovedStickerTapback(selfMessage) ?? selfMessage;
+      unawaited(_matchSelfSticker());
     }
-
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final measuredSize = _childKey.currentContext?.size;
-      currentlySelectedReaction = null;
-      reactions = getUniqueReactionMessages(message.associatedMessages
-          .where((e) =>
-              ReactionTypes.isTapbackType(e.associatedMessageType) &&
-              (e.associatedMessagePart ?? 0) == part.part)
-          .toList());
-      final selfMessage = reactions.firstWhereOrNull((e) => e.isFromMe!);
-      final selfType = selfMessage?.associatedMessageType;
-      // A removal is only listed when it failed, standing in for the tapback it was taking back: that one is still
-      // yours, so choosing it again retries the removal
-      final self = ReactionTypes.addedType(selfType);
-      if (self != null) {
-        selfReaction = self;
-        selfEmoji = selfMessage!.associatedMessageEmoji;
-        if (self == ReactionTypes.STICKER) {
-          selfSticker = selfType == ReactionTypes.STICKER
-              ? selfMessage
-              : Message.findRemovedStickerTapback(selfMessage) ?? selfMessage;
-          unawaited(_matchSelfSticker());
-        }
-        currentlySelectedReaction = selfReaction;
-      }
-      setState(() {
-        if (iOS) {
-          if (measuredSize != null) {
-            _measuredChildHeight = measuredSize.height;
-            _measuredChildWidth = measuredSize.width;
-          }
-          _measuredMenuHeight = _menuKey.currentContext?.size?.height;
-          _fitMenu();
-          messageOffset = _messageOffset();
-        }
-      });
-      // The reaction details and refitted menu only lay out after the setState above, so fit again with their heights
-      if (iOS) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted) return;
-          setState(() {
-            _measuredMenuHeight = _menuKey.currentContext?.size?.height;
-            _fitMenu();
-            messageOffset = _messageOffset();
-          });
-        });
-      }
-    });
   }
 
-  /// How many actions fit under the message on iOS without covering the reaction details; the rest go under "More...".
-  void _fitMenu() {
-    final childHeight = _measuredChildHeight ?? widget.size.height;
-    final detailsHeight = reactions.isEmpty ? 0.0 : _detailsKey.currentContext?.size?.height ?? 0;
-    final remainingHeight =
-        max(Get.height - Get.statusBarHeight - 135 - childHeight - detailsHeight, itemHeight);
-    numberToShow = min(remainingHeight ~/ itemHeight, 5);
+  /// A menu row's height: [_minMenuRowHeight], or the text's line plus the row's padding when the text is larger.
+  /// Rows are all this tall, so the iOS menu knows how many fit.
+  double _menuRowHeight(BuildContext context) {
+    final style = context.theme.textTheme.bodyLarge!;
+    final line = MediaQuery.textScalerOf(context).scale(style.fontSize ?? 16) * (style.height ?? 1.2);
+    return max(_minMenuRowHeight, line + 16);
   }
-
-  /// Lifts the preview above the details menu, but keeps it below the status bar.
-  double _messageOffset() {
-    final previewHeight = _measuredChildHeight ?? widget.size.height;
-    final maxBottom = Get.height - Get.statusBarHeight - 8 - previewHeight;
-    return min(_menuHeight + 40, max(40.0, maxBottom));
-  }
-
-  /// The details menu as laid out: its rows aren't always [itemHeight] tall
-  double get _menuHeight => _measuredMenuHeight ?? itemHeight * numberToShow;
-
-  void _remeasureChild() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final size = _childKey.currentContext?.size;
-      if (size == null) return;
-      if (size.height != _measuredChildHeight || size.width != _measuredChildWidth) {
-        setState(() {
-          _measuredChildHeight = size.height;
-          _measuredChildWidth = size.width;
-        });
-      }
-    });
-  }
-
-  /// Where the tapback picker's box sits, from the bottom of the screen.
-  double _pickerBottom(BuildContext context, bool narrowScreen) => (iOS
-          ? _menuHeight + 35 + (_measuredChildHeight ?? widget.size.height)
-          : context.height - materialOffset)
-      .clamp(0, context.height - (narrowScreen ? 200 : 125));
 
   Future<void> _pickEmojiTapback() async {
     final picked = await showEmojiTapbackPicker(context, stickers: SettingsSvc.serverDetails.supportsStickerTapbacks);
@@ -457,90 +422,48 @@ class _MessagePopupState extends State<MessagePopup> with SingleTickerProviderSt
     Navigator.of(context).pop(returnVal);
   }
 
-  /// Gap kept between the popup's overlays / preview and the screen edges.
-  static const double _edgeMargin = 15;
+  static const double _edgeMargin = IosPopupLayout.edgeMargin;
 
-  /// Incoming overlay X so tapback / details stay on-screen; may shift the iOS preview.
-  ({double clampedOverlayLeft, double clampedChildLeft}) _clampedHorizontalLayout({
-    required double screenWidth,
-    required double paneWidth,
-    required double pickerWidth,
-  }) {
-    const margin = _edgeMargin;
-    final preferredOverlayLeft = widget.childPosition.dx + 10;
-    // Sized from the pane, as the details menu itself is
-    final detailsMenuWidth = iOS ? min(max(paneWidth * 3 / 5, 200), paneWidth * 4 / 5) : 0.0;
-    final overlayWidth = max(pickerWidth, detailsMenuWidth);
-    final maxLeft = max(margin, screenWidth - overlayWidth - margin);
-    final clampedOverlayLeft = preferredOverlayLeft.clamp(margin, maxLeft).toDouble();
-    final shift = preferredOverlayLeft - clampedOverlayLeft;
-    final clampedChildLeft = max(margin, widget.childPosition.dx - shift);
-    return (clampedOverlayLeft: clampedOverlayLeft, clampedChildLeft: clampedChildLeft);
+  /// The tapback row's items and how it fits in [availableWidth]: wrapped onto two rows of three ([wraps]) when it
+  /// doesn't fit and can't scroll, scrolling within [scrollWidth] when emoji tapbacks are on (they need a v2 server and
+  /// macOS 15). [width] is the panel's.
+  _TapbackRow _tapbackRow(double availableWidth) {
+    final emojiTapbacks = SettingsSvc.serverDetails.supportsEmojiTapbacks;
+    final ownEmoji = selfReaction == ReactionTypes.EMOJI ? selfEmoji : null;
+    // As in Messages: one scrolling row of tapbacks, yours, then recents. Sticker tapbacks need the same server and
+    // macOS as emoji ones; a recent sticker shows only while the library still has it.
+    final items = [
+      ...ReactionTypes.toList(),
+      if (emojiTapbacks && selfSticker != null) _ownStickerItem,
+      if (emojiTapbacks) ...{?ownEmoji, ...recentEmojis.where(_showRecent)},
+    ];
+    final contentWidth = _tapbackItemWidth * items.length + 10;
+    final wraps = !emojiTapbacks && contentWidth > availableWidth;
+    // At most about 7.5 items, so the half item shows the row scrolls
+    final scrollWidth = max(min(availableWidth - 10 - _addEmojiCircleRoom, _tapbackItemWidth * 7.5), 0.0);
+    final width = wraps
+        ? _tapbackItemWidth * 3 + 10
+        : emojiTapbacks
+            ? min(contentWidth, scrollWidth + 10) + _addEmojiCircleRoom
+            : contentWidth;
+    return (items: items, wraps: wraps, scrollWidth: scrollWidth, width: width);
   }
 
-  /// Keep a left-anchored (received) preview fully on-screen when it grows past the cell width.
-  double _clampReceivedPreviewLeft({
-    required double screenWidth,
-    required double preferredLeft,
-  }) {
-    const margin = _edgeMargin;
-    final previewWidth = _measuredChildWidth ?? max(widget.size.width, screenWidth * 0.5);
-    final maxLeft = max(margin, screenWidth - previewWidth - margin);
-    return preferredLeft.clamp(margin, maxLeft).toDouble();
-  }
+  /// A tapback item's width: its icon / emoji plus padding ([_tapbackItem]).
+  double get _tapbackItemWidth => iOS ? 45.0 : 44.0;
 
   @override
   Widget build(BuildContext context) {
-    // Decide whether the tapback row needs to wrap to a second line by comparing its actual
-    // content width (derived from the fixed per-item padding/icon sizes used below) against the
-    // real horizontal space available at the picker's anchor position, rather than guessing from
-    // overall screen width. widget.childPosition.dx already reflects any avatar space the bubble
-    // was pushed past, so no avatar/group special-casing is needed here.
-    final double screenWidth = NavigationSvc.width(widthContext);
+    final paneWidth = NavigationSvc.width(widthContext);
     // childPosition is relative to the whole window on iOS and to the conversation pane elsewhere
-    final double popupWidth = iOS ? context.width : screenWidth;
-    final double reactionPickerAvailableWidth = message.isFromMe!
-        ? screenWidth - _edgeMargin - _edgeMargin
-        : popupWidth - (widget.childPosition.dx + 10) - _edgeMargin;
-    final double reactionItemWidth = iOS ? 45.0 : 44.0; // icon/emoji + its fixed padding, see item build below
-    // Emoji tapbacks need a v2 server and macOS 15. As in Messages: one scrolling row of tapbacks, yours, then recents
-    final emojiTapbacks = SettingsSvc.serverDetails.supportsEmojiTapbacks;
-    final ownEmoji = selfReaction == ReactionTypes.EMOJI ? selfEmoji : null;
-    // Sticker tapbacks need the same server and macOS as emoji ones
-    final ownSticker = emojiTapbacks && selfSticker != null;
-    final tapbackItems = [
-      ...ReactionTypes.toList(),
-      if (ownSticker) _ownStickerItem,
-      // A recent sticker only while the library still has it
-      if (emojiTapbacks) ...{?ownEmoji, ...recentEmojis.where(_showRecent)},
-    ];
-    final double reactionRowContentWidth = reactionItemWidth * tapbackItems.length + 10;
-    // A scrolling row never needs to wrap
-    bool narrowScreen = !emojiTapbacks && reactionRowContentWidth > reactionPickerAvailableWidth;
-    // At most about 7.5 items, so the half item shows the row scrolls
-    final double emojiRowMaxWidth =
-        max(min(reactionPickerAvailableWidth - 10 - _addEmojiCircleRoom, reactionItemWidth * 7.5), 0);
-    final double pickerWidth = narrowScreen
-        ? reactionItemWidth * 3 + 10
-        : emojiTapbacks
-            ? min(reactionRowContentWidth, emojiRowMaxWidth + 10) + _addEmojiCircleRoom
-            : reactionRowContentWidth;
+    final popupWidth = iOS ? context.width : paneWidth;
     final isFromMe = message.isFromMe!;
-    final clampedLayout = isFromMe
-        ? null
-        : _clampedHorizontalLayout(screenWidth: popupWidth, paneWidth: screenWidth, pickerWidth: pickerWidth);
-    final clampedOverlayLeft = clampedLayout?.clampedOverlayLeft;
-    // From-me: pin the preview's right edge to the cell's right edge so growth stays on-screen.
-    // Received: left-anchor, then clamp using measured/estimated preview width.
-    const margin = _edgeMargin;
-    final double? previewRight =
-        isFromMe ? max(margin, popupWidth - widget.childPosition.dx - widget.size.width) : null;
-    final double? previewLeft = isFromMe
-        ? null
-        : _clampReceivedPreviewLeft(
-            screenWidth: popupWidth,
-            preferredLeft: clampedLayout?.clampedChildLeft ?? widget.childPosition.dx,
-          );
+    // The real room at the picker's anchor; childPosition.dx already allows for an avatar
+    final pickerAvailableWidth = isFromMe
+        ? paneWidth - _edgeMargin - _edgeMargin
+        : popupWidth - (widget.childPosition.dx + IosPopupLayout.overlayIndent) - _edgeMargin;
+    final tapbackRow = _tapbackRow(pickerAvailableWidth);
+    final picker = _showTapbackPicker ? _tapbackPicker(context, tapbackRow) : null;
 
     return Theme(
       data: context.theme.copyWith(
@@ -558,289 +481,257 @@ class _MessagePopupState extends State<MessagePopup> with SingleTickerProviderSt
         ),
       ),
       child: TitleBarWrapper(
-          child: BBScaffold(
-              extendBodyBehindAppBar: true,
-              safeAreaLeft: false,
-              safeAreaRight: false,
-              // The popup opens over a still-collapsing keyboard. Keep the body
-              // full-screen and its bottom edge fixed so Positioned offsets are
-              // screen-anchored and don't ride the inset animation down.
-              resizeToAvoidBottomInset: false,
-              safeAreaMaintainBottomViewPadding: true,
-              backgroundColor: kIsDesktop && iOS && SettingsSvc.settings.windowEffect.value != WindowEffect.disabled
-                  ? context.theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.6)
-                  : Colors.transparent,
-              appBar: iOS
-                  ? null
-                  : BBAppBar(
-                      backgroundColor: context.theme.colorScheme.surface.oppositeLightenOrDarken(5),
-                      automaticallyImplyLeading: false,
-                      leadingWidth: 40,
-                      toolbarHeight: kIsDesktop ? 80 : 50,
-                      leading: Padding(
-                        padding: EdgeInsets.only(top: kIsDesktop ? 20 : 0, left: 10.0),
-                        child: BackButton(
-                          color: context.theme.colorScheme.onSurface,
-                          onPressed: () {
-                            popDetails();
-                            return true;
-                          },
-                        ),
-                      ),
-                      actions: buildMaterialDetailsMenu(context),
+        child: BBScaffold(
+          extendBodyBehindAppBar: true,
+          safeAreaLeft: false,
+          safeAreaRight: false,
+          // The popup opens over a still-collapsing keyboard. Keep the body full-screen and its bottom edge fixed so
+          // positions are screen-anchored and don't ride the inset animation down.
+          resizeToAvoidBottomInset: false,
+          safeAreaMaintainBottomViewPadding: true,
+          backgroundColor: kIsDesktop && iOS && SettingsSvc.settings.windowEffect.value != WindowEffect.disabled
+              ? context.theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.6)
+              : Colors.transparent,
+          appBar: iOS
+              ? null
+              : BBAppBar(
+                  backgroundColor: context.theme.colorScheme.surface.oppositeLightenOrDarken(5),
+                  automaticallyImplyLeading: false,
+                  leadingWidth: 40,
+                  toolbarHeight: kIsDesktop ? 80 : 50,
+                  leading: Padding(
+                    padding: EdgeInsets.only(top: kIsDesktop ? 20 : 0, left: 10.0),
+                    child: BackButton(
+                      color: context.theme.colorScheme.onSurface,
+                      onPressed: () {
+                        popDetails();
+                        return true;
+                      },
                     ),
-              body: Stack(
-                fit: StackFit.expand,
-                children: [
-                  GestureDetector(
-                    onTap: popDetails,
-                    child: iOS
-                        ? (SettingsSvc.settings.highPerfMode.value
-                            ? Container(color: context.theme.colorScheme.surface.withValues(alpha: 0.5))
-                            : BackdropFilter(
-                                filter: ImageFilter.blur(
-                                    sigmaX:
-                                        kIsDesktop && SettingsSvc.settings.windowEffect.value != WindowEffect.disabled
-                                            ? 10
-                                            : 30,
-                                    sigmaY:
-                                        kIsDesktop && SettingsSvc.settings.windowEffect.value != WindowEffect.disabled
-                                            ? 10
-                                            : 30),
-                                child: Container(
-                                  color: Colors.transparent.withValues(alpha: 0.1),
-                                ),
-                              ))
-                        : null,
                   ),
-                  if (iOS)
-                    AnimatedPositioned(
-                      duration: const Duration(milliseconds: 250),
-                      curve: Curves.easeOutBack,
-                      left: previewLeft,
-                      right: previewRight,
-                      bottom: messageOffset,
-                      child: TweenAnimationBuilder<double>(
-                        tween: Tween<double>(begin: 0.8, end: 1),
-                        curve: Curves.easeOutBack,
-                        duration: const Duration(milliseconds: 500),
-                        child: NotificationListener<SizeChangedLayoutNotification>(
-                          onNotification: (_) {
-                            _remeasureChild();
-                            return false;
-                          },
-                          child: SizeChangedLayoutNotifier(
-                            child: ConstrainedBox(
-                              key: _childKey,
-                              constraints: BoxConstraints(
-                                maxWidth: max(
-                                  widget.size.width,
-                                  NavigationSvc.width(widthContext) * 0.5,
-                                ),
-                              ),
-                              // Marked as a clone so anything inside that
-                              // reacts to shared state by doing work (URL
-                              // preview refreshes, say) knows not to — this
-                              // copy and the real bubble both see every signal.
-                              child: MessageCloneScope(
-                                child: MessageStateScope(
-                                  messageState: widget.controller,
-                                  child: widget.child,
-                                ),
-                              ),
-                            ),
-                          ),
+                  actions: buildMaterialDetailsMenu(context),
+                ),
+          body: Stack(
+            fit: StackFit.expand,
+            children: [
+              GestureDetector(onTap: popDetails, child: iOS ? _iosBackground(context) : null),
+              if (iOS)
+                _iosLayout(context, picker: picker, paneWidth: paneWidth)
+              else ...[
+                if (picker != null)
+                  Positioned(
+                    bottom: (context.height - materialOffset).clamp(0, context.height - (tapbackRow.wraps ? 200 : 125)),
+                    right: isFromMe ? _edgeMargin : null,
+                    left: isFromMe ? null : _materialPickerLeft(popupWidth, tapbackRow.width),
+                    child: picker,
+                  ),
+                if (_canReply) _materialReplyButton(context),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The blurred (or, in high performance mode, dimmed) backdrop behind the iOS popup.
+  Widget _iosBackground(BuildContext context) {
+    if (SettingsSvc.settings.highPerfMode.value) {
+      return Container(color: context.theme.colorScheme.surface.withValues(alpha: 0.5));
+    }
+    final sigma = kIsDesktop && SettingsSvc.settings.windowEffect.value != WindowEffect.disabled ? 10.0 : 30.0;
+    return BackdropFilter(
+      filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+      child: Container(color: Colors.transparent.withValues(alpha: 0.1)),
+    );
+  }
+
+  /// The iOS popup's pieces, placed by [IosPopupLayout] in one layout pass.
+  Widget _iosLayout(BuildContext context, {required Widget? picker, required double paneWidth}) {
+    final rowHeight = _menuRowHeight(context);
+    return CustomMultiChildLayout(
+      delegate: IosPopupLayout(
+        lift: _lift,
+        bubble: widget.childPosition & widget.size,
+        startBottom: MediaQuery.sizeOf(context).height - widget.childPosition.dy - widget.size.height,
+        isFromMe: message.isFromMe!,
+        topInset: max(MediaQuery.paddingOf(context).top + 8, 40),
+        minMenuHeight: rowHeight,
+      ),
+      // In paint order
+      children: [
+        LayoutId(id: PopupSlot.preview, child: _iosPreview(paneWidth)),
+        if (reactions.isNotEmpty)
+          LayoutId(
+            id: PopupSlot.details,
+            child: _popIn(
+              ReactionDetails(reactions: reactions),
+              alignment: Alignment.topCenter,
+              duration: const Duration(milliseconds: 500),
+              curve: Sprung.underDamped,
+            ),
+          ),
+        if (picker != null) LayoutId(id: PopupSlot.picker, child: picker),
+        LayoutId(id: PopupSlot.menu, child: _iosMenu(context, paneWidth: paneWidth, rowHeight: rowHeight)),
+      ],
+    );
+  }
+
+  /// The message re-rendered above the menu, with a small pop as it lands.
+  Widget _iosPreview(double paneWidth) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0.8, end: 1),
+      curve: Curves.easeOutBack,
+      duration: const Duration(milliseconds: 500),
+      // Only the curve's overshoot past 1 shows
+      builder: (context, scale, child) => Transform.scale(
+        scale: max(scale, 1),
+        alignment: message.isFromMe! ? Alignment.centerRight : Alignment.centerLeft,
+        child: child,
+      ),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: max(widget.size.width, paneWidth * 0.5)),
+        // Marked as a clone so anything inside that reacts to shared state by doing work (URL preview refreshes, say)
+        // knows not to: this copy and the real bubble both see every signal.
+        child: MessageCloneScope(
+          child: MessageStateScope(messageState: widget.controller, child: widget.child),
+        ),
+      ),
+    );
+  }
+
+  /// [child] growing in from [alignment] as the popup opens. Paint-only, so it doesn't change the layout.
+  Widget _popIn(Widget child, {required Alignment alignment, required Duration duration, required Curve curve}) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: 1),
+      duration: duration,
+      curve: curve,
+      builder: (context, scale, child) => Transform.scale(scale: scale, alignment: alignment, child: child),
+      child: child,
+    );
+  }
+
+  /// A received message's picker, clamped on-screen (Material / Samsung; [IosPopupLayout] does this on iOS).
+  double _materialPickerLeft(double popupWidth, double pickerWidth) {
+    final preferred = widget.childPosition.dx + IosPopupLayout.overlayIndent;
+    return preferred.clamp(_edgeMargin, max(_edgeMargin, popupWidth - pickerWidth - _edgeMargin));
+  }
+
+  /// The tapback panel, with the add-emoji circle when emoji tapbacks are on, growing in from the message's side.
+  Widget _tapbackPicker(BuildContext context, _TapbackRow row) {
+    final isFromMe = message.isFromMe!;
+    final emojiTapbacks = SettingsSvc.serverDetails.supportsEmojiTapbacks;
+    final lines = row.wraps ? [row.items.slice(0, 3), row.items.slice(3)] : [row.items];
+    return _popIn(
+      _withAddEmojiCircle(
+        ClipShadowPath(
+          shadow: _tapbackPanelShadow(context),
+          clipper: ReactionPickerClipper(messageSize: widget.size, isFromMe: isFromMe),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 15, sigmaY: 15),
+            child: Container(
+              // The bottom 15 is the thought-bubble dots' (ReactionPickerClipper)
+              padding: const EdgeInsets.all(5).add(const EdgeInsets.only(bottom: 15)),
+              color: _tapbackPanelColor(context),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: isFromMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+                children: [
+                  for (final line in lines)
+                    if (emojiTapbacks)
+                      ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: row.scrollWidth),
+                        child: _fadeScrollEdges(
+                          SingleChildScrollView(scrollDirection: Axis.horizontal, child: _tapbackLine(line)),
                         ),
-                        builder: (context, size, child) {
-                          return Transform.scale(
-                            scale: size.clamp(1, double.infinity),
-                            alignment: isFromMe ? Alignment.centerRight : Alignment.centerLeft,
-                            child: child,
-                          );
-                        },
-                      ),
-                    ),
-                  if (iOS)
-                    Positioned(
-                      top: 40,
-                      left: 15,
-                      right: 15,
-                      child: AnimatedSize(
-                        duration: const Duration(milliseconds: 500),
-                        curve: Sprung.underDamped,
-                        alignment: Alignment.center,
-                        child: reactions.isNotEmpty
-                            ? KeyedSubtree(key: _detailsKey, child: ReactionDetails(reactions: reactions))
-                            : const SizedBox.shrink(),
-                      ),
-                    ),
-                  if (SettingsSvc.settings.enablePrivateAPI.value && isSent && minSierra && chat.isIMessage)
-                    Positioned(
-                      bottom: _pickerBottom(context, narrowScreen),
-                      right: isFromMe ? 15 : null,
-                      left: !isFromMe ? clampedOverlayLeft : null,
-                      child: AnimatedSize(
-                        curve: Curves.easeInOut,
-                        alignment: isFromMe ? Alignment.centerRight : Alignment.centerLeft,
-                        duration: const Duration(milliseconds: 250),
-                        child: currentlySelectedReaction == "init"
-                            ? const SizedBox(height: 80)
-                            : _withAddEmojiCircle(
-                                ClipShadowPath(
-                                  shadow: _tapbackPanelShadow(context),
-                                  clipper: ReactionPickerClipper(
-                                    messageSize: widget.size,
-                                    isFromMe: message.isFromMe!,
-                                  ),
-                                  child: BackdropFilter(
-                                    filter: ImageFilter.blur(sigmaX: 15, sigmaY: 15),
-                                    child: Container(
-                                      padding: const EdgeInsets.all(5).add(const EdgeInsets.only(bottom: 15)),
-                                      color: _tapbackPanelColor(context),
-                                      child: Column(
-                                          mainAxisSize: MainAxisSize.min,
-                                          crossAxisAlignment:
-                                              message.isFromMe! ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-                                          children: [
-                                            ...List.generate(narrowScreen ? 2 : 1, (index) {
-                                            final row = Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              mainAxisAlignment: MainAxisAlignment.start,
-                                              children: tapbackItems
-                                                  .slice(narrowScreen && index == 1 ? 3 : 0,
-                                                      narrowScreen && index == 0 ? 3 : null)
-                                                  .map((e) {
-                                                final isSticker = e == _ownStickerItem;
-                                                final recentSticker = _recentSticker(e);
-                                                final isEmoji = !isSticker &&
-                                                    recentSticker == null &&
-                                                    !ReactionTypes.toList().contains(e);
-                                                return Padding(
-                                                  padding: iOS
-                                                      ? const EdgeInsets.all(5.0)
-                                                      : const EdgeInsets.symmetric(horizontal: 5),
-                                                  child: Material(
-                                                    color: (isSticker ||
-                                                            (isEmoji ? e == ownEmoji : currentlySelectedReaction == e))
-                                                        ? context.theme.colorScheme.primary
-                                                        : Colors.transparent,
-                                                    borderRadius: BorderRadius.circular(20),
-                                                    // reactionItemWidth less the item's padding
-                                                    child: SizedBox(
-                                                      width: iOS ? 35 : 34,
-                                                      height: iOS ? 35 : 34,
-                                                      child: InkWell(
-                                                        borderRadius: BorderRadius.circular(20),
-                                                        onTap: () async {
-                                                          if (isSticker) return _removeStickerTapback();
-                                                          if (recentSticker != null) {
-                                                            return _sendStickerTapback(recentSticker);
-                                                          }
-                                                          if (isEmoji) return _sendEmojiTapback(e);
-                                                          if (currentlySelectedReaction == e) {
-                                                            currentlySelectedReaction = null;
-                                                          } else {
-                                                            currentlySelectedReaction = e;
-                                                          }
-                                                          setState(() {});
-                                                          HapticFeedback.lightImpact();
-                                                          widget.sendTapback(selfReaction == e ? "-$e" : e, part.part);
-                                                          popDetails();
-                                                        },
-                                                        child: Padding(
-                                                          // Emoji ink covers less of its box than the tapback icons do
-                                                          padding: EdgeInsets.all(
-                                                                  isEmoji || isSticker || recentSticker != null
-                                                                      ? 4.5
-                                                                      : 6.5)
-                                                              .add(EdgeInsets.only(right: e == "emphasize" ? 2.5 : 0)),
-                                                          child: isSticker
-                                                              ? Center(
-                                                                  child: SizedBox.square(
-                                                                    dimension: 26,
-                                                                    child: StickerTapbackImage(
-                                                                        attachment:
-                                                                            selfSticker!.dbAttachments.firstOrNull),
-                                                                  ),
-                                                                )
-                                                              : recentSticker != null
-                                                              ? Center(child: _recentStickerGlyph(recentSticker))
-                                                              : isEmoji
-                                                              ? Center(child: _emojiTapbackGlyph(e))
-                                                              : TapbackIcon(e),
-                                                        ),
-                                                      ),
-                                                    ),
-                                                  ),
-                                                );
-                                              }).toList(),
-                                            );
-                                            if (!emojiTapbacks) return row;
-                                            return ConstrainedBox(
-                                              constraints: BoxConstraints(maxWidth: emojiRowMaxWidth),
-                                              child: _fadeScrollEdges(SingleChildScrollView(
-                                                  scrollDirection: Axis.horizontal, child: row)),
-                                            );
-                                          }),
-                                          ]),
-                                    ),
-                                  ),
-                                )),
-                      ),
-                    ),
-                  if (iOS)
-                    Positioned(
-                      right: isFromMe ? 15 : null,
-                      left: !isFromMe ? clampedOverlayLeft : null,
-                      bottom: 30,
-                      child: TweenAnimationBuilder<double>(
-                        tween: Tween<double>(begin: 0.8, end: 1),
-                        curve: Curves.easeOutBack,
-                        duration: const Duration(milliseconds: 400),
-                        child: FadeTransition(
-                          opacity: CurvedAnimation(
-                            parent: controller,
-                            curve: const Interval(0.0, .9, curve: Curves.ease),
-                            reverseCurve: Curves.easeInCubic,
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const SizedBox(height: 5),
-                              KeyedSubtree(key: _menuKey, child: buildDetailsMenu(context)),
-                            ],
-                          ),
-                        ),
-                        builder: (context, size, child) {
-                          return Transform.scale(
-                            scale: size,
-                            child: child,
-                          );
-                        },
-                      ),
-                    ),
-                  if (!iOS && SettingsSvc.settings.enablePrivateAPI.value && minBigSur && chat.isIMessage && isSent)
-                    Positioned(
-                      left: !message.isFromMe!
-                          ? widget.childPosition.dx + widget.size.width + (reactions.isNotEmpty ? 20 : 5)
-                          : widget.childPosition.dx - 55,
-                      top: materialOffset,
-                      child: Material(
-                        color: context.theme.colorScheme.primary,
-                        borderRadius: BorderRadius.circular(20),
-                        child: SizedBox(
-                          width: 35,
-                          height: 35,
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(20),
-                            onTap: () => popup_navigation_actions.reply(_buildActionContext(DetailsMenuAction.Reply)),
-                            child: const Center(child: Icon(Icons.reply, size: 20)),
-                          ),
-                        ),
-                      ),
-                    ),
+                      )
+                    else
+                      _tapbackLine(line),
                 ],
-              ))),
+              ),
+            ),
+          ),
+        ),
+      ),
+      alignment: isFromMe ? Alignment.bottomRight : Alignment.bottomLeft,
+      duration: const Duration(milliseconds: 250),
+      curve: Curves.easeOutBack,
+    );
+  }
+
+  Widget _tapbackLine(List<String> items) =>
+      Row(mainAxisSize: MainAxisSize.min, children: [for (final item in items) _tapbackItem(item)]);
+
+  /// One item in the tapback row: a tapback type, your sticker tapback, a recent sticker, or an emoji. Highlighted
+  /// when it's yours (or picked); tapping it sends it, or takes it back when it's already yours.
+  Widget _tapbackItem(String item) {
+    final isSticker = item == _ownStickerItem;
+    final recentSticker = _recentSticker(item);
+    final isEmoji = !isSticker && recentSticker == null && !ReactionTypes.toList().contains(item);
+    final ownEmoji = selfReaction == ReactionTypes.EMOJI ? selfEmoji : null;
+    final selected = isSticker || (isEmoji ? item == ownEmoji : selfReaction == item);
+    final Widget glyph = isSticker
+        ? Center(
+            child: SizedBox.square(
+              dimension: 26,
+              child: StickerTapbackImage(attachment: selfSticker!.dbAttachments.firstOrNull),
+            ),
+          )
+        : recentSticker != null
+            ? Center(child: _recentStickerGlyph(recentSticker))
+            : isEmoji
+                ? Center(child: _emojiTapbackGlyph(item))
+                : TapbackIcon(item);
+    return Padding(
+      padding: iOS ? const EdgeInsets.all(5.0) : const EdgeInsets.symmetric(horizontal: 5),
+      child: Material(
+        color: selected ? context.theme.colorScheme.primary : Colors.transparent,
+        borderRadius: BorderRadius.circular(20),
+        // _tapbackItemWidth less the padding above
+        child: SizedBox.square(
+          dimension: _tapbackItemWidth - 10,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(20),
+            onTap: () async {
+              if (isSticker) return _removeStickerTapback();
+              if (recentSticker != null) return _sendStickerTapback(recentSticker);
+              if (isEmoji) return _sendEmojiTapback(item);
+              HapticFeedback.lightImpact();
+              widget.sendTapback(selfReaction == item ? "-$item" : item, part.part);
+              popDetails();
+            },
+            child: Padding(
+              // Emoji ink covers less of its box than the tapback icons do
+              padding: EdgeInsets.all(isEmoji || isSticker || recentSticker != null ? 4.5 : 6.5)
+                  .add(EdgeInsets.only(right: item == ReactionTypes.EMPHASIZE ? 2.5 : 0)),
+              child: glyph,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Material / Samsung: a reply button beside the message.
+  Widget _materialReplyButton(BuildContext context) {
+    return Positioned(
+      left: !message.isFromMe!
+          ? widget.childPosition.dx + widget.size.width + (reactions.isNotEmpty ? 20 : 5)
+          : widget.childPosition.dx - 55,
+      top: materialOffset,
+      child: Material(
+        color: context.theme.colorScheme.primary,
+        borderRadius: BorderRadius.circular(20),
+        child: SizedBox(
+          width: 35,
+          height: 35,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(20),
+            onTap: () => popup_navigation_actions.reply(_buildActionContext(DetailsMenuAction.Reply)),
+            child: const Center(child: Icon(Icons.reply, size: 20)),
+          ),
+        ),
+      ),
     );
   }
 
@@ -1024,95 +915,111 @@ class _MessagePopupState extends State<MessagePopup> with SingleTickerProviderSt
         .compareTo(SettingsSvc.settings.detailsMenuActions.indexOf(b.action)));
   }
 
-  Widget buildDetailsMenu(BuildContext context) {
-    double maxMenuWidth =
-        min(max(NavigationSvc.width(widthContext) * 3 / 5, 200), NavigationSvc.width(widthContext) * 4 / 5);
-
-    List<DetailsMenuActionWidget> allActions = _allActions;
-
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(20),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 15, sigmaY: 15),
-        child: Container(
-          color: context.theme.colorScheme.surfaceContainerHighest.withAlpha(150),
-          width: maxMenuWidth,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: allActions.cast<CustomDetailsMenuActionWidget>().sublist(0, numberToShow - 1)
-              ..add(
-                CustomDetailsMenuActionWidget(
-                  onTap: () async {
-                    Widget content = Column(
-                      mainAxisSize: MainAxisSize.min,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: allActions.sublist(numberToShow - 1),
-                    );
-                    showBBDialog(
-                      useRootNavigator: false,
-                      context: context,
-                      content: content,
-                    );
-                  },
-                  title: 'More...',
-                  iosIcon: cupertino.CupertinoIcons.ellipsis,
-                  nonIosIcon: Icons.more_vert,
+  /// The iOS actions menu. It shows as many rows as fit the height [IosPopupLayout] leaves it (at most
+  /// [_maxMenuRows]), the rest behind "More...".
+  Widget _iosMenu(BuildContext context, {required double paneWidth, required double rowHeight}) {
+    final width = min(max(paneWidth * 3 / 5, 200.0), paneWidth * 4 / 5);
+    final actions = _allActions;
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0.8, end: 1),
+      curve: Curves.easeOutBack,
+      duration: const Duration(milliseconds: 400),
+      builder: (context, scale, child) => Transform.scale(scale: scale, child: child),
+      child: FadeTransition(
+        opacity: _menuFade,
+        child: LayoutBuilder(builder: (context, constraints) {
+          final rows = (constraints.maxHeight / rowHeight).floor().clamp(1, _maxMenuRows);
+          final (:shown, :more) = splitMenuActions(actions, rows);
+          return ClipRRect(
+            borderRadius: BorderRadius.circular(20),
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 15, sigmaY: 15),
+              child: Container(
+                color: context.theme.colorScheme.surfaceContainerHighest.withAlpha(150),
+                width: width,
+                // Every row exactly rowHeight, so the count above is what fits
+                child: ListTileTheme.merge(
+                  minTileHeight: rowHeight,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (final action in shown) SizedBox(height: rowHeight, child: action),
+                      if (more.isNotEmpty)
+                        SizedBox(
+                          height: rowHeight,
+                          child: CustomDetailsMenuActionWidget(
+                            onTap: () => _showMoreActions(more),
+                            title: 'More...',
+                            iosIcon: cupertino.CupertinoIcons.ellipsis,
+                            nonIosIcon: Icons.more_vert,
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
-          ),
-        ),
+            ),
+          );
+        }),
       ),
     );
   }
 
+  void _showMoreActions(List<Widget> actions) {
+    showBBDialog(
+      useRootNavigator: false,
+      context: context,
+      content: Column(mainAxisSize: MainAxisSize.min, children: actions),
+    );
+  }
+
+  /// Material / Samsung: the first actions as app bar icons, the rest in an overflow menu.
   List<Widget> buildMaterialDetailsMenu(BuildContext context) {
-    List<DetailsMenuActionWidget> allActions = _allActions;
-
+    final (:shown, :more) = splitMenuActions(_allActions, _appBarActions);
+    final topPadding = EdgeInsets.only(top: kIsDesktop ? 20 : 0);
     return [
-      ...allActions.slice(0, numberToShow - 1).map((action) {
-        bool isDisabled = false;
-        if (action.action == DetailsMenuAction.Edit) {
-          isDisabled = !((message.dateCreated?.toUtc().isWithin(DateTime.now().toUtc(), minutes: 15) ?? false));
-        }
-
-        Color color = isDisabled
-            ? context.theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.5)
-            : context.theme.colorScheme.onSurfaceVariant;
-        return Padding(
-            padding: EdgeInsets.only(top: kIsDesktop ? 20 : 0),
-            child: IconButton(
-              icon: Icon(action.nonIosIcon, color: color),
-              onPressed: isDisabled ? null : action.onTap,
-              tooltip: action.title,
-            ));
-      }),
-      Padding(
-          padding: EdgeInsets.only(top: kIsDesktop ? 20 : 0),
-          child: PopupMenuButton<int>(
-              color: context.theme.colorScheme.surfaceContainerHighest,
-              shape: SettingsSvc.settings.skin.value != Skins.Material
-                  ? const RoundedRectangleBorder(
-                      borderRadius: BorderRadius.all(Radius.circular(20.0)),
-                    )
-                  : null,
-              onSelected: (int value) {
-                allActions[value + numberToShow - 1].onTap?.call();
-              },
-              itemBuilder: (context) {
-                return allActions.slice(numberToShow - 1).mapIndexed((index, action) {
-                  return PopupMenuItem(
-                    value: index,
-                    child: Text(
-                      action.title,
-                      style: context.textTheme.bodyLarge!.apply(color: context.theme.colorScheme.onSurfaceVariant),
-                    ),
-                  );
-                }).toList();
-              }))
+      for (final action in shown)
+        Padding(
+          padding: topPadding,
+          child: IconButton(
+            icon: Icon(
+              action.nonIosIcon,
+              color: action.isDisabled
+                  ? context.theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.5)
+                  : context.theme.colorScheme.onSurfaceVariant,
+            ),
+            onPressed: action.isDisabled ? null : action.onTap,
+            tooltip: action.title,
+          ),
+        ),
+      if (more.isNotEmpty)
+        Padding(
+          padding: topPadding,
+          child: PopupMenuButton<DetailsMenuActionWidget>(
+            color: context.theme.colorScheme.surfaceContainerHighest,
+            shape: SettingsSvc.settings.skin.value != Skins.Material
+                ? const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(20.0)))
+                : null,
+            onSelected: (action) => action.onTap?.call(),
+            itemBuilder: (context) => [
+              for (final action in more)
+                PopupMenuItem(
+                  value: action,
+                  enabled: !action.isDisabled,
+                  child: Text(
+                    action.title,
+                    style: context.textTheme.bodyLarge!.apply(color: context.theme.colorScheme.onSurfaceVariant),
+                  ),
+                ),
+            ],
+          ),
+        ),
     ];
   }
 }
+
+/// The tapback row's items, and how it fits ([_MessagePopupState._tapbackRow]).
+typedef _TapbackRow = ({List<String> items, bool wraps, double scrollWidth, double width});
 
 /// The tapback row's item for your own sticker tapback: not a tapback type or an emoji, so it can't collide with one
 const String _ownStickerItem = '\u0000sticker';
