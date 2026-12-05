@@ -429,6 +429,7 @@ class MessagesViewState extends State<MessagesView>
   /// doesn't have it: other skins, desktop.
   bool get _dynamicsAllowed =>
       iOS &&
+      TranscriptDynamicsTuning.enabled.value &&
       !kIsDesktop &&
       !kIsWeb &&
       !SettingsSvc.settings.reduceMotion.value &&
