@@ -33,8 +33,9 @@ reply thread view, the conversation peek) and, in the conversation list, for mes
 (`MessageHolder.drawsWhole`: kept audio, an earlier game turn).
 
 All rows of a message share its `MessageState`. A part row checks the message's displayed part ids against the ones
-the list built it for; when they differ (an edit adds a part, an unsend removes one) it asks the list to rebuild the
-message's rows once.
+the list built it for when it mounts and whenever `MessageState.parts` changes (a GetX `ever` worker, not from
+`build`); when they differ (an edit adds a part, an unsend removes one) it asks the list, after the frame, to rebuild
+the message's rows once. Rows set `MessageState.built` in `initState`. Keep `build` free of side effects.
 
 ## Row Spacing
 
