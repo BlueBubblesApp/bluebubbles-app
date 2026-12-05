@@ -1,0 +1,5 @@
+# Purpose: retain source and the pinned engine, excluding local validation output.
+# Invocation: Git status/add. Contract: Flutter package caches are reproducible.
+.dart_tool/
+build/
+pubspec.lock

@@ -12,7 +12,7 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
 
-  # The two push/schedule triggers below only exist to keep master's cache scope warm.
+  # The push trigger below only exists to keep master's cache scope warm.
   # PR runs can read caches from the base branch but only write to their own scope, so
   # something has to populate master or every new PR starts cold. The native download
   # cache needs a real compile to fill, which is why the old lightweight warm-cache job
@@ -31,14 +31,18 @@ on:
       - .github/workflows/pr-check.yml
       - .github/actions/setup-flutter/**
 
-  # Cache entries are evicted after 7 days without a read, so a quiet stretch would leave
-  # the next PR cold whatever the lockfile did. Weekly sits right on that boundary, so
-  # some of these will find the entries already gone and rebuild them, which is the
-  # point. Odd minute because the top of the hour is when everyone else's crons fire.
-  schedule:
-    - cron: "37 7 * * 1"
+  # Purpose: this new repository must not schedule Android builds implicitly.
+  # Invocation: explicit PR/master inputs or manual dispatch only; main publication
+  # starts no build. Verification: YAML trigger review; no workflow dispatched.
 
   workflow_dispatch:
+    # Purpose: reuse the existing compile owner for an explicitly authorized test.
+    # Contract: manual Android-only runs retain one test APK; PR jobs stay intact.
+    inputs:
+      android_only:
+        description: Run analysis and Android only
+        type: boolean
+        default: true
 
 # Cancel superseded runs when a PR is pushed again.
 concurrency:
@@ -56,7 +60,7 @@ env:
   FVM_VERSION: "4.3.2"
   # Android toolchain, mirroring android-builds.yml and android/app/build.gradle.
   ANDROID_NDK_VERSION: "28.2.13676358"
-  ANDROID_COMPILE_SDK: "36"
+  ANDROID_COMPILE_SDK: "37"
   JAVA_VERSION: "21"
 
 jobs:
@@ -90,7 +94,7 @@ jobs:
   build-windows:
     # Skip the heavy compile on draft PRs; analyze still runs for fast feedback.
     needs: analyze
-    if: ${{ !github.event.pull_request.draft }}
+    if: ${{ !github.event.pull_request.draft && !(github.event_name == 'workflow_dispatch' && inputs.android_only) }}
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -132,7 +136,7 @@ jobs:
   build-linux:
     # Skip the heavy compile on draft PRs; analyze still runs for fast feedback.
     needs: analyze
-    if: ${{ !github.event.pull_request.draft }}
+    if: ${{ !github.event.pull_request.draft && !(github.event_name == 'workflow_dispatch' && inputs.android_only) }}
     strategy:
       fail-fast: false
       matrix:
@@ -245,6 +249,30 @@ jobs:
       # --no-pub: reuse the lockfile-enforced resolution from the Pub get step.
       - name: Build Android APK (prod)
         run: fvm flutter build apk --release --flavor prod --no-pub
+
+      # Purpose: retain the authorized manual build for real Find My acceptance.
+      # Contract: existing debug-signing fallback, exactly one universal APK,
+      # top-level deliverable plus checksum and immutable source-commit receipt.
+      # Verification: YAML and shell syntax; actual artifact requires this CI run.
+      - name: Collect native Find My test APK
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          mapfile -t found < <(find build/app/outputs/flutter-apk -type f -name '*.apk')
+          test "${#found[@]}" -eq 1
+          cp "${found[0]}" bluebubbles-findmy-native-map-prod-release.apk
+          sha256sum bluebubbles-findmy-native-map-prod-release.apk > bluebubbles-findmy-native-map-prod-release.apk.sha256
+          printf '%s\n' "$GITHUB_SHA" > bluebubbles-findmy-native-map.source-commit
+
+      - name: Upload native Find My test APK
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: bluebubbles-findmy-native-map-android
+          if-no-files-found: error
+          path: |
+            bluebubbles-findmy-native-map-prod-release.apk
+            bluebubbles-findmy-native-map-prod-release.apk.sha256
+            bluebubbles-findmy-native-map.source-commit
 
       - name: Save Gradle cache
         if: github.ref == 'refs/heads/master' && steps.cache-gradle.outputs.cache-hit != 'true'
