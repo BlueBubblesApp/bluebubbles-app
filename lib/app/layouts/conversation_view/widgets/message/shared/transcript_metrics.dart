@@ -50,10 +50,10 @@ class TranscriptMetrics {
   double maxBubbleWidth(BuildContext context) => NavigationSvc.width(context) * maxBubbleWidthFactor;
 
   /// Vertical padding around each part of a message.
-  final double partSpacing = 2;
+  final double partSpacing = 3;
 
   /// Padding below a media collection part, in place of [partSpacing].
-  final double collectionBottomSpacing = 4;
+  final double collectionBottomSpacing = 5;
 
   // Labels
 
@@ -70,11 +70,11 @@ class TranscriptMetrics {
   // Row gaps (TranscriptSpacing)
 
   /// Between rows from different senders.
-  final double senderChangeSpace = 10;
+  final double senderChangeSpace = 12;
 
   /// Above a sent reply that continues a thread run from another sent row, so the hooks toward them don't merge.
   /// Native uses a dedicated, larger tier for this (`selfReplyTranscriptSpace`).
-  final double selfReplySpace = 12;
+  final double selfReplySpace = 14;
 
   // Thread lines (ThreadLineSliver)
 
