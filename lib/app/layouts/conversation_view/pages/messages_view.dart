@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:audio_waveforms/audio_waveforms.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/mixins/messages_service_mixin.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/message_holder.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/message_part_row.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/reply/thread_line_sliver.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_metrics.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_spacing.dart';
@@ -51,20 +52,31 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
   bool handlersInitialized = false;
   bool fetching = false;
   bool noMoreMessages = false;
-  /// The list's rows, newest first. One instance for the view's lifetime ([MessagesService.messagesRef] holds it);
-  /// change it only through [_setRows].
+  /// The list's messages, newest first. One instance for the view's lifetime ([MessagesService.messagesRef] holds
+  /// it); change it only through [_setRows].
   final List<Message> _messages = <Message>[];
 
-  /// The key (GUID) of each row as of the last [_setRows]. Diffs compare against these rather than the messages'
-  /// current GUIDs, because sending and retrying rewrite a message's GUID in place.
+  /// The key (GUID) of each message as of the last [_setRows]. Compared against rather than the messages' current
+  /// GUIDs, because sending and retrying rewrite a message's GUID in place.
+  final List<String> _messageGuids = <String>[];
+
+  /// The list's rows, in list order (newest first, so a message's last part comes before its first): one per
+  /// displayed part, like native Messages' balloon chat items. Derived from [_messages] by [_setRows].
+  final List<_TranscriptRow> _rows = <_TranscriptRow>[];
+
+  /// Each row's key ([_rowKeyOf]), as of the last [_setRows]; what the diff compares.
   final List<String> _rowKeys = <String>[];
+
+  /// Each message's displayed part ids (empty: drawn whole), by message key, so [_setRows] only reads the parts of
+  /// messages it hasn't seen. Dropped for a message when an update or a row says its parts changed.
+  final Map<String, List<int>> _partIds = {};
 
   // GlobalKey for SliverAnimatedList
   GlobalKey<SliverAnimatedListState> _listKey = GlobalKey<SliverAnimatedListState>();
 
   // Per-row GlobalKeys, by row key, so that element state (e.g. UrlPreview) survives index shifts when rows are
   // inserted or removed around it, and a temp -> real GUID swap.
-  final Map<String, GlobalKey> _messageKeys = {};
+  final Map<String, GlobalKey> _rowGlobalKeys = {};
 
   /// How long a deleted row takes to close its gap.
   static const Duration _removeDuration = Duration(milliseconds: 200);
@@ -117,7 +129,7 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
         // Clear state items
         noMoreMessages = false;
         _setRows(const []);
-        _messageKeys.clear();
+        _rowGlobalKeys.clear();
         // Reload the state after refreshing
         await reloadMessagesService(
           chat,
@@ -300,8 +312,7 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
     // check if the message is already loaded
     int index = _messages.indexWhere((element) => element.guid == guid);
     if (index != -1) {
-      await scrollController.scrollToIndex(index, preferPosition: AutoScrollPosition.middle);
-      scrollController.highlight(index, highlightDuration: const Duration(milliseconds: 2000));
+      await _scrollToMessageAt(index);
       return;
     }
     // otherwise fetch until it is loaded
@@ -315,10 +326,27 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
     await _loadMoreMessages(limit: pos + 10);
     index = _messages.indexWhere((element) => element.guid == guid);
     if (index != -1) {
-      await scrollController.scrollToIndex(index, preferPosition: AutoScrollPosition.middle);
-      scrollController.highlight(index, highlightDuration: const Duration(milliseconds: 2000));
+      await _scrollToMessageAt(index);
     } else {
       showSnackbar("Error", "Failed to find message!", type: SnackbarType.error);
+    }
+  }
+
+  /// Scrolls the message at [messageIndex] into the middle of the list and highlights every row it has.
+  Future<void> _scrollToMessageAt(int messageIndex) async {
+    final rows = [
+      for (int i = 0; i < _rows.length; i++)
+        if (_rows[i].messageIndex == messageIndex) i,
+    ];
+    if (rows.isEmpty) return;
+    // Its first part (the topmost row)
+    await scrollController.scrollToIndex(rows.last, preferPosition: AutoScrollPosition.middle);
+    for (int i = 0; i < rows.length; i++) {
+      unawaited(scrollController.highlight(
+        rows[i],
+        cancelExistHighlights: i == 0,
+        highlightDuration: const Duration(milliseconds: 2000),
+      ));
     }
   }
 
@@ -428,7 +456,7 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
 
     // Check if message already exists to prevent duplicates
     final key = _keyOf(message);
-    final existingIndex = _rowKeys.indexOf(key);
+    final existingIndex = _messageGuids.indexOf(key);
     if (existingIndex != -1) {
       Logger.debug("handleNewMessage: Message $key already exists at index $existingIndex, skipping duplicate");
       return;
@@ -449,9 +477,9 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
     Future.delayed(duration, () => animationOrchestrator.clearAnimating(key));
 
     if (inserted.isEmpty) return;
-    final insertIndex = inserted.first;
+    final isNewest = _messageGuids.firstOrNull == key;
 
-    if (insertIndex == 0 && smartRepliesEnabled) {
+    if (isNewest && smartRepliesEnabled) {
       smartRepliesManager.addMessageToContext(message);
       if (message.isFromMe!) {
         smartRepliesManager.smartReplies.clear();
@@ -460,7 +488,7 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
       }
     }
 
-    if (insertIndex == 0 && !message.isFromMe! && SettingsSvc.settings.receiveSoundPath.value != null) {
+    if (isNewest && !message.isFromMe! && SettingsSvc.settings.receiveSoundPath.value != null) {
       if (kIsDesktop && (ChatsSvc.getChatState(chat.guid)?.isActive.value ?? false)) {
         Player player = Player();
         player.stream.completed
@@ -508,7 +536,7 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
     if (!mounted) return;
 
     Logger.debug("handleDeletedMessage: Deleting message ${message.guid}");
-    final index = _rowKeys.indexOf(_keyOf(message));
+    final index = _messageGuids.indexOf(_keyOf(message));
     if (index == -1) {
       Logger.warn("handleDeletedMessage: Message ${message.guid} not found in list");
       return;
@@ -519,22 +547,26 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
 
   // ========== List rows ==========
   //
-  // Every change to which messages are in the list, and where, goes through [_setRows]: handlers work out the rows
-  // they want and the diff ([MessageListDiff]) tells the animated list what changed. Content changes to a row that
-  // stays (reactions, receipts, edits, a GUID swap) are MessageState's job and don't touch the list.
+  // Every change to which messages are in the list, and where, goes through [_setRows]: handlers work out the
+  // messages they want, [_setRows] turns them into rows (one per displayed part) and the diff ([MessageListDiff]) tells
+  // the animated list what changed. Content changes to a row that stays (reactions, receipts, edits, a GUID swap) are
+  // MessageState's job and don't touch the list, unless they change which parts a message shows.
 
   static String _keyOf(Message message) => message.guid ?? 'unknown-${identityHashCode(message)}';
 
-  /// The messages in [candidates] that aren't rows yet.
+  /// A row's key: its message's key, and the part it shows (none for a message drawn whole).
+  static String _rowKeyOf(String messageKey, int? partId) => partId == null ? messageKey : '$messageKey#$partId';
+
+  /// The messages in [candidates] that aren't in the list yet.
   List<Message> _notInRows(Iterable<Message> candidates) {
-    final present = _rowKeys.toSet();
+    final present = _messageGuids.toSet();
     return candidates.where((m) => !present.contains(_keyOf(m))).toList();
   }
 
-  /// The rows with [additions] merged in at their sorted positions, skipping any already present. Existing rows keep
-  /// their relative order, so messages that tie on date never come out of a merge as moves.
+  /// The messages with [additions] merged in at their sorted positions, skipping any already present. Existing
+  /// messages keep their relative order, so messages that tie on date never come out of a merge as moves.
   List<Message> _withAdded(Iterable<Message> additions) {
-    final present = _rowKeys.toSet();
+    final present = _messageGuids.toSet();
     final added = additions.where((m) => present.add(_keyOf(m))).toList()..sort(Message.sort);
     if (added.isEmpty) return List.of(_messages);
     final merged = <Message>[];
@@ -549,7 +581,27 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
     return merged;
   }
 
-  /// Makes [next] the list's rows, telling the animated list only what changed. Returns the inserted rows' indices.
+  /// The rows the message at [messageIndex] draws as, in list order: one per displayed part, last part first, or one
+  /// for the whole message when it draws as one piece ([MessageHolder.drawsWhole]) or has no parts yet.
+  List<_TranscriptRow> _rowsOf(Message message, int messageIndex, String messageKey) {
+    final ids = _partIds[messageKey] ??= _readPartIds(message);
+    if (ids.isEmpty) {
+      return [_TranscriptRow(messageIndex, _rowKeyOf(messageKey, null), null, const [], isTop: true)];
+    }
+    return [
+      for (int i = ids.length - 1; i >= 0; i--)
+        _TranscriptRow(messageIndex, _rowKeyOf(messageKey, ids[i]), ids[i], ids, isTop: i == 0),
+    ];
+  }
+
+  List<int> _readPartIds(Message message) {
+    if (!isMessagesServiceInitialized || MessageHolder.drawsWhole(message)) return const [];
+    final parts = messageService.getOrCreateState(message).displayParts;
+    return List<int>.unmodifiable([for (final p in parts) p.part]);
+  }
+
+  /// Makes [next] the list's messages, telling the animated list only which rows changed. Returns the inserted rows'
+  /// indices.
   ///
   /// Rows that stay get no edit, and the animated list's own rebuild after the edits refreshes their neighbours.
   /// Inserted rows animate over [insertDuration]. A removed row on screen closes its gap over [removeDuration]; its
@@ -559,14 +611,16 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
     Duration insertDuration = Duration.zero,
     Duration removeDuration = Duration.zero,
   }) {
-    final nextRows = List<Message>.of(next);
-    final nextKeys = [for (final m in nextRows) _keyOf(m)];
+    final nextMessages = List<Message>.of(next);
+    final nextMessageKeys = [for (final m in nextMessages) _keyOf(m)];
+    final nextRows = [
+      for (int i = 0; i < nextMessages.length; i++) ..._rowsOf(nextMessages[i], i, nextMessageKeys[i]),
+    ];
+    final nextKeys = [for (final row in nextRows) row.key];
     final diff = MessageListDiff.between(_rowKeys, nextKeys);
-    if (diff.isEmpty) {
-      _messages
-        ..clear()
-        ..addAll(nextRows);
-      return const [];
+    if (_partIds.length > nextMessageKeys.length * 2) {
+      final present = nextMessageKeys.toSet();
+      _partIds.removeWhere((key, _) => !present.contains(key));
     }
 
     final oldKeys = List<String>.of(_rowKeys);
@@ -577,13 +631,21 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
 
     _messages
       ..clear()
+      ..addAll(nextMessages);
+    _messageGuids
+      ..clear()
+      ..addAll(nextMessageKeys);
+    _rows
+      ..clear()
       ..addAll(nextRows);
     _rowKeys
       ..clear()
       ..addAll(nextKeys);
+    if (diff.isEmpty) return const [];
+
     // A moved row comes back with a new key: its old element is still in the list until the next build
     for (final i in diff.removals) {
-      _messageKeys.remove(oldKeys[i]);
+      _rowGlobalKeys.remove(oldKeys[i]);
     }
 
     final list = _listKey.currentState;
@@ -615,46 +677,71 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
     return diff.insertions;
   }
 
-  /// Swaps in [message]'s new object for its row (found by [oldGuid] when its GUID changed), without rebuilding
-  /// anything: the row itself renders from its MessageState.
+  /// Swaps in [message]'s new object (found by [oldGuid] when its GUID changed), without rebuilding anything: its
+  /// rows render from its MessageState. Only a change to which parts it shows edits the list.
   void _updateRow(Message message, {String? oldGuid}) {
-    int index = oldGuid != null ? _rowKeys.indexOf(oldGuid) : -1;
-    if (index == -1) index = _rowKeys.indexOf(_keyOf(message));
+    int index = oldGuid != null ? _messageGuids.indexOf(oldGuid) : -1;
+    if (index == -1) index = _messageGuids.indexOf(_keyOf(message));
     if (index == -1) {
       Logger.warn("handleUpdatedMessage: Message ${oldGuid ?? message.guid} not found in list");
       return;
     }
 
-    final oldKey = _rowKeys[index];
+    final oldKey = _messageGuids[index];
     final newKey = _keyOf(message);
     if (newKey != oldKey) {
-      final duplicate = _rowKeys.indexOf(newKey);
+      final duplicate = _messageGuids.indexOf(newKey);
       if (duplicate != -1) {
         // The confirmed message was already added as a row of its own; keep this one, which a send may be landing on
         Logger.warn("handleUpdatedMessage: $newKey is already a row, removing the duplicate", tag: 'MessagesView');
         _setRows(List.of(_messages)..removeAt(duplicate));
         if (duplicate < index) index--;
       }
-      _rowKeys[index] = newKey;
-      final rowKey = _messageKeys.remove(oldKey);
-      if (rowKey != null) _messageKeys[newKey] = rowKey;
+      _messageGuids[index] = newKey;
+      _partIds.remove(oldKey);
+      // Rename the message's rows, and their GlobalKeys, so they keep their state
+      for (int i = 0; i < _rows.length; i++) {
+        final row = _rows[i];
+        if (row.messageIndex != index) continue;
+        final renamed = row.withKey(_rowKeyOf(newKey, row.partId));
+        final rowKey = _rowGlobalKeys.remove(row.key);
+        if (rowKey != null) _rowGlobalKeys[renamed.key] = rowKey;
+        _rows[i] = renamed;
+        _rowKeys[i] = renamed.key;
+      }
       animationOrchestrator.renameGuid(oldKey, newKey);
     }
     _messages[index] = message;
 
-    // The rows either side keep their own reference to this message as a neighbour; point them at the new object
+    // The messages either side keep their own reference to this one as a neighbour; point them at the new object
     if (isMessagesServiceInitialized) {
-      if (index > 0) messageService.getMessageStateIfExists(_rowKeys[index - 1])?.oldMessage = message;
-      if (index + 1 < _rowKeys.length) {
-        messageService.getMessageStateIfExists(_rowKeys[index + 1])?.newMessage = message;
+      if (index > 0) messageService.getMessageStateIfExists(_messageGuids[index - 1])?.oldMessage = message;
+      if (index + 1 < _messageGuids.length) {
+        messageService.getMessageStateIfExists(_messageGuids[index + 1])?.newMessage = message;
       }
     }
+
+    // The update may have changed which parts it shows (an edit, an unsend, attachments arriving)
+    _partIds.remove(newKey);
+    final current = [
+      for (final row in _rows)
+        if (row.messageIndex == index) row.key,
+    ];
+    final wanted = [for (final row in _rowsOf(message, index, newKey)) row.key];
+    if (!listEquals(current, wanted)) _setRows(List.of(_messages));
     Logger.debug("handleUpdatedMessage: Updated message at index $index");
+  }
+
+  /// A row found its message's parts no longer match the rows it was given; redo the rows.
+  void _partsChanged() {
+    if (!mounted || !isMessagesServiceInitialized) return;
+    _partIds.clear();
+    _setRows(List.of(_messages));
   }
 
   /// The laid-out height of a row's widget, if it has one.
   double? _rowHeight(String key) {
-    final box = _messageKeys[key]?.currentContext?.findRenderObject();
+    final box = _rowGlobalKeys[key]?.currentContext?.findRenderObject();
     return box is RenderBox && box.attached && box.hasSize ? box.size.height : null;
   }
 
@@ -761,8 +848,8 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
                         controller: scrollController,
                         reverse: true,
                         physics: ThemeSwitcher.getScrollPhysics(),
-                        // MessageHolder implements AutomaticKeepAliveClientMixin, so already-built
-                        // messages survive scrolling arbitrarily far away without needing a large
+                        // Rows (MessagePartRow / MessageHolder) implement AutomaticKeepAliveClientMixin, so
+                        // already-built messages survive scrolling arbitrarily far away without needing a large
                         // cache extent (which forces eager build/layout of everything within its
                         // window on every layout pass. A 10k px extent visibly stuttered chat open
                         // for exactly that reason). This is just a small bump over the 250px default
@@ -798,12 +885,12 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
                             metrics: TranscriptMetrics.current,
                             sliver: SliverAnimatedList(
                                 key: _listKey,
-                                initialItemCount: _messages.length + 1,
+                                initialItemCount: _rows.length + 1,
                                 itemBuilder: (BuildContext context, int index, Animation<double> animation) {
                                   try {
                                     // paginate
-                                    if (index >= _messages.length) {
-                                      if (!noMoreMessages && handlersInitialized && index == _messages.length) {
+                                    if (index >= _rows.length) {
+                                      if (!noMoreMessages && handlersInitialized && index == _rows.length) {
                                         if (!fetching) {
                                           _loadMoreMessages();
                                         }
@@ -813,17 +900,13 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
                                       return const SizedBox.shrink();
                                     }
 
-                                    Message? olderMessage;
-                                    Message? newerMessage;
-                                    if (index + 1 < _messages.length) {
-                                      olderMessage = _messages[index + 1];
-                                    }
-                                    if (index - 1 >= 0) {
-                                      newerMessage = _messages[index - 1];
-                                    }
-
-                                    final message = _messages[index];
-                                    final rowKey = _messageKeys.putIfAbsent(_rowKeys[index], () => GlobalKey());
+                                    final row = _rows[index];
+                                    final messageIndex = row.messageIndex;
+                                    final message = _messages[messageIndex];
+                                    final olderMessage =
+                                        messageIndex + 1 < _messages.length ? _messages[messageIndex + 1] : null;
+                                    final newerMessage = messageIndex > 0 ? _messages[messageIndex - 1] : null;
+                                    final rowKey = _rowGlobalKeys.putIfAbsent(row.key, () => GlobalKey());
                                     final messageWidget = RepaintBoundary(
                                       key: rowKey,
                                       child: AnimatedPadding(
@@ -831,7 +914,11 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
                                         padding: EdgeInsets.only(
                                           left: TranscriptMetrics.current.listEdgeInset,
                                           right: TranscriptMetrics.current.listEdgeInset,
-                                          top: TranscriptSpacing.above(message, olderMessage, threadLines: iOS),
+                                          // The gap between messages goes above a message's first part only; its
+                                          // parts space themselves
+                                          top: row.isTop
+                                              ? TranscriptSpacing.above(message, olderMessage, threadLines: iOS)
+                                              : 0,
                                         ),
                                         child: AutoScrollTag(
                                           // Stable across a GUID swap, so the row keeps its state
@@ -839,12 +926,22 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
                                           index: index,
                                           controller: scrollController,
                                           highlightColor: context.theme.colorScheme.surface.withValues(alpha: 0.7),
-                                          child: MessageHolder(
-                                            cvController: controller,
-                                            message: message,
-                                            oldMessage: olderMessage,
-                                            newMessage: newerMessage,
-                                          ),
+                                          child: row.partId == null
+                                              ? MessageHolder(
+                                                  cvController: controller,
+                                                  message: message,
+                                                  oldMessage: olderMessage,
+                                                  newMessage: newerMessage,
+                                                )
+                                              : MessagePartRow(
+                                                  cvController: controller,
+                                                  message: message,
+                                                  partId: row.partId!,
+                                                  oldMessage: olderMessage,
+                                                  newMessage: newerMessage,
+                                                  expectedPartIds: row.partIds,
+                                                  onPartsChanged: _partsChanged,
+                                                ),
                                         ),
                                       ),
                                     );
@@ -895,6 +992,25 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
           )),
     );
   }
+}
+
+/// One list row: a displayed part of the message at [messageIndex] in `_messages`, or the whole message when
+/// [partId] is null.
+@immutable
+class _TranscriptRow {
+  const _TranscriptRow(this.messageIndex, this.key, this.partId, this.partIds, {required this.isTop});
+
+  final int messageIndex;
+  final String key;
+  final int? partId;
+
+  /// Every displayed part id of the message, top to bottom, as the rows were made.
+  final List<int> partIds;
+
+  /// The message's first part, the topmost of its rows: the gap to the message above goes here.
+  final bool isTop;
+
+  _TranscriptRow withKey(String key) => _TranscriptRow(messageIndex, key, partId, partIds, isTop: isTop);
 }
 
 /// What a deleted row leaves behind while the list closes its gap: the row's height, shrinking to nothing.

@@ -9,23 +9,27 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 /// Isolated widget for delivered indicator
-/// Only rebuilds when tapped state changes
+/// Only rebuilds when the message's receipt is tapped open or closed
 class DeliveredIndicatorObserver extends StatelessWidget {
   const DeliveredIndicatorObserver({
     super.key,
-    required this.tapped,
+    required this.cvController,
     this.threadLineInset = false,
   });
 
-  final RxBool tapped;
+  final ConversationViewController cvController;
   final bool threadLineInset;
 
   @override
   Widget build(BuildContext context) {
-    return Obx(() => DeliveredIndicator(
-          forceShow: tapped.value,
-          threadLineInset: threadLineInset,
-        ));
+    return Obx(() {
+      // Read per build: a send swaps the message's GUID
+      final guid = MessageStateScope.messageOf(context).guid;
+      return DeliveredIndicator(
+        forceShow: guid != null && cvController.receiptsShown.contains(guid),
+        threadLineInset: threadLineInset,
+      );
+    });
   }
 }
 

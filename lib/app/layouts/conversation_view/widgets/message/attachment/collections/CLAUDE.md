@@ -3,7 +3,7 @@
 Renders a message part with 2+ media attachments as a collage, fan stack, or grid
 (instead of individual `AttachmentHolder`s). Dispatched from `MessagePartContent`
 when `MessagePart.isMediaCollection`. Consecutive media-only parts are merged first by
-`MessagePart.collapseMediaCollections`, which `MessageHolder` reads through the memoized
+`MessagePart.collapseMediaCollections`, which `MessagePartRow` reads through the memoized
 `MessageState.displayParts`, so a collection part (and its `MediaCollectionScope`) keeps its identity across rebuilds.
 
 ## Files
@@ -68,7 +68,7 @@ when not `skinDefault` (Media Settings → Multi-Attachment Layout):
 - **Download all:** `AttachmentsService.saveAllToDisk` — one folder prompt (desktop, or Android with "Ask where to
   save"), downloads what's missing, then one summary snackbar.
 - **Swipe-to-reply:** collage cards use `SwipeToReplyRow` (`misc/swipe_to_reply_wrapper.dart`). The stack has none —
-  horizontal drags page the fan. `MessageHolder` disables its per-part swipe for every collection.
+  horizontal drags page the fan. `MessagePartRow` disables its swipe for every collection.
 
 ## Gallery / Fullscreen
 

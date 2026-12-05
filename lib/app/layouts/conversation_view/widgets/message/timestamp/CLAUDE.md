@@ -31,7 +31,7 @@ Reactive so edit timestamps update in real time.
 
 ## Date Separator
 
-`TimestampSeparator` is placed at the top of the `MessageHolder` column. It compares `message.dateCreated` to `oldMessage.dateCreated`. If different calendar day → renders the full-width separator. The text is formatted via `buildDate()` from `lib/helpers/types/helpers/`.
+`TimestampSeparator` is placed at the top of a message's first `MessagePartRow`. It compares `message.dateCreated` to `oldMessage.dateCreated`. If different calendar day → renders the full-width separator. The text is formatted via `buildDate()` from `lib/helpers/types/helpers/`.
 
 ## Delivered Indicator
 

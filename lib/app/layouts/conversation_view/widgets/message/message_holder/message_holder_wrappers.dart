@@ -10,12 +10,10 @@ class SelectModeWrapper extends StatelessWidget {
   const SelectModeWrapper({
     super.key,
     required this.cvController,
-    required this.tapped,
     required this.child,
   });
 
   final ConversationViewController cvController;
-  final RxBool tapped;
   final Widget child;
 
   @override
@@ -35,7 +33,7 @@ class SelectModeWrapper extends StatelessWidget {
                       kIsWeb ||
                       SettingsSvc.settings.skin.value == Skins.iOS ||
                       SettingsSvc.settings.skin.value == Skins.Material
-                  ? () => tapped.value = !tapped.value
+                  ? () => cvController.toggleReceiptShown(message.guid!)
                   : null,
           child: IgnorePointer(
             ignoring: cvController.inSelectMode.value,
