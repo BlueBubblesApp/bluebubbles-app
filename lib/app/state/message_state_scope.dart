@@ -5,8 +5,8 @@ import 'package:flutter/widgets.dart';
 /// InheritedWidget that makes [MessageState] available to all descendant
 /// widgets without requiring explicit [Message] parameter passing.
 ///
-/// Provided by [MessageHolder] (and [ReplyHolder] for the reply preview area).
-/// Every widget inside the [MessageHolder] subtree can call
+/// Provided by each message row ([MessagePartRow], [MessageHolder]) and [ReplyHolder] for the reply preview area.
+/// Every widget inside a message row can call
 /// [MessageStateScope.of] or [MessageStateScope.messageOf] to obtain the
 /// active state or raw message without needing a constructor parameter.
 ///
@@ -43,7 +43,7 @@ class MessageStateScope extends InheritedWidget {
   /// Must not be called from [State.dispose].
   static MessageState of(BuildContext context) {
     final scope = context.dependOnInheritedWidgetOfExactType<MessageStateScope>();
-    assert(scope != null, 'No MessageStateScope found in context. Ensure the widget is placed inside a MessageHolder.');
+    assert(scope != null, 'No MessageStateScope found in context. Ensure the widget is placed inside a message row.');
     return scope!.messageState;
   }
 
@@ -64,7 +64,7 @@ class MessageStateScope extends InheritedWidget {
   /// or [State.didChangeDependencies] instead.
   static Message readMessageOnce(BuildContext context) {
     final scope = context.findAncestorWidgetOfExactType<MessageStateScope>();
-    assert(scope != null, 'No MessageStateScope found in context. Ensure the widget is placed inside a MessageHolder.');
+    assert(scope != null, 'No MessageStateScope found in context. Ensure the widget is placed inside a message row.');
     return scope!.messageState.message;
   }
 
@@ -75,7 +75,7 @@ class MessageStateScope extends InheritedWidget {
   /// or [State.didChangeDependencies] instead.
   static MessageState readStateOnce(BuildContext context) {
     final scope = context.findAncestorWidgetOfExactType<MessageStateScope>();
-    assert(scope != null, 'No MessageStateScope found in context. Ensure the widget is placed inside a MessageHolder.');
+    assert(scope != null, 'No MessageStateScope found in context. Ensure the widget is placed inside a message row.');
     return scope!.messageState;
   }
 
