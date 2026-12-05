@@ -14,6 +14,9 @@ Displays reply threading: the quoted preview above a message and the thread conn
 ## How `ReplyBubble` Works
 
 - Resolves the quoted part via `MessageState.partById` (message-part id, not list index).
+- Which message is quoted can change while the row stays (with "replies to previous message", a sent reply quotes
+  the reply before it, found by date even while it's still sending). `ReplyBubble` follows its `MessageStateScope`
+  and `ReplyBubbleSection` keys it by the quoted GUID, so it never shows one message with another's avatar.
 - Shows: sender name, content snippet (text or attachment icon), and a mini attachment thumbnail if applicable.
 - Tap → opens the reply thread for the resolved part (`showReplyThread`).
 

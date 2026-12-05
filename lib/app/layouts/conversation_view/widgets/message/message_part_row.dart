@@ -94,7 +94,7 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
       ? null
       : SettingsSvc.settings.repliesToPrevious.value
           ? (service.struct
-                  .getPreviousReply(message.threadOriginatorGuid!, message.normalizedThreadPart, message.guid!) ??
+                  .getPreviousReply(message.threadOriginatorGuid!, message.normalizedThreadPart, message) ??
               service.struct.getThreadOriginator(message.threadOriginatorGuid!))
           : service.struct.getThreadOriginator(message.threadOriginatorGuid!);
 

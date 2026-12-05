@@ -42,10 +42,12 @@ class _ReplyBubbleState extends State<ReplyBubble> with ThemeHelpers {
   MessagePart? get part => controller.partById(widget.part);
   Message get message => controller.message;
 
+  /// The quoted message can change under a row (the preview switches to the previous reply once a sent reply is
+  /// confirmed), so follow the scope rather than reading it once.
   @override
-  void initState() {
-    super.initState();
-    _ms = MessageStateScope.readStateOnce(context);
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _ms = MessageStateScope.of(context);
   }
 
   void _openReplyThread(BuildContext context, String chatGuid, MessagePart? part) {
