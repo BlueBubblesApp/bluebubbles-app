@@ -12,8 +12,6 @@ import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:collection/collection.dart';
 import 'package:get/get.dart';
 
-enum LineType { meToMe, otherToMe, meToOther, otherToOther }
-
 class Message {
   int? id;
   int? originalROWID;
@@ -419,40 +417,7 @@ class Message {
     return Message.merge(this, otherMessage);
   }
 
-  /// Get what shape the reply line should be
-  LineType getLineType(Message? olderMessage, Message threadOriginator) {
-    if (olderMessage?.threadOriginatorGuid != threadOriginatorGuid) olderMessage = threadOriginator;
-    if (isFromMe! && (olderMessage?.isFromMe ?? false)) {
-      return LineType.meToMe;
-    } else if (!isFromMe! && (olderMessage?.isFromMe ?? false)) {
-      return LineType.meToOther;
-    } else if (isFromMe! && !(olderMessage?.isFromMe ?? false)) {
-      return LineType.otherToMe;
-    } else {
-      return LineType.otherToOther;
-    }
-  }
-
-  /// Get whether the reply line from the message should connect to the message below
-  bool shouldConnectLower(Message? olderMessage, Message? newerMessage, Message threadOriginator) {
-    // if theres no newer message or it isn't part of the thread, don't connect
-    if (newerMessage == null || newerMessage.threadOriginatorGuid != threadOriginatorGuid) return false;
-    // if the line is from me to other or from other to other, don't connect lower.
-    // we only want lines ending at messages to me to connect downwards (this
-    // helps simplify some things and prevent rendering mistakes)
-    if (getLineType(olderMessage, threadOriginator) == LineType.meToOther ||
-        getLineType(olderMessage, threadOriginator) == LineType.otherToOther) {
-      return false;
-    }
-    // if the lower message isn't from me, then draw the connecting line
-    // (if the message is from me, that message will draw a connecting line up
-    // rather than this message drawing one downwards).
-    return isFromMe != newerMessage.isFromMe;
-  }
-
   int get normalizedThreadPart => threadOriginatorPart == null ? 0 : int.parse(threadOriginatorPart![0]);
-
-  bool connectToUpper() => threadOriginatorGuid != null;
 
   bool showUpperMessage(Message olderMessage) {
     // find the part count of the older message
@@ -468,50 +433,6 @@ class Message {
     return (olderMessage.guid != threadOriginatorGuid && olderMessage.threadOriginatorGuid != threadOriginatorGuid) ||
         (olderMessage.guid == threadOriginatorGuid && normalizedThreadPart != olderPartCount - 1) ||
         (olderMessage.threadOriginatorGuid == threadOriginatorGuid && olderPartCount > 1);
-  }
-
-  bool connectToLower(Message newerMessage) {
-    final thisPartCount = chat.target?.guid != null
-        ? maybeFindMessagesSvc(chat.target!.guid)?.getMessageStateIfExists(guid!)?.parts.length ?? 1
-        : 1;
-    if (newerMessage.isFromMe != isFromMe) return false;
-    if (newerMessage.normalizedThreadPart != thisPartCount - 1) return false;
-    if (threadOriginatorGuid != null) {
-      return newerMessage.threadOriginatorGuid == threadOriginatorGuid;
-    } else {
-      return newerMessage.threadOriginatorGuid == guid;
-    }
-  }
-
-  /// Get whether the reply line from the message should connect to the message above
-  bool shouldConnectUpper(Message? olderMessage, Message threadOriginator) {
-    // if theres no older message, or it isn't a part of the thread (make sure
-    // to check that it isn't actually an outlined bubble representing the
-    // thread originator), don't connect
-    if (olderMessage == null ||
-        (olderMessage.threadOriginatorGuid != threadOriginatorGuid && !upperIsThreadOriginatorBubble(olderMessage))) {
-      return false;
-    }
-    // if the older message is the outlined bubble, or the originator is from
-    // someone else and the message is from me, then draw the connecting line
-    // (the second condition might be redundant / unnecessary but I left it in
-    // just in case)
-    if (upperIsThreadOriginatorBubble(olderMessage) ||
-        (!threadOriginator.isFromMe! && isFromMe!) ||
-        getLineType(olderMessage, threadOriginator) == LineType.meToMe ||
-        getLineType(olderMessage, threadOriginator) == LineType.otherToMe) {
-      return true;
-    }
-    // if the upper message is from me, then draw the connecting line
-    // (if the message is not from me, that message will draw a connecting line
-    // down rather than this message drawing one upwards).
-    return isFromMe == olderMessage.isFromMe;
-  }
-
-  /// Get whether the upper bubble is actually the thread originator as the
-  /// outlined bubble
-  bool upperIsThreadOriginatorBubble(Message? olderMessage) {
-    return olderMessage?.threadOriginatorGuid != threadOriginatorGuid;
   }
 
   static Message merge(Message existing, Message newMessage) {

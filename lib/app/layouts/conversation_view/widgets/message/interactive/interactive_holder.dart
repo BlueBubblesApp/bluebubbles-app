@@ -1,3 +1,4 @@
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/bubble_fill.dart';
 import 'package:bluebubbles/app/state/message_state.dart';
 import 'package:bluebubbles/app/state/message_state_scope.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/interactive/apple_pay.dart';
@@ -89,15 +90,12 @@ class _InteractiveHolderState extends State<InteractiveHolder> with AutomaticKee
               painter: iOS
                   ? null
                   : TailPainter(
-                      isFromMe: message.isFromMe!,
-                      showTail: false,
-                      color: (context.theme.extensions[BubbleColors] as BubbleColors?)?.receivedBubbleColor ??
-                          context.theme.colorScheme.surfaceContainerHighest,
+                      style: BubbleStyle.current(isFromMe: message.isFromMe!),
+                      color: BubbleFill.receivedColor(context),
                       width: 1.5,
                     ),
               child: Ink(
-                color: (context.theme.extensions[BubbleColors] as BubbleColors?)?.receivedBubbleColor ??
-                    context.theme.colorScheme.surfaceContainerHighest,
+                color: BubbleFill.receivedColor(context),
                 child: ConstrainedBox(
                   constraints: BoxConstraints(
                     maxWidth: NavigationSvc.width(context) * (NavigationSvc.isTabletMode(context) ? 0.5 : 0.6),

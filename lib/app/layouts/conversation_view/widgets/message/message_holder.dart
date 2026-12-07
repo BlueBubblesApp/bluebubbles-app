@@ -19,7 +19,9 @@ import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/misc/s
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/misc/swipe_to_reply_wrapper.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/misc/tail_clipper.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/message_popup_holder.dart';
-import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/reply/reply_line_painter.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/reply/thread_line_sliver.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/reply/thread_lines.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_metrics.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/text/text_bubble.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/timestamp/message_timestamp.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/timestamp/timestamp_separator.dart';
@@ -201,6 +203,23 @@ class _MessageHolderState extends State<MessageHolder> with AutomaticKeepAliveCl
 
         // Use MessageState observables for proper reactivity
         final isFromMe = controller.message.isFromMe!;
+        // The quoted message, shown above the first part on iOS when the row above isn't part of the same thread
+        final showReplyPreview = iOS &&
+            !widget.isReplyThread &&
+            olderMessage != null &&
+            message.threadOriginatorGuid != null &&
+            message.showUpperMessage(olderMessage!) &&
+            replyTo != null &&
+            service.getMessageStateIfExists(replyTo!.guid!) != null;
+        // Thread lines are painted by the list (ThreadLineSliver); labels the line passes through move out of its way
+        final threadLines = iOS && !widget.isReplyThread;
+        final metrics = TranscriptMetrics.current;
+        final avatarInset =
+            metrics.avatarInset(showAvatars: showAvatar || alwaysShowAvatars, avatarScale: avatarScale);
+        // Each part's bubble shape, decided once for every clip and effect that draws it
+        final bubbleStyles = [
+          for (final part in messageParts) BubbleStyle.forPart(controller, part, newer: newerMessage),
+        ];
         // Read so a game turn collapses when an update marks it replaced
         controller.associatedMessageType.value;
         if (!widget.isReplyThread && AppSessionTypes.isEarlierTurn(message)) {
@@ -212,7 +231,7 @@ class _MessageHolderState extends State<MessageHolder> with AutomaticKeepAliveCl
             children: [
               Center(child: TimestampSeparator(olderMessage: olderMessage)),
               Padding(
-                padding: EdgeInsets.only(left: showAvatar || alwaysShowAvatars ? 35.0 * avatarScale + 15 : 15),
+                padding: EdgeInsets.only(left: avatarInset + metrics.labelInset),
                 child: OpenPigeonEarlierTurn(
                   data: message.payloadData?.appData?.firstOrNull,
                   onTap: OpenPigeon.offered ? () => openOpenPigeonGame(context, message, widget.cvController.chat) : null,
@@ -222,472 +241,357 @@ class _MessageHolderState extends State<MessageHolder> with AutomaticKeepAliveCl
           );
         }
 
-        return AnimatedPadding(
-          duration: const Duration(milliseconds: 100),
-          padding: EdgeInsets.only(
-            top: olderMessage != null && !message.sameSender(olderMessage!) ? 5.0 : 0,
-            bottom: newerMessage != null && !message.sameSender(newerMessage!) ? 5.0 : 0,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // large timestamp between messages
-              TimestampSeparator(olderMessage: olderMessage),
-              // use stack so avatar can be placed at bottom
-              Row(
-                children: [
-                  if (!isFromMe && !message.isGroupEvent) SelectCheckbox(controller: widget.cvController),
-                  Expanded(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: isFromMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-                      children: [
-                        // message column
-                        ...messageParts.mapIndexed((index, e) => Padding(
-                              padding: e.isMediaCollection
-                                  ? const EdgeInsets.only(top: 2.0, bottom: 4.0)
-                                  : const EdgeInsets.symmetric(vertical: 2.0),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                crossAxisAlignment: isFromMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-                                children: [
-                                  // add previous edits if needed
-                                  if (e.isEdited)
-                                    EditHistoryObserver(
-                                      part: e,
-                                      newerMessage: newerMessage,
-                                      showAvatar: showAvatar,
-                                      alwaysShowAvatars: alwaysShowAvatars,
-                                      avatarScale: avatarScale,
+        // The gap to neighbouring rows is applied by the list (TranscriptSpacing), not here
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // large timestamp between messages
+            TimestampSeparator(olderMessage: olderMessage),
+            // use stack so avatar can be placed at bottom
+            Row(
+              children: [
+                if (!isFromMe && !message.isGroupEvent) SelectCheckbox(controller: widget.cvController),
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: isFromMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+                    children: [
+                      // message column
+                      ...messageParts.mapIndexed((index, e) => Padding(
+                            padding: e.isMediaCollection
+                                ? EdgeInsets.only(top: metrics.partSpacing, bottom: metrics.collectionBottomSpacing)
+                                : EdgeInsets.symmetric(vertical: metrics.partSpacing),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: isFromMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+                              children: [
+                                // add previous edits if needed
+                                if (e.isEdited)
+                                  EditHistoryObserver(
+                                    part: e,
+                                    newerMessage: newerMessage,
+                                    showAvatar: showAvatar,
+                                    alwaysShowAvatars: alwaysShowAvatars,
+                                    avatarScale: avatarScale,
+                                  ),
+                                if (index == 0 && showReplyPreview)
+                                  Padding(
+                                    padding: EdgeInsets.only(
+                                      left: replyTo!.isFromMe! ? avatarInset : 0,
+                                      bottom: threadLines ? metrics.threadPreviewSpace : 0,
                                     ),
-                                  if (iOS &&
-                                      index == 0 &&
-                                      !widget.isReplyThread &&
-                                      olderMessage != null &&
-                                      message.threadOriginatorGuid != null &&
-                                      message.showUpperMessage(olderMessage!) &&
-                                      replyTo != null &&
-                                      service.getMessageStateIfExists(replyTo!.guid!) != null)
-                                    Padding(
-                                      padding: EdgeInsets.only(
-                                          left: (showAvatar || alwaysShowAvatars) && replyTo!.isFromMe! ? 35 : 0),
-                                      child: DecoratedBox(
-                                        decoration: replyTo!.isFromMe == message.isFromMe
-                                            ? ReplyLineDecoration(
-                                                isFromMe: message.isFromMe!,
-                                                color: context.theme.colorScheme.surfaceContainerHighest,
-                                                connectUpper: false,
-                                                connectLower: true,
-                                                context: context,
-                                              )
-                                            : const BoxDecoration(),
-                                        child: ReplyBubbleSection(
-                                          replyTo: replyTo!,
-                                          cvController: widget.cvController,
-                                          showAvatar: showAvatar,
-                                          alwaysShowAvatars: alwaysShowAvatars,
-                                          avatarScale: avatarScale,
-                                          isIOS: true,
-                                          isFirstPart: true,
-                                        ),
+                                    child: ThreadLineAnchor(
+                                      state: controller,
+                                      kind: ThreadLineAnchorKind.preview,
+                                      isFromMe: replyTo!.isFromMe!,
+                                      child: ReplyBubbleSection(
+                                        replyTo: replyTo!,
+                                        cvController: widget.cvController,
+                                        showAvatar: showAvatar,
+                                        alwaysShowAvatars: alwaysShowAvatars,
+                                        avatarScale: avatarScale,
+                                        isIOS: true,
+                                        isFirstPart: true,
                                       ),
                                     ),
-                                  // show sender, if needed
-                                  if (chat.isGroup &&
-                                      !message.isFromMe! &&
-                                      showSender &&
-                                      e.part == (messageParts.firstWhereOrNull((e) => !e.isUnsent)?.part))
-                                    Padding(
-                                      padding: showAvatar || alwaysShowAvatars
-                                          ? EdgeInsets.only(left: 35.0 * avatarScale)
-                                          : EdgeInsets.zero,
-                                      child: iOS && !widget.isReplyThread && message.threadOriginatorGuid != null
-                                          ? SizedBox(
-                                              width: double.infinity,
-                                              child: CustomPaint(
-                                                painter: _ReplyLinePainter(
-                                                  color: context.theme.colorScheme.surfaceContainerHighest,
-                                                  isFromMe: message.isFromMe!,
-                                                ),
-                                                child: MessageSender(olderMessage: olderMessage),
-                                              ),
-                                            )
-                                          : MessageSender(olderMessage: olderMessage),
+                                  ),
+                                // show sender, if needed
+                                if (chat.isGroup &&
+                                    !message.isFromMe! &&
+                                    showSender &&
+                                    e.part == (messageParts.firstWhereOrNull((e) => !e.isUnsent)?.part))
+                                  Padding(
+                                    padding: EdgeInsets.only(
+                                      left: avatarInset +
+                                          (threadLines &&
+                                                  ThreadLines.labelInsetAbove(message, olderMessage,
+                                                      showsReplyPreview: showReplyPreview)
+                                              ? metrics.threadLabelInset
+                                              : 0),
                                     ),
-                                  // add a box to account for height of reactions.
-                                  // iOS stacks reserve space between the "X Items" label and cards
-                                  // instead; skip the bubble-level spacer so it doesn't sit above the label.
-                                  iOS &&
-                                          !widget.isReplyThread &&
-                                          message.threadOriginatorGuid != null &&
-                                          replyTo != null &&
-                                          replyTo!.isFromMe!
-                                      ? Padding(
-                                          // Same inset as the bubble below, so this segment meets its reply line
-                                          padding: (showAvatar || alwaysShowAvatars) &&
-                                                  !(message.isGroupEvent || e.isUnsent)
-                                              ? EdgeInsets.only(left: 35.0 * avatarScale)
-                                              : EdgeInsets.zero,
-                                          child: SizedBox(
-                                            width: double.infinity,
-                                            child: CustomPaint(
-                                              painter: _ReplyLinePainter(
-                                                color: context.theme.colorScheme.surfaceContainerHighest,
-                                                isFromMe: message.isFromMe!,
-                                              ),
-                                              child: e.isMediaCollection
-                                                  ? SizedBox(height: message.isFromMe! ? 8 : 0)
-                                                  : ReactionSpacing(
-                                                      part: e,
-                                                      minHeightWhenNoReactions: message.isFromMe! ? 8 : 0,
-                                                    ),
-                                            ),
-                                          ),
-                                        )
-                                      : iOS && e.isMediaCollection
-                                          ? SizedBox(
-                                              height: iOS &&
-                                                      !widget.isReplyThread &&
-                                                      message.threadOriginatorGuid != null &&
-                                                      message.isFromMe!
-                                                  ? 8
-                                                  : 0,
-                                            )
-                                          : ReactionSpacing(
-                                              part: e,
-                                              minHeightWhenNoReactions: iOS &&
-                                                      !widget.isReplyThread &&
-                                                      message.threadOriginatorGuid != null &&
-                                                      message.isFromMe!
-                                                  ? 8
-                                                  : 0,
-                                            ),
-                                  if (!iOS &&
-                                      index == 0 &&
-                                      !widget.isReplyThread &&
-                                      olderMessage != null &&
-                                      message.threadOriginatorGuid != null &&
-                                      replyTo != null &&
-                                      service.getMessageStateIfExists(replyTo!.guid!) != null)
-                                    ReplyBubbleSection(
-                                      replyTo: replyTo!,
-                                      cvController: widget.cvController,
-                                      showAvatar: showAvatar,
-                                      alwaysShowAvatars: alwaysShowAvatars,
-                                      avatarScale: avatarScale,
-                                      isIOS: false,
-                                      isFirstPart: true,
-                                    ),
-                                  Stack(
-                                    alignment: Alignment.bottomLeft,
-                                    children: [
-                                      // avatar, if needed
-                                      if (message.showTail(newerMessage) &&
-                                          controller.isTrailingMessagePart(e) &&
-                                          (showAvatar || SettingsSvc.settings.alwaysShowAvatars.value) &&
-                                          !message.isFromMe! &&
-                                          !message.isGroupEvent)
-                                        Padding(
-                                          padding: const EdgeInsets.only(left: 5.0),
-                                          child: ContactAvatarWidget(
-                                            handle: message.handleRelation.target,
-                                            size: iOS ? 30 : 35,
-                                            fontSize: context.theme.textTheme.bodyLarge!.fontSize!,
-                                            borderThickness: 0.1,
-                                          ),
-                                        ),
+                                    child: MessageSender(olderMessage: olderMessage),
+                                  ),
+                                // add a box to account for height of reactions.
+                                // iOS stacks reserve space between the "X Items" label and cards
+                                // instead; skip the bubble-level spacer so it doesn't sit above the label.
+                                if (!(iOS && e.isMediaCollection)) ReactionSpacing(part: e),
+                                if (!iOS &&
+                                    index == 0 &&
+                                    !widget.isReplyThread &&
+                                    olderMessage != null &&
+                                    message.threadOriginatorGuid != null &&
+                                    replyTo != null &&
+                                    service.getMessageStateIfExists(replyTo!.guid!) != null)
+                                  ReplyBubbleSection(
+                                    replyTo: replyTo!,
+                                    cvController: widget.cvController,
+                                    showAvatar: showAvatar,
+                                    alwaysShowAvatars: alwaysShowAvatars,
+                                    avatarScale: avatarScale,
+                                    isIOS: false,
+                                    isFirstPart: true,
+                                  ),
+                                Stack(
+                                  alignment: Alignment.bottomLeft,
+                                  children: [
+                                    // avatar, if needed
+                                    if (BubbleStyle.endsGroup(controller, e, newer: newerMessage) &&
+                                        (showAvatar || SettingsSvc.settings.alwaysShowAvatars.value) &&
+                                        !message.isFromMe! &&
+                                        !message.isGroupEvent)
                                       Padding(
-                                        padding:
-                                            (showAvatar || alwaysShowAvatars) && !(message.isGroupEvent || e.isUnsent)
-                                                ? EdgeInsets.only(left: 35.0 * avatarScale)
-                                                : EdgeInsets.zero,
-                                        child: DecoratedBox(
-                                          decoration: iOS &&
-                                                  !widget.isReplyThread &&
-                                                  ((index == 0 &&
-                                                          message.threadOriginatorGuid != null &&
-                                                          olderMessage != null) ||
-                                                      (index == messageParts.length - 1 &&
-                                                          service.struct
-                                                              .threadsForParts(
-                                                                message.guid!,
-                                                                e.coveredPartIds,
-                                                                returnOriginator: false,
-                                                              )
-                                                              .isNotEmpty &&
-                                                          newerMessage != null))
-                                              ? ReplyLineDecoration(
-                                                  isFromMe: message.isFromMe!,
-                                                  color: context.theme.colorScheme.surfaceContainerHighest,
-                                                  connectUpper: message.connectToUpper(),
-                                                  connectLower:
-                                                      newerMessage != null && message.connectToLower(newerMessage!),
-                                                  context: context,
-                                                )
-                                              : const BoxDecoration(),
-                                          child: SelectModeWrapper(
-                                            cvController: widget.cvController,
-                                            tapped: tapped,
-                                            child: LayoutBuilder(
-                                              builder: (context, constraints) => Align(
-                                                alignment:
-                                                    message.isFromMe! ? Alignment.centerRight : Alignment.centerLeft,
-                                                child: Row(
-                                                  mainAxisSize: MainAxisSize.min,
-                                                  children: [
-                                                    // show group event
-                                                    if (message.isGroupEvent || e.isUnsent)
-                                                      ChatEvent(
-                                                        part: e,
-                                                      ),
-                                                    if (samsung)
-                                                      SamsungTimestampObserver(
-                                                        part: e,
-                                                        cvController: widget.cvController,
-                                                      ),
-                                                    // otherwise show content
-                                                    if (!message.isGroupEvent && !e.isUnsent)
-                                                      Column(
-                                                        crossAxisAlignment:
-                                                            isFromMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-                                                        children: [
-                                                          // interactive messages may have subjects, so render them here
-                                                          // also render the subject for attachments that may have not rendered already
-                                                          if ((message.hasApplePayloadData ||
-                                                                  message.isLegacyUrlPreview ||
-                                                                  message.isInteractive ||
-                                                                  (controller.isLeadingMessagePart(e) &&
-                                                                      isNullOrEmpty(e.text) &&
-                                                                      e.attachments.isNotEmpty)) &&
-                                                              !isNullOrEmpty(message.subject))
-                                                            Padding(
-                                                              padding: const EdgeInsets.only(bottom: 6.0),
-                                                              child: ClipPath(
-                                                                clipper: TailClipper(
-                                                                  isFromMe: isFromMe,
-                                                                  showTail: false,
-                                                                  // The collection grid tightens its top corners
-                                                                  // against this subject (hasSubjectAbove), so
-                                                                  // the subject tightens its bottom to match.
-                                                                  connectLower: BubbleConnect.lower(controller, e) ||
-                                                                      (!iOS && e.isMediaCollection),
-                                                                  connectUpper: BubbleConnect.upper(controller, e),
-                                                                ),
-                                                                child: TextBubble(
-                                                                  subjectOnly: true,
-                                                                  message: MessagePart(
-                                                                    subject: message.subject,
-                                                                    part: e.part,
-                                                                  ),
+                                        padding: EdgeInsets.only(left: metrics.avatarLeading),
+                                        child: ContactAvatarWidget(
+                                          handle: message.handleRelation.target,
+                                          size: metrics.avatarSize,
+                                          fontSize: context.theme.textTheme.bodyLarge!.fontSize!,
+                                          borderThickness: 0.1,
+                                        ),
+                                      ),
+                                    Padding(
+                                      padding:
+                                          !(message.isGroupEvent || e.isUnsent)
+                                              ? EdgeInsets.only(left: avatarInset)
+                                              : EdgeInsets.zero,
+                                      child: ThreadLineAnchor(
+                                        state: controller,
+                                        kind: ThreadLineAnchorKind.bubble,
+                                        isFromMe: isFromMe,
+                                        partIds: e.coveredPartIds,
+                                        child: SelectModeWrapper(
+                                          cvController: widget.cvController,
+                                          tapped: tapped,
+                                          child: LayoutBuilder(
+                                            builder: (context, constraints) => Align(
+                                              alignment:
+                                                  message.isFromMe! ? Alignment.centerRight : Alignment.centerLeft,
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  // show group event
+                                                  if (message.isGroupEvent || e.isUnsent)
+                                                    ChatEvent(
+                                                      part: e,
+                                                    ),
+                                                  if (samsung)
+                                                    SamsungTimestampObserver(
+                                                      part: e,
+                                                      cvController: widget.cvController,
+                                                    ),
+                                                  // otherwise show content
+                                                  if (!message.isGroupEvent && !e.isUnsent)
+                                                    Column(
+                                                      crossAxisAlignment:
+                                                          isFromMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+                                                      children: [
+                                                        // interactive messages may have subjects, so render them here
+                                                        // also render the subject for attachments that may have not rendered already
+                                                        if ((message.hasApplePayloadData ||
+                                                                message.isLegacyUrlPreview ||
+                                                                message.isInteractive ||
+                                                                (controller.isLeadingMessagePart(e) &&
+                                                                    isNullOrEmpty(e.text) &&
+                                                                    e.attachments.isNotEmpty)) &&
+                                                            !isNullOrEmpty(message.subject))
+                                                          Padding(
+                                                            padding: const EdgeInsets.only(bottom: 6.0),
+                                                            child: ClipPath(
+                                                              clipper: TailClipper(bubbleStyles[index].copyWith(
+                                                                hasTail: false,
+                                                                // The collection grid tightens its top corners
+                                                                // against this subject (hasSubjectAbove), so
+                                                                // the subject tightens its bottom to match.
+                                                                tightenBottom: bubbleStyles[index].tightenBottom ||
+                                                                    (!iOS && e.isMediaCollection),
+                                                              )),
+                                                              child: TextBubble(
+                                                                subjectOnly: true,
+                                                                message: MessagePart(
+                                                                  subject: message.subject,
+                                                                  part: e.part,
                                                                 ),
                                                               ),
                                                             ),
-                                                          Stack(
-                                                            alignment:
-                                                                isFromMe ? Alignment.centerRight : Alignment.centerLeft,
-                                                            fit: StackFit.loose,
-                                                            clipBehavior: Clip.none,
-                                                            children: [
-                                                              // Inner Stack: bubble + reactions, sized by the bubble alone
-                                                              // so reactions are always anchored to the bubble edge
-                                                              StickerSpace(
-                                                                part: e,
-                                                                columnWidth: constraints.maxWidth,
-                                                                child: Stack(
-                                                                  alignment: isFromMe
-                                                                      ? Alignment.centerRight
-                                                                      : Alignment.centerLeft,
-                                                                  fit: StackFit.loose,
-                                                                  clipBehavior: Clip.none,
-                                                                  children: [
-                                                                    // actual message content
-                                                                    BubbleEffects(
-                                                                      part: e.part,
-                                                                      globalKey: keys.length > index ? keys[index] : null,
-                                                                      showTail: message.showTail(newerMessage) &&
-                                                                          controller.isTrailingMessagePart(e),
-                                                                      messageState: controller,
-                                                                      child: MessagePopupHolder(
-                                                                        key: keys.length > index ? keys[index] : null,
-                                                                        controller: controller,
-                                                                        cvController: widget.cvController,
-                                                                        part: e,
-                                                                        isEditing: isEditing(e.part),
-                                                                        enableGestures: !e.isMediaCollection,
-                                                                        child: SwipeToReplyWrapper(
-                                                                          enabled: canSwipeToReply &&
-                                                                              !isEditing(e.part) &&
-                                                                              !e.isMediaCollection,
-                                                                          partIndex: e.part,
-                                                                          replyOffset: replyOffsets[index],
-                                                                          cvController: widget.cvController,
-                                                                          child: Builder(
-                                                                            builder: (_) {
-                                                                              final isCollection = e.isMediaCollection;
-                                                                              final inner = Stack(
-                                                                                alignment: Alignment.centerRight,
-                                                                                children: [
-                                                                                  MessagePartContent(
-                                                                                    messagePart: e,
-                                                                                    cvController: widget.cvController,
-                                                                                    canSwipeToReply: canSwipeToReply,
-                                                                                  ),
-                                                                                  if (message.isFromMe!)
-                                                                                    Obx(() {
-                                                                                      final editStuff = widget
-                                                                                          .cvController.editing
-                                                                                          .firstWhereOrNull((e2) =>
-                                                                                              e2.message.guid ==
-                                                                                                  message.guid! &&
-                                                                                              e2.part.part == e.part);
-                                                                                      return AnimatedSize(
-                                                                                          duration: const Duration(
-                                                                                              milliseconds: 250),
-                                                                                          alignment: Alignment.centerRight,
-                                                                                          curve: Curves.easeOutBack,
-                                                                                          child: editStuff == null
-                                                                                              ? const SizedBox.shrink()
-                                                                                              : MessageEditField(
-                                                                                                  part: e.part,
-                                                                                                  editController:
-                                                                                                      editStuff.controller,
-                                                                                                  cvController:
-                                                                                                      widget.cvController,
-                                                                                                  onComplete: completeEdit,
-                                                                                                ));
-                                                                                    }),
-                                                                                ],
-                                                                              );
-                                                                              if (isCollection) return inner;
-                                                                              return ClipPath(
-                                                                                clipper: TailClipper(
-                                                                                  isFromMe: message.isFromMe!,
-                                                                                  showTail: !e.isPkPass &&
-                                                                                      message.showTail(newerMessage) &&
-                                                                                      controller.isTrailingMessagePart(e),
-                                                                                  connectLower:
-                                                                                      BubbleConnect.lower(controller, e),
-                                                                                  connectUpper:
-                                                                                      BubbleConnect.upper(controller, e),
-                                                                                ),
-                                                                                child: inner,
-                                                                              );
-                                                                            },
-                                                                          ),
-                                                                        ),
-                                                                      ),
-                                                                    ),
-                                                                    StickerObserver(
-                                                                      part: e,
-                                                                      cvController: widget.cvController,
-                                                                      placed: true,
-                                                                    ),
-                                                                    if (!kIsWeb &&
-                                                                        SettingsSvc.getServerDetails().supportsStickers)
-                                                                      Positioned.fill(
-                                                                        child: StickerDropTarget(
-                                                                          message: message,
-                                                                          part: e.part,
-                                                                          chat: widget.cvController.chat,
-                                                                          tailGutter: !e.isMediaCollection,
-                                                                        ),
-                                                                      ),
-                                                                    // Reactions are in the inner Stack so they are always
-                                                                    // positioned relative to the bubble, not the sticker.
-                                                                    // Collection parts show a reaction per attachment instead
-                                                                    // (inside CollectionAttachmentCard), since a tapback can be
-                                                                    // associated with just one image/video in the collection.
-                                                                    if (!e.isMediaCollection)
-                                                                      MessageReactions(
-                                                                        part: e,
-                                                                        chatGuid: chat.guid,
-                                                                      ),
-                                                                  ],
-                                                                ),
-                                                              ),
-                                                              // Stickers are in the outer Stack so they contribute to
-                                                              // the message holder's size but don't affect bubble alignment
-                                                              StickerObserver(
-                                                                part: e,
-                                                                cvController: widget.cvController,
-                                                              ),
-                                                            ],
                                                           ),
-                                                        ],
-                                                      ),
-                                                    // swipe to reply
-                                                    if (canSwipeToReply &&
-                                                        !message.isGroupEvent &&
-                                                        !e.isUnsent &&
-                                                        !widget.isReplyThread &&
-                                                        index < replyOffsets.length)
-                                                      Obx(() => SlideToReply(
-                                                          width: replyOffsets[index].value.abs(),
-                                                          isFromMe: message.isFromMe!)),
-                                                  ].conditionalReverse(message.isFromMe!),
-                                                ),
+                                                        Stack(
+                                                          alignment:
+                                                              isFromMe ? Alignment.centerRight : Alignment.centerLeft,
+                                                          fit: StackFit.loose,
+                                                          clipBehavior: Clip.none,
+                                                          children: [
+                                                            // Inner Stack: bubble + reactions, sized by the bubble alone
+                                                            // so reactions are always anchored to the bubble edge
+                                                            StickerSpace(
+                                                              part: e,
+                                                              columnWidth: constraints.maxWidth,
+                                                              child: Stack(
+                                                                alignment: isFromMe
+                                                                    ? Alignment.centerRight
+                                                                    : Alignment.centerLeft,
+                                                                fit: StackFit.loose,
+                                                                clipBehavior: Clip.none,
+                                                                children: [
+                                                                  // actual message content
+                                                                  BubbleEffects(
+                                                                    part: e.part,
+                                                                    globalKey: keys.length > index ? keys[index] : null,
+                                                                    style: bubbleStyles[index],
+                                                                    messageState: controller,
+                                                                    child: MessagePopupHolder(
+                                                                      key: keys.length > index ? keys[index] : null,
+                                                                      controller: controller,
+                                                                      cvController: widget.cvController,
+                                                                      part: e,
+                                                                      isEditing: isEditing(e.part),
+                                                                      enableGestures: !e.isMediaCollection,
+                                                                      child: SwipeToReplyWrapper(
+                                                                        enabled: canSwipeToReply &&
+                                                                            !isEditing(e.part) &&
+                                                                            !e.isMediaCollection,
+                                                                        partIndex: e.part,
+                                                                        replyOffset: replyOffsets[index],
+                                                                        cvController: widget.cvController,
+                                                                        child: Builder(
+                                                                          builder: (_) {
+                                                                            final isCollection = e.isMediaCollection;
+                                                                            final inner = Stack(
+                                                                              alignment: Alignment.centerRight,
+                                                                              children: [
+                                                                                MessagePartContent(
+                                                                                  messagePart: e,
+                                                                                  cvController: widget.cvController,
+                                                                                  canSwipeToReply: canSwipeToReply,
+                                                                                ),
+                                                                                if (message.isFromMe!)
+                                                                                  Obx(() {
+                                                                                    final editStuff = widget
+                                                                                        .cvController.editing
+                                                                                        .firstWhereOrNull((e2) =>
+                                                                                            e2.message.guid ==
+                                                                                                message.guid! &&
+                                                                                            e2.part.part == e.part);
+                                                                                    return AnimatedSize(
+                                                                                        duration: const Duration(
+                                                                                            milliseconds: 250),
+                                                                                        alignment: Alignment.centerRight,
+                                                                                        curve: Curves.easeOutBack,
+                                                                                        child: editStuff == null
+                                                                                            ? const SizedBox.shrink()
+                                                                                            : MessageEditField(
+                                                                                                part: e.part,
+                                                                                                editController:
+                                                                                                    editStuff.controller,
+                                                                                                cvController:
+                                                                                                    widget.cvController,
+                                                                                                onComplete: completeEdit,
+                                                                                              ));
+                                                                                  }),
+                                                                              ],
+                                                                            );
+                                                                            if (isCollection) return inner;
+                                                                            return ClipPath(
+                                                                              clipper: TailClipper(bubbleStyles[index]),
+                                                                              child: inner,
+                                                                            );
+                                                                          },
+                                                                        ),
+                                                                      ),
+                                                                    ),
+                                                                  ),
+                                                                  StickerObserver(
+                                                                    part: e,
+                                                                    cvController: widget.cvController,
+                                                                    placed: true,
+                                                                  ),
+                                                                  if (!kIsWeb &&
+                                                                      SettingsSvc.getServerDetails().supportsStickers)
+                                                                    Positioned.fill(
+                                                                      child: StickerDropTarget(
+                                                                        message: message,
+                                                                        part: e.part,
+                                                                        chat: widget.cvController.chat,
+                                                                        tailGutter: !e.isMediaCollection,
+                                                                      ),
+                                                                    ),
+                                                                  // Reactions are in the inner Stack so they are always
+                                                                  // positioned relative to the bubble, not the sticker.
+                                                                  // Collection parts show a reaction per attachment instead
+                                                                  // (inside CollectionAttachmentCard), since a tapback can be
+                                                                  // associated with just one image/video in the collection.
+                                                                  if (!e.isMediaCollection)
+                                                                    MessageReactions(
+                                                                      part: e,
+                                                                      chatGuid: chat.guid,
+                                                                    ),
+                                                                ],
+                                                              ),
+                                                            ),
+                                                            // Stickers are in the outer Stack so they contribute to
+                                                            // the message holder's size but don't affect bubble alignment
+                                                            StickerObserver(
+                                                              part: e,
+                                                              cvController: widget.cvController,
+                                                            ),
+                                                          ],
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  // swipe to reply
+                                                  if (canSwipeToReply &&
+                                                      !message.isGroupEvent &&
+                                                      !e.isUnsent &&
+                                                      !widget.isReplyThread &&
+                                                      index < replyOffsets.length)
+                                                    Obx(() => SlideToReply(
+                                                        width: replyOffsets[index].value.abs(),
+                                                        isFromMe: message.isFromMe!)),
+                                                ].conditionalReverse(message.isFromMe!),
                                               ),
                                             ),
                                           ),
                                         ),
                                       ),
-                                    ],
+                                    ),
+                                  ],
+                                ),
+                                // message properties (replies, edits, effect)
+                                Padding(
+                                  padding: EdgeInsets.only(
+                                    left: avatarInset +
+                                        (threadLines &&
+                                                ThreadLines.labelInsetBelow(message, newerMessage,
+                                                    part: e, isLastPart: index == messageParts.length - 1)
+                                            ? metrics.threadLabelInset
+                                            : 0),
                                   ),
-                                  // message properties (replies, edits, effect)
-                                  Padding(
-                                    padding: showAvatar || alwaysShowAvatars
-                                        ? EdgeInsets.only(left: 35.0 * avatarScale)
-                                        : EdgeInsets.zero,
-                                    child:
-                                        MessageProperties(globalKey: keys.length > index ? keys[index] : null, part: e),
-                                  ),
-                                ],
-                              ),
-                            )),
-                        // delivered / read receipt
-                        DeliveredIndicatorObserver(tapped: tapped),
-                      ],
-                    ),
+                                  child:
+                                      MessageProperties(globalKey: keys.length > index ? keys[index] : null, part: e),
+                                ),
+                              ],
+                            ),
+                          )),
+                      // delivered / read receipt
+                      DeliveredIndicatorObserver(
+                        tapped: tapped,
+                        // Below the last part: in the way only if the run continues to the row below
+                        threadLineInset: threadLines &&
+                            messageParts.isNotEmpty &&
+                            ThreadLines.labelInsetBelow(message, newerMessage,
+                                part: messageParts.last, isLastPart: true),
+                      ),
+                    ],
                   ),
-                  if (isFromMe && !message.isGroupEvent) SelectCheckbox(controller: widget.cvController),
-                  ErrorIndicatorObserver(chat: chat, service: service),
-                  // slide to view timestamp
-                  if (iOS) MessageTimestamp(controller: controller, cvController: widget.cvController),
-                ],
-              ),
-            ],
-          ),
+                ),
+                if (isFromMe && !message.isGroupEvent) SelectCheckbox(controller: widget.cvController),
+                ErrorIndicatorObserver(chat: chat, service: service),
+                // slide to view timestamp
+                if (iOS) MessageTimestamp(controller: controller, cvController: widget.cvController),
+              ],
+            ),
+          ],
         );
       }),
     );
   }
 }
 
-/// Custom painter to draw a simple vertical line for the reply thread
-/// connecting through the message sender
-class _ReplyLinePainter extends CustomPainter {
-  final Color color;
-  final bool isFromMe;
-
-  _ReplyLinePainter({required this.color, required this.isFromMe});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..strokeWidth = 3
-      ..style = PaintingStyle.stroke;
-
-    // Draw vertical line at the same position as the reply line
-    // Position depends on message direction: left side if from me, right side if not
-    final x = isFromMe ? 35.0 : size.width - 35;
-    canvas.drawLine(
-      Offset(x, -5),
-      Offset(x, size.height - (!isFromMe ? 0 : 5)),
-      paint,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_ReplyLinePainter oldDelegate) => oldDelegate.color != color || oldDelegate.isFromMe != isFromMe;
-}

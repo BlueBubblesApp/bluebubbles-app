@@ -14,14 +14,17 @@ class DeliveredIndicatorObserver extends StatelessWidget {
   const DeliveredIndicatorObserver({
     super.key,
     required this.tapped,
+    this.threadLineInset = false,
   });
 
   final RxBool tapped;
+  final bool threadLineInset;
 
   @override
   Widget build(BuildContext context) {
     return Obx(() => DeliveredIndicator(
           forceShow: tapped.value,
+          threadLineInset: threadLineInset,
         ));
   }
 }
