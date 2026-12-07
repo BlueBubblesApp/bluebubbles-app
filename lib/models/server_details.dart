@@ -190,6 +190,11 @@ class ServerDetails {
   /// outgoing calls are switched on isn't in `server/info`; the route's refusal says which to turn on.
   bool get supportsFaceTimeCalls => isV2Server;
 
+  /// Vote in polls and add choices to them (`/api/v2/message/poll`): a v2 server on macOS 26 (Tahoe) or newer, where
+  /// Polls arrived, through the Private API. Showing a poll needs nothing from the server: every server sends the
+  /// payloads it's drawn from.
+  bool get supportsPolls => isV2Server && isMinTahoe;
+
   /// macOS version as a display string, e.g. "14.2".
   String get macOSVersionString => '$macOSVersion.$macOSMinorVersion';
 
@@ -217,4 +222,7 @@ class ServerDetails {
 
   /// macOS Sequoia (15.0) or newer.
   bool get isMinSequoia => macOSVersion >= 15;
+
+  /// macOS Tahoe (26.0) or newer.
+  bool get isMinTahoe => macOSVersion >= 26;
 }

@@ -14,6 +14,7 @@ Handles messages with Apple payload data: URL previews, Apple Pay, Game Pigeon i
 | `apple_pay.dart` | Apple Pay request / confirmation UI |
 | `game_pigeon.dart` | Game Pigeon game invitation card |
 | `embedded_media.dart` | Maps, Apple Music, iBooks, and other embedded content types |
+| `poll_bubble.dart` | Apple's Polls (`com.apple.messages.Polls`, iOS / macOS 26): the poll's choices and tally, voting and "Add Choice". See **Polls** below. |
 | `photo_slideshow.dart` | Photos app / iCloud shared album card. Falls back to a preview image fetched from the share URL (via `MetadataHelper.fetchForMessage(urlOverride:)`/`resolveCachedImage`, disk-cached) when the message has no attachment. Uses `MetadataCacheSlot.photoSlideshow`. |
 | `supported_interactive.dart` | Generic fallback for known-but-unsupported interactive types |
 | `unsupported_interactive.dart` | Fallback for completely unknown interactive types |
@@ -190,6 +191,45 @@ The site line is the host, run through `SiteDisplayNames` so a mapped domain ren
 friendly name (`chat.whatsapp.com` → WhatsApp). The map is a `const` in code, not a setting, and
 is resolved at display time, so adding an entry re-labels cached cards with no refetch. See
 `helpers/network/metadata/CLAUDE.md` → **Site Names**.
+
+## Polls
+
+A poll is a thread of app messages, all linked to its first message (`AppSessionTypes.pollRootGuid`):
+- **States.** The first message, plus a full copy re-sent each time someone adds a choice (type 2, pointing at the
+  first). Each newer state replaces the older ones (`AppSessionTypes.replacesEarlierTurns`), which then draw as
+  hidden earlier turns (`MessageHolder._earlierTurn`). Only the newest state shows the poll.
+- **Votes.** Type 4000 (`POLL_VOTE`) or 4001 (`AppSessionTypes.pollVoteTypes`), pointing at the state that was newest
+  when the vote was cast. Messages writes a 4001 a second or two before a 4000 as a voter changes their selection;
+  both have the same shape. A vote is a reaction, so it's hidden from the transcript, as in Messages, which shows
+  votes only in the poll. Its payload is the voter's whole selection (empty when they took the vote back), and their
+  newest vote of either type stands.
+
+`PollBubble` draws the poll's `PollState` (`lib/app/state/poll_state.dart`), one per poll, shared by all its
+states and owned by the chat's `MessagesService` (`getOrCreatePollState`). The first time it's asked for, it loads
+the poll's saved messages once (`MessageInterface.loadPollThread`). After that it changes only through the message
+flows: `MessagesService.updatePollStateFor` is called from `addNewMessage`, `updateMessage` and `removeMessage`,
+which is where socket, push and incremental-sync messages arrive, and by `OutgoingMessageHandler` for a vote being
+sent. So a vote on any state, a choice added, and a payload that came after its message (a push copy filled in by
+the socket's) all reach the card. Each message's payload is read once, as it's applied (`PollMessage.read`); the
+card only reads `PollState.poll`. In redacted mode with message content hidden, the choices show as stand-in words
+(`PollOption.fakeText`).
+
+Viewing works on any server whose messages carry `payloadData` (v1.9 included). Sending one, voting and adding a
+choice need `MessagesService.canSendPolls`: a v2 server on macOS 26+ (`ServerDetails.supportsPolls`), the Private API
+on, and an iMessage chat (`pollsUnavailableReason` says which is missing). The card is also read-only in a reply
+preview, a popup clone and select mode.
+
+New polls are written in `showPollCreator` (`../../media_picker/poll_creator.dart`), from the attachment picker's
+"Poll" action or desktop's `Poll` composer button, and sent with `MessagesService.createPoll`
+(`POST /api/v2/message/poll`). Like "Add Choice", the server's answer is saved through `IncomingMsgHandler`, so the
+poll appears when it has been sent. Polls on macOS 26 have no title, so the creator's optional question is queued
+as an ordinary text message first and the poll waits for it; if the question fails it stays as a failed message to
+retry, and the poll isn't sent (`PollQuestionNotSentException`).
+
+Votes go through `OutgoingMsgHandler.queuePollVote` as an `OutgoingReaction`, so they draw optimistically and swap
+GUIDs like tapbacks. Taps are debounced, and only the final selection is sent. A vote that fails is deleted by the
+send queue (`_dropFailedPollVote`), which shows a snackbar, since a vote has no badge to show its error on. "Add
+Choice" asks with `showBBTextInputDialog` and calls `MessagesService.addPollOption`.
 
 ## Adding a New Interactive Type
 

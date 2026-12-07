@@ -725,6 +725,7 @@ enum IsolateRequestType {
 
   // Messages actions
   getMessages,
+  loadPollThread,
 
   // Chat actions
   clearNotificationForChat,

@@ -156,6 +156,109 @@ Future<void> showAreYouSure(
   );
 }
 
+/// Asks for one line of text, like a name. Returns it trimmed, or null when cancelled; empty text can't be submitted.
+Future<String?> showBBTextInputDialog(
+  BuildContext context, {
+  required String title,
+  required String label,
+  String? initialText,
+  String confirmText = "Save",
+  TextCapitalization textCapitalization = TextCapitalization.sentences,
+}) {
+  // The field owns its controller, so nothing here outlives the dialog's closing animation
+  var text = initialText ?? "";
+  void submit() {
+    final trimmed = text.trim();
+    // showBBDialog pushes on the root navigator; from the caller's context, Navigator.of(context) can find a nested one
+    if (trimmed.isNotEmpty) Navigator.of(context, rootNavigator: true).pop(trimmed);
+  }
+
+  return showBBDialog<String>(
+    context: context,
+    title: title,
+    content: _BBTextInputField(
+      initialText: initialText,
+      label: label,
+      textCapitalization: textCapitalization,
+      onChanged: (value) => text = value,
+      onSubmitted: submit,
+    ),
+    actions: [
+      BBDialogAction(text: "Cancel", onPressed: () => Navigator.of(context, rootNavigator: true).pop()),
+      BBDialogAction(text: confirmText, isDefault: true, onPressed: submit),
+    ],
+  );
+}
+
+/// [showBBTextInputDialog]'s field, in the skin's style: an iOS alert's field on the iOS skin, an outlined field
+/// elsewhere. Owns its controller, so nothing outlives the dialog's closing animation.
+class _BBTextInputField extends StatefulWidget {
+  const _BBTextInputField({
+    required this.initialText,
+    required this.label,
+    required this.textCapitalization,
+    required this.onChanged,
+    required this.onSubmitted,
+  });
+
+  final String? initialText;
+  final String label;
+  final TextCapitalization textCapitalization;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onSubmitted;
+
+  @override
+  State<_BBTextInputField> createState() => _BBTextInputFieldState();
+}
+
+class _BBTextInputFieldState extends State<_BBTextInputField> {
+  late final TextEditingController _controller = TextEditingController(text: widget.initialText);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    if (SettingsSvc.settings.skin.value == Skins.iOS) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: CupertinoTextField(
+          controller: _controller,
+          autofocus: true,
+          placeholder: widget.label,
+          style: Theme.of(context).textTheme.bodyLarge!.copyWith(color: colors.onSurface),
+          placeholderStyle: Theme.of(context).textTheme.bodyLarge!.copyWith(color: colors.outline),
+          cursorColor: colors.primary,
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+          decoration: BoxDecoration(color: colors.surface, borderRadius: BorderRadius.circular(8)),
+          textCapitalization: widget.textCapitalization,
+          textInputAction: TextInputAction.done,
+          onChanged: widget.onChanged,
+          onSubmitted: (_) => widget.onSubmitted(),
+        ),
+      );
+    }
+
+    return TextField(
+      controller: _controller,
+      autofocus: true,
+      textCapitalization: widget.textCapitalization,
+      textInputAction: TextInputAction.done,
+      onChanged: widget.onChanged,
+      onSubmitted: (_) => widget.onSubmitted(),
+      decoration: InputDecoration(
+        labelText: widget.label,
+        enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: colors.outline)),
+        focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: colors.primary)),
+      ),
+    );
+  }
+}
+
 /// A single selectable option for [showBBListSelector].
 class BBListSelectorOption<T> {
   final String label;
