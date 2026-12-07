@@ -42,8 +42,9 @@ Modelled on native Messages: rows never paint or pad for the line.
 - The sliver caches the path between frames: while only scrolling, it shifts the last path instead of rebuilding
   it. Anything that changes the rows in a run (an anchor added, removed, resized, its row moved or resized, a fade
   completing) invalidates it via `_anchorsChanged` or the layout key, so new geometry inputs must be reflected there.
-- Rows slide aside with the iOS timestamp drawer by a paint-only translation. The sliver builds the path with that
-  slide taken back out and paints it slid by the same value (`drawer`), so the lines follow without a rebuild.
+- Sent rows slide aside with the iOS timestamp drawer by a paint-only translation; received rows stay. Anchor
+  positions include the slide, so while the drawer moves the path is rebuilt (only while a line is showing) and the
+  hooks to sent bubbles stretch with them.
 - Labels the line passes through (sender name, "N Replies" / "Edited", the delivered / received label) get `TranscriptMetrics.threadLabelInset` via
   `labelInsetAbove` / `labelInsetBelow`. That's the only thing a row decides about the line.
 
