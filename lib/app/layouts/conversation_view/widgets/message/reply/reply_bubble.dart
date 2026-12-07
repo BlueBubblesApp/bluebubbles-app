@@ -42,10 +42,12 @@ class _ReplyBubbleState extends State<ReplyBubble> with ThemeHelpers {
   MessagePart? get part => controller.partById(widget.part);
   Message get message => controller.message;
 
+  /// The quoted message can change under a row (the preview switches to the previous reply once a sent reply is
+  /// confirmed), so follow the scope rather than reading it once.
   @override
-  void initState() {
-    super.initState();
-    _ms = MessageStateScope.readStateOnce(context);
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _ms = MessageStateScope.of(context);
   }
 
   void _openReplyThread(BuildContext context, String chatGuid, MessagePart? part) {
@@ -210,35 +212,19 @@ class _ReplyBubbleState extends State<ReplyBubble> with ThemeHelpers {
                                                 EdgeInsets.only(
                                                     left: message.isFromMe! ? 0 : 10,
                                                     right: message.isFromMe! ? 10 : 0)),
-                                            child: FutureBuilder<List<InlineSpan>>(
-                                                future: buildEnrichedMessageSpans(
-                                                  context,
-                                                  resolvedPart,
-                                                  message,
-                                                  colorOverride: (message.isFromMe!
-                                                          ? context.theme.colorScheme.primary
-                                                          : getBubbleColor())
-                                                      .themeLightenOrDarken(context, hasBackground ? 70 : 30),
-                                                ),
-                                                initialData: buildMessageSpans(
-                                                  context,
-                                                  resolvedPart,
-                                                  message,
-                                                  colorOverride: (message.isFromMe!
-                                                          ? context.theme.colorScheme.primary
-                                                          : getBubbleColor())
-                                                      .themeLightenOrDarken(context, hasBackground ? 70 : 30),
-                                                ),
-                                                builder: (context, snapshot) {
-                                                  if (snapshot.data != null) {
-                                                    return RichText(
-                                                      text: TextSpan(
-                                                        children: snapshot.data!,
-                                                      ),
-                                                    );
-                                                  }
-                                                  return const SizedBox.shrink();
-                                                }),
+                                            child: Obx(() => RichText(
+                                                  text: TextSpan(
+                                                    children: messageSpansFor(
+                                                      context,
+                                                      resolvedPart,
+                                                      message,
+                                                      colorOverride: (message.isFromMe!
+                                                              ? context.theme.colorScheme.primary
+                                                              : getBubbleColor())
+                                                          .themeLightenOrDarken(context, hasBackground ? 70 : 30),
+                                                    ).value,
+                                                  ),
+                                                )),
                                           ),
                                         ),
                                       )

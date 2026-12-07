@@ -43,6 +43,8 @@ class ReplyBubbleSection extends StatelessWidget {
     Widget replyBubble = MessageStateScope(
       messageState: replyToState,
       child: ReplyBubble(
+        // A different quoted message is a different preview: nothing inside should carry over
+        key: ValueKey(replyTo.guid),
         part: part,
         showAvatar: showReplyAvatar,
         cvController: cvController,

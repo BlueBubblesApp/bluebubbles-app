@@ -25,16 +25,23 @@ Like native Messages' per-balloon chat items, the conversation list (`pages/mess
 displayed part: a `MessagePartRow` (`message_part_row.dart`) keyed `guid#partId`, so a long multi-attachment message
 is virtualized part by part and a part can be inserted or removed on its own. Pieces that aren't bubbles ride on a
 part row: the date separator on the first part, the delivered label on the last. Message-wide controls (select
-checkbox, error indicator, iOS slide timestamp) belong to the last part; the other parts lay out an invisible copy
+checkbox, error indicator) belong to the last part; the other parts lay out an invisible copy
 (`Visibility` with `maintainSize`) so every part gets the same width.
 
 `MessageHolder` stacks a message's part rows in one widget. It's used where the list is one row per message (the
 reply thread view, the conversation peek) and, in the conversation list, for messages that draw as one piece
 (`MessageHolder.drawsWhole`: kept audio, an earlier game turn).
 
+On the iOS skin, dragging the list sideways shows each message's time beside its last part
+(`timestamp/timestamp_drawer.dart`). Sent rows slide aside to make room; received rows stay put and their time comes
+in over the trailing edge. Rows and labels move with a paint-only translation driven by one animation the list owns
+(`ConversationViewController.timestampDrawer`), so a drag repaints rows instead of laying them out again, as native
+Messages' transcript drawer only moves its label. `ThreadLineSliver` rebuilds its lines as the sent rows move.
+
 All rows of a message share its `MessageState`. A part row checks the message's displayed part ids against the ones
-the list built it for; when they differ (an edit adds a part, an unsend removes one) it asks the list to rebuild the
-message's rows once.
+the list built it for when it mounts and whenever `MessageState.parts` changes (a GetX `ever` worker, not from
+`build`); when they differ (an edit adds a part, an unsend removes one) it asks the list, after the frame, to rebuild
+the message's rows once. Rows set `MessageState.built` in `initState`. Keep `build` free of side effects.
 
 ## Row Spacing
 
@@ -46,7 +53,8 @@ between a message's parts (and around the sender name, properties, delivered lab
 
 Gaps only go above a row, never below: the send animation's landing target (`send_animation.dart`,
 `_animationBottomOffset`) is measured from the composer to the bottom edge of the list, which is the bottom of the
-newest row. The outgoing insert animation keeps a sent row at opacity 0 until 90% through; `ThreadLineAnchor` treats a
+newest row, plus `TranscriptMetrics.partSpacing` below the bubble inside it; change that spacing through the metric so
+the landing follows. The outgoing insert animation keeps a sent row at opacity 0 until 90% through; `ThreadLineAnchor` treats a
 row as not there yet while it fades in, so a thread hook doesn't appear before the bubble it points at.
 
 ## Transcript Metrics

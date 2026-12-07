@@ -22,7 +22,7 @@ import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/reply/
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/reply/thread_lines.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_metrics.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/text/text_bubble.dart';
-import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/timestamp/message_timestamp.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/timestamp/timestamp_drawer.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/timestamp/timestamp_separator.dart';
 import 'package:bluebubbles/app/components/avatars/contact_avatar_widget.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
@@ -94,7 +94,7 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
       ? null
       : SettingsSvc.settings.repliesToPrevious.value
           ? (service.struct
-                  .getPreviousReply(message.threadOriginatorGuid!, message.normalizedThreadPart, message.guid!) ??
+                  .getPreviousReply(message.threadOriginatorGuid!, message.normalizedThreadPart, message) ??
               service.struct.getThreadOriginator(message.threadOriginatorGuid!))
           : service.struct.getThreadOriginator(message.threadOriginatorGuid!);
 
@@ -129,18 +129,34 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
   /// Locates this part's bubble for its popup, effects and properties.
   final GlobalKey partKey = GlobalKey();
 
+  Worker? _partsWorker;
   bool _partsCheckScheduled = false;
 
   @override
   void initState() {
     super.initState();
+    controller.built = true;
     _syncNeighbours();
+    _watchParts();
   }
 
   @override
   void didUpdateWidget(MessagePartRow old) {
     super.didUpdateWidget(old);
     _syncNeighbours();
+    if (old.ms != widget.ms ||
+        old.partId != widget.partId ||
+        old.onPartsChanged != widget.onPartsChanged ||
+        !listEquals(old.expectedPartIds, widget.expectedPartIds)) {
+      controller.built = true;
+      _watchParts();
+    }
+  }
+
+  @override
+  void dispose() {
+    _partsWorker?.dispose();
+    super.dispose();
   }
 
   void _syncNeighbours() {
@@ -158,18 +174,42 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
     widget.cvController.lastFocusedNode.requestFocus();
   }
 
-  /// Tells the list when the message's parts no longer match its rows. Only the message's first row (or a row whose
-  /// part is gone) reports, once per frame.
-  void _checkParts(List<MessagePart> parts, bool found) {
-    final expected = widget.expectedPartIds;
-    if (expected == null || widget.onPartsChanged == null || _partsCheckScheduled) return;
+  /// Checks the message's parts against the ones the list built its rows for, now (they may have changed while the
+  /// row was off-screen) and whenever they change, when the list asked to hear about it.
+  void _watchParts() {
+    _partsWorker?.dispose();
+    _partsWorker = null;
+    if (widget.expectedPartIds == null || widget.onPartsChanged == null || widget.parts != null) return;
+    _partsWorker = ever<List<MessagePart>>(controller.parts, (_) => _checkParts());
+    _checkParts();
+  }
+
+  /// Tells the list, after this frame, when the message's displayed parts no longer match its rows. Only the
+  /// message's first row (or a row whose part is gone) reports, once per frame.
+  void _checkParts() {
+    final expected = widget.expectedPartIds!;
+    if (_partsCheckScheduled) return;
+    final ids = [for (final p in controller.displayParts) p.part];
+    final found = ids.contains(widget.partId);
     if (found && (expected.isEmpty || expected.first != widget.partId)) return;
-    if (found && listEquals([for (final p in parts) p.part], expected)) return;
+    if (found && listEquals(ids, expected)) return;
     _partsCheckScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _partsCheckScheduled = false;
       if (mounted) widget.onPartsChanged?.call();
     });
+  }
+
+  /// [child] sliding with the list's timestamp drawer (iOS skin). Every part slides; the last carries the label.
+  Widget _timestampDrawer({required bool isLast, required Widget child}) {
+    final reveal = widget.cvController.timestampDrawer;
+    if (!iOS || reveal == null || message.isGroupEvent) return child;
+    return TimestampDrawer(
+      reveal: reveal,
+      slides: message.isFromMe ?? false,
+      time: isLast ? TimestampDrawer.labelFor(controller.dateCreated.value) : null,
+      child: child,
+    );
   }
 
   /// [child] on the row that owns it (the last part), otherwise the same room, empty.
@@ -180,7 +220,6 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    controller.built = true;
 
     final alwaysShowAvatars = SettingsSvc.settings.alwaysShowAvatars.value;
     final avatarScale = SettingsSvc.settings.avatarScale.value;
@@ -197,7 +236,7 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
         // displayParts is memoized, so a part keeps its identity across rebuilds of this Obx
         final messageParts = widget.parts ?? controller.displayParts;
         final index = messageParts.indexWhere((p) => p.part == widget.partId);
-        _checkParts(messageParts, index != -1);
+        // A part that's gone draws nothing until the list rebuilds the message's rows (see _checkParts)
         if (index == -1) return const SizedBox.shrink();
 
         final e = messageParts[index];
@@ -367,33 +406,34 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
           children: [
             // large timestamp between messages
             if (isFirst) TimestampSeparator(olderMessage: olderMessage),
-            Row(
-              children: [
-                if (!isFromMe && !message.isGroupEvent)
-                  _ownedBy(isLast, SelectCheckbox(controller: widget.cvController)),
-                Expanded(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: isFromMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-                    children: [
-                      part,
-                      // delivered / read receipt
-                      if (isLast)
-                        DeliveredIndicatorObserver(
-                          cvController: widget.cvController,
-                          // Below the last part: in the way only if the run continues to the row below
-                          threadLineInset: threadLines &&
-                              ThreadLines.labelInsetBelow(message, newerMessage, part: e, isLastPart: true),
-                        ),
-                    ],
+            _timestampDrawer(
+              isLast: isLast,
+              child: Row(
+                children: [
+                  if (!isFromMe && !message.isGroupEvent)
+                    _ownedBy(isLast, SelectCheckbox(controller: widget.cvController)),
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: isFromMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+                      children: [
+                        part,
+                        // delivered / read receipt
+                        if (isLast)
+                          DeliveredIndicatorObserver(
+                            cvController: widget.cvController,
+                            // Below the last part: in the way only if the run continues to the row below
+                            threadLineInset: threadLines &&
+                                ThreadLines.labelInsetBelow(message, newerMessage, part: e, isLastPart: true),
+                          ),
+                      ],
+                    ),
                   ),
-                ),
-                if (isFromMe && !message.isGroupEvent)
-                  _ownedBy(isLast, SelectCheckbox(controller: widget.cvController)),
-                _ownedBy(isLast, ErrorIndicatorObserver(chat: chat, service: service)),
-                // slide to view timestamp
-                if (iOS) _ownedBy(isLast, MessageTimestamp(controller: controller, cvController: widget.cvController)),
-              ],
+                  if (isFromMe && !message.isGroupEvent)
+                    _ownedBy(isLast, SelectCheckbox(controller: widget.cvController)),
+                  _ownedBy(isLast, ErrorIndicatorObserver(chat: chat, service: service)),
+                ],
+              ),
             ),
           ],
         );

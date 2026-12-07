@@ -19,6 +19,7 @@ class ThreadLineSliver extends SingleChildRenderObjectWidget {
     required this.enabled,
     required this.color,
     required this.metrics,
+    this.drawer,
     required Widget sliver,
   }) : super(child: sliver);
 
@@ -27,16 +28,20 @@ class ThreadLineSliver extends SingleChildRenderObjectWidget {
   final Color color;
   final TranscriptMetrics metrics;
 
+  /// The timestamp drawer ([TimestampDrawer]): rows slide aside by its value, and the lines slide with them.
+  final Animation<double>? drawer;
+
   @override
   RenderThreadLineSliver createRenderObject(BuildContext context) =>
-      RenderThreadLineSliver(enabled: enabled, color: color, metrics: metrics);
+      RenderThreadLineSliver(enabled: enabled, color: color, metrics: metrics, drawer: drawer);
 
   @override
   void updateRenderObject(BuildContext context, RenderThreadLineSliver renderObject) {
     renderObject
       ..enabled = enabled
       ..color = color
-      ..metrics = metrics;
+      ..metrics = metrics
+      ..drawer = drawer;
   }
 }
 
@@ -183,8 +188,12 @@ class RenderThreadLineAnchor extends RenderProxyBox {
 }
 
 class RenderThreadLineSliver extends RenderProxySliver {
-  RenderThreadLineSliver({required this._enabled, required Color color, required this._metrics})
-      : _paint = Paint()
+  RenderThreadLineSliver({
+    required this._enabled,
+    required Color color,
+    required this._metrics,
+    this._drawer,
+  }) : _paint = Paint()
           ..color = color
           ..style = PaintingStyle.stroke
           ..strokeWidth = _metrics.threadLineWidth
@@ -228,6 +237,35 @@ class RenderThreadLineSliver extends RenderProxySliver {
     if (value == _paint.color) return;
     _paint.color = value;
     markNeedsPaint();
+  }
+
+  // Sent rows slide aside by the drawer with a paint-only translation, which moves their anchors without a layout.
+  // Received rows stay, so the hooks to sent bubbles stretch: the path is rebuilt while the drawer moves, while a line
+  // is showing.
+  Animation<double>? _drawer;
+  set drawer(Animation<double>? value) {
+    if (identical(value, _drawer)) return;
+    if (attached) _drawer?.removeListener(_drawerMoved);
+    _drawer = value;
+    if (attached) _drawer?.addListener(_drawerMoved);
+    _cacheValid = false;
+    markNeedsPaint();
+  }
+
+  void _drawerMoved() {
+    if (_cachedPath != null) _anchorsChanged();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _drawer?.addListener(_drawerMoved);
+  }
+
+  @override
+  void detach() {
+    _drawer?.removeListener(_drawerMoved);
+    super.detach();
   }
 
   void _register(RenderThreadLineAnchor anchor) {
