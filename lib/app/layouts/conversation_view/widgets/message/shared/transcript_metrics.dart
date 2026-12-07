@@ -96,6 +96,15 @@ class TranscriptMetrics {
   /// line padding of 5 between the line and a balloon; a little more reads better here.
   final double threadBubbleGap = 8;
 
+  /// [threadBubbleGap] for the end of the line at a quoted preview: native's line padding, since the preview sits
+  /// close above its reply.
+  final double threadPreviewGap = 5;
+
+  /// Extra room below a quoted preview while thread lines are shown, so a piece of line always shows between it and
+  /// the reply. Without it the preview's own padding is too short for one, and the line only appeared when a sender
+  /// name or tapback room happened to sit between them.
+  final double threadPreviewSpace = 10;
+
   /// Largest corner radius of a bubble ([BubbleStyle.outline]); the line's ends follow the corner it crosses.
   final double bubbleCornerRadius = 22;
 

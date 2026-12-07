@@ -276,7 +276,10 @@ class _MessageHolderState extends State<MessageHolder> with AutomaticKeepAliveCl
                                   ),
                                 if (index == 0 && showReplyPreview)
                                   Padding(
-                                    padding: EdgeInsets.only(left: replyTo!.isFromMe! ? avatarInset : 0),
+                                    padding: EdgeInsets.only(
+                                      left: replyTo!.isFromMe! ? avatarInset : 0,
+                                      bottom: threadLines ? metrics.threadPreviewSpace : 0,
+                                    ),
                                     child: ThreadLineAnchor(
                                       state: controller,
                                       kind: ThreadLineAnchorKind.preview,

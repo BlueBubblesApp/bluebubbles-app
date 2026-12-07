@@ -471,7 +471,8 @@ class RenderThreadLineSliver extends RenderProxySliver {
   }
 
   /// How far inside [rect]'s top / bottom edge the line ends for a received bubble: the depth of the bubble's rounded
-  /// corner where [lane] crosses it, less [TranscriptMetrics.threadBubbleGap] and the line's round cap. Negative means
+  /// corner where [lane] crosses it, less [TranscriptMetrics.threadBubbleGap] ([TranscriptMetrics.threadPreviewGap]
+  /// for a preview) and the line's round cap. Negative means
   /// the line ends outside the box.
   ///
   /// A preview's bubble is scaled down and its horizontal position varies (avatar or not), so its corner is ignored;
@@ -483,7 +484,8 @@ class RenderThreadLineSliver extends RenderProxySliver {
     final cornerDepth = !isPreview && into >= 0 && into < radius
         ? radius - sqrt(radius * radius - pow(radius - into, 2))
         : 0.0;
-    return cornerDepth - _metrics.threadBubbleGap - _metrics.threadLineWidth / 2;
+    final gap = isPreview ? _metrics.threadPreviewGap : _metrics.threadBubbleGap;
+    return cornerDepth - gap - _metrics.threadLineWidth / 2;
   }
 }
 
