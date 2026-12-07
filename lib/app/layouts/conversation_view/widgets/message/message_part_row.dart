@@ -206,6 +206,7 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
     if (!iOS || reveal == null || message.isGroupEvent) return child;
     return TimestampDrawer(
       reveal: reveal,
+      slides: message.isFromMe ?? false,
       time: isLast ? TimestampDrawer.labelFor(controller.dateCreated.value) : null,
       child: child,
     );

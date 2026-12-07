@@ -23,7 +23,7 @@ lists that show one row per message. See `../CLAUDE.md` → Message Rows.
 
 ```
 TimestampSeparator                ← first part only: large date header between days
-TimestampDrawer                   ← iOS: slides the row aside while the list is dragged; label on the last part
+TimestampDrawer                   ← iOS: slides a sent row aside while the list is dragged; label on the last part
 Row
   SelectCheckbox (if not fromMe)  ← last part; invisible placeholder on the others
   Expanded → Column:

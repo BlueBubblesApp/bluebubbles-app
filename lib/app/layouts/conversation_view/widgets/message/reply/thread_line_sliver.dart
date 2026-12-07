@@ -239,8 +239,9 @@ class RenderThreadLineSliver extends RenderProxySliver {
     markNeedsPaint();
   }
 
-  // Rows slide aside by the drawer with a paint-only translation, which moves anchors without a layout. The path is
-  // built with the slide taken back out ([_drawerX]) and painted slid, so dragging the drawer only repaints.
+  // Sent rows slide aside by the drawer with a paint-only translation, which moves their anchors without a layout.
+  // Received rows stay, so the hooks to sent bubbles stretch: the path is rebuilt while the drawer moves, while a line
+  // is showing.
   Animation<double>? _drawer;
   set drawer(Animation<double>? value) {
     if (identical(value, _drawer)) return;
@@ -251,10 +252,8 @@ class RenderThreadLineSliver extends RenderProxySliver {
     markNeedsPaint();
   }
 
-  double get _drawerX => _drawer?.value ?? 0;
-
   void _drawerMoved() {
-    if (_enabled) markNeedsPaint();
+    if (_cachedPath != null) _anchorsChanged();
   }
 
   @override
@@ -301,7 +300,7 @@ class RenderThreadLineSliver extends RenderProxySliver {
         canvas.save();
         canvas.translate(offset.dx, offset.dy);
         canvas.clipRect(bounds);
-        canvas.translate(-_drawerX, shift);
+        canvas.translate(0, shift);
         canvas.drawPath(path, _paint);
         canvas.restore();
       }
@@ -439,8 +438,7 @@ class RenderThreadLineSliver extends RenderProxySliver {
     final members = run.members
         .map((anchor) {
           final isPreview = anchor._kind == ThreadLineAnchorKind.preview;
-          var rect = MatrixUtils.transformRect(anchor.getTransformTo(this), Offset.zero & anchor.size)
-              .translate(_drawerX, 0);
+          var rect = MatrixUtils.transformRect(anchor.getTransformTo(this), Offset.zero & anchor.size);
           // A preview's bubble sits inside padding in its box
           if (isPreview && rect.height > 2 * ReplyBubble.iosPreviewPadding) {
             rect = Rect.fromLTRB(rect.left, rect.top + ReplyBubble.iosPreviewPadding, rect.right,

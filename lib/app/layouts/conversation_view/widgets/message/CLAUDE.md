@@ -32,10 +32,11 @@ checkbox, error indicator) belong to the last part; the other parts lay out an i
 reply thread view, the conversation peek) and, in the conversation list, for messages that draw as one piece
 (`MessageHolder.drawsWhole`: kept audio, an earlier game turn).
 
-On the iOS skin, dragging the list sideways pulls every part row aside to show the time on the last one
-(`timestamp/timestamp_drawer.dart`). Rows slide with a paint-only translation driven by one animation the list owns
+On the iOS skin, dragging the list sideways shows each message's time beside its last part
+(`timestamp/timestamp_drawer.dart`). Sent rows slide aside to make room; received rows stay put and their time comes
+in over the trailing edge. Rows and labels move with a paint-only translation driven by one animation the list owns
 (`ConversationViewController.timestampDrawer`), so a drag repaints rows instead of laying them out again, as native
-Messages' transcript drawer only moves its label. `ThreadLineSliver` slides its lines by the same value.
+Messages' transcript drawer only moves its label. `ThreadLineSliver` rebuilds its lines as the sent rows move.
 
 All rows of a message share its `MessageState`. A part row checks the message's displayed part ids against the ones
 the list built it for when it mounts and whenever `MessageState.parts` changes (a GetX `ever` worker, not from
