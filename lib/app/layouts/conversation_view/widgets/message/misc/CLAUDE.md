@@ -32,7 +32,7 @@ else
 
 Media collections: `../attachment/collections/CLAUDE.md`.
 
-Called once per `MessagePart` inside the `messageParts.mapIndexed` loop in `MessageHolder`.
+Called once per row by `MessagePartRow` (one row per displayed `MessagePart`).
 
 ## Adding a New Message Part Type
 
