@@ -36,3 +36,8 @@ https://www.youtube.com/watch?v=7Om3ktMJcjc, 52–64 seconds. Text size/position
 and a shorter motion burst followed by rest. Received-message timing on current iOS is not independently verified.
 Ripple, Bloom, Jitter, and Explode were matched to https://www.youtube.com/shorts/-BWjuKBMEr8 (16–24 s).
 Faux bold is shifted overdraw, since a real weight change would re-lay out the paragraph.
+
+## Desktop Text Selection
+On desktop the text sits in a `SelectionArea`: mouse drag selects, Ctrl+C copies, and a click outside clears it
+(Flutter only does that on web, so a `TapRegion` unfocuses the area). Its context menu is empty so right-click still
+opens the message popup. Swipe-to-reply in `MessagePartWrapper` ignores the mouse on desktop so it doesn't take the drag.
