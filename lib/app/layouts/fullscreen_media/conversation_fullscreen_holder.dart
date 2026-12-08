@@ -9,11 +9,11 @@ import 'package:bluebubbles/app/wrappers/titlebar_wrapper.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
-import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import "package:flutter/material.dart";
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 
 class ConversationFullscreenHolder extends StatefulWidget {
@@ -178,22 +178,22 @@ class ConversationFullscreenHolderState extends State<ConversationFullscreenHold
               focusNode: focusNode,
               autofocus: true,
               onKeyEvent: (node, event) {
-                Logger.info(
-                    "Got device label ${event.deviceType.label}, physical key ${event.physicalKey.toString()}, logical key ${event.logicalKey.toString()}",
-                    tag: "RawKeyboardListener");
-                if (event.physicalKey.debugName == "Arrow Right") {
-                  if (SettingsSvc.settings.fullscreenViewerSwipeDir.value == SwipeDirection.RIGHT) {
-                    controller.previousPage(duration: const Duration(milliseconds: 300), curve: Curves.easeIn);
-                  } else {
+                // Compare keys directly: KeyboardKey.debugName is null in release builds, so matching on it
+                // made arrows and Escape do nothing outside debug. Key-up is ignored so one press is one page.
+                if (event is KeyUpEvent) return KeyEventResult.ignored;
+                final key = event.logicalKey;
+                if (key == LogicalKeyboardKey.arrowRight || key == LogicalKeyboardKey.arrowLeft) {
+                  // A reversed PageView (swipe RIGHT setting) lays later pages out to the left
+                  final reversed = SettingsSvc.settings.fullscreenViewerSwipeDir.value == SwipeDirection.RIGHT;
+                  final forward = (key == LogicalKeyboardKey.arrowRight) != reversed;
+                  if (forward) {
                     controller.nextPage(duration: const Duration(milliseconds: 300), curve: Curves.easeIn);
-                  }
-                } else if (event.physicalKey.debugName == "Arrow Left") {
-                  if (SettingsSvc.settings.fullscreenViewerSwipeDir.value == SwipeDirection.LEFT) {
-                    controller.previousPage(duration: const Duration(milliseconds: 300), curve: Curves.easeIn);
                   } else {
-                    controller.nextPage(duration: const Duration(milliseconds: 300), curve: Curves.easeIn);
+                    controller.previousPage(duration: const Duration(milliseconds: 300), curve: Curves.easeIn);
                   }
-                } else if (event.physicalKey.debugName == "Escape") {
+                  return KeyEventResult.handled;
+                }
+                if (key == LogicalKeyboardKey.escape && event is KeyDownEvent) {
                   Navigator.of(context).pop();
                   return KeyEventResult.handled;
                 }
