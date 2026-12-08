@@ -7,6 +7,7 @@ import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/backend_ui_interop/intents.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 
 /// A lightweight, single-item counterpart to [ConversationFullscreenHolder].
@@ -80,7 +81,8 @@ class _SingleAttachmentFullscreenViewerState extends State<SingleAttachmentFulls
               focusNode: focusNode,
               autofocus: true,
               onKeyEvent: (node, event) {
-                if (event.physicalKey.debugName == "Escape") {
+                // KeyboardKey.debugName is null in release builds, so compare the key itself
+                if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape) {
                   Navigator.of(context).pop();
                   return KeyEventResult.handled;
                 }
