@@ -12,6 +12,7 @@ Pure functions, no state or service dependencies.
 | `contact_helpers.dart` | Phone number formatting via `dlibphonenumber`; locale-aware country codes; email detection |
 | `pin_order_helpers.dart` | Pin ordering rules over guids/indexes/dates: `mergePinOrder()` (a reordered visible subset back into the full order), `comparePinOrder()` (sort key used by `ChatsService`), `migratePinIndexes()` (the v11 migration); unit-tested in `test/helpers/pin_order_helpers_test.dart` |
 | `misc_helpers.dart` | `isNullOrEmpty(dynamic)` — null/blank/empty-collection check; `isNullOrZero()`; `mergeTopLevelDicts()` |
+| `verification_code_helpers.dart` | `extractVerificationCode(text)` — the one-time code in a message (4–8 standalone digits, `G-123456`, `123-456`) when the text has a code word ("code", "PIN", "passcode"…) or is only the code; digits only, or null; drives the desktop notification "Copy" button; unit-tested in `test/helpers/verification_code_helpers_test.dart` |
 
 ## Quick Reference
 

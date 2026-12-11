@@ -23,6 +23,8 @@
 - Group notifications (grouped by chat on Android)
 - Toast management via `PendingToastItem`
 - FaceTime incoming call with accept/decline actions
+- Desktop message toasts get a `Copy <code>` button (first, before Mark Read and tapbacks) when the newest message
+  holds a one-time code (`extractVerificationCode`); the click copies it to the clipboard and does nothing else
 - Desktop FaceTime toasts clear themselves if the call's end never arrives: after `faceTimeToastTimeout` (2 min)
   for calls with a UUID, `legacyFaceTimeToastTimeout` (30 s) for calls without one (server FaceTime calling off)
 

@@ -19,7 +19,7 @@ import 'package:bluebubbles/services/backend/notifications/toast_button_images.d
 import 'package:path/path.dart';
 import 'package:synchronized/synchronized.dart';
 import 'package:timezone/timezone.dart';
-import 'package:universal_html/html.dart' hide File, Platform, Navigator;
+import 'package:universal_html/html.dart' hide Clipboard, File, Platform, Navigator;
 import 'package:universal_io/io.dart';
 import 'package:get_it/get_it.dart';
 
@@ -45,6 +45,9 @@ class NotificationsService {
   static const String REMINDER_CHANNEL = "com.bluebubbles.reminders";
   static const String FACETIME_CHANNEL = "com.bluebubbles.incoming_facetimes";
   static const String FOREGROUND_SERVICE_CHANNEL = "com.bluebubbles.foreground_service";
+
+  /// Desktop toast action that copies the code after the prefix (`copy-code:482913`) to the clipboard.
+  static const String copyCodeAction = 'copy-code:';
 
   static const String NEW_MESSAGE_TAG = "com.bluebubbles.messaging.NEW_MESSAGE_NOTIFICATION";
   static const String NEW_FACETIME_TAG = "com.bluebubbles.messaging.NEW_FACETIME_NOTIFICATION";
@@ -507,21 +510,36 @@ class NotificationsService {
         .toList();
 
     final bool showMarkRead = actionValues.contains('mark-read');
-    final List<String> actionLabels = multipleMessages
-        ? showMarkRead
-              ? ["Mark $numMessages Messages Read"]
-              : const []
-        : actionValues
-              .map((action) => action == 'mark-read' ? 'Mark Read' : ReactionTypes.reactionToEmoji[action] ?? action)
-              .toList();
-    final List<String> toastActions = multipleMessages && showMarkRead ? const ['mark-read'] : actionValues;
-    // Tapbacks as images, so they look as they do in the app; Mark Read stays text
+    // A one-time code in the newest message gets a Copy button. It needs neither the Private API nor an action
+    // setting, and it goes first so Windows' button limit never drops it. Hidden previews never reach here with digits.
+    final String? code = lastItem.isReaction || lastItem.isGroupEvent ? null : extractVerificationCode(lastItem.text);
+    final List<String> toastActions = [
+      if (code != null) '$copyCodeAction$code',
+      ...multipleMessages
+          ? showMarkRead
+                ? const ['mark-read']
+                : const <String>[]
+          : actionValues,
+    ];
+    final List<String> actionLabels = toastActions
+        .map(
+          (action) => action == 'mark-read'
+              ? multipleMessages
+                    ? "Mark $numMessages Messages Read"
+                    : 'Mark Read'
+              : action.startsWith(copyCodeAction)
+              ? 'Copy ${action.substring(copyCodeAction.length)}'
+              : ReactionTypes.reactionToEmoji[action] ?? action,
+        )
+        .toList();
+    bool isTextButton(String action) => action == 'mark-read' || action.startsWith(copyCodeAction);
+    // Tapbacks as images, so they look as they do in the app; Mark Read and Copy stay text
     List<String?> actionImages = const [];
     if (Platform.isWindows) {
       actionImages = await Future.wait(
-          toastActions.map((action) async => action == 'mark-read' ? null : await ToastButtonImages.forAction(action)));
+          toastActions.map((action) async => isTextButton(action) ? null : await ToastButtonImages.forAction(action)));
       // All of the tapbacks or none, so a failed image doesn't leave one button looking different
-      if (actionImages.whereIndexed((i, image) => image == null && toastActions[i] != 'mark-read').isNotEmpty) {
+      if (actionImages.whereIndexed((i, image) => image == null && !isTextButton(toastActions[i])).isNotEmpty) {
         actionImages = const [];
       }
     }
@@ -627,6 +645,11 @@ class NotificationsService {
       );
       reply.generateTempGuid();
       OutgoingMsgHandler.queue(OutgoingMessage(chat: chat, message: reply));
+      return;
+    }
+
+    if (interaction.action?.startsWith(copyCodeAction) ?? false) {
+      await Clipboard.setData(ClipboardData(text: interaction.action!.substring(copyCodeAction.length)));
       return;
     }
 
