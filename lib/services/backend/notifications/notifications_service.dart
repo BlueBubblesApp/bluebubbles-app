@@ -510,9 +510,12 @@ class NotificationsService {
         .toList();
 
     final bool showMarkRead = actionValues.contains('mark-read');
-    // A one-time code in the newest message gets a Copy button. It needs neither the Private API nor an action
-    // setting, and it goes first so Windows' button limit never drops it. Hidden previews never reach here with digits.
-    final String? code = lastItem.isReaction || lastItem.isGroupEvent ? null : extractVerificationCode(lastItem.text);
+    // Linux only: a one-time code in the newest message gets a Copy button (Windows toasts already offer their own).
+    // It needs neither the Private API nor an action setting, and goes first in the row. Hidden previews never reach
+    // here with digits.
+    final String? code = !Platform.isLinux || lastItem.isReaction || lastItem.isGroupEvent
+        ? null
+        : extractVerificationCode(lastItem.text);
     final List<String> toastActions = [
       if (code != null) '$copyCodeAction$code',
       ...multipleMessages
@@ -532,14 +535,13 @@ class NotificationsService {
               : ReactionTypes.reactionToEmoji[action] ?? action,
         )
         .toList();
-    bool isTextButton(String action) => action == 'mark-read' || action.startsWith(copyCodeAction);
-    // Tapbacks as images, so they look as they do in the app; Mark Read and Copy stay text
+    // Tapbacks as images, so they look as they do in the app; Mark Read stays text
     List<String?> actionImages = const [];
     if (Platform.isWindows) {
       actionImages = await Future.wait(
-          toastActions.map((action) async => isTextButton(action) ? null : await ToastButtonImages.forAction(action)));
+          toastActions.map((action) async => action == 'mark-read' ? null : await ToastButtonImages.forAction(action)));
       // All of the tapbacks or none, so a failed image doesn't leave one button looking different
-      if (actionImages.whereIndexed((i, image) => image == null && !isTextButton(toastActions[i])).isNotEmpty) {
+      if (actionImages.whereIndexed((i, image) => image == null && toastActions[i] != 'mark-read').isNotEmpty) {
         actionImages = const [];
       }
     }
