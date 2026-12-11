@@ -12,6 +12,7 @@ export 'types/helpers/message_helper.dart';
 export 'types/helpers/misc_helpers.dart';
 export 'types/helpers/pin_order_helpers.dart';
 export 'types/helpers/string_helpers.dart';
+export 'types/helpers/verification_code_helpers.dart';
 export 'types/constants.dart';
 export 'ui/async_task.dart';
 export 'ui/message_widget_helpers.dart';
