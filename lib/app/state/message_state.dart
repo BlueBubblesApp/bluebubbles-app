@@ -5,6 +5,7 @@ import 'package:bluebubbles/app/state/attachment_state.dart';
 import 'package:bluebubbles/app/state/handle_state.dart';
 import 'package:bluebubbles/app/wrappers/stateful_boilerplate.dart';
 import 'package:bluebubbles/database/models.dart';
+import 'package:bluebubbles/helpers/types/extensions/extensions.dart';
 import 'package:bluebubbles/helpers/ui/reaction_helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:collection/collection.dart';
@@ -280,7 +281,7 @@ class MessageState extends StatefulController {
         associatedMessageType = RxnString(message.associatedMessageType),
         associatedMessagePart = RxnInt(message.associatedMessagePart),
         errorMessage = RxnString(message.errorMessage),
-        hasError = (message.error > 0).obs,
+        hasError = isMessageFailure(message.error, isFromMe: message.isFromMe).obs,
         isSending = (message.guid?.startsWith('temp') == true && message.error == 0).obs,
         isSent = (!(message.guid?.startsWith('temp') ?? false)).obs,
         isReaction = message.isReaction.obs,
@@ -494,7 +495,7 @@ class MessageState extends StatefulController {
       error.value = value;
       message.error = value;
       // Auto-update hasError flag
-      hasError.value = value > 0;
+      hasError.value = isMessageFailure(value, isFromMe: message.isFromMe);
       // A temp GUID with a non-zero error is no longer "sending"
       isSending.value = (guid.value?.startsWith('temp') ?? false) && value == 0;
     }
