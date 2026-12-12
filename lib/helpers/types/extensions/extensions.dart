@@ -99,6 +99,24 @@ String serverErrorMessage(int code) {
   }
 }
 
+/// The iMessage error code Messages on macOS writes on an incoming message whose attachments didn't download
+/// automatically when it arrived. It stays on the row after they download, and it's specific to that Mac (another
+/// Mac on the same account can record 0 for the same message), so it doesn't mean the message failed. Apple
+/// doesn't document the code: the meaning comes from observed rows.
+const int incomingAttachmentsNotDownloadedError = 35;
+
+/// Whether [error] means the message failed, which drives the error icon, the error dialog, and turning off
+/// reactions, reply and attachment downloads. Every non-zero code counts, except
+/// [incomingAttachmentsNotDownloadedError] on an incoming message. Only that combination has been seen on a
+/// message that arrived fine, so other codes on incoming messages still count as failures.
+bool isMessageFailure(int error, {required bool? isFromMe}) =>
+    error > 0 && !(isFromMe != true && error == incomingAttachmentsNotDownloadedError);
+
+extension MessageFailureExtension on Message {
+  /// See [isMessageFailure]. Use this instead of reading `error > 0` for anything the user sees.
+  bool get isFailed => isMessageFailure(error, isFromMe: isFromMe);
+}
+
 extension EffectHelper on MessageEffect {
   bool get isBubble =>
       this == MessageEffect.slam ||
