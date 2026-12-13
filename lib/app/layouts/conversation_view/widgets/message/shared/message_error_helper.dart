@@ -11,10 +11,14 @@ import 'package:universal_io/io.dart';
 /// Helper class for getting error display information
 class ErrorHelper {
   /// Returns the body text to display for an error dialog.
-  /// Uses the message's [errorMessage] field when available; falls back to a
-  /// generic string for older/legacy entries that may not have it set.
+  /// An iMessage code with a known meaning gets its explanation ([knownServerErrorMessage]), worked out here rather
+  /// than read from [errorMessage], which was stored when the message arrived and is the generic text for messages
+  /// stored before that code was known. Otherwise uses [errorMessage], falling back to a generic string for older
+  /// entries that may not have it set.
   static String getErrorText(Message message) {
-    return message.errorMessage ?? "An unknown error occurred.";
+    final isClientError = ClientMessageErrorExtension.fromCode(message.error) != null;
+    final known = isClientError ? null : knownServerErrorMessage(message.error);
+    return known ?? message.errorMessage ?? "An unknown error occurred.";
   }
 
   /// Returns the dialog title for the given numeric error code.

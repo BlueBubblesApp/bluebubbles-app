@@ -488,6 +488,12 @@ class ChatCreatorController extends StatefulController {
     // with an empty participants list.
     if (selectedContacts.isEmpty && activeController.value == null) return;
 
+    // The same attachments the send below picks up
+    final pendingAttachments = activeController.value?.pickedAttachments.isNotEmpty == true
+        ? activeController.value!.pickedAttachments
+        : initialAttachments;
+    if (!await confirmLargeAttachments(context, pendingAttachments)) return;
+
     // Re-check for an existing chat in case the debounce hasn't fired yet.
     Chat? resolvedChat = activeController.value?.chat ?? await findExistingChat(checkDeleted: true, update: false);
     bool messageSentWithChat = false;

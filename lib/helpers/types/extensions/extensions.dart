@@ -87,17 +87,25 @@ extension ClientMessageErrorExtension on ClientMessageError {
   }
 }
 
-/// Returns a user-facing error message for an incoming server error code.
-/// Add specific mappings in the switch statement as needed.
-/// Defaults to "iMessage Error" for any unrecognized server code.
-String serverErrorMessage(int code) {
+/// The iMessage error code Messages on macOS writes on a sent message whose attachment it couldn't upload. Seen for a
+/// file Messages on the Mac itself called too large (119.5 MB), and reported elsewhere for files Messages couldn't
+/// read, so it means the upload failed, with size the likely cause. Apple doesn't document the code.
+const int attachmentUploadFailedError = 34;
+
+/// A user-facing explanation for an iMessage error code we know the meaning of, or null for the rest. Apple doesn't
+/// document these codes: each meaning here comes from Mac logs and tests.
+String? knownServerErrorMessage(int code) {
   switch (code) {
-    // Add specific server error code → message mappings here, e.g.:
-    // case 22: return "The recipient is not registered with iMessage.";
+    case attachmentUploadFailedError:
+      return "Your Mac couldn't upload the attachment to iMessage. The file may be too large to send over iMessage.";
     default:
-      return "iMessage Error";
+      return null;
   }
 }
+
+/// Returns a user-facing error message for an incoming server error code: [knownServerErrorMessage] when there is
+/// one, "iMessage Error" otherwise.
+String serverErrorMessage(int code) => knownServerErrorMessage(code) ?? "iMessage Error";
 
 /// The iMessage error code Messages on macOS writes on an incoming message whose attachments didn't download
 /// automatically when it arrived. It stays on the row after they download, and it's specific to that Mac (another
