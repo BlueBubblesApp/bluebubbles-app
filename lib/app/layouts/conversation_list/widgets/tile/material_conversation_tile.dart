@@ -154,7 +154,7 @@ class _MaterialTrailingState extends CustomState<MaterialTrailing, void, Convers
       child: Obx(() {
         final message = chatState.latestMessage.value;
         final indicator = computeIndicatorText(chatState.latestMessageStatus.value, controller.chat.isGroup);
-        final hasError = (message?.error ?? 0) > 0;
+        final hasError = message?.isFailed ?? false;
         final unread = chatState.hasUnreadMessage.value;
         final muteType = chatState.muteType.value;
         return Column(

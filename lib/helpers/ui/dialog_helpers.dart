@@ -1,5 +1,7 @@
 import 'package:bluebubbles/app/components/custom/custom_cupertino_alert_dialog.dart';
+import 'package:bluebubbles/database/global/platform_file.dart';
 import 'package:bluebubbles/helpers/types/constants.dart';
+import 'package:bluebubbles/helpers/types/extensions/extensions.dart';
 import 'package:bluebubbles/helpers/types/helpers/misc_helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/cupertino.dart' hide CupertinoAlertDialog, CupertinoDialogAction;
@@ -536,4 +538,33 @@ class _CupertinoProgressIndicator extends StatelessWidget {
 extension _ContextTheme on BuildContext {
   TextTheme get textTheme => Theme.of(this).textTheme;
   ColorScheme get colorScheme => Theme.of(this).colorScheme;
+}
+
+/// Attachments over this size get a warning before they're sent. Apple publishes no iMessage attachment limit: about
+/// 100 MB is the commonly reported figure, and Messages on a Mac called a 119.5 MB file too large.
+const int largeAttachmentWarningBytes = 100 * 1000 * 1000;
+
+/// Before sending [files], warns when any is over [largeAttachmentWarningBytes]: iMessage may refuse it, and only
+/// after the whole file has been uploaded to the server. Returns whether to go ahead with the send. A warning, not a
+/// block, since the limit isn't published.
+Future<bool> confirmLargeAttachments(BuildContext context, Iterable<PlatformFile> files) async {
+  final large = files.where((f) => f.size > largeAttachmentWarningBytes).toList();
+  if (large.isEmpty) return true;
+
+  final list = large.map((f) => "${f.name} (${f.size.toDouble().getFriendlySize()})").join("\n");
+  final send = await showBBDialog<bool>(
+    context: context,
+    title: large.length == 1 ? "Large Attachment" : "Large Attachments",
+    body: "$list\n\niMessage may refuse attachments over about 100 MB, and you'd only find out once "
+        "${large.length == 1 ? "it's" : "they're"} uploaded to your server. Send anyway?",
+    actions: [
+      BBDialogAction(text: "Cancel", onPressed: () => Navigator.of(context, rootNavigator: true).pop(false)),
+      BBDialogAction(
+        text: "Send Anyway",
+        isDefault: true,
+        onPressed: () => Navigator.of(context, rootNavigator: true).pop(true),
+      ),
+    ],
+  );
+  return send ?? false;
 }

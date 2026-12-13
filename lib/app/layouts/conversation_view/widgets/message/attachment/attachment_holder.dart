@@ -137,7 +137,7 @@ class _AttachmentHolderState extends State<AttachmentHolder> with ThemeHelpers {
 
     return () {
       final isSending = state.isSending.value;
-      if (message.error != 0 || isSending) return;
+      if (message.isFailed || isSending) return;
 
       final msgGuid = message.guid;
       if (msgGuid == null) return;
