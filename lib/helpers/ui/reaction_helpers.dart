@@ -157,10 +157,10 @@ class AppSessionTypes {
   // ignore: non_constant_identifier_names
   static const String POLL_VOTE = "4000";
 
-  /// Every type a vote arrives as. Messages also writes votes as 4001, the same shape as [POLL_VOTE] (pointing at the
-  /// latest state, carrying the voter's whole selection), seen a second or two before a 4000 from the same voter as
-  /// they change their selection. What tells the two apart isn't known, and both count as votes: the voter's newest
-  /// one stands.
+  /// Every type a vote arrives as. A 4001 is a vote a newer one replaced: when a voter votes again, Messages rewrites
+  /// their previous [POLL_VOTE] to 4001 in place, payload and date unchanged, as it rewrites a replaced poll state to
+  /// [SUPERSEDED]. A newer vote from the same voter always follows one, so counting it changes nothing: the voter's
+  /// newest vote stands.
   static const List<String> pollVoteTypes = [POLL_VOTE, "4001"];
 
   /// In the balloon bundle id of every iMessage app message, and of no built-in balloon
