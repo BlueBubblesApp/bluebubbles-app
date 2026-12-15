@@ -512,7 +512,6 @@ class _MessageHolderState extends State<MessageHolder> with AutomaticKeepAliveCl
                                                                         controller: controller,
                                                                         cvController: widget.cvController,
                                                                         part: e,
-                                                                        isEditing: isEditing(e.part),
                                                                         enableGestures: !e.isMediaCollection,
                                                                         child: SwipeToReplyWrapper(
                                                                           enabled: canSwipeToReply &&
