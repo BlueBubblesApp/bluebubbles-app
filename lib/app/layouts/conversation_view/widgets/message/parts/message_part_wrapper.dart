@@ -15,10 +15,18 @@ import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:bluebubbles/models/models.dart' show MessageReplyContext;
+
+const _swipeToReplyDesktopDevices = {
+  PointerDeviceKind.touch,
+  PointerDeviceKind.stylus,
+  PointerDeviceKind.invertedStylus,
+  PointerDeviceKind.trackpad,
+};
 
 /// Extracted child widget to reduce MessageHolder rebuild scope
 class MessagePartWrapper extends StatelessWidget {
@@ -85,6 +93,9 @@ class MessagePartWrapper extends StatelessWidget {
             isEditing: isEditing,
             child: GestureDetector(
               behavior: HitTestBehavior.deferToChild,
+              // On desktop a mouse drag over a text bubble selects text (see TextBubble), so swipe-to-reply
+              // only listens to touch, stylus and trackpad there; otherwise it claims the drag first.
+              supportedDevices: kIsDesktop ? _swipeToReplyDesktopDevices : null,
               onHorizontalDragUpdate: !canSwipeToReply || isEditing
                   ? null
                   : (details) {

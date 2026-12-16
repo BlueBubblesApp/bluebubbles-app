@@ -1,5 +1,7 @@
 import 'package:bluebubbles/app/state/message_state.dart';
 import 'package:bluebubbles/app/state/message_state_scope.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/message_popup_holder.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/text/desktop_text_selection.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/text/run_text_effects.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/models.dart';
@@ -89,12 +91,29 @@ class _TextBubbleState extends State<TextBubble> with SingleTickerProviderStateM
     });
   }
 
-  Widget _richText(List<InlineSpan> spans) => RunTextEffects(
-        runs: _hasRunEffects ? part.runs : const [],
-        animation: _runAnimation,
-        textOffset: isNullOrEmpty(part.subject) ? 0 : part.displaySubject!.length + 1,
-        child: RichText(text: TextSpan(children: spans), textWidthBasis: TextWidthBasis.longestLine),
-      );
+  Widget _richText(List<InlineSpan> spans) {
+    Widget text(SelectionRegistrar? registrar, Color? selectionColor) => RunTextEffects(
+          runs: _hasRunEffects ? part.runs : const [],
+          animation: _runAnimation,
+          textOffset: isNullOrEmpty(part.subject) ? 0 : part.displaySubject!.length + 1,
+          child: RichText(
+            text: TextSpan(children: spans),
+            textWidthBasis: TextWidthBasis.longestLine,
+            selectionRegistrar: registrar,
+            selectionColor: registrar == null ? null : selectionColor,
+          ),
+        );
+    // Desktop: click-and-drag selects part of the text (e.g. just a 2FA code), Ctrl+C or right-click > Copy copies it
+    if (!kIsDesktop) return text(null, null);
+    return DesktopTextSelection(
+      onSecondaryClick: MessagePopupHolder.popupOpenerOf(context),
+      // The default is the theme's primary, which disappears on a sent bubble of the same color
+      selectionColor: message.isFromMe == true && !message.isBigEmoji
+          ? context.theme.colorScheme.onBubble(context, message.chat.target?.isIMessage ?? true).withValues(alpha: 0.35)
+          : null,
+      builder: (context, registrar, selectionColor) => text(registrar, selectionColor),
+    );
+  }
 
   @override
   void initState() {
