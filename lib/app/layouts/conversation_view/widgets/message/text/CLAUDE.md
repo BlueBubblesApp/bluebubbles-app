@@ -3,6 +3,7 @@
 ## Files
 | File | Purpose |
 |------|---------|
+| `desktop_text_selection.dart` | Desktop mouse selection of a bubble's text, its right-click menu, and the hand-off to the message popup |
 | `run_text_effects.dart` | Paints Big (5), Small (11), Shake (9), Nod (8, faux bold while moving), and Jitter (10) per line fragment, and Ripple (4), Bloom (6, faux-bold wave), Explode (12, squeeze-and-shake, per-glyph ballistic fly-out, blank, fade back in) per grapheme from paragraph selection boxes without changing layout, semantics, or link hit regions |
 | `text_bubble.dart` | Renders the text content for a single message part; handles plain text, rich text (attributed body), mentions, and edit-unsent styling |
 
@@ -36,3 +37,12 @@ https://www.youtube.com/watch?v=7Om3ktMJcjc, 52–64 seconds. Text size/position
 and a shorter motion burst followed by rest. Received-message timing on current iOS is not independently verified.
 Ripple, Bloom, Jitter, and Explode were matched to https://www.youtube.com/shorts/-BWjuKBMEr8 (16–24 s).
 Faux bold is shifted overdraw, since a real weight change would re-lay out the paragraph.
+
+## Desktop Text Selection
+On desktop `TextBubble` wraps its text in `DesktopTextSelection` (a `SelectionArea`): mouse drag selects, Ctrl+C
+copies, and a click outside clears it (Flutter only does that on web, so a `TapRegion` unfocuses the area).
+A right-click on the selection shows the platform text menu (Copy, Select All) plus "More Options"; a right-click with
+nothing selected, or outside the selection, opens the message popup. The `SelectionArea` wins the right-click gesture
+over `MessagePopupHolder`, so the popup is opened through `MessagePopupHolder.popupOpenerOf`. Double-click stays the
+holder's (quick tapback or popup), so it doesn't select a word. Swipe-to-reply in `MessagePartWrapper` ignores the
+mouse on desktop so it doesn't take the drag. Inside the popup the text is selectable too, with no "More Options".
