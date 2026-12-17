@@ -113,6 +113,10 @@ jobs:
       - name: Cache native build downloads
         uses: ./.github/actions/cache-native-deps
 
+      - name: Test animated image decoding on Windows
+        run: fvm flutter test --no-pub test/media/animated_image_decoder_test.dart
+        shell: pwsh
+
       # Compile only — no msix/installer packaging (that's the release workflow).
       # --no-pub: reuse the lockfile-enforced resolution from the Pub get step.
       # -v: flutter otherwise hides the CMake configure output, where the downloads show up.
