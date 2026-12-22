@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/models/library_sticker.dart';
 import 'package:bluebubbles/services/network/api/sticker_api.dart';
 import 'package:bluebubbles/services/services.dart';
@@ -7,6 +8,7 @@ import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
+import 'package:path/path.dart';
 import 'package:universal_io/io.dart';
 
 // ignore: non_constant_identifier_names
@@ -16,8 +18,13 @@ StickerLibraryService get StickerLibrarySvc => GetIt.I<StickerLibraryService>();
 /// images. On disk, under `<appDocDir>/stickers/`:
 ///
 /// - `library.json`: the last listing, so the library draws instantly on open, and the account it came from.
-/// - `thumbnails/<id>`: each sticker's picker thumbnail, fetched only for identifiers not already held.
-/// - `full/<id>`: the full-size image, fetched the first time the sticker is sent.
+/// - `thumbnails-v2/<id>`: each sticker's picker thumbnail, fetched only for identifiers not already held. Asked
+///   for at the size it's drawn ([thumbnailPoints]), so the server converts it to something this platform decodes.
+///   Never HEIC: Windows and Linux can't decode it, and Android's decoder corrupts the app's memory on some devices,
+///   crashing it seconds later. Builds before the server converted cached raw HEIC under `thumbnails/`, which is
+///   deleted on load.
+/// - `full/<id>`: the full-size image as stored (usually HEIC), fetched the first time the sticker is sent. Sent on,
+///   never drawn.
 ///
 /// A sticker's image never changes under its identifier, so nothing is downloaded twice. The listing has no ETag, so
 /// every sync re-reads it. Files for stickers no longer listed are removed on each sync, and so are their entries in
@@ -32,7 +39,19 @@ class StickerLibraryService extends RemoteLibraryCache<LibrarySticker> {
     });
   }
 
+  /// The largest a thumbnail is drawn, in logical pixels: the drag preview (`StickerLibraryTile.dragSize`). Tiles,
+  /// and the removal and tapback dialogs, draw it smaller.
+  static const double thumbnailPoints = 96;
+
+  /// [thumbnailPoints] in this display's pixels, which is what the server is asked for.
+  static int get _thumbnailPixels {
+    final ratio = PlatformDispatcher.instance.views.firstOrNull?.devicePixelRatio ?? 1;
+    return (thumbnailPoints * ratio).ceil().clamp(1, StickerApi.maxImageSize);
+  }
+
   final RxBool adding = false.obs;
+
+  Future<void>? _removingLegacyThumbnails;
 
   Map<String, LibrarySticker>? _byIdentifier;
 
@@ -46,6 +65,9 @@ class StickerLibraryService extends RemoteLibraryCache<LibrarySticker> {
 
   @override
   String get rootPath => FilesystemSvc.stickerLibraryPath;
+
+  @override
+  String get thumbnailDirName => 'thumbnails-v2';
 
   @override
   String get fileExtension => '';
@@ -65,6 +87,23 @@ class StickerLibraryService extends RemoteLibraryCache<LibrarySticker> {
 
   @override
   Map<String, dynamic> entryToMap(LibrarySticker entry) => entry.toMap();
+
+  @override
+  Future<void> load() async {
+    await (_removingLegacyThumbnails ??= _removeLegacyThumbnails());
+    await super.load();
+  }
+
+  /// Raw HEIC from builds before the server converted: drawing one can crash the app.
+  Future<void> _removeLegacyThumbnails() async {
+    if (kIsWeb) return;
+    try {
+      final legacy = Directory(join(rootPath, 'thumbnails'));
+      if (await legacy.exists()) await legacy.delete(recursive: true);
+    } catch (e, s) {
+      Logger.warn("Couldn't remove the old sticker thumbnails", error: e, trace: s, tag: logTag);
+    }
+  }
 
   /// Brings the cache up to date with the Mac: the listing, then thumbnails for whatever is new. Concurrent callers
   /// share one run. A `402` locks [SubscriptionSvc] instead of setting [syncError].
@@ -93,7 +132,13 @@ class StickerLibraryService extends RemoteLibraryCache<LibrarySticker> {
   // One failure leaves a placeholder for that sticker, retried next sync, rather than stopping the rest
   Future<void> _fetchThumbnail(String identifier) async {
     try {
-      final bytes = await HttpSvc.sticker.image(identifier, thumbnail: true);
+      final bytes = await HttpSvc.sticker.image(identifier, size: _thumbnailPixels);
+      // A server from before it converted sends HEIC regardless: a placeholder beats a crash
+      if (isHeif(bytes)) {
+        Logger.warn("Not caching sticker $identifier: the server sent HEIC, which can't be drawn safely here",
+            tag: logTag);
+        return;
+      }
       await thumbnailFile(identifier).writeAsBytes(bytes, flush: true);
       cachedThumbnails.add(identifier);
     } catch (e) {
@@ -101,9 +146,13 @@ class StickerLibraryService extends RemoteLibraryCache<LibrarySticker> {
     }
   }
 
-  /// The full-size image of [sticker], to send. Downloaded once and kept.
+  /// The full-size image of [sticker] as the Mac stores it, to send. Downloaded once and kept. Never draw these
+  /// bytes: they're usually HEIC.
   Future<Uint8List> imageForSending(LibrarySticker sticker) async {
-    final bytes = await cachedFullImage(sticker.identifier, () => HttpSvc.sticker.image(sticker.identifier));
+    final bytes = await cachedFullImage(
+      sticker.identifier,
+      () => HttpSvc.sticker.image(sticker.identifier, original: true),
+    );
     final index = await _fullImagesByLength;
     if (index != null) {
       final sameLength = index.putIfAbsent(bytes.length, () => []);

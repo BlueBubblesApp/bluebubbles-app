@@ -14,7 +14,7 @@ import 'package:universal_io/io.dart';
 /// identifier whose image never changes. On disk, under [rootPath]:
 ///
 /// - `library.json`: the last listing, so the library draws instantly on open, plus the iCloud account it came from.
-/// - `thumbnails/<id><fileExtension>`: each entry's picker thumbnail, fetched only for identifiers not already held.
+/// - `<thumbnailDirName>/<id><fileExtension>`: each entry's picker thumbnail, fetched only for identifiers not already held.
 /// - `full/<id><fileExtension>`: the copy that gets sent, fetched the first time it's needed.
 ///
 /// Files for entries no longer listed are removed on each sync. When the server reports a different iCloud account
@@ -52,6 +52,9 @@ abstract class RemoteLibraryCache<T extends Object> {
   /// A directory of its own under the app documents directory, which `FilesystemSvc.deleteCacheDirectories` also lists
   @protected
   String get rootPath;
+
+  @protected
+  String get thumbnailDirName => 'thumbnails';
 
   /// Appended to each identifier's file name. Existing caches were written with it, so it must not change.
   @protected
@@ -93,7 +96,7 @@ abstract class RemoteLibraryCache<T extends Object> {
 
   Directory get _root => Directory(rootPath);
   File get _indexFile => File(join(_root.path, 'library.json'));
-  Directory get _thumbnailDir => Directory(join(_root.path, 'thumbnails'));
+  Directory get _thumbnailDir => Directory(join(_root.path, thumbnailDirName));
   Directory get _fullDir => Directory(join(_root.path, 'full'));
 
   File thumbnailFile(String identifier) => File(join(_thumbnailDir.path, '${_fileName(identifier)}$fileExtension'));
