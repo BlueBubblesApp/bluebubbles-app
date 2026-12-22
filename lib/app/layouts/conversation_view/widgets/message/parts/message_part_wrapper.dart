@@ -19,6 +19,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:bluebubbles/models/models.dart' show MessageReplyContext;
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_metrics.dart';
 
 /// Extracted child widget to reduce MessageHolder rebuild scope
 class MessagePartWrapper extends StatelessWidget {
@@ -76,7 +77,7 @@ class MessagePartWrapper extends StatelessWidget {
           messageState: controller,
           part: part.part,
           globalKey: globalKey,
-          showTail: !part.isPkPass && message.showTail(newerMessage) && controller.isTrailingMessagePart(part),
+          style: BubbleStyle.forPart(controller, part, newer: newerMessage),
           child: MessagePopupHolder(
             key: globalKey,
             controller: controller,
@@ -185,12 +186,7 @@ class _MessageContentBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ClipPath(
-      clipper: TailClipper(
-        isFromMe: message.isFromMe!,
-        showTail: !part.isPkPass && message.showTail(newerMessage) && controller.isTrailingMessagePart(part),
-        connectLower: BubbleConnect.lower(controller, part),
-        connectUpper: BubbleConnect.upper(controller, part),
-      ),
+      clipper: TailClipper(BubbleStyle.forPart(controller, part, newer: newerMessage)),
       child: Stack(
         alignment: Alignment.centerRight,
         children: [
@@ -266,7 +262,7 @@ class _EditModeTextField extends StatelessWidget {
                 : context.theme.colorScheme.surface,
           ),
           constraints: BoxConstraints(
-            maxWidth: NavigationSvc.width(context) * MessageState.maxBubbleSizeFactor - 40,
+            maxWidth: TranscriptMetrics.current.maxBubbleWidth(context) - 40,
             minHeight: 40,
           ),
           padding: const EdgeInsets.only(right: 10).add(const EdgeInsets.all(5)),

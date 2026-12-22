@@ -9,9 +9,9 @@ import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/misc/t
 import 'package:bluebubbles/app/wrappers/stateful_boilerplate.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/models.dart';
-import 'package:bluebubbles/app/state/message_state.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/services/ui/chat/send_data.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_metrics.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:mime_type/mime_type.dart';
@@ -321,7 +321,7 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
   Widget build(BuildContext context) {
     final typicalWidth = message?.isBigEmoji ?? false
         ? NavigationSvc.width(context)
-        : NavigationSvc.width(context) * MessageState.maxBubbleSizeFactor - 40;
+        : TranscriptMetrics.current.maxBubbleWidth(context) - 40;
     const duration = 450;
     const curve = Curves.easeInOut;
     const buttonSize = 88;
@@ -361,12 +361,7 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
               scale: (1 - value) < .5 ? lerpDouble(1.1, .9, (1 - value) / .5) : lerpDouble(.9, 1, (.5 - value) / .5),
               alignment: Alignment.centerRight,
               child: ClipPath(
-                clipper: TailClipper(
-                  isFromMe: true,
-                  showTail: true,
-                  connectLower: false,
-                  connectUpper: false,
-                ),
+                clipper: TailClipper(BubbleStyle.current(isFromMe: true, hasTail: true)),
                 child: BackdropFilter(
                   filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
                   child: Container(

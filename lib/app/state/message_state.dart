@@ -253,8 +253,6 @@ class MessageState extends StatefulController {
   bool built = false;
   bool _partsCached = false;
 
-  static const maxBubbleSizeFactor = 0.75;
-
   // ========== End Widget Controller Fields ==========
 
   MessageState(this.message)

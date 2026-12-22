@@ -110,15 +110,16 @@ class _CollectionGroupGridState extends State<CollectionGroupGrid> with ThemeHel
   Widget _buildGrid(BuildContext context, MediaCollection collection) {
     final messageState = collection.messageState;
     final isFromMe = messageState.isFromMe.value;
-    // Connected author-edge corners follow the same BubbleConnect rule as TailClipper bubbles (Material/Samsung
+    // Connected author-edge corners follow the same BubbleStyle rule as TailClipper bubbles (Material/Samsung
     // only). The subject bubble sits above the leading part, so it counts as a neighbour above too.
     final count = _attachments.length;
     final silhouette = _silhouetteBorderRadius(
       cardRadius: CollectionStyle.cardRadius,
       connectedRadius: CollectionStyle.connectedCornerRadius,
       isFromMe: isFromMe,
-      tightenTop: BubbleConnect.upper(messageState, messagePart) || (!iOS && messageState.hasSubjectAbove(messagePart)),
-      tightenBottom: BubbleConnect.lower(messageState, messagePart),
+      tightenTop:
+          BubbleStyle.tightensTop(messageState, messagePart) || (!iOS && messageState.hasSubjectAbove(messagePart)),
+      tightenBottom: BubbleStyle.tightensBottom(messageState, messagePart),
     );
     final gridWidth = min(NavigationSvc.width(context) * CollectionStyle.gridWidthFactor, CollectionStyle.maxGridWidth);
     final layout = CollectionGridLayout.compute(count: count, width: gridWidth, expanded: _expanded);

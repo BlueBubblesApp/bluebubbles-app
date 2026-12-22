@@ -44,7 +44,7 @@ when not `skinDefault` (Media Settings → Multi-Attachment Layout):
 - **Grid:** cells are `CollectionAttachmentCard.gridCell` (square, no shadow, no in-card tapbacks). The outer card owns the
   silhouette clip and the iOS-only shadow; tapbacks render in a second, unclipped layer positioned from the same
   `CollectionGridLayout`. Material/Samsung tighten the author-edge corners against neighbouring bubbles using the same
-  `BubbleConnect.upper` / `.lower` rule as `TailClipper` bubbles, plus the subject bubble above
+  `BubbleStyle.tightensTop` / `.tightensBottom` rule as `TailClipper` bubbles, plus the subject bubble above
   (`CollectionStyle.connectedCornerRadius`); iOS stays full-radius. Expansion (`+N` long-press) is remembered per
   collection in `ConversationViewController.expandedCollectionGrids` while the chat is open.
 - **Skin checks** outside widgets (`CollectionStyle`, `resolveMediaCollectionLayout`, download button) use
