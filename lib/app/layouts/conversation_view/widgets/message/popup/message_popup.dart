@@ -24,6 +24,7 @@ import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/app/wrappers/titlebar_wrapper.dart';
 import 'package:bluebubbles/app/state/message_state.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/message_clone_scope.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/text/bubble_text_selection.dart';
 import 'package:bluebubbles/app/state/message_state_scope.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:collection/collection.dart';
@@ -101,6 +102,12 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
   /// The shortest a menu row is; rows grow with the text size ([_menuRowHeight]).
   static double get _minMenuRowHeight => kIsDesktop || kIsWeb ? 56 : 48;
 
+  /// The text selected in the iOS preview, which Copy and Share act on instead of the whole message.
+  BubbleSelection? _selection;
+
+  /// The actions the iOS menu shows as rows, not behind "More...".
+  Set<DetailsMenuAction> _shownActions = {};
+
   /// Tapbacks on this part.
   List<Message> reactions = [];
   late double materialOffset = widget.childPosition.dy +
@@ -147,6 +154,15 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
           !part.hasInlineAttachments &&
           part.attachments.where((element) => AttachmentsSvc.hasLocalFile(element)).isNotEmpty) ||
       isEmbeddedMedia;
+
+  /// Whether the preview's text can be selected in place: only iOS draws a preview, and only text bubbles allow it.
+  bool get _selectsInPreview =>
+      iOS &&
+      !part.shouldRedact &&
+      !message.hasApplePayloadData &&
+      !message.isLegacyUrlPreview &&
+      !message.isInteractive &&
+      (part.attachments.isEmpty || part.hasInlineAttachments);
 
   bool get showRefreshPreview =>
       message.isLegacyUrlPreview || message.payloadData?.type == PayloadType.url || message.isPhotoSlideshow;
@@ -594,7 +610,17 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
         // Marked as a clone so anything inside that reacts to shared state by doing work (URL preview refreshes, say)
         // knows not to: this copy and the real bubble both see every signal.
         child: MessageCloneScope(
-          child: MessageStateScope(messageState: widget.controller, child: widget.child),
+          child: BubbleSelectionScope(
+            onChanged: (selection) {
+              if (mounted) setState(() => _selection = selection);
+            },
+            showsAction: (type) => switch (type) {
+              ContextMenuButtonType.copy => _shownActions.contains(DetailsMenuAction.CopyText),
+              ContextMenuButtonType.share => _shownActions.contains(DetailsMenuAction.Share),
+              _ => false,
+            },
+            child: MessageStateScope(messageState: widget.controller, child: widget.child),
+          ),
         ),
       ),
     );
@@ -755,6 +781,8 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
   }
 
   List<DetailsMenuActionWidget> get _allActions {
+    // Held by the rows, since opening "More..." clears the selection
+    final selection = _selection;
     final canEdit = (message.dateCreated?.toUtc().isWithin(DateTime.now().toUtc(), minutes: 15) ?? false);
     final canUnsend = (message.dateCreated?.toUtc().isWithin(DateTime.now().toUtc(), minutes: 2) ?? false);
     return [
@@ -785,8 +813,12 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
         ),
       if (!isNullOrEmptyString(part.fullText))
         DetailsMenuActionWidget(
-          onTap: () => popup_text_actions.copyText(_buildActionContext(DetailsMenuAction.CopyText)),
+          onTap: () {
+            final ctx = _buildActionContext(DetailsMenuAction.CopyText);
+            selection == null ? popup_text_actions.copyText(ctx) : popup_text_actions.copySelected(ctx, selection);
+          },
           action: DetailsMenuAction.CopyText,
+          customTitle: selection == null ? null : 'Copy Selection',
         ),
       if (showDownload)
         DetailsMenuActionWidget(
@@ -826,8 +858,12 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
         ),
       if (part.attachments.isNotEmpty || !isNullOrEmpty(part.text))
         DetailsMenuActionWidget(
-          onTap: () => popup_media_actions.sharePart(_buildActionContext(DetailsMenuAction.Share)),
+          onTap: () {
+            final ctx = _buildActionContext(DetailsMenuAction.Share);
+            selection == null ? popup_media_actions.sharePart(ctx) : popup_text_actions.shareSelected(ctx, selection);
+          },
           action: DetailsMenuAction.Share,
+          customTitle: selection == null ? null : 'Share Selection',
         ),
       if (showDownload)
         DetailsMenuActionWidget(
@@ -882,7 +918,7 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
           onTap: () => popup_navigation_actions.newConvo(_buildActionContext(DetailsMenuAction.StartConversation)),
           action: DetailsMenuAction.StartConversation,
         ),
-      if (!isNullOrEmptyString(part.fullText))
+      if (!isNullOrEmptyString(part.fullText) && !_selectsInPreview)
         DetailsMenuActionWidget(
           onTap: () => popup_text_actions.copySelection(_buildActionContext(DetailsMenuAction.CopySelection)),
           action: DetailsMenuAction.CopySelection,
@@ -929,6 +965,7 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
         child: LayoutBuilder(builder: (context, constraints) {
           final rows = (constraints.maxHeight / rowHeight).floor().clamp(1, _maxMenuRows);
           final (:shown, :more) = splitMenuActions(actions, rows);
+          _shownActions = {for (final action in shown) action.action};
           return ClipRRect(
             borderRadius: BorderRadius.circular(20),
             child: BackdropFilter(

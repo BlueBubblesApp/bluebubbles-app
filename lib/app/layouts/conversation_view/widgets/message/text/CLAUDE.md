@@ -26,6 +26,12 @@ Redacted content skips source runs and actions; subject-only rendering omits the
 - Message part model: `lib/database/global/message_part.dart`
 - Parent dispatcher: `../message_holder.dart` → `MessagePartContent`
 
+## Text Selection
+Text is selectable only in the iOS popup's copy of the bubble (`MessageCloneScope`), never in the chat, where a drag
+swipes to reply. `SwipeToReplyWrapper` turns that swipe off in the copy. Pressing the text stops its effects.
+`BubbleTextSelection` gives each `BubbleSelection` to the popup through `BubbleSelectionScope`, and the popup's Copy and
+Share rows act on it. The system menu only has its own Copy and Share when those rows are behind "More...". A copy keeps its runs through `MentionTextEditingController.rememberPartCopy`.
+
 ## Inline Text Effects
 `TextBubble` owns one animation controller for supported effect runs. Runs start in text order within each cycle;
 cycles repeat while the bubble overlaps its scroll viewport. Scrolling offscreen, disabled tickers, reduced motion,
