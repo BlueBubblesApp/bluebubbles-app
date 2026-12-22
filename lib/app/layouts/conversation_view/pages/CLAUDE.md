@@ -37,6 +37,11 @@ without animation, past `_maxEdits` (100), or if the list isn't mounted.
   neighbouring messages' `MessageState.oldMessage` / `newMessage` at the new object, and only edits the list when the
   message's part ids changed.
 - Scrolling to a message targets its top row and highlights all of its rows.
+- Older messages load when the reader, or where a fling will come to rest, is within a screen of the oldest loaded
+  one (`_loadHistoryIfNeeded`), as native Messages checks a drag's target offset. Scroll updates, the list's size
+  changing (`ScrollMetricsNotification`, which also covers a chat too short to scroll) and fling starts
+  (`_FlingTargetPhysics`) all check; the loader row at the end only shows that a load is pending. Don't start loads
+  from an item builder.
 - Structural edits rebuild the visible rows (the animated list does that itself), which is how neighbours of an
   inserted / removed row pick up their new `oldMessage` / `newMessage`.
 

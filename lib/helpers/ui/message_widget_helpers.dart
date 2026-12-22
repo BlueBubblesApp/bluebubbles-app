@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bluebubbles/database/models.dart' hide Entity;
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/reaction/sticker_tapback_image.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/bubble_fill.dart';
@@ -19,8 +21,8 @@ final _messageUrlRegex = RegExp(
   r'((https?://)|(www\.))[-a-zA-Z0-9@:%._+~#=]{1,256}\.[a-zA-Z0-9()]{1,6}([-a-zA-Z0-9/()@:%_.~#?&=*\[\]]*)\b',
 );
 
-/// The links found in each part, for the text they were found in. A bubble builds its spans twice (at once, then
-/// enriched) and again on every rebuild, so the URL scan runs once per text instead of each time.
+/// The links found in each part, for the text they were found in, so the URL scan runs once per text however many
+/// styles the part's spans are built in.
 final _messageLinks = Expando<(String, List<TextEntityMatch>)>('messageLinks');
 
 List<TextEntityMatch> _detectMessageLinks(MessagePart part) {
@@ -34,6 +36,20 @@ List<TextEntityMatch> _detectMessageLinks(MessagePart part) {
   return links;
 }
 
+/// The text style a part's spans are drawn in: the bubble text style, in [colorOverride] or the default text colour
+/// for the side, three times larger for big emoji.
+TextStyle messageTextStyle(BuildContext context, Message message, {Color? colorOverride}) =>
+    (context.theme.extensions[BubbleText] as BubbleText).bubbleText.apply(
+      color:
+          colorOverride ??
+          BubbleFill.defaultTextColor(
+            context,
+            isFromMe: message.isFromMe!,
+            iMessage: message.chat.target?.isIMessage ?? true,
+          ),
+      fontSizeFactor: message.isBigEmoji ? 3 : 1,
+    );
+
 List<InlineSpan> buildMessageSpans(
   BuildContext context,
   MessagePart part,
@@ -41,11 +57,9 @@ List<InlineSpan> buildMessageSpans(
   Color? colorOverride,
   bool hideBodyText = false,
 }) => _renderMessageSpans(
-  context,
   part,
-  message,
+  style: messageTextStyle(context, message, colorOverride: colorOverride),
   entities: _detectMessageLinks(part),
-  colorOverride: colorOverride,
   hideBodyText: hideBodyText,
 );
 
@@ -55,64 +69,123 @@ Future<List<InlineSpan>> buildEnrichedMessageSpans(
   Message message, {
   Color? colorOverride,
   bool hideBodyText = false,
+}) => _enrichedMessageSpans(
+  part,
+  message,
+  style: messageTextStyle(context, message, colorOverride: colorOverride),
+  hideBodyText: hideBodyText,
+);
+
+typedef _SpanKey = (TextStyle, bool, bool, bool, String?, String?, Object, int);
+
+/// Spans per part, for the inputs they were built from, like native Messages keeps a chat item's transcript text
+/// once it's loaded (`-[CKChatItem transcriptText]`). Kept on the part, so every widget showing it (the bubble, its
+/// popup clone, a quoted preview in another colour) shares them, and they go when the part is rebuilt.
+final _messageSpans = Expando<Map<_SpanKey, Rx<List<InlineSpan>>>>('messageSpans');
+
+/// [part]'s spans in this style, to read in an `Obx`: the pattern-matched ones at once, replaced by the enriched ones
+/// (addresses, dates, tracking numbers, …) when entity extraction finishes. Cached: built, with extraction started, on
+/// first use, and a rebuild with the same inputs gets the same observable back.
+Rx<List<InlineSpan>> messageSpansFor(
+  BuildContext context,
+  MessagePart part,
+  Message message, {
+  Color? colorOverride,
+  bool hideBodyText = false,
+}) {
+  final style = messageTextStyle(context, message, colorOverride: colorOverride);
+  final extract = _usesEntityExtraction(part, hideBodyText: hideBodyText);
+  final key =
+      (style, hideBodyText, part.shouldRedact, extract, part.text, part.subject, part.runs, part.attachments.length);
+  final cache = _messageSpans[part] ??= {};
+  final cached = cache[key];
+  if (cached != null) return cached;
+  // A part shows in a handful of styles at most; anything older than that is from a previous theme or setting
+  if (cache.length >= 4) cache.clear();
+
+  // Replaced whole when the enriched spans arrive, so an Rx of the list rather than an RxList
+  final spans = Rx<List<InlineSpan>>(
+    _renderMessageSpans(part, style: style, entities: _detectMessageLinks(part), hideBodyText: hideBodyText),
+  );
+  // Without extraction the pattern-matched spans are final
+  if (extract) {
+    unawaited(_enrichedMessageSpans(part, message, style: style, hideBodyText: hideBodyText).then(
+      (enriched) => spans.value = enriched,
+      onError: (Object e, StackTrace s) => Logger.warn('Failed to enrich message spans', error: e, trace: s),
+    ));
+  }
+  cache[key] = spans;
+  return spans;
+}
+
+bool _usesEntityExtraction(MessagePart part, {required bool hideBodyText}) =>
+    !hideBodyText &&
+    !part.shouldRedact &&
+    !isNullOrEmpty(part.text) &&
+    !kIsWeb &&
+    !kIsDesktop &&
+    SettingsSvc.settings.smartReply.value;
+
+Future<List<InlineSpan>> _enrichedMessageSpans(
+  MessagePart part,
+  Message message, {
+  required TextStyle style,
+  required bool hideBodyText,
 }) async {
   if (hideBodyText || part.shouldRedact || isNullOrEmpty(part.text)) {
-    return _renderMessageSpans(context, part, message, colorOverride: colorOverride, hideBodyText: hideBodyText);
+    return _renderMessageSpans(part, style: style, hideBodyText: hideBodyText);
   }
   final linkIndexMatches = <TextEntityMatch>[];
-  final controller = cvc(message.chat.target ?? ChatsSvc.activeChat!.chat);
-  if (!isNullOrEmpty(part.text)) {
-    if (!kIsWeb && !kIsDesktop && SettingsSvc.settings.smartReply.value) {
-      if (controller.mlKitParsedText["${message.guid!}-${part.part}"] == null) {
-        try {
-          controller.mlKitParsedText["${message.guid!}-${part.part}"] = await EntityExtractor(
-            language: EntityExtractorLanguage.english,
-          ).annotateText(sanitizeForMlKit(part.text!));
-        } catch (ex, stack) {
-          Logger.warn('Failed to extract entities using mlkit!', error: ex, trace: stack);
-        }
+  if (_usesEntityExtraction(part, hideBodyText: hideBodyText)) {
+    final controller = cvc(message.chat.target ?? ChatsSvc.activeChat!.chat);
+    if (controller.mlKitParsedText["${message.guid!}-${part.part}"] == null) {
+      try {
+        controller.mlKitParsedText["${message.guid!}-${part.part}"] = await EntityExtractor(
+          language: EntityExtractorLanguage.english,
+        ).annotateText(sanitizeForMlKit(part.text!));
+      } catch (ex, stack) {
+        Logger.warn('Failed to extract entities using mlkit!', error: ex, trace: stack);
       }
-      final entities = controller.mlKitParsedText["${message.guid!}-${part.part}"] ?? [];
-      List<EntityAnnotation> normalizedEntities = [];
-      if (entities.isNotEmpty) {
-        // detect the longest amount of the message text as possible
-        entities.sort((a, b) => (b.end - b.start).compareTo(a.end - a.start));
-        for (int i = 0; i < entities.length; i++) {
-          if (i == 0 || entities[i].start > normalizedEntities.last.end) {
-            normalizedEntities.add(entities[i]);
-          }
-        }
-      }
-      for (EntityAnnotation element in normalizedEntities) {
-        if (element.entities.first is AddressEntity) {
-          linkIndexMatches.add(TextEntityMatch("map", element.start, element.end, null));
-        } else if (element.entities.first is PhoneEntity) {
-          linkIndexMatches.add(TextEntityMatch("phone", element.start, element.end, null));
-        } else if (element.entities.first is EmailEntity) {
-          linkIndexMatches.add(TextEntityMatch("email", element.start, element.end, null));
-        } else if (element.entities.first is UrlEntity) {
-          linkIndexMatches.add(TextEntityMatch("link", element.start, element.end, null));
-        } else if (element.entities.first is DateTimeEntity) {
-          final ent = (element.entities.first as DateTimeEntity);
-          if (part.text?.substring(element.start, element.end).toLowerCase() == "now") {
-            continue;
-          }
-          linkIndexMatches.add(TextEntityMatch("date", element.start, element.end, [ent.timestamp]));
-        } else if (element.entities.first is TrackingNumberEntity) {
-          final ent = (element.entities.first as TrackingNumberEntity);
-          linkIndexMatches.add(TextEntityMatch("tracking", element.start, element.end, [ent.carrier, ent.number]));
-        } else if (element.entities.first is FlightNumberEntity) {
-          final ent = (element.entities.first as FlightNumberEntity);
-          linkIndexMatches.add(
-            TextEntityMatch("flight", element.start, element.end, [ent.airlineCode, ent.flightNumber]),
-          );
-        }
-      }
-    } else {
-      linkIndexMatches.addAll(_detectMessageLinks(part));
     }
+    final entities = controller.mlKitParsedText["${message.guid!}-${part.part}"] ?? [];
+    List<EntityAnnotation> normalizedEntities = [];
+    if (entities.isNotEmpty) {
+      // detect the longest amount of the message text as possible
+      entities.sort((a, b) => (b.end - b.start).compareTo(a.end - a.start));
+      for (int i = 0; i < entities.length; i++) {
+        if (i == 0 || entities[i].start > normalizedEntities.last.end) {
+          normalizedEntities.add(entities[i]);
+        }
+      }
+    }
+    for (EntityAnnotation element in normalizedEntities) {
+      if (element.entities.first is AddressEntity) {
+        linkIndexMatches.add(TextEntityMatch("map", element.start, element.end, null));
+      } else if (element.entities.first is PhoneEntity) {
+        linkIndexMatches.add(TextEntityMatch("phone", element.start, element.end, null));
+      } else if (element.entities.first is EmailEntity) {
+        linkIndexMatches.add(TextEntityMatch("email", element.start, element.end, null));
+      } else if (element.entities.first is UrlEntity) {
+        linkIndexMatches.add(TextEntityMatch("link", element.start, element.end, null));
+      } else if (element.entities.first is DateTimeEntity) {
+        final ent = (element.entities.first as DateTimeEntity);
+        if (part.text?.substring(element.start, element.end).toLowerCase() == "now") {
+          continue;
+        }
+        linkIndexMatches.add(TextEntityMatch("date", element.start, element.end, [ent.timestamp]));
+      } else if (element.entities.first is TrackingNumberEntity) {
+        final ent = (element.entities.first as TrackingNumberEntity);
+        linkIndexMatches.add(TextEntityMatch("tracking", element.start, element.end, [ent.carrier, ent.number]));
+      } else if (element.entities.first is FlightNumberEntity) {
+        final ent = (element.entities.first as FlightNumberEntity);
+        linkIndexMatches.add(
+          TextEntityMatch("flight", element.start, element.end, [ent.airlineCode, ent.flightNumber]),
+        );
+      }
+    }
+  } else {
+    linkIndexMatches.addAll(_detectMessageLinks(part));
   }
-  if (!context.mounted) return [];
   // ML Kit's guesses are only linked when the text really looks like what it says, as before
   final text = part.text!;
   linkIndexMatches.removeWhere((e) {
@@ -120,34 +193,16 @@ Future<List<InlineSpan>> buildEnrichedMessageSpans(
     final matched = text.substring(e.start, e.end);
     return !_messageUrlRegex.hasMatch(matched) && !matched.isPhoneNumber && !matched.isEmail;
   });
-  return _renderMessageSpans(
-    context,
-    part,
-    message,
-    entities: linkIndexMatches,
-    colorOverride: colorOverride,
-    hideBodyText: hideBodyText,
-  );
+  return _renderMessageSpans(part, style: style, entities: linkIndexMatches, hideBodyText: hideBodyText);
 }
 
 List<InlineSpan> _renderMessageSpans(
-  BuildContext context,
-  MessagePart part,
-  Message message, {
+  MessagePart part, {
+  required TextStyle style,
   List<TextEntityMatch> entities = const [],
-  Color? colorOverride,
   bool hideBodyText = false,
 }) {
-  final textStyle = (context.theme.extensions[BubbleText] as BubbleText).bubbleText.apply(
-    color:
-        colorOverride ??
-        BubbleFill.defaultTextColor(
-          context,
-          isFromMe: message.isFromMe!,
-          iMessage: message.chat.target?.isIMessage ?? true,
-        ),
-    fontSizeFactor: message.isBigEmoji ? 3 : 1,
-  );
+  final textStyle = style;
   final spans = <InlineSpan>[];
   if (!isNullOrEmpty(part.subject)) {
     spans.addAll(

@@ -54,12 +54,14 @@ class _MessageHolderState extends State<MessageHolder> with AutomaticKeepAliveCl
   @override
   void initState() {
     super.initState();
+    controller.built = true;
     _syncNeighbours();
   }
 
   @override
   void didUpdateWidget(MessageHolder old) {
     super.didUpdateWidget(old);
+    if (old.ms != widget.ms) controller.built = true;
     _syncNeighbours();
   }
 
@@ -73,7 +75,6 @@ class _MessageHolderState extends State<MessageHolder> with AutomaticKeepAliveCl
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    controller.built = true;
 
     // Item Type 5 indicates a kept audio message, we don't need to show this
     if (message.itemType == 5 && message.subject != null) {

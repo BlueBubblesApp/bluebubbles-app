@@ -14,6 +14,9 @@ Displays reply threading: the quoted preview above a message and the thread conn
 ## How `ReplyBubble` Works
 
 - Resolves the quoted part via `MessageState.partById` (message-part id, not list index).
+- Which message is quoted can change while the row stays (with "replies to previous message", a sent reply quotes
+  the reply before it, found by date even while it's still sending). `ReplyBubble` follows its `MessageStateScope`
+  and `ReplyBubbleSection` keys it by the quoted GUID, so it never shows one message with another's avatar.
 - Shows: sender name, content snippet (text or attachment icon), and a mini attachment thumbnail if applicable.
 - Tap → opens the reply thread for the resolved part (`showReplyThread`).
 
@@ -39,6 +42,9 @@ Modelled on native Messages: rows never paint or pad for the line.
 - The sliver caches the path between frames: while only scrolling, it shifts the last path instead of rebuilding
   it. Anything that changes the rows in a run (an anchor added, removed, resized, its row moved or resized, a fade
   completing) invalidates it via `_anchorsChanged` or the layout key, so new geometry inputs must be reflected there.
+- Sent rows slide aside with the iOS timestamp drawer by a paint-only translation; received rows stay. Anchor
+  positions include the slide, so while the drawer moves the path is rebuilt (only while a line is showing) and the
+  hooks to sent bubbles stretch with them.
 - Labels the line passes through (sender name, "N Replies" / "Edited", the delivered / received label) get `TranscriptMetrics.threadLabelInset` via
   `labelInsetAbove` / `labelInsetBelow`. That's the only thing a row decides about the line.
 

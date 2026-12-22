@@ -52,7 +52,8 @@ class ConversationViewController extends StatefulController with GetSingleTicker
   // message view items
   final RxBool showTypingIndicator = false.obs;
   final RxBool showScrollDown = false.obs;
-  final RxDouble timestampOffset = 0.0.obs;
+  /// How far the iOS timestamp drawer is pulled open (see [TimestampDrawer]); owned and driven by [MessagesView].
+  Animation<double>? timestampDrawer;
   final RxBool inSelectMode = false.obs;
   final RxList<Message> selected = <Message>[].obs;
   final RxList<MessageEditEntry> editing = <MessageEditEntry>[].obs;

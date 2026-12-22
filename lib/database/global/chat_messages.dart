@@ -104,13 +104,15 @@ class ChatMessages {
     }
   }
 
-  Message? getPreviousReply(String threadGuid, int threadPart, String messageGuid) {
-    final thread = threads(threadGuid, threadPart)..sort((a, b) => Message.sort(a, b, descending: false));
-    final index = thread.indexWhere((element) => element.guid == messageGuid);
-    if (index > 0) {
-      return thread[index - 1];
+  /// The message before [message] in its thread (the originator for the first reply), or null if there's none.
+  /// [message] doesn't have to be in the thread: one still sending (temp GUID) isn't added until it's confirmed.
+  Message? getPreviousReply(String threadGuid, int threadPart, Message message) {
+    Message? previous;
+    for (final m in threads(threadGuid, threadPart)) {
+      if (m.guid == message.guid || Message.sort(m, message, descending: false) >= 0) continue;
+      if (previous == null || Message.sort(m, previous, descending: false) > 0) previous = m;
     }
-    return null;
+    return previous;
   }
 
   void flush() {
