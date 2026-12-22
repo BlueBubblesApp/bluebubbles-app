@@ -1501,8 +1501,10 @@ class MessagesService extends GetxController {
     )..generateTempGuid();
     final tempGuid = message.guid!;
     final sent = Completer<void>();
+    // Listening before it's queued: preparing it can fail while it's being queued
+    final settled = sent.future.then((_) => true, onError: (_) => false);
     await OutgoingMsgHandler.queue(OutgoingMessage(chat: chat, message: message, completer: sent));
-    await sent.future;
+    if (!await settled) throw const PollQuestionNotSentException();
     // The queue completes a failed send too. A sent message has taken its real GUID; a failed one keeps the temp GUID
     // and carries the error
     if ((Message.findOne(guid: tempGuid)?.error ?? 0) != 0) throw const PollQuestionNotSentException();

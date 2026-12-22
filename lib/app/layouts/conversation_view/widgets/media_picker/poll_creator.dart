@@ -1,9 +1,9 @@
 import 'dart:math';
 
 import 'package:bluebubbles/helpers/helpers.dart';
+import 'package:bluebubbles/services/network/server_refusal.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
-import 'package:dio/dio.dart' show DioException;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -178,9 +178,13 @@ class _PollCreatorState extends State<_PollCreator> with ThemeHelpers {
         "The poll wasn't sent. Retry the question in the conversation, then send the poll.",
         type: SnackbarType.error,
       );
-    } on DioException catch (e, s) {
+    } catch (e, s) {
       Logger.warn("Failed to send a poll", error: e, trace: s, tag: "PollCreator");
-      showSnackbar("Couldn't send the poll", "The server didn't send it", type: SnackbarType.error);
+      showSnackbar(
+        "Couldn't send the poll",
+        ServerRefusal.from(e).message ?? "The server didn't send it",
+        type: SnackbarType.error,
+      );
     } finally {
       if (mounted) _sending.value = false;
     }

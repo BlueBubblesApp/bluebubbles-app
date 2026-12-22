@@ -10,10 +10,10 @@ import 'package:bluebubbles/app/state/poll_state.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/models/models.dart' show Poll, PollOption, PollVote;
+import 'package:bluebubbles/services/network/server_refusal.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:collection/collection.dart';
-import 'package:dio/dio.dart' show DioException;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -129,9 +129,13 @@ class _PollBubbleState extends State<PollBubble> with ThemeHelpers {
     _addingChoice.value = true;
     try {
       await MessagesSvc(chat.guid).addPollOption(poll.latestState, text);
-    } on DioException catch (e, s) {
+    } catch (e, s) {
       Logger.warn("Failed to add a poll choice", error: e, trace: s, tag: "PollBubble");
-      showSnackbar("Couldn't add the choice", "The server didn't add it to the poll", type: SnackbarType.error);
+      showSnackbar(
+        "Couldn't add the choice",
+        ServerRefusal.from(e).message ?? "The server didn't add it to the poll",
+        type: SnackbarType.error,
+      );
     } finally {
       _addingChoice.value = false;
     }
