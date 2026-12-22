@@ -1,4 +1,3 @@
-import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/actions/media_actions.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/message_popup.dart';
 import 'package:bluebubbles/app/state/chat_state_scope.dart';
 import 'package:bluebubbles/app/state/message_state.dart';
@@ -35,23 +34,10 @@ class MessagePopupHolder extends StatefulWidget {
 
   @override
   State<StatefulWidget> createState() => _MessagePopupHolderState();
-
-  /// Opens the details popup of the message part around [context], or null when there is none or its gestures are
-  /// off (e.g. while editing, or inside the popup itself). For descendants that take the right-click themselves.
-  static VoidCallback? popupOpenerOf(BuildContext context) {
-    final state = context.findAncestorStateOfType<_MessagePopupHolderState>();
-    if (state == null) return null;
-    // Checked when called: editing can start after the caller built
-    return () {
-      if (state.mounted && state.widget.enableGestures && !state.widget.isEditing) state.openPopup();
-    };
-  }
 }
 
 class _MessagePopupHolderState extends State<MessagePopupHolder> with ThemeHelpers {
   final GlobalKey globalKey = GlobalKey();
-  late final ContextMenuController _attachmentMenu = ContextMenuController(onRemove: _stopFollowingScroll);
-  ScrollPosition? _menuScroll;
 
   Message get message => widget.controller.message;
 
@@ -144,48 +130,6 @@ class _MessagePopupHolderState extends State<MessagePopupHolder> with ThemeHelpe
     }
   }
 
-  @override
-  void dispose() {
-    _attachmentMenu.remove();
-    super.dispose();
-  }
-
-  void _stopFollowingScroll() {
-    _menuScroll?.removeListener(_attachmentMenu.remove);
-    _menuScroll = null;
-  }
-
-  /// Desktop right-click on an attachment: the platform's normal menu with Copy, and More Options for the popup.
-  void _showAttachmentMenu(Offset position) {
-    // The menu sits where the click was, so it closes when the conversation scrolls away from under it
-    _menuScroll = Scrollable.maybeOf(context)?.position?..addListener(_attachmentMenu.remove);
-    _attachmentMenu.show(
-      context: context,
-      contextMenuBuilder: (menuContext) => TapRegion(
-        onTapOutside: (_) => _attachmentMenu.remove(),
-        child: AdaptiveTextSelectionToolbar.buttonItems(
-          anchors: TextSelectionToolbarAnchors(primaryAnchor: position),
-          buttonItems: [
-            ContextMenuButtonItem(
-              type: ContextMenuButtonType.copy,
-              onPressed: () {
-                _attachmentMenu.remove();
-                copyAttachmentsToClipboard(widget.part.attachments);
-              },
-            ),
-            ContextMenuButtonItem(
-              label: 'More Options',
-              onPressed: () {
-                _attachmentMenu.remove();
-                openPopup();
-              },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   void sendTapback([String? type, int? part, String? emoji]) {
     HapticFeedback.lightImpact();
     final quick = SettingsSvc.settings.quickTapbackType.value;
@@ -249,10 +193,6 @@ class _MessagePopupHolderState extends State<MessagePopupHolder> with ThemeHelpe
                 if (!kIsWeb && !kIsDesktop) return;
                 if (kIsWeb) {
                   (await html.document.onContextMenu.first).preventDefault();
-                }
-                if (kIsDesktop && widget.part.attachments.isNotEmpty && isNullOrEmpty(widget.part.text)) {
-                  _showAttachmentMenu(details.globalPosition);
-                  return;
                 }
                 openPopup();
               },

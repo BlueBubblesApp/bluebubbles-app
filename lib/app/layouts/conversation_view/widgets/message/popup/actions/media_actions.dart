@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show ImageByteFormat;
 
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/message_popup_action_context.dart';
 import 'package:bluebubbles/database/models.dart';
@@ -14,6 +15,7 @@ import 'package:pasteboard/pasteboard.dart';
 import 'package:path/path.dart' hide context;
 import 'package:universal_io/io.dart';
 import 'package:url_launcher/url_launcher_string.dart';
+import 'package:win32/win32.dart' show CloseClipboard, EmptyClipboard, OpenClipboard;
 
 Future<void> downloadAttachment(MessagePopupActionContext ctx) async {
   try {
@@ -76,52 +78,45 @@ Future<void> openInImageViewer(MessagePopupActionContext ctx) async {
   }
 }
 
-void copyAttachment(MessagePopupActionContext ctx) {
-  ctx.popDetails();
-  copyAttachmentsToClipboard(ctx.part.attachments);
-}
-
-/// Image types Windows can put on the clipboard as a picture (GDI+ decodes them). The rest go on as files.
-const _clipboardImageTypes = {"image/jpeg", "image/png", "image/gif", "image/bmp", "image/tiff"};
-
-/// Puts downloaded attachments on the clipboard and shows a toast with the result. On Windows a single picture goes
-/// on as an image, so it pastes into other apps and chats; anything else goes on as files, which paste in Explorer.
-Future<void> copyAttachmentsToClipboard(List<Attachment> attachments) async {
+Future<void> copyAttachment(MessagePopupActionContext ctx) async {
+  final attachments = ctx.part.attachments;
   final plural = attachments.length > 1;
-  final paths = attachments.map((a) => a.path).where((p) => File(p).existsSync()).toList();
-  final image = Platform.isWindows && attachments.length == 1 ? _clipboardImagePath(attachments.first) : null;
-  if (paths.isEmpty && image == null) {
-    showSnackbar("Copy Error", "Download the attachment${plural ? "s" : ""} first", type: SnackbarType.error);
-    return;
-  }
+  ctx.popDetails();
   try {
-    if (image != null) {
-      try {
-        await Pasteboard.writeImage(await File(image).readAsBytes());
-        showCopiedToast("Image copied to clipboard");
-        return;
-      } catch (e, s) {
-        Logger.warn("Failed to copy as an image, copying the file instead", error: e, trace: s);
+    if (Platform.isWindows) {
+      // Pasteboard's writeFiles adds to what's on the clipboard, so an older picture would stay next to the new files
+      if (OpenClipboard(null).value) {
+        EmptyClipboard();
+        CloseClipboard();
       }
+      if (!plural) await _copyPicture(attachments.first);
     }
-    if (!await Pasteboard.writeFiles(paths.isEmpty ? [image!] : paths)) {
-      throw Exception("the clipboard refused the files");
+    if (!await Pasteboard.writeFiles(attachments.map((e) => e.path).toList())) {
+      throw Exception("Couldn't write to the clipboard");
     }
-    showCopiedToast(plural ? "Attachments copied to clipboard" : "Attachment copied to clipboard");
+    showCopiedToast("Attachment${plural ? "s" : ""} copied to clipboard");
   } catch (e, s) {
     Logger.error("Failed to copy attachment(s)!", error: e, trace: s);
-    showSnackbar("Copy Error", "Failed to copy attachment${plural ? "s" : ""}!", type: SnackbarType.error);
+    showSnackbar("Copy Error", "Failed to copy attachment(s)!", type: SnackbarType.error);
   }
 }
 
-/// The picture to copy as an image: the attachment itself, or for HEIC/TIFF the JPEG/PNG converted for display.
-String? _clipboardImagePath(Attachment attachment) {
-  if (attachment.mimeStart != "image") return null;
-  if (_clipboardImageTypes.contains(attachment.mimeType) && File(attachment.path).existsSync()) return attachment.path;
-  for (final path in [attachment.convertedPath, attachment.legacyConvertedPath]) {
-    if (File(path).existsSync()) return path;
+/// Puts [attachment] on the Windows clipboard as a picture, for apps that can't paste a file. Not GIFs: only the first
+/// frame would go on, and apps that take either could pick it over the file.
+Future<void> _copyPicture(Attachment attachment) async {
+  if (attachment.mimeStart != "image" || attachment.mimeType == "image/gif") return;
+  try {
+    final file = [attachment.convertedPath, attachment.legacyConvertedPath, attachment.path]
+        .map(File.new)
+        .firstWhere((f) => f.existsSync());
+    // Pasteboard ignores EXIF rotation, so decode here, which applies it
+    final image = await decodeImageFromList(await file.readAsBytes());
+    final png = await image.toByteData(format: ImageByteFormat.png);
+    image.dispose();
+    await Pasteboard.writeImage(png!.buffer.asUint8List());
+  } catch (e, s) {
+    Logger.warn("Failed to copy as a picture, copying only the file", error: e, trace: s);
   }
-  return null;
 }
 
 Future<void> downloadOriginalAttachments(MessagePopupActionContext ctx) async {

@@ -6,12 +6,12 @@ Handles the action sheet / context menu shown when the user long-presses (or rig
 
 | File | Purpose |
 |------|---------|
-| `message_popup_holder.dart` | `GestureDetector` wrapper inside message bubbles; triggers popup presentation. On desktop a right-click on an attachment shows a small menu (Copy, More Options) instead |
+| `message_popup_holder.dart` | `GestureDetector` wrapper inside message bubbles; triggers popup presentation |
 | `message_popup.dart` | Core popup layout/composition and action availability rules |
 | `message_popup_action_context.dart` | Shared typed context passed to extracted action functions |
 | `details_menu_action.dart` | Individual menu action row widget |
 | `reaction_picker_clipper.dart` | `CustomClipper` for tapback picker shape |
-| `actions/media_actions.dart` | Attachment/media actions (save/open/share/copy/redownload). `copyAttachmentsToClipboard` copies a single picture on Windows as an image (pastes into other apps), anything else as files |
+| `actions/media_actions.dart` | Attachment/media actions (save/open/share/copy/redownload) |
 | `actions/text_actions.dart` | Text/link actions (copy text, copy selection, open link) |
 | `actions/navigation_actions.dart` | Navigation actions (reply/thread/DM/forward/new conversation) |
 | `actions/message_actions.dart` | Message lifecycle actions (edit/unsend/delete/bookmark/remind/info/etc.) |
