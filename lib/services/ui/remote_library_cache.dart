@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
+import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
@@ -45,6 +46,9 @@ abstract class RemoteLibraryCache<T extends Object> {
   Future<void>? _loading;
   Future<void>? _syncing;
 
+  /// Counts drops, so a sync that was running when the cache was dropped can tell and stop
+  int _drops = 0;
+
   /// A directory of its own under the app documents directory, which `FilesystemSvc.deleteCacheDirectories` also lists
   @protected
   String get rootPath;
@@ -65,6 +69,10 @@ abstract class RemoteLibraryCache<T extends Object> {
 
   @protected
   Map<String, dynamic> entryToMap(T entry);
+
+  /// How many thumbnails [fetchThumbnails] is asked for at once
+  @protected
+  int get thumbnailBatchSize;
 
   /// Fetches and writes the thumbnails of [identifiers], none of which are on disk, adding each to
   /// [cachedThumbnails]. The thumbnail directory exists.
@@ -141,36 +149,47 @@ abstract class RemoteLibraryCache<T extends Object> {
     }
   }
 
-  /// Brings the cache up to date with the Mac: [refresh] updates [entries] (and anything the subclass keeps beside
-  /// them) from the listing and writes the index if it changed, then thumbnails are fetched for whatever is new.
-  /// Concurrent callers share one run, whichever [refresh] started it. A thrown error becomes [syncError] through
+  /// Brings the cache up to date with the Mac: [fetch] reads the listing, [apply] updates [entries] (and anything the
+  /// subclass keeps beside them) from it and writes the index if it changed, then thumbnails are fetched for whatever is
+  /// new. Concurrent callers share one run, whichever started it. A thrown error becomes [syncError] through
   /// [describeSyncError].
+  ///
+  /// If the cache is dropped meanwhile, the listing read is of the library that was dropped: nothing of it is kept.
   @protected
-  Future<void> runSync(Future<void> Function() refresh) =>
-      _syncing ??= _sync(refresh).whenComplete(() => _syncing = null);
+  Future<void> runSync<L>(Future<L> Function() fetch, Future<void> Function(L listing) apply) =>
+      _syncing ??= _sync(fetch, apply).whenComplete(() => _syncing = null);
 
-  Future<void> _sync(Future<void> Function() refresh) async {
+  Future<void> _sync<L>(Future<L> Function() fetch, Future<void> Function(L listing) apply) async {
     if (kIsWeb || SubscriptionSvc.locked) return;
     await load();
     await _followAccount(SettingsSvc.serverDetails.iCloudAccount);
     syncing.value = true;
+    final drops = _drops;
+    bool dropped() => _drops != drops;
     try {
-      await refresh();
+      final listing = await fetch();
+      if (dropped()) return;
+      await apply(listing);
       syncError.value = null;
-      await _fetchMissingThumbnails();
-      await _pruneFiles();
+      await _fetchMissingThumbnails(dropped);
+      if (!dropped()) await _pruneFiles();
     } catch (e, s) {
-      syncError.value = describeSyncError(e, s);
+      if (!dropped()) syncError.value = describeSyncError(e, s);
     } finally {
+      // A write that was under way when the cache was dropped can have landed after it
+      if (dropped()) await _clear();
       syncing.value = false;
     }
   }
 
-  Future<void> _fetchMissingThumbnails() async {
+  Future<void> _fetchMissingThumbnails(bool Function() dropped) async {
     final missing = entries.map(identifierOf).where((id) => !cachedThumbnails.contains(id)).toList();
     if (missing.isEmpty) return;
     await _thumbnailDir.create(recursive: true);
-    await fetchThumbnails(missing);
+    for (final batch in missing.slices(thumbnailBatchSize)) {
+      if (dropped()) return;
+      await fetchThumbnails(batch);
+    }
   }
 
   /// Removes cached images for entries the library no longer lists.
@@ -229,6 +248,11 @@ abstract class RemoteLibraryCache<T extends Object> {
   }
 
   Future<void> _drop() async {
+    _drops++;
+    await _clear();
+  }
+
+  Future<void> _clear() async {
     entries.clear();
     cachedThumbnails.clear();
     unavailableReason.value = null;

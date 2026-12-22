@@ -491,7 +491,7 @@ class OutgoingMessageHandler {
       // waiting on iMessage; the item's completer still waits for the outcome
       final release = Completer<void>();
       _queueReleases[item.message.guid!] = release;
-      await Future.any([_settleItem(chatGuid, item), release.future]);
+      await Future.any([_settleItem(chatGuid, q, item), release.future]);
       if (identical(_queueReleases[item.message.guid!], release)) _queueReleases.remove(item.message.guid!);
 
       if (q.isEmpty) pendingChatGuids.remove(chatGuid);
@@ -501,15 +501,14 @@ class OutgoingMessageHandler {
     if (identical(_queues[chatGuid], q)) _queues.remove(chatGuid);
   }
 
-  /// Sends [item] and completes its completer once the send is settled. Never throws.
-  Future<void> _settleItem(String chatGuid, OutgoingQueueItem item) async {
+  /// Sends [item], taken from [q], and completes its completer once the send is settled. Never throws.
+  Future<void> _settleItem(String chatGuid, Queue<_OutgoingEntry> q, OutgoingQueueItem item) async {
     try {
       await _handleSend(() => _dispatchItem(item), item.chat).catchError((err) async {
         if (!SettingsSvc.settings.cancelQueuedMessages.value) return;
-        // Cancel what is still waiting for the same chat. The queue may have moved on before this send failed, so
-        // a later item can already be in flight; only those not dispatched yet are canceled.
-        final q = _queues[chatGuid];
-        if (q == null) return;
+        // Cancel what is still waiting behind this send. The queue may have moved on before it failed, so a later
+        // item can already be in flight; only those not dispatched yet are canceled. A queue that has drained is
+        // replaced by the chat's next send, and what waits in that one isn't behind this send.
         final toCancel = q.map((e) => e.item).toList();
         for (final pending in toCancel) {
           q.removeWhere((e) => e.item == pending);
@@ -520,7 +519,7 @@ class OutgoingMessageHandler {
           // A shared completer (a split send's halves) may already be done
           if (pending.completer?.isCompleted == false) pending.completer!.complete();
         }
-        if (q.isEmpty) pendingChatGuids.remove(chatGuid);
+        if (_queues[chatGuid]?.isEmpty ?? true) pendingChatGuids.remove(chatGuid);
       });
       if (item.completer?.isCompleted == false) item.completer!.complete();
     } catch (ex, st) {

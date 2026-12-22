@@ -32,9 +32,6 @@ class StickerLibraryService extends RemoteLibraryCache<LibrarySticker> {
     });
   }
 
-  /// Thumbnails fetched at once
-  static const int _parallel = 6;
-
   final RxBool adding = false.obs;
 
   Map<String, LibrarySticker>? _byIdentifier;
@@ -56,6 +53,10 @@ class StickerLibraryService extends RemoteLibraryCache<LibrarySticker> {
   @override
   String get logTag => 'StickerLibrary';
 
+  // Each is a request of its own, sent together
+  @override
+  int get thumbnailBatchSize => 6;
+
   @override
   String identifierOf(LibrarySticker entry) => entry.identifier;
 
@@ -67,10 +68,10 @@ class StickerLibraryService extends RemoteLibraryCache<LibrarySticker> {
 
   /// Brings the cache up to date with the Mac: the listing, then thumbnails for whatever is new. Concurrent callers
   /// share one run. A `402` locks [SubscriptionSvc] instead of setting [syncError].
-  Future<void> sync() => runSync(_refreshListing);
+  Future<void> sync() => runSync(HttpSvc.sticker.library, _applyListing);
 
-  Future<void> _refreshListing() async {
-    final (:stickers, :reason) = await HttpSvc.sticker.library();
+  Future<void> _applyListing(({List<LibrarySticker> stickers, String? reason}) listing) async {
+    final (:stickers, :reason) = listing;
     entries.assignAll(stickers);
     unavailableReason.value = stickers.isEmpty ? reason : null;
     await writeIndex();
@@ -87,11 +88,7 @@ class StickerLibraryService extends RemoteLibraryCache<LibrarySticker> {
   }
 
   @override
-  Future<void> fetchThumbnails(List<String> identifiers) async {
-    for (var i = 0; i < identifiers.length; i += _parallel) {
-      await Future.wait(identifiers.skip(i).take(_parallel).map(_fetchThumbnail));
-    }
-  }
+  Future<void> fetchThumbnails(List<String> identifiers) => Future.wait(identifiers.map(_fetchThumbnail));
 
   // One failure leaves a placeholder for that sticker, retried next sync, rather than stopping the rest
   Future<void> _fetchThumbnail(String identifier) async {

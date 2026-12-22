@@ -48,6 +48,9 @@ class GenmojiLibraryService extends RemoteLibraryCache<GenmojiLibraryEntry> {
   String get logTag => 'GenmojiLibrary';
 
   @override
+  int get thumbnailBatchSize => GenmojiApi.libraryBatchLimit;
+
+  @override
   String identifierOf(GenmojiLibraryEntry entry) => entry.identifier;
 
   @override
@@ -74,10 +77,9 @@ class GenmojiLibraryService extends RemoteLibraryCache<GenmojiLibraryEntry> {
   ///
   /// [force] skips the `ETag`, for a pull-to-refresh that should re-read the listing even if
   /// the server would call it current.
-  Future<void> sync({bool force = false}) => runSync(() => _refreshListing(force));
+  Future<void> sync({bool force = false}) => runSync(() => _fetchListing(force ? null : _entityTag), _applyListing);
 
-  Future<void> _refreshListing(bool force) async {
-    final listed = await _fetchListing(force ? null : _entityTag);
+  Future<void> _applyListing(GenmojiLibraryPage? listed) async {
     if (listed == null) return;
     entries.assignAll(listed.entries);
     _entityTag = listed.entityTag;
@@ -121,22 +123,19 @@ class GenmojiLibraryService extends RemoteLibraryCache<GenmojiLibraryEntry> {
 
   @override
   Future<void> fetchThumbnails(List<String> identifiers) async {
-    for (var i = 0; i < identifiers.length; i += GenmojiApi.libraryBatchLimit) {
-      final chunk = identifiers.sublist(i, math.min(i + GenmojiApi.libraryBatchLimit, identifiers.length));
-      final batch = await HttpSvc.genmoji.libraryImages(chunk, size: thumbnailSize);
-      for (final image in batch.images) {
-        final id = image.identifier;
-        if (id == null) continue;
-        await thumbnailFile(id).writeAsBytes(image.png, flush: true);
-        cachedThumbnails.add(id);
-      }
-      // Deleted on the Mac between the listing and this read: drop them now rather than show
-      // a tile that can never load.
-      if (batch.missing.isNotEmpty) {
-        entries.removeWhere((e) => batch.missing.contains(e.identifier));
-        _entityTag = null;
-        await writeIndex();
-      }
+    final batch = await HttpSvc.genmoji.libraryImages(identifiers, size: thumbnailSize);
+    for (final image in batch.images) {
+      final id = image.identifier;
+      if (id == null) continue;
+      await thumbnailFile(id).writeAsBytes(image.png, flush: true);
+      cachedThumbnails.add(id);
+    }
+    // Deleted on the Mac between the listing and this read: drop them now rather than show
+    // a tile that can never load.
+    if (batch.missing.isNotEmpty) {
+      entries.removeWhere((e) => batch.missing.contains(e.identifier));
+      _entityTag = null;
+      await writeIndex();
     }
   }
 
