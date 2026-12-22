@@ -28,11 +28,12 @@ class FindMyFriendListTile extends StatelessWidget {
       final lastUpdatedSuffix = item.lastUpdated == null || item.status == LocationStatus.live
           ? ""
           : "\nLast updated ${buildDate(item.lastUpdated)}";
+      final address = controller.addressForFriend(item, preferLong: !withLocation);
       final displayLocation = hideContactInfo
           ? (withLocation ? "Location$lastUpdatedSuffix" : "Location")
           : withLocation
-              ? ("${item.shortAddress ?? "No location found"}$lastUpdatedSuffix")
-              : (item.longAddress ?? "No location found");
+              ? ("${address ?? "No location found"}$lastUpdatedSuffix")
+              : (address ?? "No location found");
 
       final handleState = item.handle != null ? HandleSvc.getOrCreateHandleState(item.handle!) : null;
       final displayName = hideContactInfo
@@ -72,9 +73,7 @@ class FindMyFriendListTile extends StatelessWidget {
             : null,
         onTap: withLocation && markerPoint != null
             ? () async {
-                if (context.isPhone) {
-                  await controller.panelController.close();
-                }
+                if (controller.panelController.isAttached) await controller.panelController.close();
                 await controller.completer.future;
                 final marker = controller.markers[item.stableId];
                 if (marker == null) return;

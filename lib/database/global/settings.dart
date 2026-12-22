@@ -16,7 +16,7 @@ import 'package:get/get.dart';
 import 'package:logger/logger.dart' show Level;
 import 'package:universal_io/io.dart';
 
-/// Reads [Settings.linkPreviewPolicy], honouring the boolean that preceded it.
+/// Reads [Settings.linkPreviewPolicy], honoring the boolean that preceded it.
 ///
 /// Installs that saw the interim `fetchUrlPreviews` flag carry their choice
 /// forward: off stays off, on becomes the contacts-only default rather than
@@ -67,6 +67,16 @@ class Settings {
   final RxInt lastIncrementalSync = 0.obs;
   final RxInt lastIncrementalSyncRowId = 0.obs;
   final RxInt refreshRate = 0.obs;
+
+  /// `CacheService` purge level applied when the app is backgrounded on mobile:
+  /// "off", "light", "moderate" or "aggressive". Starts minor on purpose.
+  final RxString cachePurgeBackgroundLevel = "light".obs;
+
+  /// `CacheService` purge level applied on an OS memory-pressure signal.
+  final RxString cachePurgeMemoryPressureLevel = "moderate".obs;
+
+  /// Comma-separated `ClearableCache.id`s that automatic purges leave alone.
+  final RxString cachePurgeExcludedCaches = "".obs;
   final RxBool colorfulAvatars = false.obs;
   final RxBool colorfulBubbles = false.obs;
   final RxBool hideDividers = false.obs;
@@ -155,6 +165,12 @@ class Settings {
   final RxBool generateFakeAvatars = false.obs;
   final RxBool hideMessageContent = false.obs;
 
+  // App Update Settings (Android-only, GitHub-sideload installs only)
+  final RxBool autoUpdateCheckEnabled = true.obs;
+  final Rx<AppUpdateChannel> updateChannel = AppUpdateChannel.stable.obs;
+  final Rx<AppUpdateCheckInterval> updateCheckInterval = AppUpdateCheckInterval.daily.obs;
+  final RxInt lastUpdateCheckMillis = 0.obs;
+
   // Unified Push Settings
   final RxBool enableUnifiedPush = false.obs;
   final RxString endpointUnifiedPush = RxString("");
@@ -184,6 +200,10 @@ class Settings {
   final Rx<Skins> skin = Skins.iOS.obs;
   final Rx<ThemeMode> theme = ThemeMode.system.obs;
   final Rx<SwipeDirection> fullscreenViewerSwipeDir = SwipeDirection.RIGHT.obs;
+  final Rx<MediaCollectionLayout> mediaCollectionLayoutSmall =
+      MediaCollectionLayout.skinDefault.obs;
+  final Rx<MediaCollectionLayout> mediaCollectionLayoutLarge =
+      MediaCollectionLayout.skinDefault.obs;
 
   // Pin settings
   final RxInt pinRowsPortrait = RxInt(3);
@@ -206,6 +226,7 @@ class Settings {
   final RxBool desktopNotifications = true.obs;
   final RxInt desktopNotificationSoundVolume = 100.obs;
   final RxnString desktopNotificationSoundPath = RxnString();
+  // Also drives the Linux launcher badge. The Windows-only name is kept so existing settings and backups still load.
   final RxBool windowsTaskbarBadge = true.obs;
 
   // Troubleshooting settings
@@ -213,19 +234,20 @@ class Settings {
 
   // Notification actions
   final RxBool showReplyField = true.obs;
-  final RxList<int> selectedActionIndices = Platform.isWindows ? [0, 1, 2, 3].obs : [0, 1, 2].obs;
-  final RxList<String> actionList = RxList.from([
-    "Mark Read",
-    ReactionTypes.LOVE,
-    ReactionTypes.LIKE,
-    ReactionTypes.LAUGH,
-    ReactionTypes.EMPHASIZE,
-    ReactionTypes.DISLIKE,
-    ReactionTypes.QUESTION
-  ]);
+
+  /// The desktop notification's buttons, in order: "Mark Read", named tapbacks, and emoji (emoji tapbacks)
+  final RxList<String> actionList = RxList.from(_defaultActionList);
+
+  /// Always every index of [actionList]. Versions before it held only the chosen actions read the chosen ones from
+  /// here, so it's still saved for a backup they restore.
+  final RxList<int> selectedActionIndices = List.generate(_defaultActionList.length, (i) => i).obs;
+
+  /// How many buttons a desktop notification can have: Windows has room for 5, one of them the reply field's. Null on
+  /// Linux, where the notification server decides: GNOME Shell shows 3, KDE Plasma, Cinnamon and XFCE show them all.
+  static int? maxNotificationActions(bool showReplyField) => Platform.isWindows ? (showReplyField ? 4 : 5) : null;
 
   // Text field buttons — enabled buttons, in display order. Absent = hidden.
-  final RxList<TextFieldButton> textFieldButtons = RxList.from(TextFieldButton.values);
+  final RxList<TextFieldButton> textFieldButtons = RxList.from(defaultTextFieldButtons);
 
   // Message options order
   final RxList<DetailsMenuAction> _detailsMenuActions = RxList.from(DetailsMenuAction.values);
@@ -325,6 +347,24 @@ class Settings {
     }
   }
 
+  /// Per-device keys left out of backups.
+  static const deviceLocalKeys = [
+    'iCloudAccount',
+    'guidAuthKey',
+    'serverAddress',
+    'customHeaders',
+    'finishedSetup',
+    'reachedConversationList',
+    'colorsFromMedia',
+    'userAvatarPath',
+    'firstFcmRegisterDate',
+    'sendSoundPath',
+    'receiveSoundPath',
+    'desktopNotificationSoundPath',
+    'lastIncrementalSync',
+    'lastIncrementalSyncRowId',
+  ];
+
   Map<String, dynamic> toMap({bool includeAll = true}) {
     Map<String, dynamic> map = {
       'autoDownload': autoDownload.value,
@@ -340,8 +380,6 @@ class Settings {
       'showIncrementalSync': showIncrementalSync.value,
       'highPerfMode': highPerfMode.value,
       'reduceMotion': reduceMotion.value,
-      'lastIncrementalSync': lastIncrementalSync.value,
-      'lastIncrementalSyncRowId': lastIncrementalSyncRowId.value,
       'refreshRate': refreshRate.value,
       'colorfulAvatars': colorfulAvatars.value,
       'colorfulBubbles': colorfulBubbles.value,
@@ -424,6 +462,10 @@ class Settings {
       'hideContactInfo': hideContactInfo.value,
       'generateFakeAvatars': generateFakeAvatars.value,
       'generateFakeMessageContent': hideMessageContent.value,
+      'autoUpdateCheckEnabled': autoUpdateCheckEnabled.value,
+      'updateChannel': updateChannel.value.index,
+      'updateCheckInterval': updateCheckInterval.value.index,
+      'lastUpdateCheckMillis': lastUpdateCheckMillis.value,
       'enableQuickTapback': enableQuickTapback.value,
       'quickTapbackType': quickTapbackType.value,
       'notificationReactionAction': notificationReactionAction.value,
@@ -436,6 +478,8 @@ class Settings {
       'skin': skin.value.index,
       'theme': theme.value.index,
       'fullscreenViewerSwipeDir': fullscreenViewerSwipeDir.value.index,
+      'mediaCollectionLayoutSmall': mediaCollectionLayoutSmall.value.index,
+      'mediaCollectionLayoutLarge': mediaCollectionLayoutLarge.value.index,
       'pinRowsPortrait': pinRowsPortrait.value,
       'pinColumnsPortrait': pinColumnsPortrait.value,
       'pinRowsLandscape': pinRowsLandscape.value,
@@ -455,29 +499,33 @@ class Settings {
       'lastReviewRequestTimestamp': lastReviewRequestTimestamp.value,
       'serverPrivateAPI': serverPrivateAPI.value,
       'iMessageStatsSource': iMessageStatsSource.value,
+      'cachePurgeBackgroundLevel': cachePurgeBackgroundLevel.value,
+      'cachePurgeMemoryPressureLevel': cachePurgeMemoryPressureLevel.value,
+      'cachePurgeExcludedCaches': cachePurgeExcludedCaches.value,
+      'iCloudAccount': iCloudAccount.value,
+      'guidAuthKey': guidAuthKey.value,
+      'serverAddress': serverAddress.value,
+      'customHeaders': Map<String, String>.from(customHeaders.value),
+      'finishedSetup': finishedSetup.value,
+      'reachedConversationList': reachedConversationList.value,
+      'colorsFromMedia': colorsFromMedia.value,
+      'userAvatarPath': userAvatarPath.value,
+      'firstFcmRegisterDate': firstFcmRegisterDate.value,
+      'sendSoundPath': sendSoundPath.value,
+      'receiveSoundPath': receiveSoundPath.value,
+      'desktopNotificationSoundPath': desktopNotificationSoundPath.value,
+      'lastIncrementalSync': lastIncrementalSync.value,
+      'lastIncrementalSyncRowId': lastIncrementalSyncRowId.value,
     };
-
-    if (includeAll) {
-      map.addAll({
-        'iCloudAccount': iCloudAccount.value,
-        'guidAuthKey': guidAuthKey.value,
-        'serverAddress': serverAddress.value,
-        'customHeaders': Map<String, String>.from(customHeaders.value),
-        'finishedSetup': finishedSetup.value,
-        'reachedConversationList': reachedConversationList.value,
-        'colorsFromMedia': colorsFromMedia.value,
-        'userAvatarPath': userAvatarPath.value,
-        'firstFcmRegisterDate': firstFcmRegisterDate.value,
-        'sendSoundPath': sendSoundPath.value,
-        'receiveSoundPath': receiveSoundPath.value,
-        'desktopNotificationSoundPath': desktopNotificationSoundPath.value,
-      });
-    }
+    if (!includeAll) map.removeWhere((k, _) => deviceLocalKeys.contains(k));
 
     return map;
   }
 
-  static void updateFromMap(Map<String, dynamic> map) {
+  /// Pass [save] false when the values are already persisted (e.g. forwarded from an isolate that saved them).
+  /// Pass [includeAll] false to ignore [deviceLocalKeys].
+  static void updateFromMap(Map<String, dynamic> map, {bool save = true, bool includeAll = true}) {
+    if (!includeAll) map = Map.of(map)..removeWhere((k, _) => deviceLocalKeys.contains(k));
     SettingsSvc.settings.iCloudAccount.value = map['iCloudAccount'] ?? SettingsSvc.settings.iCloudAccount.value;
     SettingsSvc.settings.serverAddress.value = map['serverAddress'] ?? SettingsSvc.settings.serverAddress.value;
     SettingsSvc.settings.guidAuthKey.value = map['guidAuthKey'] ?? SettingsSvc.settings.guidAuthKey.value;
@@ -627,6 +675,12 @@ class Settings {
     SettingsSvc.settings.serverPrivateAPI.value =
         map['serverPrivateAPI'] ?? SettingsSvc.settings.serverPrivateAPI.value;
     SettingsSvc.settings.iMessageStatsSource.value = (map['iMessageStatsSource'] == 'local') ? 'local' : 'server';
+    SettingsSvc.settings.cachePurgeBackgroundLevel.value =
+        map['cachePurgeBackgroundLevel'] ?? SettingsSvc.settings.cachePurgeBackgroundLevel.value;
+    SettingsSvc.settings.cachePurgeMemoryPressureLevel.value =
+        map['cachePurgeMemoryPressureLevel'] ?? SettingsSvc.settings.cachePurgeMemoryPressureLevel.value;
+    SettingsSvc.settings.cachePurgeExcludedCaches.value =
+        map['cachePurgeExcludedCaches'] ?? SettingsSvc.settings.cachePurgeExcludedCaches.value;
     SettingsSvc.settings.privateSendTypingIndicators.value =
         map['privateSendTypingIndicators'] ?? SettingsSvc.settings.privateSendTypingIndicators.value;
     SettingsSvc.settings.privateMarkChatAsRead.value =
@@ -638,14 +692,23 @@ class Settings {
     SettingsSvc.settings.editLastSentMessageOnUpArrow.value =
         map['editLastSentMessageOnUpArrow'] ?? SettingsSvc.settings.editLastSentMessageOnUpArrow.value;
     SettingsSvc.settings.redactedMode.value = map['redactedMode'] ?? SettingsSvc.settings.redactedMode.value;
-    SettingsSvc.settings.hideMessageContent.value =
-        map['hideMessageContent'] ?? SettingsSvc.settings.hideMessageContent.value;
+    SettingsSvc.settings.hideMessageContent.value = map['hideMessageContent'] ??
+        map['generateFakeMessageContent'] ??
+        SettingsSvc.settings.hideMessageContent.value;
     SettingsSvc.settings.hideAttachments.value = map['hideAttachments'] ?? SettingsSvc.settings.hideAttachments.value;
     SettingsSvc.settings.hideContactInfo.value = map['hideContactInfo'] ?? SettingsSvc.settings.hideContactInfo.value;
     SettingsSvc.settings.generateFakeAvatars.value =
         map['generateFakeAvatars'] ?? SettingsSvc.settings.generateFakeAvatars.value;
-    SettingsSvc.settings.hideMessageContent.value =
-        map['generateFakeMessageContent'] ?? SettingsSvc.settings.hideMessageContent.value;
+    SettingsSvc.settings.autoUpdateCheckEnabled.value =
+        map['autoUpdateCheckEnabled'] ?? SettingsSvc.settings.autoUpdateCheckEnabled.value;
+    SettingsSvc.settings.updateChannel.value = map['updateChannel'] != null
+        ? AppUpdateChannel.values[map['updateChannel']]
+        : SettingsSvc.settings.updateChannel.value;
+    SettingsSvc.settings.updateCheckInterval.value = map['updateCheckInterval'] != null
+        ? AppUpdateCheckInterval.values[map['updateCheckInterval']]
+        : SettingsSvc.settings.updateCheckInterval.value;
+    SettingsSvc.settings.lastUpdateCheckMillis.value =
+        map['lastUpdateCheckMillis'] ?? SettingsSvc.settings.lastUpdateCheckMillis.value;
     SettingsSvc.settings.enableUnifiedPush.value =
         map['enableUnifiedPush'] ?? SettingsSvc.settings.enableUnifiedPush.value;
     SettingsSvc.settings.endpointUnifiedPush.value =
@@ -677,6 +740,12 @@ class Settings {
     SettingsSvc.settings.fullscreenViewerSwipeDir.value = map['fullscreenViewerSwipeDir'] != null
         ? SwipeDirection.values[map['fullscreenViewerSwipeDir']]
         : SettingsSvc.settings.fullscreenViewerSwipeDir.value;
+    SettingsSvc.settings.mediaCollectionLayoutSmall.value = map['mediaCollectionLayoutSmall'] != null
+        ? MediaCollectionLayout.values[map['mediaCollectionLayoutSmall']]
+        : SettingsSvc.settings.mediaCollectionLayoutSmall.value;
+    SettingsSvc.settings.mediaCollectionLayoutLarge.value = map['mediaCollectionLayoutLarge'] != null
+        ? MediaCollectionLayout.values[map['mediaCollectionLayoutLarge']]
+        : SettingsSvc.settings.mediaCollectionLayoutLarge.value;
     SettingsSvc.settings.pinRowsPortrait.value = map['pinRowsPortrait'] ?? SettingsSvc.settings.pinRowsPortrait.value;
     SettingsSvc.settings.pinColumnsPortrait.value =
         map['pinColumnsPortrait'] ?? SettingsSvc.settings.pinColumnsPortrait.value;
@@ -693,12 +762,12 @@ class Settings {
             : SettingsSvc.settings.titleBarStyle.value;
 
     SettingsSvc.settings.showReplyField.value = map['showReplyField'] ?? SettingsSvc.settings.showReplyField.value;
-    if (map.containsKey('selectedActionIndices')) {
+    if (map.containsKey('actionList')) {
+      SettingsSvc.settings.actionList.value = _processActionList(
+          map['actionList'], map['selectedActionIndices'], SettingsSvc.settings.showReplyField.value);
       SettingsSvc.settings.selectedActionIndices.value =
-          _processSelectedActionIndices(map['selectedActionIndices'], SettingsSvc.settings.showReplyField.value);
+          List.generate(SettingsSvc.settings.actionList.length, (i) => i);
     }
-    SettingsSvc.settings.actionList.value =
-        _processActionList(map['actionList'] ?? jsonEncode(List<String>.from(SettingsSvc.settings.actionList)));
     if (map.containsKey('detailsMenuActions')) {
       SettingsSvc.settings._detailsMenuActions.value =
           _processDetailsMenuActions(map['detailsMenuActions'], SettingsSvc.settings.detailsMenuActions);
@@ -735,10 +804,9 @@ class Settings {
         map['replaceEmoticonsWithEmoji'] ?? SettingsSvc.settings.replaceEmoticonsWithEmoji.value;
     SettingsSvc.settings.lastReviewRequestTimestamp.value =
         map['lastReviewRequestTimestamp'] ?? SettingsSvc.settings.lastReviewRequestTimestamp.value;
-    SettingsSvc.settings.save();
 
-    if (!isIsolate) {
-      unawaited(PrefsInterface.syncAllSettings());
+    if (!isIsolate && save) {
+      unawaited(SettingsSvc.settings.saveAsync());
       EventDispatcherSvc.emit("theme-update", null);
     }
   }
@@ -836,17 +904,26 @@ class Settings {
     s.enablePrivateAPI.value = map['enablePrivateAPI'] ?? false;
     s.serverPrivateAPI.value = map['serverPrivateAPI'];
     s.iMessageStatsSource.value = (map['iMessageStatsSource'] == 'local') ? 'local' : 'server';
+    s.cachePurgeBackgroundLevel.value = map['cachePurgeBackgroundLevel'] ?? "light";
+    s.cachePurgeMemoryPressureLevel.value = map['cachePurgeMemoryPressureLevel'] ?? "moderate";
+    s.cachePurgeExcludedCaches.value = map['cachePurgeExcludedCaches'] ?? "";
     s.privateSendTypingIndicators.value = map['privateSendTypingIndicators'] ?? false;
     s.privateMarkChatAsRead.value = map['privateMarkChatAsRead'] ?? false;
     s.privateManualMarkAsRead.value = map['privateManualMarkAsRead'] ?? false;
     s.privateSubjectLine.value = map['privateSubjectLine'] ?? false;
     s.editLastSentMessageOnUpArrow.value = map['editLastSentMessageOnUpArrow'] ?? false;
     s.redactedMode.value = map['redactedMode'] ?? false;
-    s.hideMessageContent.value = map['hideMessageContent'] ?? true;
+    s.hideMessageContent.value = map['hideMessageContent'] ?? map['generateFakeMessageContent'] ?? false;
     s.hideAttachments.value = map['hideAttachments'] ?? true;
     s.hideContactInfo.value = map['hideContactInfo'] ?? true;
     s.generateFakeAvatars.value = map['generateFakeAvatars'] ?? false;
-    s.hideMessageContent.value = map['generateFakeMessageContent'] ?? false;
+    s.autoUpdateCheckEnabled.value = map['autoUpdateCheckEnabled'] ?? true;
+    s.updateChannel.value =
+        map['updateChannel'] != null ? AppUpdateChannel.values[map['updateChannel']] : AppUpdateChannel.stable;
+    s.updateCheckInterval.value = map['updateCheckInterval'] != null
+        ? AppUpdateCheckInterval.values[map['updateCheckInterval']]
+        : AppUpdateCheckInterval.daily;
+    s.lastUpdateCheckMillis.value = map['lastUpdateCheckMillis'] ?? 0;
     s.enableUnifiedPush.value = map['enableUnifiedPush'] ?? false;
     s.endpointUnifiedPush.value = map['endpointUnifiedPush'] ?? "";
     s.enableFcm.value = map['enableFcm'] ?? true;
@@ -869,6 +946,12 @@ class Settings {
     s.fullscreenViewerSwipeDir.value = map['fullscreenViewerSwipeDir'] != null
         ? SwipeDirection.values[map['fullscreenViewerSwipeDir']]
         : SwipeDirection.RIGHT;
+    s.mediaCollectionLayoutSmall.value = map['mediaCollectionLayoutSmall'] != null
+        ? MediaCollectionLayout.values[map['mediaCollectionLayoutSmall']]
+        : MediaCollectionLayout.skinDefault;
+    s.mediaCollectionLayoutLarge.value = map['mediaCollectionLayoutLarge'] != null
+        ? MediaCollectionLayout.values[map['mediaCollectionLayoutLarge']]
+        : MediaCollectionLayout.skinDefault;
     s.pinRowsPortrait.value = map['pinRowsPortrait'] ?? 3;
     s.pinColumnsPortrait.value = map['pinColumnsPortrait'] ?? 3;
     s.pinRowsLandscape.value = map['pinRowsLandscape'] ?? 1;
@@ -881,8 +964,8 @@ class Settings {
             : BBTitleBarStyle.custom;
 
     s.showReplyField.value = map['showReplyField'] ?? true;
-    s.selectedActionIndices.value = _processSelectedActionIndices(map['selectedActionIndices'], s.showReplyField.value);
-    s.actionList.value = _processActionList(map['actionList']);
+    s.actionList.value = _processActionList(map['actionList'], map['selectedActionIndices'], s.showReplyField.value);
+    s.selectedActionIndices.value = List.generate(s.actionList.length, (i) => i);
     s._detailsMenuActions.value = _processDetailsMenuActions(map['detailsMenuActions'], DetailsMenuAction.values);
     s.textFieldButtons.value = _processTextFieldButtons(map['textFieldButtons']);
 
@@ -913,15 +996,16 @@ class Settings {
     unawaited(SettingsSvc.settings.saveOneAsync('detailsMenuActions'));
   }
 
+  Future<void> setNotificationActions(List<String> actions) async {
+    SettingsSvc.settings.actionList.value = actions;
+    SettingsSvc.settings.selectedActionIndices.value = List.generate(actions.length, (i) => i);
+    await SettingsSvc.settings.saveManyAsync(['actionList', 'selectedActionIndices']);
+  }
+
   /// Set the enabled text field buttons, in display order
   void setTextFieldButtons(List<TextFieldButton> buttons) {
     SettingsSvc.settings.textFieldButtons.value = buttons;
     // saveOneAsync (not save()) so the GlobalIsolate's copy is synced too
-    unawaited(SettingsSvc.settings.saveOneAsync('textFieldButtons'));
-  }
-
-  void resetTextFieldButtons() {
-    SettingsSvc.settings.textFieldButtons.value = TextFieldButton.values;
     unawaited(SettingsSvc.settings.saveOneAsync('textFieldButtons'));
   }
 
@@ -951,32 +1035,32 @@ Map<String, String> _processSavedChatFilters(dynamic rawJson) {
   }
 }
 
-List<int> _processSelectedActionIndices(dynamic rawJson, bool showReplyField) {
-  try {
-    return (rawJson is List ? rawJson : jsonDecode(rawJson) as List)
-        .cast<int>()
-        .take(Platform.isWindows ? (showReplyField ? 4 : 5) : 3)
-        .sorted(Comparable.compare);
-  } catch (e) {
-    debugPrint("Using default selectedActionIndices");
-    return [0, 1, 2, 3, 4].take(Platform.isWindows ? (showReplyField ? 4 : 5) : 3).sorted(Comparable.compare);
-  }
-}
+final List<String> _defaultActionList = [
+  "Mark Read",
+  ReactionTypes.LOVE,
+  ReactionTypes.LIKE,
+  if (Platform.isWindows) ReactionTypes.LAUGH,
+];
 
-List<String> _processActionList(dynamic rawJson) {
+/// The chosen notification actions. Versions before multiple emoji saved every action in [rawActions] and the chosen
+/// ones' indices in [rawIndices], with an "Emoji" placeholder for their one emoji slot.
+List<String> _processActionList(dynamic rawActions, dynamic rawIndices, bool showReplyField) {
   try {
-    return (rawJson is List ? rawJson : jsonDecode(rawJson) as List).cast<String>();
+    final actions = (rawActions is List ? rawActions : jsonDecode(rawActions) as List).cast<String>().toList();
+    List<int>? indices;
+    try {
+      indices =
+          rawIndices == null ? null : (rawIndices is List ? rawIndices : jsonDecode(rawIndices) as List).cast<int>();
+    } catch (_) {}
+    final chosen = indices == null
+        ? actions
+        : indices.sorted(Comparable.compare).where((i) => i >= 0 && i < actions.length).map((i) => actions[i]);
+    final unique = chosen.where((a) => a != "Emoji").toSet().toList();
+    final max = Settings.maxNotificationActions(showReplyField);
+    return max == null ? unique : unique.take(max).toList();
   } catch (e) {
     debugPrint("Using default actionList");
-    return [
-      "Mark Read",
-      ReactionTypes.LOVE,
-      ReactionTypes.LIKE,
-      ReactionTypes.LAUGH,
-      ReactionTypes.EMPHASIZE,
-      ReactionTypes.DISLIKE,
-      ReactionTypes.QUESTION
-    ];
+    return List.of(_defaultActionList);
   }
 }
 
@@ -989,7 +1073,7 @@ List<TextFieldButton> _processTextFieldButtons(dynamic rawJson) {
         .toList();
   } catch (e) {
     debugPrint("Using default textFieldButtons");
-    return TextFieldButton.values;
+    return defaultTextFieldButtons;
   }
 }
 

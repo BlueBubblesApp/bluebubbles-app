@@ -51,7 +51,9 @@ class _NotificationPanelState extends State<NotificationPanel> with SingleTicker
                     child: Text("Notifications".psCapitalize, style: iOS ? iosSubtitle : materialSubtitle),
                   )),
             Obx(() => SettingsSection(backgroundColor: tileColor, children: [
-              if (!kIsWeb)
+              // On desktop this toggle has no effect: notifications there fire
+              // regardless of the chat list, so only show it on mobile.
+              if (!kIsWeb && !kIsDesktop)
                 SettingsSwitch(
                   onChanged: (bool val) async {
                     SettingsSvc.settings.notifyOnChatList.value = val;
@@ -77,7 +79,8 @@ class _NotificationPanelState extends State<NotificationPanel> with SingleTicker
                           : "Click to enable notifications",
                   backgroundColor: tileColor,
                 ),
-              const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
+              // Matches the chat-list toggle above: no leading divider on desktop where that toggle is hidden.
+              if (!kIsDesktop) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
               SettingsSwitch(
                 onChanged: (bool val) async {
                   SettingsSvc.settings.notifyReactions.value = val;
@@ -376,7 +379,7 @@ class ChatListState extends State<ChatList> with ThemeHelpers {
       String muteArgsStr = "";
       if (chat.muteArgs != null) {
         if (chat.muteType == "mute_individuals") {
-          final participants = chat.handles.where((element) => chat.muteArgs!.split(",").contains(element.address));
+          final participants = chat.people.where((element) => chat.muteArgs!.split(",").contains(element.address));
           muteArgsStr = " - ${participants.length > 1 ? "${participants.length} people" : "1 person"}";
         } else if (chat.muteType == "temporary_mute") {
           final DateTime time = DateTime.parse(chat.muteArgs!).toLocal();

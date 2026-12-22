@@ -20,7 +20,7 @@ class BubbleEffects extends StatefulWidget {
     required this.child,
     required this.part,
     required this.globalKey,
-    required this.showTail,
+    required this.style,
     required this.messageState,
     this.isPreview = false,
   });
@@ -28,7 +28,8 @@ class BubbleEffects extends StatefulWidget {
   final Widget child;
   final int part;
   final GlobalKey? globalKey;
-  final bool showTail;
+  /// The bubble's shape, which the invisible ink overlay is clipped to.
+  final BubbleStyle style;
   final MessageState messageState;
 
   /// Whether this bubble is a throwaway preview (the send-effect picker) rather
@@ -253,12 +254,7 @@ class _BubbleEffectsState extends State<BubbleEffects> with SingleTickerProvider
                       FadeTransition(
                         opacity: _fadeAnimation,
                         child: ClipPath(
-                          clipper: TailClipper(
-                            isFromMe: message.isFromMe!,
-                            showTail: widget.showTail,
-                            connectLower: false,
-                            connectUpper: false,
-                          ),
+                          clipper: TailClipper(widget.style),
                           child: BackdropFilter(
                             filter: ImageFilter.blur(sigmaX: 5, sigmaY: 5),
                             child: Particles(

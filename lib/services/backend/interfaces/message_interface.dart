@@ -7,6 +7,17 @@ import 'package:get_it/get_it.dart';
 import 'package:bluebubbles/services/isolates/global_isolate.dart';
 
 class MessageInterface {
+  /// Every saved message of the poll first sent as [rootGuid]: its states and the votes on them, for
+  /// `Poll.assemble`. See [MessageActions.loadPollThread].
+  static Future<List<Message>> loadPollThread({required String rootGuid}) async {
+    final data = {'rootGuid': rootGuid};
+    final ids = isIsolate
+        ? await MessageActions.loadPollThread(data)
+        : await GetIt.I<GlobalIsolate>().send<List<int>>(IsolateRequestType.loadPollThread, input: data);
+    if (ids.isEmpty) return const [];
+    return Database.messages.getMany(ids).nonNulls.toList();
+  }
+
   static Future<List<Message?>> getMessages() async {
     final isolate = GetIt.I<GlobalIsolate>();
 

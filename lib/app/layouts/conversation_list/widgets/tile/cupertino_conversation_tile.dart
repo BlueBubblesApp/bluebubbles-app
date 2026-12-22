@@ -150,7 +150,7 @@ class _CupertinoTrailingState extends CustomState<CupertinoTrailing, void, Conve
       child: Obx(() {
         final message = chatState.latestMessage.value;
         final indicator = computeIndicatorText(chatState.latestMessageStatus.value, controller.chat.isGroup);
-        final hasError = (message?.error ?? 0) > 0;
+        final hasError = message?.isFailed ?? false;
         return Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisAlignment: MainAxisAlignment.end,

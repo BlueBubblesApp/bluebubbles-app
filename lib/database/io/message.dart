@@ -5,10 +5,10 @@ import 'dart:math';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/database.dart';
-import 'package:bluebubbles/app/state/message_state.dart';
-import 'package:bluebubbles/database/models.dart';
+import 'package:bluebubbles/database/models.dart' hide PayloadType;
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/services/backend/interfaces/message_interface.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_metrics.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -44,9 +44,14 @@ class Message {
   String? groupTitle;
   int? groupActionType;
   String? balloonBundleId;
+  // Looked up for every message's reactions, and for each app session's turns
+  @Index(type: IndexType.value)
   String? associatedMessageGuid;
   int? associatedMessagePart;
   String? associatedMessageType;
+  // The emoji of an emoji tapback (type 2006/3006), sent by servers that read chat.db's associated_message_emoji
+  @Property(uid: 4673117792989945365)
+  String? associatedMessageEmoji;
   String? expressiveSendStyleId;
   Handle? handle;
   bool hasAttachments;
@@ -131,6 +136,22 @@ class Message {
   @Transient()
   bool get isSticker => associatedMessageType == "sticker" && associatedMessageGuid != null;
 
+  /// A tapback or sticker on another message. Messages can be associated with others for other reasons (each turn of
+  /// an iMessage app session points at the session's first message), so the type decides, not the link.
+  bool get isReaction => associatedMessageGuid != null && ReactionTypes.isReactionType(associatedMessageType);
+
+  /// Matches [isReaction] in a query.
+  static Condition<Message> get reactionCondition =>
+      Message_.associatedMessageGuid.notNull() & Message_.associatedMessageType.oneOf(ReactionTypes.associatedTypes);
+
+  /// Matches messages that aren't [isReaction] in a query. Strings have no `notOneOf`, hence the chain.
+  static Condition<Message> get notReactionCondition =>
+      Message_.associatedMessageGuid.isNull() |
+      Message_.associatedMessageType.isNull() |
+      ReactionTypes.associatedTypes
+          .map((type) => Message_.associatedMessageType.notEquals(type))
+          .reduce((a, b) => a & b);
+
   @Transient()
   bool get isNameChange => itemType == 2;
 
@@ -142,6 +163,13 @@ class Message {
 
   @Transient()
   bool get isGroupPhotoRemoved => itemType == 3 && groupActionType == 2;
+
+  /// The group's current photo as state (`item_type` 3, `group_action_type` 3): the image is attached and no
+  /// sender is recorded. Messages writes it again, under the GUID it already has and dated now, when it resends a
+  /// group's photo, which can happen on any send into the group. It is not a person changing the photo; that is
+  /// [isGroupPhotoChanged].
+  @Transient()
+  bool get isGroupPhotoState => itemType == 3 && groupActionType == 3;
 
   @Transient()
   bool get isReply => threadOriginatorGuid != null;
@@ -172,6 +200,7 @@ class Message {
     this.associatedMessageGuid,
     this.associatedMessagePart,
     this.associatedMessageType,
+    this.associatedMessageEmoji,
     this.expressiveSendStyleId,
     this.handle,
     this.hasAttachments = false,
@@ -204,11 +233,11 @@ class Message {
     List<AttributedBody> attributedBody = [];
     if (json["attributedBody"] != null) {
       if (json['attributedBody'] is Map) {
-        json['attributedBody'] = [json['attributedBody']!.cast<String, Object>()];
+        json['attributedBody'] = [json['attributedBody']!.cast<String, dynamic>()];
       }
       try {
         attributedBody =
-            (json['attributedBody'] as List).map((a) => AttributedBody.fromMap(a!.cast<String, Object>())).toList();
+            (json['attributedBody'] as List).map((a) => AttributedBody.fromMap(a!.cast<String, dynamic>())).toList();
       } catch (e, stack) {
         Logger.error('Failed to parse attributed body!', error: e, trace: stack);
       }
@@ -221,14 +250,14 @@ class Message {
           metadata = jsonDecode(json["metadata"]);
         } catch (_) {}
       } else {
-        metadata = json["metadata"]?.cast<String, Object>();
+        metadata = json["metadata"]?.cast<String, dynamic>();
       }
     }
 
     List<MessageSummaryInfo> msi = [];
     try {
       msi = (json['messageSummaryInfo'] as List? ?? [])
-          .map((e) => MessageSummaryInfo.fromJson(e!.cast<String, Object>()))
+          .map((e) => MessageSummaryInfo.fromJson(e!.cast<String, dynamic>()))
           .toList();
     } catch (e, stack) {
       Logger.error('Failed to parse summary info!', error: e, trace: stack);
@@ -239,6 +268,26 @@ class Message {
       payloadData = json['payloadData'] == null ? null : PayloadData.fromJson(json['payloadData']);
     } catch (e, s) {
       Logger.error('Failed to parse payload data!', error: e, trace: s);
+    }
+    // v2 servers decode the app balloon's archive themselves (`with=appPayload`), and read fields ours misses. Where
+    // ours found no app at all, theirs is the app
+    final appPayload = json['appPayload'];
+    final app = payloadData?.appData?.firstOrNull;
+    if (appPayload is Map && app != null) {
+      app.sessionId = appPayload['session_id'] as String? ?? app.sessionId;
+      app.ldText = appPayload['summary'] as String? ?? app.ldText;
+      app.url = appPayload['url'] as String? ?? app.url;
+    } else if (appPayload is Map) {
+      final caption = appPayload['caption'] as String?;
+      payloadData = PayloadData(type: PayloadType.app, appData: [
+        iMessageAppData(
+          appName: appPayload['app_name'] as String?,
+          ldText: appPayload['summary'] as String?,
+          url: appPayload['url'] as String?,
+          sessionId: appPayload['session_id'] as String?,
+          userInfo: caption == null ? null : UserInfo(caption: caption),
+        ),
+      ]);
     }
 
     return Message(
@@ -267,8 +316,9 @@ class Message {
       associatedMessagePart: json["associatedMessagePart"] ??
           int.tryParse(json["associatedMessageGuid"].toString().replaceAll("p:", "").split("/").first),
       associatedMessageType: json["associatedMessageType"],
+      associatedMessageEmoji: json["associatedMessageEmoji"],
       expressiveSendStyleId: json["expressiveSendStyleId"],
-      handle: json['handle'] != null ? Handle.fromMap(json['handle']!.cast<String, Object>()) : null,
+      handle: json['handle'] != null ? Handle.fromMap(json['handle']!.cast<String, dynamic>()) : null,
       hasAttachments: (json['attachments'] as List? ?? []).isNotEmpty || json['hasAttachments'] == true,
       hasReactions: json['hasReactions'] == true,
       dateDeleted: parseDate(json["dateDeleted"]),
@@ -320,7 +370,7 @@ class Message {
       }
       // Save associated messages or the original message (depending on whether
       // this message is a reaction or regular message
-      if (associatedMessageType != null && associatedMessageGuid != null) {
+      if (associatedMessageType != null && isReaction) {
         Message? associatedMessage = Message.findOne(guid: associatedMessageGuid);
         if (associatedMessage != null) {
           associatedMessage.hasReactions = true;
@@ -438,13 +488,35 @@ class Message {
       query.close();
       return result;
     } else if (associatedMessageGuid != null) {
-      final query = Database.messages.query(Message_.associatedMessageGuid.equals(associatedMessageGuid)).build();
+      // Looks for a reaction to that message
+      final query = Database.messages
+          .query(Message_.associatedMessageGuid.equals(associatedMessageGuid) & Message.reactionCondition)
+          .build();
       query.limit = 1;
       final result = query.findFirst();
       query.close();
       return result;
     }
     return null;
+  }
+
+  /// The sticker tapback [removal] (a `3007`) takes back: the same sender's latest sticker tapback on that message
+  /// part before it. A removal from another device can come without the sticker, which is on this one.
+  static Message? findRemovedStickerTapback(Message removal) {
+    if (kIsWeb || removal.associatedMessageGuid == null) return null;
+    var condition = Message_.associatedMessageGuid.equals(removal.associatedMessageGuid!) &
+        Message_.associatedMessageType.equals(ReactionTypes.STICKER) &
+        Message_.isFromMe.equals(removal.isFromMe ?? false);
+    if (removal.isFromMe != true && removal.handleId != null) {
+      condition = condition & Message_.handleId.equals(removal.handleId!);
+    }
+    if (removal.dateCreated != null) {
+      condition = condition & Message_.dateCreated.lessOrEqual(removal.dateCreated!.millisecondsSinceEpoch);
+    }
+    final query = (Database.messages.query(condition)..order(Message_.dateCreated, flags: Order.descending)).build();
+    final candidates = query.find();
+    query.close();
+    return candidates.firstWhereOrNull((m) => (m.associatedMessagePart ?? 0) == (removal.associatedMessagePart ?? 0));
   }
 
   static Future<Message?> findOneAsync({String? guid, String? associatedMessageGuid}) async {
@@ -572,6 +644,9 @@ class Message {
   /// Call this from the UI with a reactive name (e.g. from [HandleState.displayName])
   /// so that contact-sync updates are reflected without rebuilding the whole tree.
   String buildGroupEventText(String senderName) {
+    // Before the sender is used: this row names nobody, and the fallback for a missing handle is "You".
+    if (isGroupPhotoState) return "The group photo was updated.";
+
     String text = "Unknown group event";
     final name = senderName;
 
@@ -622,7 +697,7 @@ class Message {
   List<Attachment> get previewAttachments => dbAttachments.where((e) => e.mimeType == null).toList();
 
   List<Message> get reactions => associatedMessages
-      .where((item) => ReactionTypes.toList().contains(item.associatedMessageType?.replaceAll("-", "")))
+      .where(ReactionTypes.isTapback)
       .toList();
 
   MessageStatusIndicator get indicatorToShow {
@@ -662,40 +737,7 @@ class Message {
     return Message.merge(this, otherMessage);
   }
 
-  /// Get what shape the reply line should be
-  LineType getLineType(Message? olderMessage, Message threadOriginator) {
-    if (olderMessage?.threadOriginatorGuid != threadOriginatorGuid) olderMessage = threadOriginator;
-    if (isFromMe! && (olderMessage?.isFromMe ?? false)) {
-      return LineType.meToMe;
-    } else if (!isFromMe! && (olderMessage?.isFromMe ?? false)) {
-      return LineType.meToOther;
-    } else if (isFromMe! && !(olderMessage?.isFromMe ?? false)) {
-      return LineType.otherToMe;
-    } else {
-      return LineType.otherToOther;
-    }
-  }
-
-  /// Get whether the reply line from the message should connect to the message below
-  bool shouldConnectLower(Message? olderMessage, Message? newerMessage, Message threadOriginator) {
-    // if theres no newer message or it isn't part of the thread, don't connect
-    if (newerMessage == null || newerMessage.threadOriginatorGuid != threadOriginatorGuid) return false;
-    // if the line is from me to other or from other to other, don't connect lower.
-    // we only want lines ending at messages to me to connect downwards (this
-    // helps simplify some things and prevent rendering mistakes)
-    if (getLineType(olderMessage, threadOriginator) == LineType.meToOther ||
-        getLineType(olderMessage, threadOriginator) == LineType.otherToOther) {
-      return false;
-    }
-    // if the lower message isn't from me, then draw the connecting line
-    // (if the message is from me, that message will draw a connecting line up
-    // rather than this message drawing one downwards).
-    return isFromMe != newerMessage.isFromMe;
-  }
-
   int get normalizedThreadPart => threadOriginatorPart == null ? 0 : int.parse(threadOriginatorPart![0]);
-
-  bool connectToUpper() => threadOriginatorGuid != null;
 
   bool showUpperMessage(Message olderMessage) {
     // find the part count of the older message
@@ -713,50 +755,6 @@ class Message {
                 olderMessage.normalizedThreadPart != normalizedThreadPart)) ||
         (olderMessage.guid == threadOriginatorGuid && normalizedThreadPart != olderPartCount - 1) ||
         (olderMessage.threadOriginatorGuid == threadOriginatorGuid && olderPartCount > 1);
-  }
-
-  bool connectToLower(Message newerMessage) {
-    final thisPartCount = chat.target?.guid != null
-        ? maybeFindMessagesSvc(chat.target!.guid)?.getMessageStateIfExists(guid!)?.parts.length ?? 1
-        : 1;
-    if (newerMessage.isFromMe != isFromMe) return false;
-    if (newerMessage.normalizedThreadPart != thisPartCount - 1) return false;
-    if (threadOriginatorGuid != null) {
-      return newerMessage.threadOriginatorGuid == threadOriginatorGuid;
-    } else {
-      return newerMessage.threadOriginatorGuid == guid;
-    }
-  }
-
-  /// Get whether the reply line from the message should connect to the message above
-  bool shouldConnectUpper(Message? olderMessage, Message threadOriginator) {
-    // if theres no older message, or it isn't a part of the thread (make sure
-    // to check that it isn't actually an outlined bubble representing the
-    // thread originator), don't connect
-    if (olderMessage == null ||
-        (olderMessage.threadOriginatorGuid != threadOriginatorGuid && !upperIsThreadOriginatorBubble(olderMessage))) {
-      return false;
-    }
-    // if the older message is the outlined bubble, or the originator is from
-    // someone else and the message is from me, then draw the connecting line
-    // (the second condition might be redundant / unnecessary but I left it in
-    // just in case)
-    if (upperIsThreadOriginatorBubble(olderMessage) ||
-        (!threadOriginator.isFromMe! && isFromMe!) ||
-        getLineType(olderMessage, threadOriginator) == LineType.meToMe ||
-        getLineType(olderMessage, threadOriginator) == LineType.otherToMe) {
-      return true;
-    }
-    // if the upper message is from me, then draw the connecting line
-    // (if the message is not from me, that message will draw a connecting line
-    // down rather than this message drawing one upwards).
-    return isFromMe == olderMessage.isFromMe;
-  }
-
-  /// Get whether the upper bubble is actually the thread originator as the
-  /// outlined bubble
-  bool upperIsThreadOriginatorBubble(Message? olderMessage) {
-    return olderMessage?.threadOriginatorGuid != threadOriginatorGuid;
   }
 
   /// Calculate the size of the message bubble by calculating text size or
@@ -778,7 +776,7 @@ class Message {
     // initialize constraints for text rendering
     final fontSizeFactor = isBigEmoji ? bigEmojiScaleFactor : 1.0;
     final constraints = BoxConstraints(
-      maxWidth: maxWidthOverride ?? NavigationSvc.width(context) * MessageState.maxBubbleSizeFactor - 30,
+      maxWidth: maxWidthOverride ?? TranscriptMetrics.current.maxBubbleWidth(context) - 30,
       minHeight: minHeightOverride ?? Theme.of(context).textTheme.bodySmall!.fontSize! * fontSizeFactor,
     );
     final renderParagraph = RichText(
@@ -860,12 +858,23 @@ class Message {
       existing.dateDeleted = newMessage.dateDeleted;
     }
 
+    // Sync queries can bring back an edit or unsend of a message already stored.
+    // Its text may be null and its body empty, so copy the whole edited snapshot.
+    if (newMessage.dateEdited != null &&
+        (existing.dateEdited == null || !newMessage.dateEdited!.isBefore(existing.dateEdited!))) {
+      existing.dateEdited = newMessage.dateEdited;
+      existing.text = newMessage.text;
+      existing.subject = newMessage.subject;
+      existing.attributedBody = newMessage.attributedBody;
+      existing.messageSummaryInfo = newMessage.messageSummaryInfo;
+    }
+
     // Also update attributedBody / messageSummaryInfo when the existing record
     // has no data but the incoming message does (independent of edit date).
-    if (!isNullOrEmpty(newMessage.attributedBody)) {
+    if (existing.dateEdited == null && !isNullOrEmpty(newMessage.attributedBody)) {
       existing.attributedBody = newMessage.attributedBody;
     }
-    if (!isNullOrEmpty(newMessage.messageSummaryInfo)) {
+    if (existing.dateEdited == null && !isNullOrEmpty(newMessage.messageSummaryInfo)) {
       existing.messageSummaryInfo = newMessage.messageSummaryInfo;
     }
 
@@ -921,9 +930,15 @@ class Message {
       existing.dbAttachments.addAll(newMessage.dbAttachments);
     }
 
-    if (existing.payloadData == null && newMessage.payloadData != null) {
+    // Fills in what a push copy saved first left out.
+    if ((existing.payloadData == null && newMessage.payloadData != null) ||
+        (!existing.payloadData.hasAppSession && newMessage.payloadData.hasAppSession)) {
       existing.payloadData = newMessage.payloadData;
     }
+    existing.threadOriginatorPart ??= newMessage.threadOriginatorPart;
+    existing.country ??= newMessage.country;
+
+    existing.associatedMessageEmoji ??= newMessage.associatedMessageEmoji;
 
     if (!existing.wasDeliveredQuietly && newMessage.wasDeliveredQuietly) {
       existing.wasDeliveredQuietly = newMessage.wasDeliveredQuietly;
@@ -994,6 +1009,37 @@ class Message {
     return false;
   }
 
+  /// Takes [incoming]'s values for the fields a push copy can leave out (the server trims it to fit FCM's 4KB limit),
+  /// keeping this message's own where [incoming] has none. Every merge of an incoming copy into a stored one goes
+  /// through here so they agree; [Message.merge] (sync) has its own rules for full copies.
+  ///
+  /// Formatting and edit history are only kept while they still describe the text: a push copy of an edit has the new
+  /// text without them. So call this before this message takes [incoming]'s text and edit date.
+  void takeOmittableFieldsFrom(Message incoming) {
+    final sameContent = (incoming.text ?? text) == text &&
+        (incoming.dateEdited ?? dateEdited)?.millisecondsSinceEpoch == dateEdited?.millisecondsSinceEpoch;
+    if (incoming.attributedBody.isNotEmpty || !sameContent) attributedBody = incoming.attributedBody;
+    if (incoming.messageSummaryInfo.isNotEmpty || !sameContent) messageSummaryInfo = incoming.messageSummaryInfo;
+    // An app balloon's session is only in a full copy
+    if (incoming.payloadData.hasAppSession || !payloadData.hasAppSession) {
+      payloadData = incoming.payloadData ?? payloadData;
+    }
+    threadOriginatorPart = incoming.threadOriginatorPart ?? threadOriginatorPart;
+    datePlayed = incoming.datePlayed ?? datePlayed;
+    country = incoming.country ?? country;
+  }
+
+  /// Whether this copy has fields [stored] lacks of those a push copy leaves out, so replacing an equally recent
+  /// [stored] with it adds something.
+  bool fillsGapsIn(Message stored) =>
+      (attributedBody.isNotEmpty && stored.attributedBody.isEmpty) ||
+      (messageSummaryInfo.isNotEmpty && stored.messageSummaryInfo.isEmpty) ||
+      (payloadData != null && stored.payloadData == null) ||
+      (payloadData.hasAppSession && !stored.payloadData.hasAppSession) ||
+      (threadOriginatorPart != null && stored.threadOriginatorPart == null) ||
+      (datePlayed != null && stored.datePlayed == null) ||
+      (country != null && stored.country == null);
+
   Map<String, dynamic> toMap() {
     return {
       "ROWID": id,
@@ -1020,6 +1066,7 @@ class Message {
       "associatedMessageGuid": associatedMessageGuid,
       "associatedMessagePart": associatedMessagePart,
       "associatedMessageType": associatedMessageType,
+      "associatedMessageEmoji": associatedMessageEmoji,
       "expressiveSendStyleId": expressiveSendStyleId,
       "handle": getHandle()?.toMap(),
       "hasAttachments": hasAttachments,

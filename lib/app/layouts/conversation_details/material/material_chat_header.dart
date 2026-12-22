@@ -1,9 +1,11 @@
+import 'package:bluebubbles/app/components/copy_address_button.dart';
 import 'package:bluebubbles/app/components/animated_dropdown_menu.dart';
 import 'package:bluebubbles/app/components/avatars/contact_avatar_group_widget.dart';
 import 'package:bluebubbles/app/components/m3e/m3e.dart';
 import 'package:bluebubbles/app/layouts/conversation_details/dialogs/add_participant.dart';
 import 'package:bluebubbles/app/layouts/conversation_details/dialogs/address_picker.dart';
 import 'package:bluebubbles/app/layouts/conversation_details/dialogs/change_name.dart';
+import 'package:bluebubbles/app/layouts/conversation_details/dialogs/facetime_call.dart';
 import 'package:bluebubbles/app/layouts/conversation_details/material/chat_photo_actions.dart' as photo_actions;
 import 'package:bluebubbles/app/layouts/conversation_list/pages/search/search_view.dart';
 import 'package:bluebubbles/app/state/chat_state.dart';
@@ -147,16 +149,27 @@ class ExpressiveChatHeader extends StatelessWidget {
       return Padding(
         padding: const EdgeInsets.only(top: 4),
         child: Obx(() {
-          final address = chatState.participants.first.formattedAddress.value;
+          final participant = chatState.participants.first;
+          final address = participant.formattedAddress.value;
           if (address == null) return const SizedBox.shrink();
-          return Text(
-            address,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: context.theme.textTheme.bodyMedium!.copyWith(
-              color: context.theme.colorScheme.onSurfaceVariant,
-            ),
+          return Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text(
+                  address,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: context.theme.textTheme.bodyMedium!.copyWith(
+                    color: context.theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              // Copies the raw handle, not the formatted display string.
+              CopyAddressButton(address: participant.handle.address),
+            ],
           );
         }),
       );
@@ -165,7 +178,7 @@ class ExpressiveChatHeader extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(top: 4),
       child: Text(
-        "${chat.handles.length} members · ${chat.isIMessage ? "iMessage" : "SMS"}",
+        "${chat.people.length} members · ${chat.isIMessage ? "iMessage" : "SMS"}",
         textAlign: TextAlign.center,
         style: context.theme.textTheme.bodyMedium!.copyWith(
           color: context.theme.colorScheme.onSurfaceVariant,
@@ -240,6 +253,12 @@ class ExpressiveChatHeader extends StatelessWidget {
           label: "Video",
           onPressed: () => showAddressPicker(contact, chat.handles.first, context, video: true),
         ),
+      if (canFaceTime(chat))
+        M3EButtonGroupItem(
+          icon: Icons.videocam_outlined,
+          label: "FaceTime",
+          onPressed: () => startFaceTimeCall(context, chat),
+        ),
       if (chat.handles.isNotEmpty &&
           ((contact?.emailAddresses.isNotEmpty ?? false) || chat.handles.first.address.contains("@")))
         M3EButtonGroupItem(
@@ -261,7 +280,7 @@ class ExpressiveChatHeader extends StatelessWidget {
               try {
                 await MethodChannelSvc.actions.viewContactForm(nativeContactId: contact.nativeContactId);
               } catch (_) {
-                showSnackbar("Error", "Failed to find contact on device!");
+                showSnackbar("Error", "Failed to find contact on device!", type: SnackbarType.error);
               }
             }
           },

@@ -19,6 +19,84 @@ A message renders as a composition of specialized sub-widgets.
 | `parts/` | Per-part-type renderers (a message can have multiple parts) | |
 | `shared/` | Shared utilities across message widgets | |
 
+## Message Rows
+
+Like native Messages' per-balloon chat items, the conversation list (`pages/messages_view.dart`) has one row per
+displayed part: a `MessagePartRow` (`message_part_row.dart`) keyed `guid#partId`, so a long multi-attachment message
+is virtualized part by part and a part can be inserted or removed on its own. Pieces that aren't bubbles ride on a
+part row: the date separator on the first part, the delivered label on the last. Message-wide controls (select
+checkbox, error indicator) belong to the last part; the other parts lay out an invisible copy
+(`Visibility` with `maintainSize`) so every part gets the same width.
+
+`MessageHolder` stacks a message's part rows in one widget. It's used where the list is one row per message (the
+reply thread view, the conversation peek) and, in the conversation list, for messages that draw as one piece
+(`MessageHolder.drawsWhole`: kept audio, an earlier game turn or poll state). A message can start drawing whole
+while it's on screen, when a newer turn supersedes it. Part rows also watch `MessageState.associatedMessageType`, so
+the list rebuilds that message's rows as one.
+
+On the iOS skin, dragging the list sideways shows each message's time beside its last part
+(`timestamp/timestamp_drawer.dart`). Sent rows slide aside to make room; received rows stay put and their time comes
+in over the trailing edge. Rows and labels move with a paint-only translation driven by one animation the list owns
+(`ConversationViewController.timestampDrawer`), so a drag repaints rows instead of laying them out again, as native
+Messages' transcript drawer only moves its label. `ThreadLineSliver` rebuilds its lines as the sent rows move.
+
+Also on the iOS skin, rows have some give while the list scrolls, as in native Messages ("transcript dynamics",
+`shared/transcript_dynamics.dart`): each scroll step is added to every row's offset and eases back out, more slowly
+the further the row is from the finger. A sender's run of bubbles (up to where a tail ends it) moves as one block, rows
+never close the gap to their neighbour past 2 px (`TranscriptDynamicsItem.gapAbove` is the room they have), and a row
+that comes on screen starts where its neighbour is. `MessagesView` wraps each row in a
+`TranscriptDynamicsItem` and feeds it scroll steps. A row moves by its layer's transform
+(`markNeedsCompositedLayerUpdate`, as `FadeTransition` changes opacity), so settling never rebuilds, lays out or
+repaints rows, and the ticker stops once they're at rest. It's off with reduced motion (the app's setting or the
+system's), high performance mode, desktop and fast scrolls, and it isn't used outside the conversation list.
+
+All rows of a message share its `MessageState`. A part row checks the message's displayed part ids against the ones
+the list built it for when it mounts and whenever `MessageState.parts` changes (a GetX `ever` worker, not from
+`build`); when they differ (an edit adds a part, an unsend removes one) it asks the list, after the frame, to rebuild
+the message's rows once. Rows set `MessageState.built` in `initState`. Keep `build` free of side effects.
+
+## Row Spacing
+
+The gap between messages is decided by `shared/transcript_spacing.dart` (`TranscriptSpacing.above(message,
+older)`) from both messages at once, and applied by each list as top padding on the message's top row
+(`messages_view.dart`, `reply_thread_popup.dart`, `conversation_peek_view.dart`). Rows must not pad themselves against
+their neighbours. Lists that paint thread lines pass `threadLines: true` for the extra room hooks need. Spacing
+between a message's parts (and around the sender name, properties, delivered label) lives in `MessagePartRow`.
+
+Gaps only go above a row, never below: the send animation's landing target (`send_animation.dart`,
+`_animationBottomOffset`) is measured from the composer to the bottom edge of the list, which is the bottom of the
+newest row, plus `TranscriptMetrics.partSpacing` below the bubble inside it; change that spacing through the metric so
+the landing follows. The outgoing insert animation keeps a sent row at opacity 0 until 90% through; `ThreadLineAnchor` treats a
+row as not there yet while it fades in, so a thread hook doesn't appear before the bubble it points at.
+
+## Transcript Metrics
+
+Every measurement that has to line up across message widgets (list edge inset, avatar size / column / inset, tail
+gutter, max bubble width, part spacing, label insets, row gaps, thread line geometry) lives in
+`shared/transcript_metrics.dart`, one instance per skin (`TranscriptMetrics.current`), like native Messages'
+`CKUIBehavior`. Read numbers from it instead of writing literals; the avatar inset in particular is
+`metrics.avatarInset(showAvatars:, avatarScale:)` everywhere. Padding internal to one component (inside a bubble, a
+chip, a popup) stays local.
+
+## Bubble Shape
+
+A bubble's shape (side, tail, tightened corners between parts, skin) is a `BubbleStyle`
+(`shared/bubble_style.dart`), like native Messages' `CKBalloonDescriptor_t`. Message bubbles get it from
+`BubbleStyle.forPart(state, part, newer:)`, which holds the rules: tail where a sender's group ends (`endsGroup`, also
+where the avatar goes), no tail on wallet passes, tightened corners between parts on Material / Samsung (`tightensTop` /
+`tightensBottom`). `MessagePartRow` computes one for its part and hands it to every clip and effect for that part.
+`TailClipper` / `TailPainter` take a style and draw `BubbleStyle.outline`; previews and pickers build one with
+`BubbleStyle.current(...)`. Don't re-derive tail or corner rules at a call site.
+
+A bubble's colour is a separate `BubbleFill` (`shared/bubble_fill.dart`), so a colour change repaints without
+reclipping. `BubbleFill.forPart(context, state, selected:)` holds the text-bubble rules: sent colour per iMessage /
+SMS, darker while sending; the theme's received colour, or the sender's colorful-bubbles gradient (and the text colour
+that goes with it); the Material / Samsung selection highlight; no fill for big emoji. Quoted previews, interactive
+cards, tapbacks and the span builder use its statics (`receivedColor`, `receivedColorOf`, `senderColors`,
+`defaultTextColor`) rather than reading `BubbleColors` themselves. They read reactive settings and contact colours,
+so call them inside an `Obx`. Sent tapbacks and quoted previews still use `colorScheme.primary`, which the
+conversation view sets to the chat's bubble colour.
+
 ## Message Clones
 
 `MessagePopup` re-renders the bubble it was opened from against the **same** `MessageState`, so

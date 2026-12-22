@@ -9,9 +9,9 @@ import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/misc/t
 import 'package:bluebubbles/app/wrappers/stateful_boilerplate.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/models.dart';
-import 'package:bluebubbles/app/state/message_state.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/services/ui/chat/send_data.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_metrics.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:mime_type/mime_type.dart';
@@ -32,7 +32,8 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
   // The padding applied to the ConversationTextField in its closed state
   // (bottom: 10 + top: 10) plus
   // the visual gap between the text field top edge and the bottom of the message list.
-  static const double _textFieldVerticalPadding = 17.5;
+  // Doesn't include the padding below the newest bubble inside its row (TranscriptMetrics.partSpacing).
+  static const double _textFieldVerticalPadding = 15.5;
 
   // Fallback typing-indicator height when the row hasn't been laid out yet.
   static const double _typingIndicatorFallbackHeight = 50.0;
@@ -71,8 +72,8 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
     return _typingIndicatorFallbackHeight;
   }
 
-  // Offset for smart reply row when it is visible.
-  double get _smartReplyOffset => controller.showSmartReplyRow.value ? controller.smartReplyRowHeight.value : 0;
+  // Offset for the pill row (smart replies and quick actions) when it is visible.
+  double get _pillRowOffset => controller.showPillRow.value ? controller.pillRowHeight.value : 0;
 
   // Snapshot of _liveBottomOffset taken when a send animation starts, and cleared
   // when the bubble is torn down. Null whenever no send is in flight.
@@ -96,8 +97,10 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
       _textFieldSize +
       focusInfoSize +
       _textFieldVerticalPadding +
+      // The newest bubble sits this far above the bottom of the list
+      TranscriptMetrics.current.partSpacing +
       _typingIndicatorOffset +
-      _smartReplyOffset +
+      _pillRowOffset +
       _platformVerticalOffset;
 
   @override
@@ -117,7 +120,7 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
     // If ChatCreator pre-queued a send before navigating here, fire it now.
     //
     // We wait on messagesViewReady instead of a bare addPostFrameCallback so
-    // that the send only fires after MessagesView has *fully* initialised —
+    // that the send only fires after MessagesView has *fully* initialized —
     // handlers registered AND _listKey recreated (async loadChunk path).
     // Without this wait the sendAnimation's addPostFrameCallback can fire
     // between the _listKey recreation and the following setState flush, so
@@ -150,25 +153,44 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
   @override
   void dispose() {
     // The widget can be torn down mid-flight (user leaves the chat while the
-    // bubble is travelling), in which case onEnd never runs. Open the gate here
+    // bubble is traveling), in which case onEnd never runs. Open the gate here
     // so anything deferred behind this send still reaches the list.
     controller.messageListGate.release();
     super.dispose();
   }
 
+  Attachment _outgoingAttachment(PlatformFile file) => Attachment(
+        isOutgoing: true,
+        mimeType: mime(file.path) ?? mime(file.name),
+        uti: "public.jpg",
+        transferName: file.name,
+        totalBytes: file.size,
+        // Store the original source path in metadata so prepAttachments can copy it.
+        // For bytes-only files (clipboard/GIF keyboard), store bytes in the transient field
+        // so prepAttachments can write them to disk.
+        metadata: file.path != null ? {'source_path': file.path} : null,
+        bytes: file.path == null ? file.bytes : null,
+      );
+
   Future<void> send(SendData data) async {
     // do not add anything above this line, the attachments must be extracted first
     final attachments = List<PlatformFile>.from(data.attachments);
-    // text is mutable — reassigned during mention processing below
-    String text = data.text;
-    // Hide the smart reply row immediately, before the send animation's target
-    // is computed below. Otherwise the row disappears mid-flight (once the
-    // outgoing message is inserted and messages_view.dart clears the smart
-    // reply suggestions), shrinking _animationBottomOffset while
-    // AnimatedPositioned is still animating toward the old, taller target —
-    // which is what caused the bubble to land too high and snap back down.
-    if (controller.showSmartReplyRow.value) {
-      controller.updateSmartReplyLayout(visible: false, height: 0);
+    final text = data.text;
+    // The pill row holds two kinds of pill. Smart replies are ML suggestions and
+    // are cleared once the outgoing message is inserted; quick actions ("Attach
+    // recent photo", "Jump to oldest unread") are the app's own and survive a
+    // send.
+    //
+    // A row of only smart replies is about to disappear, so hide it now, before
+    // the landing target is computed below. Otherwise it vanishes mid-flight,
+    // shrinking _animationBottomOffset while AnimatedPositioned is still heading
+    // for the old, taller target, and the bubble lands too high and snaps down.
+    //
+    // A row with any quick action keeps its height through the send, so that
+    // height has to stay in the target or the bubble lands a row too low and
+    // hops up.
+    if (controller.showPillRow.value && !controller.pillRowHasQuickActions) {
+      controller.updatePillRowLayout(visible: false, height: 0);
     }
     if (SettingsSvc.settings.scrollToBottomOnSend.value) {
       await controller.scrollToBottom();
@@ -191,20 +213,35 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
       }
     }
 
-    for (int i = 0; i < attachments.length; i++) {
-      final file = attachments[i];
-      final attachment = Attachment(
-        isOutgoing: true,
-        mimeType: mime(file.path) ?? mime(file.name),
-        uti: "public.jpg",
-        transferName: file.name,
-        totalBytes: file.size,
-        // Store the original source path in metadata so prepAttachment can copy it.
-        // For bytes-only files (clipboard/GIF keyboard), store bytes in the transient field
-        // so prepAttachment can write them to disk.
-        metadata: file.path != null ? {'source_path': file.path} : null,
-        bytes: file.path == null ? file.bytes : null,
+    // Several files go as one message, as in Messages, when the server can
+    final sendTogether = attachments.length > 1 &&
+        !data.isAudioMessage &&
+        attachments.every((f) => f.balloonBundleId == null) &&
+        SettingsSvc.canSendAttachmentsTogether;
+    if (sendTogether) {
+      final message = Message(
+        text: "",
+        dateCreated: DateTime.now(),
+        hasAttachments: true,
+        isFromMe: true,
+        handleId: 0,
+        threadOriginatorGuid: data.replyGuid,
+        threadOriginatorPart: "${data.replyPart ?? 0}:0:0",
+        expressiveSendStyleId: data.effectId,
       );
+      message.generateTempGuid();
+      await OutgoingMsgHandler.queue(
+        OutgoingMultiAttachment(
+          chat: controller.chat,
+          message: message,
+          attachments: attachments.map(_outgoingAttachment).toList(),
+        ),
+      );
+    }
+
+    for (int i = 0; !sendTogether && i < attachments.length; i++) {
+      final file = attachments[i];
+      final attachment = _outgoingAttachment(file);
 
       final message = Message(
         text: "",
@@ -230,26 +267,7 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
     }
 
     if (text.isNotEmpty || data.subject.isNotEmpty) {
-      final textSplit = MentionTextEditingController.splitText(text);
-      bool flag = false;
-      final newText = [];
-      if (textSplit.length > 1) {
-        for (String word in textSplit) {
-          if (word == MentionTextEditingController.escapingChar) flag = !flag;
-          int? index = flag ? int.tryParse(word) : null;
-          if (index != null) {
-            final mention = controller.textController.mentionables[index];
-            newText.add(mention);
-            continue;
-          }
-          if (word == MentionTextEditingController.escapingChar) {
-            continue;
-          }
-          newText.add(word.replaceAll(MentionTextEditingController.escapingChar, ""));
-        }
-        text = newText.join("");
-      }
-      int currentPos = 0;
+      final runs = MentionTextEditingController.attributedRuns(text, data.runs);
       final _message = Message(
         text: text.isEmpty && data.subject.isNotEmpty ? data.subject : text,
         subject: text.isEmpty && data.subject.isNotEmpty ? null : data.subject,
@@ -261,35 +279,7 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
         isFromMe: true,
         handleId: 0,
         hasDdResults: true,
-        attributedBody: [
-          if (textSplit.length > 1)
-            AttributedBody(
-              string: text,
-              runs: newText.whereType<Mentionable>().isEmpty
-                  ? []
-                  : newText.map((e) {
-                      if (e is Mentionable) {
-                        final run = Run(
-                            range: [currentPos, e.toString().length],
-                            attributes: Attributes(
-                              mention: e.address,
-                              messagePart: 0,
-                            ));
-                        currentPos += e.toString().length;
-                        return run;
-                      } else {
-                        final run = Run(
-                          range: [currentPos, e.length],
-                          attributes: Attributes(
-                            messagePart: 0,
-                          ),
-                        );
-                        currentPos += e.toString().length;
-                        return run;
-                      }
-                    }).toList(),
-            ),
-        ],
+        attributedBody: [if (runs.isNotEmpty) AttributedBody(string: text, runs: runs)],
       );
       // Close the message list gate before the outgoing message is queued, so
       // that a message arriving during the flight can't insert into the list or
@@ -316,8 +306,8 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
       setState(() {
         // Freeze the landing target for the whole flight. Computed here rather
         // than in build() so it reflects the layout at the moment of the send —
-        // notably after updateSmartReplyLayout() above has already zeroed the
-        // smart reply row.
+        // notably after updatePillRowLayout() above has already zeroed a pill
+        // row that won't survive the send.
         _frozenBottomOffset = _liveBottomOffset;
         tween = Tween<double>(
           begin: 0.9,
@@ -334,7 +324,7 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
   Widget build(BuildContext context) {
     final typicalWidth = message?.isBigEmoji ?? false
         ? NavigationSvc.width(context)
-        : NavigationSvc.width(context) * MessageState.maxBubbleSizeFactor - 40;
+        : TranscriptMetrics.current.maxBubbleWidth(context) - 40;
     const duration = 450;
     const curve = Curves.easeInOut;
     const buttonSize = 88;
@@ -374,12 +364,7 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
               scale: (1 - value) < .5 ? lerpDouble(1.1, .9, (1 - value) / .5) : lerpDouble(.9, 1, (.5 - value) / .5),
               alignment: Alignment.centerRight,
               child: ClipPath(
-                clipper: TailClipper(
-                  isFromMe: true,
-                  showTail: true,
-                  connectLower: false,
-                  connectUpper: false,
-                ),
+                clipper: TailClipper(BubbleStyle.current(isFromMe: true, hasTail: true)),
                 child: BackdropFilter(
                   filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
                   child: Container(
@@ -400,6 +385,7 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
                               ? const EdgeInsets.only(left: 3, right: 3)
                               : EdgeInsets.zero,
                           child: RichText(
+                            textWidthBasis: TextWidthBasis.longestLine,
                             text: TextSpan(
                               children: buildMessageSpans(context,
                                   MessagePart(part: 0, text: message!.text, subject: message!.subject), message!,

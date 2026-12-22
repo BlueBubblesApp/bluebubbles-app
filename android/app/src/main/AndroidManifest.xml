@@ -58,12 +58,23 @@
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
+    <!-- Needed to trigger the APK installer for GitHub-sideload auto-updates -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <!-- Permission added by external package - remove it here -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove" />
     <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove" />
 
+    <!--
+         enableOnBackInvokedCallback is already the default at targetSdk 36, but it is
+         declared explicitly so the predictive-back contract doesn't silently flip if the
+         target level is ever lowered. Everything back-related must go through
+         OnBackPressedDispatcher: onBackPressed() is never called and KEYCODE_BACK is not
+         dispatched. Flutter's embedding and the app's PopScope handlers already use the
+         dispatcher, so no activity may override onBackPressed().
+    -->
     <application
         tools:replace="android:label"
+        android:enableOnBackInvokedCallback="true"
         android:allowBackup="false"
         android:memtagMode="async"
         android:name="${applicationName}"
@@ -72,7 +83,6 @@
         android:appCategory="social"
         android:requestLegacyExternalStorage="true"
         android:debuggable="false"
-        android:extractNativeLibs="true"
         android:networkSecurityConfig="@xml/network_security_config">
 
         <receiver android:name=".services.intents.InternalIntentReceiver" />
@@ -248,10 +258,6 @@
             <meta-data android:name="WindowManagerPreference:SuppressWindowControlNavigationButton" android:value="true" />
 
             <meta-data
-                android:name="io.flutter.embedding.android.EnableImpeller"
-                android:value="false" />
-
-            <meta-data
                 android:name="io.flutter.embedding.android.DisableMergedPlatformUIThread"
                 android:value="false" />
         </activity>
@@ -287,6 +293,7 @@
 
     <queries>
         <package android:name="com.google.android.apps.tachyon" />
+        <package android:name="com.openbubbles.openpigeon" />
     </queries>
 
 </manifest>

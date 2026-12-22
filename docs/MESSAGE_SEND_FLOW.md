@@ -18,11 +18,11 @@ UI (send button tap)
           text/multipart → _buildOutgoingMessages() (may split into 2 msgs on
               old macOS) → _persistOutgoingMessages() → chat.addMessage()
               (saved to DB with tempGuid — appears in UI as "sending")
-          attachment     → prepAttachment() (copy file, save to DB)
+          attachment     → prepAttachments() (copy file, save to DB)
           retried up to 3x on transient failure; a terminal failure is
               surfaced as a failed message, never silently dropped
-      → item enters the serial `_queue`; OutgoingMessageHandler._processNext()
-        drains it one item at a time
+      → item enters its chat's queue in `_queues`; OutgoingMessageHandler._processChat()
+        drains it one item at a time (chats send in parallel)
           → _dispatchItem() → sendMessage() / sendMultipart() / sendAttachment()
           → _sendWithRace(): registers a send-progress tracker, then fires the
             HTTP call through SendMessageInterface → GlobalIsolate →
@@ -64,6 +64,8 @@ attachment.guid = message.guid;
 await OutgoingMsgHandler.queue(OutgoingAttachment(chat: ..., message: message, attachment: attachment, ...));
 ```
 
+**Several files at once** go as one message instead, when the server supports it (`supportsMultiAttachmentSend`, v2) and Private API attachment sends are on: one `Message` and an `OutgoingMultiAttachment` holding every attachment. Each attachment gets its own temp GUID, `<message temp GUID>-<index>`, so each has its own directory and upload state. `sendMultiAttachment()` uploads each file to `attachment/upload`, then sends one `message/multipart` naming the uploaded paths in order; the response's attachments are matched to the temp ones by message part (the attributed body names the attachment in each part, and part i is the i-th file sent), falling back to file name, then position; the socket echo's are matched the same way in `_replaceAttachments`. Voice notes and app balloons always go one per message.
+
 **Text/multipart messages do *not* call `generateTempGuid()` here** — the `Message` is built without a GUID and handed to `queue()` as-is:
 ```dart
 OutgoingMsgHandler.queue(
@@ -76,7 +78,7 @@ OutgoingMsgHandler.queue(
 
 The tempGuid format is always `temp-` followed by 8 random alphanumeric characters. This prefix is how the app detects "sending" state at construction time: `MessageState.isSending` is seeded as `guid.startsWith("temp") && error == 0`.
 
-Queue item types are explicit and compile-time safe: `OutgoingMessage` (plain text), `OutgoingReaction` (tapbacks, with required `selectedMessage` + `reaction`), `OutgoingAttachment` (file/audio, with required `attachment` + `isAudioMessage`), `OutgoingMultipartMessage` (attributed/mention text).
+Queue item types are explicit and compile-time safe: `OutgoingMessage` (plain text), `OutgoingReaction` (tapbacks, with required `selectedMessage` + `reaction`), `OutgoingAttachment` (file/audio, with required `attachment` + `isAudioMessage`), `OutgoingMultipartMessage` (attributed/mention text), `OutgoingMultiAttachment` (several attachments in one message).
 
 Immediately before the text/multipart item is queued, `send()` also closes `ConversationViewController.messageListGate` and holds it until the animated bubble is torn down (~650ms later). This keeps incoming messages, and the typing indicator, from mutating the message list while the bubble is flying toward a target derived from the current layout. The gate never delays the send — the outgoing message queued on the very next line bypasses it. See **Step 8b** of `docs/MESSAGE_RECEIVE_FLOW.md` for the full semantics.
 
@@ -86,17 +88,17 @@ Immediately before the text/multipart item is queued, `send()` also closes `Conv
 
 ### Step 3 — OutgoingMessageHandler: Prepare (`outgoing_message_handler.dart`)
 
-**`OutgoingMessageHandler.queue(item)`** runs entirely synchronously with respect to the caller before the item is placed on the serial send queue:
+**`OutgoingMessageHandler.queue(item)`** runs entirely synchronously with respect to the caller before the item is placed on its chat's send queue:
 
 1. **`_ensureTempGuid(item)`** — assigns `item.message.generateTempGuid()` if the message has no GUID yet (a no-op for attachments, which already have one from Step 2, and for retries, which reuse the original failed message's GUID).
-2. **`_prepItemWithRetry(item)`** — for text/multipart/reaction items, builds the message(s) once via `_buildOutgoingMessages()` (pure/synchronous — never re-run across retries, since re-running would desync the GUID from what a prior attempt already persisted), then calls `_persistOutgoingMessages()`; for attachments, calls `prepAttachment()`. Both are retried up to 3 attempts (250ms × attempt backoff) if a transient failure leaves the record unsaved. If retries are exhausted, the item is **finalized as a failed message** (visible + retryable) rather than silently dropped — this matters because a fire-and-forget `queue()` call would otherwise lose the message entirely if the isolate was mid-restart.
-3. Once prep succeeds, the resulting message(s) are wrapped back into queue entries and pushed onto the internal `Queue<_OutgoingEntry>`. `pendingChatGuids` (an `RxSet<String>`, used by UI to show/hide a "Cancel Outgoing Messages" control) gets the chat GUID added, then `_processNext()` is kicked off.
+2. **`_prepItemWithRetry(item)`** — for text/multipart/reaction items, builds the message(s) once via `_buildOutgoingMessages()` (pure/synchronous — never re-run across retries, since re-running would desync the GUID from what a prior attempt already persisted), then calls `_persistOutgoingMessages()`; for attachments, calls `prepAttachments()`. Both are retried up to 3 attempts (250ms × attempt backoff) if a transient failure leaves the record unsaved. If retries are exhausted, the item is **finalized as a failed message** (visible + retryable) rather than silently dropped — this matters because a fire-and-forget `queue()` call would otherwise lose the message entirely if the isolate was mid-restart.
+3. Once prep succeeds, the resulting message(s) are wrapped back into queue entries and pushed onto the chat's `Queue<_OutgoingEntry>` in `_queues` (keyed by chat GUID). `pendingChatGuids` (an `RxSet<String>`, used by UI to show/hide a "Cancel Outgoing Messages" control) gets the chat GUID added, and if the chat had no queue yet, `_processChat()` is kicked off for it.
 
 **`_buildOutgoingMessages()`** — on macOS versions older than Big Sur, a long text message containing a URL is split into two separate `Message`s (each with its own tempGuid) to prevent server-side matching glitches. This is the only case that produces more than one message per send.
 
 **`_persistOutgoingMessages()`** saves each message to ObjectBox **with its tempGuid** via `chat.addMessage(message, clearNotificationsIfFromMe: ...)` — skipping the DB write if a retry finds the GUID already saved. This is intentional — the message appears in the UI immediately in a "sending" state before the server has confirmed anything. It also pushes the message into `MessagesSvc.addNewMessage()` (or, for a reaction, directly into the parent's `associatedMessages` via `addAssociatedMessageInternal`) and calls `ChatsSvc.updateChatLatestMessage()` so the chat tile subtitle updates immediately.
 
-`prepAttachment()` copies the file from its source path (or writes staged bytes) to the app's attachment directory, optimizes GIFs, loads image metadata, stages interactive-message media if applicable, then saves the message to the DB and pushes it into `MessagesSvc` the same way.
+`prepAttachments()` copies the file from its source path (or writes staged bytes) to the app's attachment directory, optimizes GIFs, loads image metadata, stages interactive-message media if applicable, then saves the message to the DB and pushes it into `MessagesSvc` the same way.
 
 **Key file:** `lib/services/backend/outgoing_message_handler.dart`
 
@@ -104,14 +106,16 @@ Immediately before the text/multipart item is queued, `send()` also closes `Conv
 
 ### Step 4 — OutgoingMessageHandler: Send (`outgoing_message_handler.dart`)
 
-`OutgoingMessageHandler._processNext()` dequeues items one at a time (guarded by an `_isProcessing` flag so only one drain loop runs) and calls `_dispatchItem()`, which routes to `sendMessage()`, `sendMultipart()`, or `sendAttachment()` based on the concrete queue item type.
+`OutgoingMessageHandler._processChat()` dequeues a chat's items one at a time (one drain loop per chat, running while that chat's queue exists, so chats send in parallel) and calls `_dispatchItem()`, which routes to `sendMessage()`, `sendMultipart()`, or `sendAttachment()` based on the concrete queue item type.
 
 Each send method wraps its work in `_handleSend()`, which starts a 5-second timer that nudges `chat.sendProgress` to `0.9` if the send is still in flight (a "this is taking a while" UI signal), then drives it to `1 → 0` on completion — unless an earlier socket-triggered `completeSendProgressIfExists()` call already did so.
 
 Each send method then calls `_sendWithRace()`, which does two things:
 
 1. **Registers a send-progress tracker** keyed by tempGuid: `registerSendProgressTracker(tempGuid, chat, race)` where `race` is a `Completer<void>`.
-2. **Fires the HTTP call** (via the domain-specific `SendMessageInterface` method — see Step 5) and races it against the socket echo. Both paths call `completeSendProgressIfExists(tempGuid, Origin.outgoingMessageHandler | Origin.incomingMessageHandler)` when they resolve — whichever arrives first wins and removes the tracker; the second arrival is a no-op. The `race` completer unblocks `_sendWithRace()`'s returned future, which is what `_processNext()` awaits before moving to the next queued item — **the HTTP callback's own follow-up work (GUID replacement, error marking) keeps running in the background after the race resolves**, it does not block the queue.
+2. **Fires the HTTP call** (via the domain-specific `SendMessageInterface` method — see Step 5) and races it against the socket echo. Both paths call `completeSendProgressIfExists(tempGuid, Origin.outgoingMessageHandler | Origin.incomingMessageHandler)` when they resolve — whichever arrives first wins and removes the tracker; the second arrival is a no-op. `_sendWithRace()`'s returned future is the send's **outcome**: it completes when the socket echo arrives, or once the HTTP callback's follow-up work (GUID replacement, or error marking) has run, and errors on an HTTP failure that no echo preceded. `_processChat()` runs each item through `_settleItem()`, which awaits that outcome and only then completes the item's `completer` (exactly once; user and failure cancellations and `dispose()` complete it too), so anything awaiting the completer — the Android notification reply reads the temp row back afterwards — sees the real result.
+
+**When the queue moves on.** `_processChat()` waits for the outcome *or* a per-item release (`_queueReleases`), whichever comes first. Send routes wait for iMessage, up to 5m15s (`MessageApi.awaitsIMessageTimeout`), so `_sendWithRace()` arms a timer of `apiTimeout` (what the HTTP call used to time out at) that fires the release: the next queued send goes while this one's response is still awaited, and this item's completer still waits for its outcome. For attachment sends the timer starts only once upload progress has reached 100% for every attachment the send uploads (`uploads`, tracked in `_pendingUploads` from the isolate's `attachmentUploadProgress` events), because a large upload can outlast `apiTimeout` and moving on mid-upload would let later messages arrive first. A send with no progress events (an empty file) never arms it and holds the queue until its outcome. If a send fails after the queue moved on, the `cancelQueuedMessages` cancellation still runs, but only reaches items not yet dispatched from the same queue: once that queue has drained, later sends start a new one, which the failure leaves alone.
 
 The tempGuid is passed to the server as the `tempGuid` field in the request body. The server echoes it back in the `"new-message"` socket event so the client can correlate the two.
 
@@ -161,7 +165,7 @@ The server sends a `"new-message"` socket event (or Firebase push on Android) wi
 - **If `tempGuid` is present:** The real GUID and the tempGuid are known. `IncomingMsgHandler.handle()` is called with the `tempGuid` set, which — inside `IncomingMessageHandler._processNewMessage()`/`_processUpdatedMessage()` — calls `OutgoingMsgHandler.completeSendProgressIfExists(tempGuid, Origin.incomingMessageHandler)`. This:
   - Removes the progress tracker from `_sendProgressTrackers`
   - Drives `chat.sendProgress` to `1` (then back to `0` after 500ms), unless it's already `0`
-  - Completes the `race` completer, unblocking `_sendWithRace()` so `_processNext()` moves on
+  - Completes the `race` completer, which settles `_sendWithRace()`'s outcome so `_processChat()` moves on and the item's completer completes
   - `IncomingMessageHandler` continues processing the payload (GUID swap) in its own queue, independent of the outgoing side
 
 - **If `tempGuid` is null** (out-of-order event — the server sent the real GUID before the client registered the tracker, only possible when `message.isFromMe == true`): the real GUID is added to `MessageHandlerSvc.outOfOrderTempGuids` in `action_handler.dart`. The handler waits 500ms, then checks again. If a paired `updated-message` carrying the `tempGuid` arrived and removed the entry in the meantime, this `new-message` is dropped (the update handles it); otherwise it's processed as a regular new message.
@@ -229,11 +233,11 @@ If the HTTP call fails, `_sendWithRace()`'s `onError` branch fires, which every 
 2. `handleSendError(error, m)` classifies the `DioException`/HTTP response and sets `m.error` / `m.errorMessage`. **The GUID is deliberately never mutated here** — it stays as the original `temp-XXXXXXXX` so it remains a stable reference through the retry lifecycle. (`isSending` still flips to `false` because `MessageState.updateErrorInternal()` gates on `error == 0`, not on the GUID prefix.)
 3. If the app is backgrounded or the conversation isn't the active view, a "Failed to send" local notification is created via `NotificationsSvc.createFailedToSend()`.
 4. `Message.replaceMessage(tempGuid, m)` persists the error state — since `m.guid` is still the tempGuid, this is an in-place field update, not a rename. If this throws (the socket already replaced the record), the error is logged and the original message is returned unchanged rather than propagating the exception.
-5. `MessagesSvc.updateMessage(errorMsg, oldGuid: tempGuid)` propagates the failure to the UI; `ChatsSvc.updateChatLatestMessage()` is refreshed if this message was the chat's latest.
-6. Type-specific `onExtra` callbacks run afterward — e.g. updating a reaction's parent message state, or clearing attachment upload progress and calling `notifyAttachmentTransferError()`.
-7. Back in `_processNext()`'s `catchError`, if `SettingsSvc.settings.cancelQueuedMessages` is enabled, every other still-queued item for the same chat is pulled off the queue, marked `MessageError.BAD_REQUEST` with `"Canceled due to previous failure"`, and finalized the same way.
+5. `MessagesSvc.updateMessage(errorMsg, oldGuid: tempGuid)` propagates the failure to the UI (for a reaction, to its parent's `associatedMessages` too); `ChatsSvc.updateChatLatestMessage()` is refreshed if this message was the chat's latest.
+6. Type-specific `onExtra` callbacks run afterward — e.g. clearing attachment upload progress and calling `notifyAttachmentTransferError()`.
+7. Back in `_settleItem()`'s `catchError`, if `SettingsSvc.settings.cancelQueuedMessages` is enabled, every other still-queued item for the same chat is pulled off the queue, marked `MessageError.BAD_REQUEST` with `"Canceled due to previous failure"`, and finalized the same way.
 
-**User-initiated cancellation** (distinct from the auto-cancel-on-failure above): `OutgoingMessageHandler.cancelMessage(tempGuid)` / `cancelPendingForChat(chatGuid)` remove not-yet-dispatched items from `_queue` and finalize them via `_finalizeOutgoingFailure` with `ClientMessageError.userCanceled`. `hasPendingMessage(tempGuid)` lets the UI check whether a message can still be cancelled (once it's been dequeued for dispatch, it's in flight and can't be). `pendingChatGuids` is the reactive set backing a "Cancel Outgoing Messages" affordance in the UI.
+**User-initiated cancellation** (distinct from the auto-cancel-on-failure above): `OutgoingMessageHandler.cancelMessage(tempGuid)` / `cancelPendingForChat(chatGuid)` remove not-yet-dispatched items from `_queues` and finalize them via `_finalizeOutgoingFailure` with `ClientMessageError.userCanceled`. `hasPendingMessage(tempGuid)` lets the UI check whether a message can still be cancelled (once it's been dequeued for dispatch, it's in flight and can't be). `pendingChatGuids` is the reactive set backing a "Cancel Outgoing Messages" affordance in the UI.
 
 ---
 
@@ -244,9 +248,9 @@ If the HTTP call fails, `_sendWithRace()`'s `onError` branch fires, which every 
 | Send button | `lib/app/layouts/conversation_view/widgets/text_field/send_button.dart` | `onPressed` callback |
 | Build message | `lib/app/layouts/conversation_view/widgets/message/send_animation.dart` | `send()` |
 | tempGuid generation | `lib/database/io/message.dart` | `generateTempGuid()` → `"temp-XXXXXXXX"` |
-| Queue + prep + send | `lib/services/backend/outgoing_message_handler.dart` | `queue()`, `_ensureTempGuid()`, `_prepItemWithRetry()`, `_processNext()`, `_dispatchItem()` |
+| Queue + prep + send | `lib/services/backend/outgoing_message_handler.dart` | `queue()`, `_ensureTempGuid()`, `_prepItemWithRetry()`, `_processChat()`, `_settleItem()`, `_dispatchItem()` |
 | Build/split messages | `lib/services/backend/outgoing_message_handler.dart` | `_buildOutgoingMessages()` |
-| Save to DB (temp) | `lib/services/backend/outgoing_message_handler.dart` | `_persistOutgoingMessages()` / `prepAttachment()` → `chat.addMessage()` |
+| Save to DB (temp) | `lib/services/backend/outgoing_message_handler.dart` | `_persistOutgoingMessages()` / `prepAttachments()` → `chat.addMessage()` |
 | HTTP dispatch | `lib/services/backend/outgoing_message_handler.dart` | `sendMessage()`, `sendMultipart()`, `sendAttachment()` |
 | HTTP interface (isolate routing) | `lib/services/backend/interfaces/send_message_interface.dart` | `sendTextMessage()`, `sendTapback()`, `sendMultipartMessage()`, `sendAttachmentMessage()` |
 | HTTP isolate actions | `lib/services/backend/actions/send_message_actions.dart` | same names, run inside isolate |
