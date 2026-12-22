@@ -437,9 +437,17 @@ class Message {
     return this;
   }
 
+  /// Saves only the flag, onto the stored copy: a message just sent can be getting its real GUID in the database right
+  /// now, which saving this copy would put back to the temp one.
   Message setEffectPlayed() {
     hasEffectPlayed = true;
-    save();
+    if (kIsWeb) return this;
+    Database.runInTransaction(TxMode.write, () {
+      final stored = (id == null ? null : Database.messages.get(id!)) ?? Message.findOne(guid: guid);
+      if (stored == null || stored.hasEffectPlayed) return;
+      stored.hasEffectPlayed = true;
+      Database.messages.put(stored);
+    });
     return this;
   }
 
@@ -905,6 +913,14 @@ class Message {
     // Update has reactions flag
     if (!existing.hasReactions && newMessage.hasReactions) {
       existing.hasReactions = newMessage.hasReactions;
+    }
+
+    // Send effects only ever play once, so the flag is sticky from either side.
+    // Without this, a temp -> real GUID swap (merge is called with the server's
+    // record as `existing`) would clear the flag on a message whose effect just
+    // played, and it would play again the next time the chat was opened.
+    if (newMessage.hasEffectPlayed) {
+      existing.hasEffectPlayed = true;
     }
 
     // Update chat

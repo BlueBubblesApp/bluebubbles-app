@@ -348,6 +348,8 @@ void sendEffectAction(
                                             messageState: previewState,
                                             globalKey: key,
                                             part: 0,
+                                            // Unsent stand-in message: animate it, but never persist it as played.
+                                            isPreview: true,
                                               style: BubbleStyle.current(isFromMe: true, hasTail: true),
                                               child: ClipPath(
                                                 clipper:

@@ -90,6 +90,10 @@ class MessagesViewState extends State<MessagesView>
 
   StreamSubscription? _eventSubscription;
 
+  /// Fires when the user comes back to this open chat (the app resumed, or a page over the chat closed), so a screen
+  /// effect that arrived meanwhile gets its chance to play.
+  Worker? _activeWorker;
+
   // Managers for different responsibilities
   late final SmartRepliesManager smartRepliesManager;
   late final DropZoneManager dropZoneManager;
@@ -135,6 +139,15 @@ class MessagesViewState extends State<MessagesView>
       // Trigger a rebuild to display the messages.
       setState(() {});
     });
+
+    // A message that arrives while the user isn't looking at this chat keeps its screen effect unplayed. Bubble effects
+    // need no equivalent: they play on their bubble's first laid-out frame.
+    final chatState = ChatsSvc.getChatState(chat.guid);
+    if (chatState != null) {
+      _activeWorker = everAll([chatState.isActive, chatState.isAlive, chatState.isCovered], (_) {
+        if (mounted && isMessagesServiceInitialized && chatState.isChatActive) _playPendingScreenEffect();
+      });
+    }
 
     _eventSubscription = EventDispatcherSvc.stream.listen((e) async {
       if (!mounted) return;
@@ -234,6 +247,12 @@ class MessagesViewState extends State<MessagesView>
         // Notify SendAnimation that handlers + list key are fully ready so that
         // any pending send fires after the rebuilt SliverAnimatedList is mounted.
         controller.markMessagesViewReady();
+
+        // Play the screen effect on the newest message of the initial page, if
+        // it was sent with one and hasn't been played yet. Only the initial page
+        // is evaluated — paging further back never brings in a newer message, so
+        // scrolling through history can't set this off.
+        _playPendingScreenEffect();
       }
 
       // If this is a search result, load surrounding context and scroll/highlight it
@@ -289,6 +308,7 @@ class MessagesViewState extends State<MessagesView>
 
     // Controllers are now disposed by MessagesService.onClose()
     _eventSubscription?.cancel();
+    _activeWorker?.dispose();
     super.dispose();
   }
 
@@ -431,13 +451,18 @@ class MessagesViewState extends State<MessagesView>
 
   /// Off for reduced motion (the app's setting or the system's), high performance mode, and where native Messages
   /// doesn't have it: other skins, desktop.
-  bool get _dynamicsAllowed =>
-      iOS &&
-      !kIsDesktop &&
-      !kIsWeb &&
-      !SettingsSvc.settings.reduceMotion.value &&
-      !SettingsSvc.settings.highPerfMode.value &&
-      !MediaQuery.disableAnimationsOf(context);
+  bool get _dynamicsAllowed => iOS && !kIsDesktop && !kIsWeb && !_reducesMotion;
+
+  bool get _reducesMotion =>
+      SettingsSvc.settings.reduceMotion.value ||
+      SettingsSvc.settings.highPerfMode.value ||
+      MediaQuery.disableAnimationsOf(context);
+
+  /// Auto-plays the newest screen effect that hasn't been seen, unless motion is reduced. Tapping "sent with ..." still
+  /// plays it then.
+  void _playPendingScreenEffect({Duration delay = const Duration(seconds: 1)}) {
+    if (!_reducesMotion) messageService.playPendingScreenEffect(delay: delay);
+  }
 
   void _scrollDynamics(ScrollUpdateNotification notification) {
     _dynamics.enabled = _dynamicsAllowed;
@@ -572,6 +597,12 @@ class MessagesViewState extends State<MessagesView>
     Future.delayed(duration, () => animationOrchestrator.clearAnimating(key));
 
     if (inserted.isEmpty) return;
+
+    // Play this message's screen effect if it has one — waiting out the
+    // insertion animation so the bubble is settled before it fires. Its bubble
+    // effect, if any, plays itself once BubbleEffects builds below.
+    _playPendingScreenEffect(delay: duration + const Duration(milliseconds: 100));
+
     final isNewest = _messageGuids.firstOrNull == key;
 
     if (isNewest && smartRepliesEnabled) {

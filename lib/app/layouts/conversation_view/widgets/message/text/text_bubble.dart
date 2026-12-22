@@ -6,7 +6,6 @@ import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/bubble_fill.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_metrics.dart';
-import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:get/get.dart';
@@ -33,9 +32,7 @@ class _TextBubbleState extends State<TextBubble> with SingleTickerProviderStateM
 
   MessagePart get part => widget.message;
   Message get message => controller.message;
-  String get effectStr =>
-      effectMap.entries.firstWhereOrNull((e) => e.value == message.expressiveSendStyleId)?.key ?? "unknown";
-  MessageEffect get effect => stringToMessageEffect[effectStr] ?? MessageEffect.none;
+  MessageEffect get effect => effectOf(message);
 
   late MovieTween tween;
   final rxAnim = Rx<Control>(Control.stop);

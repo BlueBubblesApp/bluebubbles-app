@@ -401,7 +401,7 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
                           ? metrics.threadLabelInset
                           : 0),
                 ),
-                child: MessageProperties(globalKey: partKey, part: e),
+                child: MessageProperties(part: e),
               ),
             ],
           ),
