@@ -5,6 +5,7 @@ import 'package:bluebubbles/app/state/attachment_state.dart';
 import 'package:bluebubbles/app/state/handle_state.dart';
 import 'package:bluebubbles/app/wrappers/stateful_boilerplate.dart';
 import 'package:bluebubbles/database/models.dart';
+import 'package:bluebubbles/helpers/types/extensions/extensions.dart';
 import 'package:bluebubbles/helpers/ui/reaction_helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:collection/collection.dart';
@@ -209,7 +210,7 @@ class MessageState extends StatefulController {
 
   /// Stickers drawn on [part]'s bubble. Same matching rules as [tapbacksForBubble].
   List<Message> stickersForBubble(MessagePart part) =>
-      _associatedForBubble(part, (e) => e.associatedMessageType == "sticker");
+      _associatedForBubble(part, (e) => e.associatedMessageType == ReactionTypes.PLACED_STICKER);
 
   List<Message> _associatedForBubble(MessagePart part, bool Function(Message) test) {
     final matches = associatedMessages.where(test);
@@ -278,7 +279,7 @@ class MessageState extends StatefulController {
         associatedMessageType = RxnString(message.associatedMessageType),
         associatedMessagePart = RxnInt(message.associatedMessagePart),
         errorMessage = RxnString(message.errorMessage),
-        hasError = (message.error > 0).obs,
+        hasError = isMessageFailure(message.error, isFromMe: message.isFromMe).obs,
         isSending = (message.guid?.startsWith('temp') == true && message.error == 0).obs,
         isSent = (!(message.guid?.startsWith('temp') ?? false)).obs,
         isReaction = message.isReaction.obs,
@@ -492,7 +493,7 @@ class MessageState extends StatefulController {
       error.value = value;
       message.error = value;
       // Auto-update hasError flag
-      hasError.value = value > 0;
+      hasError.value = isMessageFailure(value, isFromMe: message.isFromMe);
       // A temp GUID with a non-zero error is no longer "sending"
       isSending.value = (guid.value?.startsWith('temp') ?? false) && value == 0;
     }
@@ -571,7 +572,7 @@ class MessageState extends StatefulController {
   /// The server's copy of a sent sticker has a new attachment guid and no measured size until its file downloads, so
   /// it takes the sent one's, or [StickerSpace] would resize the bubble in between
   void _carryStickerSize(Message from, Message to) {
-    if (from.associatedMessageType != "sticker") return;
+    if (from.associatedMessageType != ReactionTypes.PLACED_STICKER) return;
     final size = stickerSizes[from.dbAttachments.firstOrNull?.guid];
     final guid = to.dbAttachments.firstOrNull?.guid;
     if (size != null && guid != null && !stickerSizes.containsKey(guid)) stickerSizes[guid] = size;

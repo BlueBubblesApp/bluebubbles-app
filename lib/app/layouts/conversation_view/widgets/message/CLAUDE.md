@@ -34,10 +34,21 @@ reply thread view, the conversation peek) and, in the conversation list, for mes
 while it's on screen, when a newer turn supersedes it. Part rows also watch `MessageState.associatedMessageType`, so
 the list rebuilds that message's rows as one.
 
-On the iOS skin, dragging the list sideways pulls every part row aside to show the time on the last one
-(`timestamp/timestamp_drawer.dart`). Rows slide with a paint-only translation driven by one animation the list owns
+On the iOS skin, dragging the list sideways shows each message's time beside its last part
+(`timestamp/timestamp_drawer.dart`). Sent rows slide aside to make room; received rows stay put and their time comes
+in over the trailing edge. Rows and labels move with a paint-only translation driven by one animation the list owns
 (`ConversationViewController.timestampDrawer`), so a drag repaints rows instead of laying them out again, as native
-Messages' transcript drawer only moves its label. `ThreadLineSliver` slides its lines by the same value.
+Messages' transcript drawer only moves its label. `ThreadLineSliver` rebuilds its lines as the sent rows move.
+
+Also on the iOS skin, rows have some give while the list scrolls, as in native Messages ("transcript dynamics",
+`shared/transcript_dynamics.dart`): each scroll step is added to every row's offset and eases back out, more slowly
+the further the row is from the finger. A sender's run of bubbles (up to where a tail ends it) moves as one block, rows
+never close the gap to their neighbour past 2 px (`TranscriptDynamicsItem.gapAbove` is the room they have), and a row
+that comes on screen starts where its neighbour is. `MessagesView` wraps each row in a
+`TranscriptDynamicsItem` and feeds it scroll steps. A row moves by its layer's transform
+(`markNeedsCompositedLayerUpdate`, as `FadeTransition` changes opacity), so settling never rebuilds, lays out or
+repaints rows, and the ticker stops once they're at rest. It's off with reduced motion (the app's setting or the
+system's), high performance mode, desktop and fast scrolls, and it isn't used outside the conversation list.
 
 All rows of a message share its `MessageState`. A part row checks the message's displayed part ids against the ones
 the list built it for when it mounts and whenever `MessageState.parts` changes (a GetX `ever` worker, not from

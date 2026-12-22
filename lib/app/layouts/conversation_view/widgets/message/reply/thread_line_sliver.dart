@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/reply/reply_bubble.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/reply/thread_lines.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_dynamics.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_metrics.dart';
 import 'package:bluebubbles/app/state/message_state.dart';
 import 'package:flutter/foundation.dart';
@@ -20,6 +21,7 @@ class ThreadLineSliver extends SingleChildRenderObjectWidget {
     required this.color,
     required this.metrics,
     this.drawer,
+    this.dynamics,
     required Widget sliver,
   }) : super(child: sliver);
 
@@ -31,9 +33,12 @@ class ThreadLineSliver extends SingleChildRenderObjectWidget {
   /// The timestamp drawer ([TimestampDrawer]): rows slide aside by its value, and the lines slide with them.
   final Animation<double>? drawer;
 
+  /// The rows' give while scrolling ([TranscriptDynamics]): the lines follow the rows while they settle.
+  final TranscriptDynamics? dynamics;
+
   @override
   RenderThreadLineSliver createRenderObject(BuildContext context) =>
-      RenderThreadLineSliver(enabled: enabled, color: color, metrics: metrics, drawer: drawer);
+      RenderThreadLineSliver(enabled: enabled, color: color, metrics: metrics, drawer: drawer, dynamics: dynamics);
 
   @override
   void updateRenderObject(BuildContext context, RenderThreadLineSliver renderObject) {
@@ -41,7 +46,8 @@ class ThreadLineSliver extends SingleChildRenderObjectWidget {
       ..enabled = enabled
       ..color = color
       ..metrics = metrics
-      ..drawer = drawer;
+      ..drawer = drawer
+      ..dynamics = dynamics;
   }
 }
 
@@ -193,6 +199,7 @@ class RenderThreadLineSliver extends RenderProxySliver {
     required Color color,
     required this._metrics,
     this._drawer,
+    this._dynamics,
   }) : _paint = Paint()
           ..color = color
           ..style = PaintingStyle.stroke
@@ -239,8 +246,9 @@ class RenderThreadLineSliver extends RenderProxySliver {
     markNeedsPaint();
   }
 
-  // Rows slide aside by the drawer with a paint-only translation, which moves anchors without a layout. The path is
-  // built with the slide taken back out ([_drawerX]) and painted slid, so dragging the drawer only repaints.
+  // Sent rows slide aside by the drawer with a paint-only translation, which moves their anchors without a layout.
+  // Received rows stay, so the hooks to sent bubbles stretch: the path is rebuilt while the drawer moves, while a line
+  // is showing.
   Animation<double>? _drawer;
   set drawer(Animation<double>? value) {
     if (identical(value, _drawer)) return;
@@ -251,21 +259,36 @@ class RenderThreadLineSliver extends RenderProxySliver {
     markNeedsPaint();
   }
 
-  double get _drawerX => _drawer?.value ?? 0;
-
   void _drawerMoved() {
-    if (_enabled) markNeedsPaint();
+    if (_cachedPath != null) _anchorsChanged();
+  }
+
+  // Settling rows move by their layer's transform, which anchors' positions include, but each by its own amount, so
+  // the cached path can't just be shifted: it's rebuilt every frame until they're at rest, while a line is showing.
+  TranscriptDynamics? _dynamics;
+  set dynamics(TranscriptDynamics? value) {
+    if (identical(value, _dynamics)) return;
+    if (attached) _dynamics?.removeListener(_rowsSettling);
+    _dynamics = value;
+    if (attached) _dynamics?.addListener(_rowsSettling);
+    _anchorsChanged();
+  }
+
+  void _rowsSettling() {
+    if (_cachedPath != null) _anchorsChanged();
   }
 
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
     _drawer?.addListener(_drawerMoved);
+    _dynamics?.addListener(_rowsSettling);
   }
 
   @override
   void detach() {
     _drawer?.removeListener(_drawerMoved);
+    _dynamics?.removeListener(_rowsSettling);
     super.detach();
   }
 
@@ -301,7 +324,7 @@ class RenderThreadLineSliver extends RenderProxySliver {
         canvas.save();
         canvas.translate(offset.dx, offset.dy);
         canvas.clipRect(bounds);
-        canvas.translate(-_drawerX, shift);
+        canvas.translate(0, shift);
         canvas.drawPath(path, _paint);
         canvas.restore();
       }
@@ -321,7 +344,8 @@ class RenderThreadLineSliver extends RenderProxySliver {
       _reference = null;
       return (null, 0);
     }
-    if (_cacheValid && _reference == reference && listEquals(key, _cachedKey)) {
+    final settled = _dynamics?.isSettled ?? true;
+    if (settled && _cacheValid && _reference == reference && listEquals(key, _cachedKey)) {
       return (_cachedPath, _originY(reference!) - _referenceY);
     }
     _cachedPath = _buildPath(bounds);
@@ -439,8 +463,7 @@ class RenderThreadLineSliver extends RenderProxySliver {
     final members = run.members
         .map((anchor) {
           final isPreview = anchor._kind == ThreadLineAnchorKind.preview;
-          var rect = MatrixUtils.transformRect(anchor.getTransformTo(this), Offset.zero & anchor.size)
-              .translate(_drawerX, 0);
+          var rect = MatrixUtils.transformRect(anchor.getTransformTo(this), Offset.zero & anchor.size);
           // A preview's bubble sits inside padding in its box
           if (isPreview && rect.height > 2 * ReplyBubble.iosPreviewPadding) {
             rect = Rect.fromLTRB(rect.left, rect.top + ReplyBubble.iosPreviewPadding, rect.right,
@@ -511,7 +534,8 @@ class RenderThreadLineSliver extends RenderProxySliver {
   }
 
   /// How far inside [rect]'s top / bottom edge the line ends for a received bubble: the depth of the bubble's rounded
-  /// corner where [lane] crosses it, less [TranscriptMetrics.threadBubbleGap] and the line's round cap. Negative means
+  /// corner where [lane] crosses it, less [TranscriptMetrics.threadBubbleGap] ([TranscriptMetrics.threadPreviewGap]
+  /// for a preview) and the line's round cap. Negative means
   /// the line ends outside the box.
   ///
   /// A preview's bubble is scaled down and its horizontal position varies (avatar or not), so its corner is ignored;
@@ -523,7 +547,8 @@ class RenderThreadLineSliver extends RenderProxySliver {
     final cornerDepth = !isPreview && into >= 0 && into < radius
         ? radius - sqrt(radius * radius - pow(radius - into, 2))
         : 0.0;
-    return cornerDepth - _metrics.threadBubbleGap - _metrics.threadLineWidth / 2;
+    final gap = isPreview ? _metrics.threadPreviewGap : _metrics.threadBubbleGap;
+    return cornerDepth - gap - _metrics.threadLineWidth / 2;
   }
 }
 

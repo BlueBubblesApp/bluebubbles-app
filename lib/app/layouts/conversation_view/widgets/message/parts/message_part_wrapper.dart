@@ -83,7 +83,6 @@ class MessagePartWrapper extends StatelessWidget {
             controller: controller,
             cvController: cvController,
             part: part,
-            isEditing: isEditing,
             child: GestureDetector(
               behavior: HitTestBehavior.deferToChild,
               onHorizontalDragUpdate: !canSwipeToReply || isEditing

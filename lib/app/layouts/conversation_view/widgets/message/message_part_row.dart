@@ -213,6 +213,7 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
     if (!iOS || reveal == null || message.isGroupEvent) return child;
     return TimestampDrawer(
       reveal: reveal,
+      slides: message.isFromMe ?? false,
       time: isLast ? TimestampDrawer.labelFor(controller.dateCreated.value) : null,
       child: child,
     );
@@ -285,7 +286,10 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
                 ),
               if (showReplyPreview)
                 Padding(
-                  padding: EdgeInsets.only(left: replyTo!.isFromMe! ? avatarInset : 0),
+                  padding: EdgeInsets.only(
+                    left: replyTo!.isFromMe! ? avatarInset : 0,
+                    bottom: threadLines ? metrics.threadPreviewSpace : 0,
+                  ),
                   child: ThreadLineAnchor(
                     state: controller,
                     kind: ThreadLineAnchorKind.preview,
@@ -497,7 +501,6 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
                       controller: controller,
                       cvController: widget.cvController,
                       part: e,
-                      isEditing: isEditing(e.part),
                       enableGestures: !e.isMediaCollection,
                       child: SwipeToReplyWrapper(
                         enabled: canSwipeToReply && !isEditing(e.part) && !e.isMediaCollection,

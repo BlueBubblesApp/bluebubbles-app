@@ -101,9 +101,10 @@ class CustomDetailsMenuActionWidget extends StatelessWidget {
     this.shouldDisable,
   });
 
+  bool get isDisabled => shouldDisable ?? false;
+
   @override
   Widget build(BuildContext context) {
-    bool isDisabled = shouldDisable ?? false;
     Color color = isDisabled ? Colors.grey : context.theme.colorScheme.onSurfaceVariant;
     return Material(
       color: Colors.transparent,

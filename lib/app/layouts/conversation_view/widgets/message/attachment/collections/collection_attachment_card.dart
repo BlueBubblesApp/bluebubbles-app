@@ -144,8 +144,6 @@ class CollectionAttachmentCard extends StatelessWidget {
           controller: MessageStateScope.of(context),
           cvController: cvController,
           part: scopedPart,
-          // Media parts can't be edited.
-          isEditing: false,
           enableGestures: enableGestures,
           child: _reprovideCollection(
             context,

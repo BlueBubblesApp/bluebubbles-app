@@ -44,16 +44,17 @@ class MessageHandleRelationshipMigration {
       int migrated = 0;
       int skipped = 0;
       int notFound = 0;
+      int lastId = 0;
 
-      while (processed < totalMessages) {
-        final query = Database.messages.query().build();
-        query
-          ..offset = processed
+      // Paged by id, not offset: offset walks every skipped row, so batch k re-scans k * batchSize messages.
+      while (true) {
+        final query = (Database.messages.query(Message_.id.greaterThan(lastId))..order(Message_.id)).build()
           ..limit = batchSize;
         final batch = query.find();
         query.close();
 
         if (batch.isEmpty) break;
+        lastId = batch.last.id!;
 
         final messagesToUpdate = <Message>[];
 
@@ -79,10 +80,6 @@ class MessageHandleRelationshipMigration {
             messagesToUpdate.add(message);
             migrated++;
           } else {
-            Logger.warn(
-                "Could not find handle with originalROWID ${message.originalROWID} for message ${message.guid}. "
-                "Handle ID in DB: ${handle?.id}",
-                tag: "DB-Migration");
             notFound++;
             skipped++;
           }

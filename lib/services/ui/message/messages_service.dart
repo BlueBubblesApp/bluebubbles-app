@@ -580,8 +580,7 @@ class MessagesService extends GetxController {
 
     if (content is Attachment) {
       if (attachment.guid?.startsWith('temp') ?? false) return;
-      final messageError = struct.getMessage(messageGuid)?.error ?? 0;
-      if (messageError != 0) return;
+      if (struct.getMessage(messageGuid)?.isFailed ?? false) return;
 
       if (await AttachmentsSvc.canAutoDownload()) {
         _startAttachmentDownload(messageGuid, content);

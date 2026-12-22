@@ -71,6 +71,8 @@ Future<void> forward(MessagePopupActionContext ctx) async {
     ));
   }
 
+  // Reading the attachments can outlast the popup
+  if (!ctx.context.mounted) return;
   if (attachments.isNotEmpty || !isNullOrEmpty(ctx.message.text)) {
     // This route replacement bypasses ConversationView's back-handler, so
     // explicitly close the active controller first.
