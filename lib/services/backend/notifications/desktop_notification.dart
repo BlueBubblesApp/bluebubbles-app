@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:bluebubbles/helpers/types/helpers/misc_helpers.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -585,7 +586,7 @@ class DesktopNotifications {
         await plugin.show(
           id: id,
           title: title,
-          body: body,
+          body: isGnome ? body.replaceAll('\n', '\u2028') : body,
           payload: notificationPayload,
           notificationDetails: NotificationDetails(linux: linux(id)),
         );
