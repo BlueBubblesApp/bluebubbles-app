@@ -236,8 +236,8 @@ class _PollBubbleState extends State<PollBubble> with ThemeHelpers {
       redact ? option.fakeText : option.text.withoutInvisibleFormatting;
 }
 
-/// One choice: a tick for your vote, its text, the voters' avatars and their count, over a bar as wide as its share of
-/// the voters. Tapping it ticks or unticks it when [onTap] is set.
+/// One choice: a tick for your vote, its text, the voters' avatars (yours first) and their count, over a bar as wide as
+/// its share of the voters. Tapping it ticks or unticks it when [onTap] is set.
 class _PollOptionRow extends StatelessWidget {
   const _PollOptionRow({
     required this.text,
@@ -265,7 +265,8 @@ class _PollOptionRow extends StatelessWidget {
     final accent = context.theme.colorScheme.primary;
     final share = voterCount == 0 ? 0.0 : votes.length / voterCount;
     final radius = BorderRadius.circular(iOS ? 10 : 12);
-    final others = votes.where((v) => !v.isFromMe).take(_maxAvatars).toList();
+    // Yours first, so the avatars agree with the count
+    final shown = [...votes.where((v) => v.isFromMe), ...votes.where((v) => !v.isFromMe)].take(_maxAvatars).toList();
 
     return Semantics(
       button: onTap != null,
@@ -306,7 +307,7 @@ class _PollOptionRow extends StatelessWidget {
                           style: context.theme.textTheme.bodyMedium!.copyWith(color: textColor),
                         ),
                       ),
-                      if (others.isNotEmpty) ...[const SizedBox(width: 6), _avatars(others)],
+                      if (shown.isNotEmpty) ...[const SizedBox(width: 6), _avatars(shown)],
                       if (votes.isNotEmpty) ...[
                         const SizedBox(width: 6),
                         Text(
@@ -342,19 +343,19 @@ class _PollOptionRow extends StatelessWidget {
         : null,
   );
 
-  /// The other voters' avatars, overlapping
-  Widget _avatars(List<PollVote> others) {
+  /// The voters' avatars, overlapping. With no handle, the avatar is your own
+  Widget _avatars(List<PollVote> voters) {
     const overlap = _avatarSize * 0.35;
     return SizedBox(
-      width: _avatarSize + (others.length - 1) * (_avatarSize - overlap),
+      width: _avatarSize + (voters.length - 1) * (_avatarSize - overlap),
       height: _avatarSize,
       child: Stack(
         children: [
-          for (final (i, vote) in others.indexed)
+          for (final (i, vote) in voters.indexed)
             Positioned(
               left: i * (_avatarSize - overlap),
               child: ContactAvatarWidget(
-                handle: vote.message?.handleRelation.target,
+                handle: vote.isFromMe ? null : vote.message?.handleRelation.target,
                 size: _avatarSize,
                 fontSize: 9,
                 borderThickness: 1,
