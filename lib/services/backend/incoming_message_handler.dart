@@ -39,13 +39,9 @@ enum MessageEventType {
 
 /// Whether [incoming] is Messages resending a group's photo state (`item_type` 3, `group_action_type` 3) that is
 /// already stored as [stored] under the same GUID. Such a row is not a change, so the stored one is kept as it is.
-///
-/// Reads the columns rather than `Message.isGroupPhotoState`, which only the native model declares.
 @visibleForTesting
-bool isGroupPhotoResend({required Message incoming, required Message stored}) {
-  bool isPhotoState(Message m) => m.itemType == 3 && m.groupActionType == 3;
-  return isPhotoState(incoming) && isPhotoState(stored) && incoming.guid != null && incoming.guid == stored.guid;
-}
+bool isGroupPhotoResend({required Message incoming, required Message stored}) =>
+    incoming.isGroupPhotoState && stored.isGroupPhotoState && incoming.guid != null && incoming.guid == stored.guid;
 
 // ─── Payload ─────────────────────────────────────────────────────────────────
 
@@ -582,7 +578,19 @@ class IncomingMessageHandler {
       _dispatchUpdatedMessage(c, m, oldGuid: tempGuid);
 
       // 8. Refresh chat-list ordering and subtitle (only if this message is the latest).
-      ChatsSvc.updateChat(c, override: true);
+      //
+      // The chat can be missing from the list when another engine (a bubble, or the DartWorker handling a push)
+      // saved this message, and the chat with it, first: this copy then arrives as an update. updateChat does
+      // nothing for a chat with no state, so add it, as the new-message path does.
+      if (ChatsSvc.findChatByGuid(c.guid) != null) {
+        ChatsSvc.updateChat(c, override: true);
+      } else {
+        await ChatsSvc.addChat(c, immediate: true);
+        // Sent again now that the chat has state: updateChat drops a contact link for a chat it doesn't know
+        if (hydrated.affectedHandleIds.isNotEmpty) {
+          ContactsSvcV2.notifyHandlesUpdated(hydrated.affectedHandleIds);
+        }
+      }
       final chatState = ChatsSvc.getChatState(c.guid);
       if (chatState != null && chatState.latestMessage.value?.guid == m.guid) {
         ChatsSvc.updateChatLatestMessage(c.guid, m);

@@ -242,10 +242,11 @@ class StartupTasks {
       return contactServiceV2;
     });
 
-    Logger.info("Registering IntentsService, SyncService, and ThemesService...");
+    Logger.info("Registering IntentsService, SyncService, ThemesService, and AppUpdateService...");
     GetIt.I.registerSingleton<IntentsService>(IntentsService());
     GetIt.I.registerSingleton<SyncService>(SyncService());
     GetIt.I.registerSingleton<ThemesService>(ThemesService());
+    GetIt.I.registerSingleton<AppUpdateService>(AppUpdateService());
 
     Logger.info("Registering CacheService...");
     GetIt.I.registerSingleton<CacheService>(
@@ -659,6 +660,12 @@ class StartupTasks {
 
     if (kIsDesktop && lifecycle != null) {
       lifecycle.windowFocused = true;
+    }
+
+    // No-ops internally unless the check interval has elapsed and auto-check
+    // is enabled — safe to call unconditionally on every resume.
+    if (Platform.isAndroid) {
+      unawaited(UpdateSvc.checkForUpdate());
     }
   }
 }

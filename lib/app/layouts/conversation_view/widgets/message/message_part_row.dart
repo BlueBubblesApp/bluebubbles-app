@@ -494,7 +494,6 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
                       controller: controller,
                       cvController: widget.cvController,
                       part: e,
-                      isEditing: isEditing(e.part),
                       enableGestures: !e.isMediaCollection,
                       child: SwipeToReplyWrapper(
                         enabled: canSwipeToReply && !isEditing(e.part) && !e.isMediaCollection,

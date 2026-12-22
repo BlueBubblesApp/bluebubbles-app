@@ -56,7 +56,8 @@ env:
   FVM_VERSION: "4.3.2"
   # Android toolchain, mirroring android-builds.yml and android/app/build.gradle.
   ANDROID_NDK_VERSION: "28.2.13676358"
-  ANDROID_COMPILE_SDK: "36"
+  # sdkmanager names API 37's platform with its minor version.
+  ANDROID_COMPILE_SDK: "37.0"
   JAVA_VERSION: "21"
 
 jobs:

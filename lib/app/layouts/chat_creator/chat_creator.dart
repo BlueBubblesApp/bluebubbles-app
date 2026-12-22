@@ -495,6 +495,8 @@ class ChatCreatorState extends State<ChatCreator> with ThemeHelpers {
                             }
 
                             if (chat != null) {
+                              if (!context.mounted) return;
+                              if (!await confirmLargeAttachments(context, widget.initialAttachments)) return;
                               final existingChat = chat;
                               // Ensure fakeController is set up for this chat
                               if (fakeController.value == null) {

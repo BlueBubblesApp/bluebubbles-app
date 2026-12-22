@@ -5,7 +5,6 @@ import 'package:bluebubbles/app/layouts/settings/pages/advanced/private_api_pane
 import 'package:bluebubbles/app/wrappers/scrollbar_wrapper.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/models.dart';
-import 'package:bluebubbles/services/backend/interfaces/app_interface.dart';
 import 'package:bluebubbles/services/backend/interfaces/server_interface.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/foundation.dart';
@@ -420,63 +419,103 @@ class SettingsService {
     );
   }
 
-  Future<Map<String, dynamic>> getAppUpdateDict() async {
-    bool available = true;
-    if (!kIsDesktop && (kIsWeb || (await StoreChecker.getSource) != Source.IS_INSTALLED_FROM_LOCAL_SOURCE)) {
-      available = false;
-    }
-    if (kIsDesktop) {
-      available = false;
-    }
+  /// The newest GitHub release for this platform. With a [channel] (Android) it's the newest on that track with an APK
+  /// to install; without one it's the desktop check.
+  Future<Map<String, dynamic>> getAppUpdateDict({AppUpdateChannel? channel}) =>
+      channel != null ? _getChannelUpdateDict(channel) : _getDesktopUpdateDict();
 
-    final github = GitHub();
-    final stream = github.repositories.listReleases(RepositorySlug('bluebubblesapp', 'bluebubbles-app'));
+  Future<Map<String, dynamic>> _getDesktopUpdateDict() async {
     // Platform-only tags (v2.1.3+desktop.93, v2.1.5+android.95) are skipped by the other platform.
-    final release = await stream.firstWhere((element) =>
-        !(element.isDraft ?? false) &&
-        !(element.isPrerelease ?? false) &&
-        element.tagName != null &&
-        !(Platform.isAndroid && element.tagName!.split('+').last.contains('desktop')) &&
-        !(kIsDesktop && element.tagName!.split('+').last.contains('android')));
-    final version = release.tagName!.split("+").first.replaceAll("v", "");
-    // The build after the "+", without a platform prefix: v2.1.5+95 and v2.1.5+android.95 are both 95
-    final code = release.tagName!.split("+").last.split('-').first.split('.').last;
-    final isDesktopRelease = release.tagName!.split('+').last.contains('desktop');
+    final release = await _findAppRelease((release) =>
+        !(release.isPrerelease ?? false) && !(kIsDesktop && release.tagName!.split('+').last.contains('android')));
+    if (release == null) return _updateDict(available: false);
 
-    String buildNumber = "";
-    if (Platform.isAndroid) {
-      buildNumber =
-          FilesystemSvc.packageInfo.buildNumber.lastChars(min(4, FilesystemSvc.packageInfo.buildNumber.length));
-      if (int.parse(code) <= int.parse(buildNumber) || PrefsSvc.server.getClientUpdateCheckCode() == code) {
-        available = false;
-      }
-    } else {
-      final latestRelease = Version(
-        int.parse(version.split(".")[0]),
-        int.parse(version.split(".")[1]),
-        int.parse(version.split(".")[2]),
-      );
-      final current = Version(
-        int.parse(FilesystemSvc.packageInfo.version.split(".")[0]),
-        int.parse(FilesystemSvc.packageInfo.version.split(".")[1]),
-        int.parse(FilesystemSvc.packageInfo.version.split(".")[2]),
-      );
-      if (current.compareTo(latestRelease) < 0 &&
-          PrefsSvc.server.getClientUpdateCheckCode() != code &&
-          await _isReleaseInStore(latestRelease)) {
-        available = true;
-      }
+    final tag = _parseReleaseTag(release.tagName!);
+    final latest = _parseVersion(tag.version);
+    final available = _parseVersion(FilesystemSvc.packageInfo.version) < latest &&
+        PrefsSvc.server.getClientUpdateCheckCode() != tag.code &&
+        await _isReleaseInStore(latest);
+    return _updateDict(available: available, release: release, tag: tag);
+  }
+
+  /// Never available on a Play install, which updates through [_checkPlayUpdate].
+  Future<Map<String, dynamic>> _getChannelUpdateDict(AppUpdateChannel channel) async {
+    if (!Platform.isAndroid || await StoreChecker.getSource == Source.IS_INSTALLED_FROM_PLAY_STORE) {
+      return _updateDict(available: false, channel: channel);
     }
 
+    ReleaseAsset? apk;
+    final release = await _findAppRelease((release) {
+      if (_parseReleaseTag(release.tagName!).isDesktopRelease) return false;
+      if (!channel.matches(release.tagName!, isPrerelease: release.isPrerelease ?? false)) return false;
+      apk = release.assets?.firstWhereOrNull((asset) => (asset.name ?? '').toLowerCase().endsWith('.apk'));
+      return apk != null;
+    });
+    if (release == null) return _updateDict(available: false, channel: channel);
+
+    final tag = _parseReleaseTag(release.tagName!);
+    // android/app/build.gradle adds 20002000 to the build number for the version code
+    final build = int.parse(FilesystemSvc.packageInfo.buildNumber) % 1000;
+    return _updateDict(
+      available: (int.tryParse(tag.code) ?? 0) > build,
+      release: release,
+      tag: tag,
+      buildNumber: build.toString(),
+      channel: channel,
+      apk: apk,
+    );
+  }
+
+  /// The newest published release that passes [test]
+  Future<Release?> _findAppRelease(bool Function(Release release) test) async {
+    final github = GitHub();
+    try {
+      final releases = github.repositories.listReleases(RepositorySlug('bluebubblesapp', 'bluebubbles-app'));
+      await for (final release in releases) {
+        if (!(release.isDraft ?? false) && release.tagName != null && test(release)) return release;
+      }
+      return null;
+    } finally {
+      github.dispose();
+    }
+  }
+
+  ({String version, String code, bool isDesktopRelease}) _parseReleaseTag(String tagName) {
+    final build = tagName.split("+").last;
+    return (
+      version: tagName.split("+").first.replaceAll("v", ""),
+      // The build after the "+", without a platform prefix: v2.1.5+95 and v2.1.5+android.95 are both 95
+      code: build.split('-').first.split('.').last,
+      isDesktopRelease: build.contains('desktop'),
+    );
+  }
+
+  Version _parseVersion(String version) {
+    final parts = version.split(".");
+    return Version(int.parse(parts[0]), int.parse(parts[1]), int.parse(parts[2]));
+  }
+
+  Map<String, dynamic> _updateDict({
+    required bool available,
+    Release? release,
+    ({String version, String code, bool isDesktopRelease})? tag,
+    String buildNumber = "",
+    AppUpdateChannel? channel,
+    ReleaseAsset? apk,
+  }) {
     return {
       'available': available,
       'latestRelease': release,
-      'isDesktopRelease': isDesktopRelease,
+      'isDesktopRelease': tag?.isDesktopRelease ?? false,
+      'channel': channel?.index,
       'parsedVersion': {
-        'version': version,
-        'code': code,
+        'version': tag?.version ?? "",
+        'code': tag?.code ?? "",
         'build': buildNumber,
-      }
+      },
+      'apkDownloadUrl': apk?.browserDownloadUrl,
+      'apkAssetName': apk?.name,
+      'apkSizeBytes': apk?.size,
     };
   }
 
@@ -612,29 +651,14 @@ class SettingsService {
     );
   }
 
-  Future<AppUpdateInfo> checkForUpdate() async {
-    final updateDict = await getAppUpdateDict();
-    return AppUpdateInfo(
-      available: updateDict['available'] as bool,
-      latestRelease: updateDict['latestRelease'] as Release,
-      isDesktopRelease: updateDict['isDesktopRelease'] as bool,
-      version: (updateDict['parsedVersion'] as Map<String, String>)['version']!,
-      code: (updateDict['parsedVersion'] as Map<String, String>)['code']!,
-      buildNumber: (updateDict['parsedVersion'] as Map<String, String>)['build']!,
-    );
-  }
-
+  /// On Android this respects the schedule and track from Settings' App Updates page, unless Play handles updates
   Future<void> checkClientUpdate() async {
-    if (Platform.isAndroid && await StoreChecker.getSource == Source.IS_INSTALLED_FROM_PLAY_STORE) {
-      return _checkPlayUpdate();
+    if (Platform.isAndroid) {
+      if (await StoreChecker.getSource == Source.IS_INSTALLED_FROM_PLAY_STORE) return _checkPlayUpdate();
+      return UpdateSvc.checkForUpdate();
     }
     if (isStoreMsix) return _checkMsStoreUpdate();
-    late AppUpdateInfo updateInfo;
-    if (Platform.isAndroid) {
-      updateInfo = await AppInterface.checkForUpdate();
-    } else {
-      updateInfo = await checkForUpdate();
-    }
+    final updateInfo = AppUpdateInfo.fromMap(await getAppUpdateDict());
     if (!updateInfo.available) return;
 
     _showUpdateDialog(
@@ -647,7 +671,7 @@ class SettingsService {
             ? "https://snapcraft.io/bluebubbles"
             : isFlatpak
             ? "https://flathub.org/apps/app.bluebubbles.BlueBubbles"
-            : updateInfo.latestRelease.htmlUrl ?? "https://github.com/BlueBubblesApp/bluebubbles-app/releases";
+            : updateInfo.latestRelease?.htmlUrl ?? "https://github.com/BlueBubblesApp/bluebubbles-app/releases";
         await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
       },
     );
