@@ -1052,7 +1052,6 @@ class OutgoingMessageHandler {
         error: error,
         stack: stack,
         // The error reaction reaches its parent through MessagesService.updateMessage(errorMsg, oldGuid: tempGuid)
-        onExtra: r == AppSessionTypes.POLL_VOTE ? (errorMsg) => _dropFailedPollVote(c, errorMsg) : null,
       ),
     );
   }
@@ -1428,6 +1427,7 @@ class OutgoingMessageHandler {
   /// 4. Propagates the update to [MessagesService] and [ChatState].
   /// 5. Calls [onExtra] for type-specific side-effects (e.g. attachment
   ///    progress cleanup).
+  /// 6. Takes a poll vote away again, however it failed (sending, preparing, canceled while queued).
   ///
   /// Returns the DB-hydrated error [Message] for callers that need it.
   Future<Message> _finalizeOutgoingFailure(
@@ -1462,6 +1462,7 @@ class OutgoingMessageHandler {
       }
 
       await onExtra?.call(errorMsg);
+      if (AppSessionTypes.isPollVote(errorMsg)) await _dropFailedPollVote(c, errorMsg);
       return errorMsg;
     } catch (ex, st) {
       Logger.warn(ex.toString(), error: ex, trace: st, tag: _tag);
