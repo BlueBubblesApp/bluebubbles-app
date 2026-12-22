@@ -126,6 +126,7 @@ class MessagesViewState extends State<MessagesView>
   void initState() {
     super.initState();
     controller.timestampDrawer = _timestampDrawer;
+    controller.scheduledRowsHeight = _scheduledRowsHeight;
     smartRepliesManager = SmartRepliesManager();
     dropZoneManager = DropZoneManager(controller: controller);
     animationOrchestrator = MessageAnimationOrchestrator();
@@ -260,7 +261,7 @@ class MessagesViewState extends State<MessagesView>
         await _scrollToSearchResult(widget.initialScrollToGuid!);
       }
 
-      if (!(_messages.firstOrNull?.isFromMe ?? true)) {
+      if (!(_newestMessage?.isFromMe ?? true)) {
         updateReplies();
       }
       if (SettingsSvc.settings.scrollToLastUnread.value && chat.lastReadMessageGuid != null) {
@@ -281,12 +282,16 @@ class MessagesViewState extends State<MessagesView>
 
   @override
   void dispose() {
-    if (identical(controller.timestampDrawer, _timestampDrawer)) controller.timestampDrawer = null;
+    if (identical(controller.timestampDrawer, _timestampDrawer)) {
+      controller.timestampDrawer = null;
+      controller.scheduledRowsHeight = null;
+    }
     _timestampDrawer.dispose();
     _dynamics.dispose();
     // Clean up managers
-    if (_messages.isNotEmpty) {
-      chat.lastReadMessageGuid = _messages.first.guid;
+    final newest = _newestMessage;
+    if (newest != null) {
+      chat.lastReadMessageGuid = newest.guid;
       chat.saveAsync(updateLastReadMessageGuid: true);
     }
 
@@ -402,7 +407,7 @@ class MessagesViewState extends State<MessagesView>
 
     if (updateConversation) {
       _messages.reversed
-          .where((e) => !isNullOrEmpty(e.fullText) && e.dateCreated != null)
+          .where((e) => !isNullOrEmpty(e.fullText) && e.dateCreated != null && !e.isSendLater)
           .skip(max(_messages.length - 5, 0))
           .forEach((message) {
         smartRepliesManager.addMessageToContext(message);
@@ -587,7 +592,9 @@ class MessagesViewState extends State<MessagesView>
 
     // Mark this message for animation (all new messages). Outgoing ones from this device also fade in, under the
     // landing send bubble.
-    animationOrchestrator.markAnimating(message, sent: message.isFromMe == true && message.isSending);
+    // A sent row fades in as the bubble flying to it lands; with Send Later messages in view there's no such bubble
+    final flownTo = message.isFromMe == true && message.isSending && !controller.scheduledInView;
+    animationOrchestrator.markAnimating(message, sent: flownTo);
 
     // Animate the list sliding up to make space (all messages)
     final duration = animationOrchestrator.getInsertionDuration();
@@ -603,7 +610,8 @@ class MessagesViewState extends State<MessagesView>
     // effect, if any, plays itself once BubbleEffects builds below.
     _playPendingScreenEffect(delay: duration + const Duration(milliseconds: 100));
 
-    final isNewest = _messageGuids.firstOrNull == key;
+    final newest = _newestMessage;
+    final isNewest = newest != null && _keyOf(newest) == key;
 
     if (isNewest && smartRepliesEnabled) {
       smartRepliesManager.addMessageToContext(message);
@@ -635,12 +643,14 @@ class MessagesViewState extends State<MessagesView>
     }
   }
 
-  void handleUpdatedMessage(Message message, {String? oldGuid}) {
+  void handleUpdatedMessage(Message message, {String? oldGuid, bool moved = false}) {
     // Check if widget is still mounted before processing
     if (!mounted) return;
 
     Logger.debug("handleUpdatedMessage: Updating message ${oldGuid ?? message.guid}");
     _updateRow(message, oldGuid: oldGuid);
+    // Gated like an insertion: it changes the list's height, which a send may be landing on
+    if (moved) controller.messageListGate.run(() => _moveToSortedPosition(_keyOf(message)));
     if (message.wasDeliveredQuietly != latestMessageDeliveredState.value) {
       latestMessageDeliveredState.value = message.wasDeliveredQuietly;
     }
@@ -669,7 +679,10 @@ class MessagesViewState extends State<MessagesView>
       Logger.warn("handleDeletedMessage: Message ${message.guid} not found in list");
       return;
     }
-    _setRows(List.of(_messages)..removeAt(index), removeDuration: _removeDuration);
+    _keepingNewestInPlace(
+      _messageGuids[index],
+      () => _setRows(List.of(_messages)..removeAt(index), removeDuration: _removeDuration),
+    );
     Logger.debug("handleDeletedMessage: Removed message at index $index");
   }
 
@@ -679,6 +692,48 @@ class MessagesViewState extends State<MessagesView>
   // messages they want, [_setRows] turns them into rows (one per displayed part) and the diff ([MessageListDiff]) tells
   // the animated list what changed. Content changes to a row that stays (reactions, receipts, edits, a GUID swap) are
   // MessageState's job and don't touch the list, unless they change which parts a message shows.
+
+  /// The newest message that has been sent or received: Send Later messages sort below it until they're sent.
+  Message? get _newestMessage => _messages.firstWhereOrNull((m) => !m.isSendLater);
+
+  /// The height of the Send Later messages below [_newestMessage], counting the message keyed [changing] as one: it may
+  /// have just been sent, with its row still laid out as it was.
+  double _scheduledRowsHeight({String? changing}) {
+    double height = 0;
+    for (int i = 0; i < _rows.length; i++) {
+      final index = _rows[i].messageIndex;
+      if (!_messages[index].isSendLater && _messageGuids[index] != changing) break;
+      height += _rowHeight(_rowKeys[i]) ?? 0;
+    }
+    return height;
+  }
+
+  /// Applies [change] to the message keyed [key], which may take it from the Send Later messages below the newest. If they were scrolled out of
+  /// view, the list would otherwise be left that much too far up, with the newest message below the edge.
+  void _keepingNewestInPlace(String key, VoidCallback change) {
+    final position = scrollController.positions.firstOrNull;
+    final height = _scheduledRowsHeight(changing: key);
+    final wasAtNewest = height > 0 && position != null && (position.pixels - height).abs() < 1;
+    change();
+    if (!wasAtNewest) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(controller.scrollToNewest());
+    });
+  }
+
+  /// Moves a message whose date changed to where it now belongs.
+  void _moveToSortedPosition(String key) {
+    if (!mounted) return;
+    final from = _messageGuids.indexOf(key);
+    if (from == -1) return;
+    final next = List.of(_messages);
+    final message = next.removeAt(from);
+    final to = next.indexWhere((other) => Message.sort(message, other) < 0);
+    next.insert(to == -1 ? next.length : to, message);
+    _keepingNewestInPlace(key, () => _setRows(next));
+    // Its date header, and its neighbour's, follow the date even where it stays put
+    setState(() {});
+  }
 
   static String _keyOf(Message message) => message.guid ?? 'unknown-${identityHashCode(message)}';
 
@@ -991,7 +1046,7 @@ class MessagesViewState extends State<MessagesView>
                               SliverToBoxAdapter(
                                 child: NotificationsSilencedBanner(
                                   controller: controller,
-                                  latestMessage: _messages.firstOrNull,
+                                  latestMessage: _newestMessage,
                                 ),
                               ),
                             SliverToBoxAdapter(

@@ -55,6 +55,53 @@ class Chat {
     unawaited(saveAsync(updateLatestMessage: true));
   }
 
+  /// Makes [m] the latest message, showing the chat again if it was deleted here.
+  Future<void> _becomeLatest(Message m) async {
+    setLatestMessage(m);
+    if (dateDeleted == null) return;
+    dateDeleted = null;
+    await saveAsync(updateDateDeleted: true);
+  }
+
+  /// This chat's newest message that isn't deleted or an unsent Send Later one, from the database.
+  Message? findLatestMessage() {
+    if (kIsWeb || id == null) return null;
+    final query = (Database.messages.query(Message_.dateDeleted
+            .isNull()
+            .and(Message_.dateCreated.notNull())
+            .and(Message.notSendLaterCondition))
+          ..link(Message_.chat, Chat_.id.equals(id!))
+          ..order(Message_.dateCreated, flags: Order.descending))
+        .build()
+      ..limit = 1;
+    final latest = query.findFirst();
+    query.close();
+    return latest;
+  }
+
+  /// Corrects the latest message after the stored Send Later message [guid] was changed, sent or canceled: one that
+  /// was sent takes the place if it's the newest, and one that isn't an ordinary message gives it up. Returns the new
+  /// latest message, or null when it stays as it was.
+  Future<Message?> settleLatestMessage(String guid) async {
+    final changed = Message.findOne(guid: guid);
+    if (changed?.id == null) return null;
+    final isLatest = dbLatestMessage.targetId == changed!.id;
+    if (changed.isSendLater || changed.dateDeleted != null) {
+      final latest = isLatest ? findLatestMessage() : null;
+      if (latest != null) {
+        setLatestMessage(latest);
+        await saveAsync(updateLatestMessage: true);
+      }
+      return latest;
+    }
+    final latestDate = dbOnlyLatestMessageDate;
+    final sentDate = changed.dateCreated;
+    if (!isLatest && latestDate != null && (sentDate == null || sentDate.isBefore(latestDate))) return null;
+    await _becomeLatest(changed);
+    await saveAsync(updateLatestMessage: true);
+    return changed;
+  }
+
   DateTime? dateDeleted;
   int? style;
   bool lockChatName;
@@ -462,11 +509,7 @@ class Chat {
     if (isNewer) {
       // Link the saved (DB-hydrated) message so a freshly-added chat's tile is
       // built with its subtitle populated on first paint.
-      setLatestMessage(newMessage ?? message);
-      if (dateDeleted != null) {
-        dateDeleted = null;
-        await saveAsync(updateDateDeleted: true);
-      }
+      await _becomeLatest(newMessage ?? message);
       if (isArchived! && !message.isFromMe! && SettingsSvc.settings.unarchiveOnNewMessage.value) {
         await toggleArchivedAsync(false);
       }

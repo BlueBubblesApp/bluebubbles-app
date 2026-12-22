@@ -44,7 +44,7 @@ mixin MessagesServiceMixin<T extends StatefulWidget> on State<T> {
     ConversationViewController cvController, {
     MessagesService? customService,
     void Function(Message)? onNewMessage,
-    void Function(Message, {String? oldGuid})? onUpdatedMessage,
+    void Function(Message, {String? oldGuid, bool moved})? onUpdatedMessage,
     void Function(Message)? onDeletedMessage,
     void Function(String)? onJumpToMessage,
     List<Message>? messagesRef,
@@ -63,7 +63,7 @@ mixin MessagesServiceMixin<T extends StatefulWidget> on State<T> {
       _messageService!.init(
         chat,
         onNewMessage ?? (_) {},
-        onUpdatedMessage ?? (_, {String? oldGuid}) {},
+        onUpdatedMessage ?? (_, {String? oldGuid, bool moved = false}) {},
         onDeletedMessage ?? (_) {},
         onJumpToMessage ?? (_) {},
         messagesRef ?? messages,
@@ -72,7 +72,7 @@ mixin MessagesServiceMixin<T extends StatefulWidget> on State<T> {
       // For customService, just update the handlers without reinitializing,
       // but always ensure chat is set (may not be if caller skipped init).
       _messageService!.chat = chat;
-      _messageService!.updateFunc = onUpdatedMessage ?? (_, {String? oldGuid}) {};
+      _messageService!.updateFunc = onUpdatedMessage ?? (_, {String? oldGuid, bool moved = false}) {};
       _messageService!.removeFunc = onDeletedMessage ?? (_) {};
       _messageService!.newFunc = onNewMessage ?? (_) {};
       _messageService!.jumpToMessage = onJumpToMessage ?? (_) {};
@@ -137,7 +137,7 @@ mixin MessagesServiceMixin<T extends StatefulWidget> on State<T> {
     Chat chat,
     ConversationViewController cvController, {
     required void Function(Message) onNewMessage,
-    required void Function(Message, {String? oldGuid}) onUpdatedMessage,
+    required void Function(Message, {String? oldGuid, bool moved}) onUpdatedMessage,
     required void Function(Message) onDeletedMessage,
     required void Function(String) onJumpToMessage,
     required List<Message> messages,

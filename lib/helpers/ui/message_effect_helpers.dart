@@ -32,6 +32,8 @@ Message? newestScreenEffectMessage(Iterable<Message> messages) {
     // Message.sort dereferences dateCreated, which an in-flight send may not
     // have set yet.
     if (message.dateCreated == null || !effectOf(message).isScreen) continue;
+    // Not sent yet; it plays once it is
+    if (message.isSendLater) continue;
     if (newest == null || Message.sort(message, newest) < 0) newest = message;
   }
   return newest;

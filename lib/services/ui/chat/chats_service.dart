@@ -1625,7 +1625,7 @@ class ChatsService {
   /// Set chat latest message
   Future<void> setChatLatestMessage(Chat chat, Message value) async {
     final state = getChatState(chat.guid);
-    if (state == null) return;
+    if (state == null || value.isSendLater) return;
 
     // Update Chat model (use state.chat if available, otherwise use passed in chat)
     final chatToUpdate = state.chat;
@@ -1652,7 +1652,8 @@ class ChatsService {
   void updateChatLatestMessage(String chatGuid, Message message,
       {bool allowOlder = false, bool repositionImmediate = true}) {
     final state = getChatState(chatGuid);
-    if (state == null) return;
+    // The preview and position are for what was sent; a Send Later message counts once it is
+    if (state == null || message.isSendLater) return;
 
     if (!allowOlder) {
       final current = state.latestMessage.value;

@@ -97,6 +97,10 @@ cards, tapbacks and the span builder use its statics (`receivedColor`, `received
 so call them inside an `Obx`. Sent tapbacks and quoted previews still use `colorScheme.primary`, which the
 conversation view sets to the chat's bubble colour.
 
+A Send Later message that hasn't been sent has a light fill and a dashed edge (`ScheduledBubbleOutline`), both from
+`BubbleFill.scheduledOutline`, in the error colour if it was refused. It can't be replied or reacted to, edited or
+unsent.
+
 ## Message Clones
 
 `MessagePopup` re-renders the bubble it was opened from against the **same** `MessageState`, so

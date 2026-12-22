@@ -420,8 +420,10 @@ class IncrementalSyncManager extends SyncManager {
           lastSyncedRowId = msg.originalROWID;
         }
 
-        // Save the last synced timestamp
+        // Save the last synced timestamp. A Send Later message's is when it's due, and starting the next sync from
+        // then would miss everything before it.
         if (msg.dateCreated != null &&
+            !msg.isSendLater &&
             (lastSyncedTimestamp == null || msg.dateCreated!.millisecondsSinceEpoch > lastSyncedTimestamp!)) {
           lastSyncedTimestamp = msg.dateCreated!.millisecondsSinceEpoch;
         }
@@ -543,7 +545,7 @@ class IncrementalSyncManager extends SyncManager {
       // Track the latest message per chat (highest dateCreated with a valid DB id)
       // so the action layer can return message IDs instead of chat IDs.
       final latest = syncResult.messages
-          .where((m) => m.id != null && m.dateCreated != null)
+          .where((m) => m.id != null && m.dateCreated != null && m.dateDeleted == null && !m.isSendLater)
           .fold<Message?>(null, (prev, m) => prev == null || m.dateCreated!.isAfter(prev.dateCreated!) ? m : prev);
       if (latest != null &&
           (_latestMessageDatePerChat[item.key] == null ||
