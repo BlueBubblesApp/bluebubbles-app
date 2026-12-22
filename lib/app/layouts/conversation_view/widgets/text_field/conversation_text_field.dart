@@ -374,6 +374,8 @@ class ConversationTextFieldState extends CustomState<ConversationTextField, void
             break;
         }
       }
+      // Kept in the composer if the user backs out
+      if (!await confirmLargeAttachments(context, controller.pickedAttachments)) return;
       await controller.send(SendData(
         attachments: controller.pickedAttachments,
         text: text,
