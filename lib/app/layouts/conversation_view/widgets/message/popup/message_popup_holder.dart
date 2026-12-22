@@ -18,7 +18,6 @@ class MessagePopupHolder extends StatefulWidget {
     required this.part,
     required this.controller,
     required this.cvController,
-    required this.isEditing,
     this.enableGestures = true,
   });
 
@@ -26,7 +25,6 @@ class MessagePopupHolder extends StatefulWidget {
   final MessagePart part;
   final MessageState controller;
   final ConversationViewController cvController;
-  final bool isEditing;
 
   /// When false, the [GestureDetector] registers no callbacks, so gestures fall through to descendants (e.g.
   /// collection cards). The widget tree is the same either way, so toggling this never remounts [child].
@@ -171,9 +169,12 @@ class _MessagePopupHolderState extends State<MessagePopupHolder> with ThemeHelpe
   Widget build(BuildContext context) {
     // Same tree whether or not gestures are enabled: collection cards flip enableGestures as they move to and
     // from the front of the fan, and returning the bare child here would remount the media under it each time.
-    final disabled = !widget.enableGestures || widget.isEditing;
     return Obx(() {
       final isTempMessage = widget.controller.isSending.value;
+      // Read the edit state here, not from the parent: the parent's Obx doesn't track cvController.editing, so a
+      // flag passed down goes stale and the double tap would still react while the bubble is being edited.
+      final isEditing = message.guid != null && widget.cvController.isEditing(message.guid!, widget.part.part);
+      final disabled = !widget.enableGestures || isEditing;
       return GestureDetector(
         key: globalKey,
         onDoubleTap: disabled
