@@ -203,6 +203,8 @@ When a `ChatState` does exist:
 
 **`MessagesSvc(chatGuid).addNewMessage(Message message)`** is the counterpart used for genuinely new messages (see Step 4's `_dispatchNewMessage` three-way branch) — it's a no-op if the GUID is already known to the struct. It funnels into `_handleNewMessage()`, which updates the struct and `MessageState` map and then calls `newFunc` — the callback `MessagesView` registered as `handleNewMessage` (see Step 8b).
 
+**Polls.** `addNewMessage`, `updateMessage` and `removeMessage` also pass each message to `updatePollStateFor`, which applies a poll's states and votes to its `PollState` if the poll is shown in this chat (reading the payload once, there). Votes on any of a poll's states, and a payload a push copy left out, reach the poll this way; nothing watches the database.
+
 **Key file:** `lib/services/ui/message/messages_service.dart`
 
 ---

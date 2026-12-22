@@ -32,8 +32,8 @@ class MessageHolder extends StatefulWidget {
   final bool isReplyThread;
   final int? replyPart;
 
-  /// Whether [message] draws as one piece rather than a row per part: a kept audio message (drawn as nothing) or a
-  /// game turn a later one replaced (collapsed to one line).
+  /// Whether [message] draws as one piece rather than a row per part: a kept audio message (drawn as nothing) or an
+  /// app turn a later one replaced (a game turn collapsed to one line, an earlier poll state hidden).
   static bool drawsWhole(Message message) =>
       (message.itemType == 5 && message.subject != null) || AppSessionTypes.isEarlierTurn(message);
 
@@ -126,7 +126,8 @@ class _MessageHolderState extends State<MessageHolder> with AutomaticKeepAliveCl
     );
   }
 
-  /// A game turn a later one replaced: one line in place of the turn.
+  /// An app turn a later one replaced: a received game turn shrinks to one line, and the rest (sent turns, earlier
+  /// states of a poll, whose newest state draws the whole poll further down) are hidden.
   Widget _earlierTurn(BuildContext context) {
     final metrics = TranscriptMetrics.current;
     final avatarInset = metrics.avatarInset(
@@ -134,7 +135,9 @@ class _MessageHolderState extends State<MessageHolder> with AutomaticKeepAliveCl
       avatarScale: SettingsSvc.settings.avatarScale.value,
     );
     // Hidden, but the next message's time is measured against this one, so it keeps any separator it starts
-    if (message.isFromMe!) return Center(child: TimestampSeparator(olderMessage: olderMessage));
+    if (message.isFromMe! || !AppSessionTypes.isGame(message)) {
+      return Center(child: TimestampSeparator(olderMessage: olderMessage));
+    }
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,

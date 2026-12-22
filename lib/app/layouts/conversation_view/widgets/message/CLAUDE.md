@@ -30,7 +30,9 @@ checkbox, error indicator) belong to the last part; the other parts lay out an i
 
 `MessageHolder` stacks a message's part rows in one widget. It's used where the list is one row per message (the
 reply thread view, the conversation peek) and, in the conversation list, for messages that draw as one piece
-(`MessageHolder.drawsWhole`: kept audio, an earlier game turn).
+(`MessageHolder.drawsWhole`: kept audio, an earlier game turn or poll state). A message can start drawing whole
+while it's on screen, when a newer turn supersedes it. Part rows also watch `MessageState.associatedMessageType`, so
+the list rebuilds that message's rows as one.
 
 On the iOS skin, dragging the list sideways shows each message's time beside its last part
 (`timestamp/timestamp_drawer.dart`). Sent rows slide aside to make room; received rows stay put and their time comes

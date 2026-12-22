@@ -62,6 +62,7 @@ class IsolateActons {
     IsolateRequestType.findOneAsync: MessageActions.findOneAsync,
     IsolateRequestType.findAsync: MessageActions.findAsync,
     IsolateRequestType.relinkMessagesToHandle: MessageActions.relinkMessagesToHandle,
+    IsolateRequestType.loadPollThread: MessageActions.loadPollThread,
 
     // Chat
     IsolateRequestType.clearNotificationForChat: ChatActions.clearNotificationForChat,

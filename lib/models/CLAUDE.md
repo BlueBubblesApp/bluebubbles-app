@@ -28,7 +28,8 @@ Barrel export: `models/models.dart`
 | `message_save_result.dart` | Result returned by message save action (id, status) |
 | `message_update_event.dart` | Carries field diffs for a message update notification |
 | `parsed_log_entry.dart` | Parsed structure of a single log file line |
-| `server_details.dart` | Server version, OS, build info and `api_versions` returned from `/server/info`; feature gates (`supportsGenmoji`, …) |
+| `poll.dart` | Apple Polls: `PollPayload` decodes and encodes a poll message's `data:` URL JSON; `PollMessage` is a message with its payload read; `Poll.assemble` tallies those (newest options, each voter's newest vote) |
+| `server_details.dart` | Server version, OS, build info and `api_versions` returned from `/server/info`; feature gates (`supportsGenmoji`, `supportsPolls`, …) |
 | `server_update_info.dart` | Server update availability info |
 | `shared_name_and_photo.dart` | A name and photo a participant shared through Messages' name and photo sharing |
 | `sticker_placement.dart` | Typed `stickerPlacement` of a placed sticker's attachment (position, scale, rotation) |

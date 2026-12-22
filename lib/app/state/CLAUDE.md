@@ -7,6 +7,7 @@ These are the bridge between ObjectBox DB entities and the UI.
 - `message_state.dart` — `MessageState`: reactive wrapper for a `Message` entity
 - `attachment_state.dart` — `AttachmentState`: reactive wrapper for an `Attachment` entity
 - `handle_state.dart` — `HandleState`: reactive wrapper for a `Handle` entity, owned by `HandleService`
+- `poll_state.dart` — `PollState`: one poll across all its messages (states and votes) as an `Rxn<Poll>`, owned by `MessagesService` (`getOrCreatePollState`) and updated through `MessagesService.updatePollStateFor`
 - `chat_state_scope.dart`, `message_state_scope.dart`, `attachment_state_scope.dart` — `InheritedWidget` scopes exposing the corresponding state via `<X>StateScope.of(context)`
 
 ## Purpose
@@ -16,7 +17,7 @@ ObjectBox entities are heavy (lazy-loaded relations, DB context required). Re-qu
 - **Never write to a state object from UI code.** Only `*Internal()` methods may mutate observables.
 - `*Internal()` methods are called exclusively by:
   - `ChatsService` (for `ChatState`)
-  - `MessagesService` (for `MessageState`)
+  - `MessagesService` (for `MessageState` and `PollState`)
   - `MessagesService`, `OutgoingMessageHandler`, and `IncomingMessageHandler` (for `AttachmentState`)
 - Each `Rx*` field is independent — a badge update does not trigger a title rebuild.
 

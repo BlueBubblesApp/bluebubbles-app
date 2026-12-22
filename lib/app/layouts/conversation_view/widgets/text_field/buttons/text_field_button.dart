@@ -16,7 +16,7 @@ import 'package:flutter/material.dart';
 /// each map below, the menu's entry, and its handler in `AttachmentActions.run`.
 /// The attachment (+) button is deliberately not here: it is always shown, always
 /// first, and is not configurable.
-enum TextFieldButton { Files, Genmoji, Stickers, Handwritten, Schedule, Location, Gif, Emoji }
+enum TextFieldButton { Files, Genmoji, Stickers, Handwritten, Schedule, Location, Gif, Emoji, Poll }
 
 const List<TextFieldButton> defaultTextFieldButtons = [
   TextFieldButton.Gif,
@@ -34,6 +34,7 @@ const Map<TextFieldButton, (bool, bool, bool, bool)> _buttonPlatformSupport = {
   TextFieldButton.Location: (false, true, false, false),
   TextFieldButton.Gif: (false, true, true, false),
   TextFieldButton.Emoji: (false, true, true, true),
+  TextFieldButton.Poll: (false, true, true, false),
 };
 
 const Map<TextFieldButton, String> _buttonToText = {
@@ -45,6 +46,7 @@ const Map<TextFieldButton, String> _buttonToText = {
   TextFieldButton.Location: "Location",
   TextFieldButton.Gif: "GIF",
   TextFieldButton.Emoji: "Emoji",
+  TextFieldButton.Poll: "Poll",
 };
 
 /// (iOS skin, other skins)
@@ -57,6 +59,7 @@ const Map<TextFieldButton, (IconData, IconData)> _buttonToIcon = {
   TextFieldButton.Location: (CupertinoIcons.location_solid, Icons.location_on_outlined),
   TextFieldButton.Gif: (Icons.gif, Icons.gif),
   TextFieldButton.Emoji: (CupertinoIcons.smiley_fill, Icons.emoji_emotions),
+  TextFieldButton.Poll: (CupertinoIcons.chart_bar_alt_fill, Icons.poll_outlined),
 };
 
 extension TextFieldButtonExtension on TextFieldButton {
@@ -69,6 +72,9 @@ extension TextFieldButtonExtension on TextFieldButton {
   bool get isPlatformSupported {
     if (this == TextFieldButton.Genmoji && !SettingsSvc.getServerDetails().supportsGenmoji) return false;
     if (this == TextFieldButton.Stickers && !SettingsSvc.getServerDetails().supportsStickers) return false;
+    // The Private API and the chat being iMessage are checked when it's used (`showPollCreator`), since a button the
+    // user placed shouldn't move as those change
+    if (this == TextFieldButton.Poll && !SettingsSvc.getServerDetails().supportsPolls) return false;
     final (android, windows, linux, web) = _buttonPlatformSupport[this]!;
     if (kIsWeb) return web;
     if (Platform.isAndroid) return android;

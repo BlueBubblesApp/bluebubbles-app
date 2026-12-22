@@ -22,3 +22,4 @@ export 'sticker_placement.dart';
 export 'library_sticker.dart';
 export 'genmoji.dart';
 export 'facetime.dart';
+export 'poll.dart';

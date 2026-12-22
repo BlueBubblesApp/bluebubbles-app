@@ -1,6 +1,7 @@
 import 'package:bluebubbles/app/state/message_state.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/attachment/sticker_drop_target.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/chat_event/chat_event.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/message_holder.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/message_holder/message_holder_indicators.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/message_holder/message_holder_reactions.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/message_holder/message_holder_timestamps.dart';
@@ -130,6 +131,7 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
   final GlobalKey partKey = GlobalKey();
 
   Worker? _partsWorker;
+  Worker? _typeWorker;
   bool _partsCheckScheduled = false;
 
   @override
@@ -156,6 +158,7 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
   @override
   void dispose() {
     _partsWorker?.dispose();
+    _typeWorker?.dispose();
     super.dispose();
   }
 
@@ -178,9 +181,13 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
   /// row was off-screen) and whenever they change, when the list asked to hear about it.
   void _watchParts() {
     _partsWorker?.dispose();
+    _typeWorker?.dispose();
     _partsWorker = null;
+    _typeWorker = null;
     if (widget.expectedPartIds == null || widget.onPartsChanged == null || widget.parts != null) return;
     _partsWorker = ever<List<MessagePart>>(controller.parts, (_) => _checkParts());
+    // An app turn a newer one replaced draws as one piece, which is a different row
+    _typeWorker = ever<String?>(controller.associatedMessageType, (_) => _checkParts());
     _checkParts();
   }
 
@@ -189,7 +196,7 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
   void _checkParts() {
     final expected = widget.expectedPartIds!;
     if (_partsCheckScheduled) return;
-    final ids = [for (final p in controller.displayParts) p.part];
+    final ids = MessageHolder.drawsWhole(message) ? const <int>[] : [for (final p in controller.displayParts) p.part];
     final found = ids.contains(widget.partId);
     if (found && (expected.isEmpty || expected.first != widget.partId)) return;
     if (found && listEquals(ids, expected)) return;
