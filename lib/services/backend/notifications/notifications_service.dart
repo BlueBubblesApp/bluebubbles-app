@@ -50,8 +50,6 @@ class NotificationsService {
   static const String NEW_FACETIME_TAG = "com.bluebubbles.messaging.NEW_FACETIME_NOTIFICATION";
 
   final FlutterLocalNotificationsPlugin flnp = FlutterLocalNotificationsPlugin();
-  StreamSubscription? countSub;
-  int currentCount = 0;
 
   bool headless = false;
 
@@ -158,10 +156,6 @@ class NotificationsService {
         }
       }
     }
-  }
-
-  void close() {
-    countSub?.cancel();
   }
 
   static const int _reminderIdBase = 50000;
