@@ -120,9 +120,13 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
       } else if (e.type == "offer-recent-photo") {
         if (!mounted) return;
         if (e.data != null && quickActions['attach-recent'] == null) {
-          quickActions['attach-recent'] = _buildQuickAction("Attach recent photo", onTap: () async {
-            controller.pickedAttachments.add(e.data);
-            quickActions.clear();
+          // Gated: this chip sits between the message list and the text field, so adding or removing it while a send
+          // animates would move that animation's target, as the typing indicator would.
+          controller.messageListGate.run(() {
+            quickActions['attach-recent'] = _buildQuickAction("Attach recent photo", onTap: () async {
+              controller.pickedAttachments.add(e.data);
+              controller.messageListGate.run(() => quickActions.clear());
+            });
           });
         }
       }
