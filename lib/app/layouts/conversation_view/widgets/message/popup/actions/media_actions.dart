@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show ImageByteFormat;
 
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/message_popup_action_context.dart';
 import 'package:bluebubbles/database/models.dart';
@@ -12,7 +13,9 @@ import 'package:get/get.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:pasteboard/pasteboard.dart';
 import 'package:path/path.dart' hide context;
+import 'package:universal_io/io.dart';
 import 'package:url_launcher/url_launcher_string.dart';
+import 'package:win32/win32.dart' show CloseClipboard, EmptyClipboard, OpenClipboard;
 
 Future<void> downloadAttachment(MessagePopupActionContext ctx) async {
   try {
@@ -75,15 +78,45 @@ Future<void> openInImageViewer(MessagePopupActionContext ctx) async {
   }
 }
 
-void copyAttachment(MessagePopupActionContext ctx) {
-  Pasteboard.writeFiles(ctx.part.attachments.map((element) => element.path).toList()).then((_) {
-    ctx.popDetails();
-    showCopiedToast(
-        ctx.part.attachments.length > 1 ? "Attachments copied to clipboard" : "Attachment copied to clipboard");
-  }).catchError((e) {
-    Logger.error("Failed to copy attachment(s)!", error: e);
-    ctx.showSnack("Copy Error", "Failed to copy attachment(s)!", type: SnackbarType.error);
-  });
+Future<void> copyAttachment(MessagePopupActionContext ctx) async {
+  final attachments = ctx.part.attachments;
+  final plural = attachments.length > 1;
+  ctx.popDetails();
+  try {
+    if (Platform.isWindows) {
+      // Pasteboard's writeFiles adds to what's on the clipboard, so an older picture would stay next to the new files
+      if (OpenClipboard(null).value) {
+        EmptyClipboard();
+        CloseClipboard();
+      }
+      if (!plural) await _copyPicture(attachments.first);
+    }
+    if (!await Pasteboard.writeFiles(attachments.map((e) => e.path).toList())) {
+      throw Exception("Couldn't write to the clipboard");
+    }
+    showCopiedToast("Attachment${plural ? "s" : ""} copied to clipboard");
+  } catch (e, s) {
+    Logger.error("Failed to copy attachment(s)!", error: e, trace: s);
+    showSnackbar("Copy Error", "Failed to copy attachment(s)!", type: SnackbarType.error);
+  }
+}
+
+/// Puts [attachment] on the Windows clipboard as a picture, for apps that can't paste a file. Not GIFs: only the first
+/// frame would go on, and apps that take either could pick it over the file.
+Future<void> _copyPicture(Attachment attachment) async {
+  if (attachment.mimeStart != "image" || attachment.mimeType == "image/gif") return;
+  try {
+    final file = [attachment.convertedPath, attachment.legacyConvertedPath, attachment.path]
+        .map(File.new)
+        .firstWhere((f) => f.existsSync());
+    // Pasteboard ignores EXIF rotation, so decode here, which applies it
+    final image = await decodeImageFromList(await file.readAsBytes());
+    final png = await image.toByteData(format: ImageByteFormat.png);
+    image.dispose();
+    await Pasteboard.writeImage(png!.buffer.asUint8List());
+  } catch (e, s) {
+    Logger.warn("Failed to copy as a picture, copying only the file", error: e, trace: s);
+  }
 }
 
 Future<void> downloadOriginalAttachments(MessagePopupActionContext ctx) async {
