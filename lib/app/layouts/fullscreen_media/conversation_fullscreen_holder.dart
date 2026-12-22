@@ -178,8 +178,7 @@ class ConversationFullscreenHolderState extends State<ConversationFullscreenHold
               focusNode: focusNode,
               autofocus: true,
               onKeyEvent: (node, event) {
-                // Compare keys directly: KeyboardKey.debugName is null in release builds, so matching on it
-                // made arrows and Escape do nothing outside debug. Key-up is ignored so one press is one page.
+                // Ignore key-up so one press is one page
                 if (event is KeyUpEvent) return KeyEventResult.ignored;
                 final key = event.logicalKey;
                 if (key == LogicalKeyboardKey.arrowRight || key == LogicalKeyboardKey.arrowLeft) {

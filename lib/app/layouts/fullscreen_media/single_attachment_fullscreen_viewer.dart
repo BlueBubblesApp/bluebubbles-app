@@ -81,7 +81,6 @@ class _SingleAttachmentFullscreenViewerState extends State<SingleAttachmentFulls
               focusNode: focusNode,
               autofocus: true,
               onKeyEvent: (node, event) {
-                // KeyboardKey.debugName is null in release builds, so compare the key itself
                 if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape) {
                   Navigator.of(context).pop();
                   return KeyEventResult.handled;
