@@ -2,9 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:bluebubbles/app/layouts/settings/pages/advanced/private_api_panel.dart';
-import 'package:bluebubbles/app/layouts/settings/settings_page.dart';
 import 'package:bluebubbles/app/wrappers/scrollbar_wrapper.dart';
-import 'package:bluebubbles/app/wrappers/theme_switcher.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/backend/interfaces/server_interface.dart';
@@ -13,14 +11,15 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_displaymode/flutter_displaymode.dart';
-import 'package:collection/collection.dart';
 import 'package:get/get.dart';
 import 'package:github/github.dart' hide Source;
+import 'package:in_app_update/in_app_update.dart' as play;
 import 'package:local_auth/local_auth.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:store_checker/store_checker.dart';
 import 'package:bluebubbles/models/models.dart' show ServerDetails, AppUpdateInfo, ServerUpdateInfo;
 import 'package:bluebubbles/utils/logger/logger.dart';
+import 'package:dio/dio.dart';
 import 'package:universal_io/io.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:version/version.dart';
@@ -52,6 +51,8 @@ class SettingsService {
       macOSMinorVersion: PrefsSvc.server.getMacOSMinorVersion() ?? 0,
       serverVersion: PrefsSvc.server.getServerVersion() ?? "0.0.0",
       serverVersionCode: PrefsSvc.server.getServerVersionCode() ?? 0,
+      apiVersions: PrefsSvc.server.getApiVersions(),
+      serverBuildVersion: PrefsSvc.server.getServerBuildVersion(),
     );
 
     if (!headless && !kIsWeb && !kIsDesktop) {
@@ -80,8 +81,9 @@ class SettingsService {
         if (settings.allowUpsideDownRotation.value) DeviceOrientation.portraitDown,
       ]);
     }
-    // launch at startup - defer this so it doesn't block startup
-    if (kIsDesktop) {
+    // launch at startup - defer this so it doesn't block startup.
+    // Main isolate only: the engine aborts if a background isolate exits before Windows Hello replies
+    if (kIsDesktop && !headless) {
       Future.microtask(() async {
         if (Platform.isWindows) {
           try {
@@ -145,63 +147,46 @@ class SettingsService {
         toSave.add('serverPrivateAPI');
       }
 
-      final version = int.tryParse(response.data['data']['os_version'].split(".")[0]);
-      final minorVersion = int.tryParse(response.data['data']['os_version'].split(".")[1]);
-      final serverVersion = response.data['data']['server_version'];
-      final code = Version.parse(serverVersion ?? "0.0.0");
-      final versionCode = code.major * 100 + code.minor * 21 + code.patch;
-      await PrefsSvc.server.setServerDetails(
-        macOSVersion: version,
-        macOSMinorVersion: minorVersion,
-        serverVersion: serverVersion,
-        serverVersionCode: versionCode,
-      );
+      final details = ServerDetails.fromServerInfo(response.data['data']);
+      await _saveServerDetails(details);
 
       if (toSave.isNotEmpty) {
         await settings.saveManyAsync(toSave);
       }
 
-      return {
-        'macOSVersion': version ?? 11,
-        'macOSMinorVersion': minorVersion ?? 0,
-        'serverVersion': serverVersion ?? "0.0.0",
-        'serverVersionCode': versionCode,
-        'recommendPrivateApi': settings.finishedSetup.value &&
-            settings.reachedConversationList.value &&
-            !settings.enablePrivateAPI.value &&
-            settings.serverPrivateAPI.value == true &&
-            !PrefsSvc.server.hasSeenPrivateApiEnableTip(),
-      };
+      return details.toMap();
     }
 
-    return {
-      'macOSVersion': 11,
-      'macOSMinorVersion': 0,
-      'serverVersion': "0.0.0",
-      'serverVersionCode': 0,
-      'recommendPrivateApi': false,
-    };
+    // Empty rather than defaults, which would overwrite what's known about the server
+    return {};
   }
 
   /// Fetches server details via HTTP (main isolate), updates [serverDetails],
   /// and persists values to [PrefsSvc]. Also handles [iCloudAccount] and
-  /// [serverPrivateAPI] side effects and shows the PAPI popup when applicable.
+  /// [serverPrivateAPI] side effects.
   /// Used during the first-time setup flow.
   Future<ServerDetails> fetchServerDetails() async {
     final detailsDict = await getServerDetailsDict();
-    final details = ServerDetails(
-      macOSVersion: detailsDict['macOSVersion'] as int,
-      macOSMinorVersion: detailsDict['macOSMinorVersion'] as int,
-      serverVersion: detailsDict['serverVersion'] as String,
-      serverVersionCode: detailsDict['serverVersionCode'] as int,
-    );
+    final details = detailsDict.isEmpty
+        ? const ServerDetails(macOSVersion: 11, macOSMinorVersion: 0, serverVersion: "0.0.0", serverVersionCode: 0)
+        : ServerDetails.fromMap(detailsDict);
     _serverDetails.value = details;
-
-    if (detailsDict['recommendPrivateApi'] as bool) {
-      await _showPapiPopup();
-    }
-
     return details;
+  }
+
+  /// Offers to turn on Private API features, once, when the server has them set up but the client doesn't.
+  ///
+  /// Called from the conversation list rather than during setup, because the popup needs a finished setup
+  /// and a conversation list to navigate back from.
+  Future<void> showPrivateApiTipIfNeeded() async {
+    if (!settings.finishedSetup.value ||
+        settings.enablePrivateAPI.value ||
+        settings.serverPrivateAPI.value != true ||
+        PrefsSvc.server.hasSeenPrivateApiEnableTip() ||
+        _showingPapiPopup) {
+      return;
+    }
+    await _showPapiPopup();
   }
 
   /// Refreshes [serverDetails] in the background via [ServerInterface]
@@ -209,18 +194,27 @@ class SettingsService {
   /// and persists the new values to [PrefsSvc]. Safe to call fire-and-forget.
   Future<void> refreshServerDetails() async {
     try {
-      final details = await ServerInterface.getServerDetails();
-      _serverDetails.value = details;
-
-      await PrefsSvc.server.setServerDetails(
-        macOSVersion: details.macOSVersion,
-        macOSMinorVersion: details.macOSMinorVersion,
-        serverVersion: details.serverVersion,
-        serverVersionCode: details.serverVersionCode,
-      );
+      await updateServerDetails(await ServerInterface.getServerDetails());
     } catch (e, s) {
       Logger.warn("Failed to refresh server details", error: e, trace: s, tag: 'SettingsService');
     }
+  }
+
+  /// Caches and persists [details] fetched elsewhere, so the cache doesn't keep showing the previous server.
+  Future<void> updateServerDetails(ServerDetails details) async {
+    _serverDetails.value = details;
+    await _saveServerDetails(details);
+  }
+
+  Future<void> _saveServerDetails(ServerDetails details) async {
+    await PrefsSvc.server.setServerDetails(
+      macOSVersion: details.macOSVersion,
+      macOSMinorVersion: details.macOSMinorVersion,
+      serverVersion: details.serverVersion,
+      serverVersionCode: details.serverVersionCode,
+      apiVersions: details.apiVersions,
+      serverBuildVersion: details.serverBuildVersion ?? "",
+    );
   }
 
   /// Returns the current cached [ServerDetails].
@@ -285,20 +279,7 @@ class SettingsService {
                     await PrefsSvc.server.markPrivateApiEnableTipShown();
                     if (Get.context == null) return;
                     Navigator.of(Get.context!, rootNavigator: true).pop();
-                    NavigationSvc.closeSettings(Get.context!);
-                    NavigationSvc.closeAllConversationView(Get.context!);
-                    await ChatsSvc.setAllInactive();
-                    await Navigator.of(Get.context!).push(
-                      ThemeSwitcher.buildPageRoute(
-                        builder: (BuildContext context) {
-                          return SettingsPage(
-                            initialPage: PrivateAPIPanel(
-                              enablePrivateAPIonInit: true,
-                            ),
-                          );
-                        },
-                      ),
-                    );
+                    NavigationSvc.openSettings(initialPage: PrivateAPIPanel(enablePrivateAPIonInit: true));
                   },
                   child: const Padding(
                     padding: EdgeInsets.symmetric(vertical: 8),
@@ -331,6 +312,15 @@ class SettingsService {
 
   /// Returns the current cached [ServerDetails].
   ServerDetails get serverDetails => _serverDetails.value;
+
+  /// [serverDetails] to listen to (with `ever`), e.g. to recheck something whenever the server changes
+  Rx<ServerDetails> get serverDetailsChanges => _serverDetails;
+
+  /// Several attachments can go as one message: the server takes attachment parts, and they need the Private API.
+  bool get canSendAttachmentsTogether =>
+      serverDetails.supportsMultiAttachmentSend &&
+      settings.enablePrivateAPI.value &&
+      settings.privateAPIAttachmentSend.value;
 
   /// Group chats can be created on macOS <= Catalina or
   /// if the Private API is enabled, and the server supports it (v1.8.0).
@@ -429,201 +419,198 @@ class SettingsService {
     );
   }
 
-  /// Fetches the latest matching GitHub release for the app.
-  ///
-  /// With [channel] left `null`, this is the legacy/generic check (desktop):
-  /// picks the newest non-draft, non-prerelease release, exactly as before
-  /// this method learned about channels at all.
-  ///
-  /// With [channel] set, this is the Android GitHub-sideload auto-update
-  /// flow: matches by the channel's tag marker (see [AppUpdateChannelInfo])
-  /// and only considers releases that carry a `.apk` asset, since that's
-  /// what gets installed.
-  ///
-  /// Both are thin wrappers over the shared fetch/parse helpers below — this
-  /// just picks which one owns the request.
-  Future<Map<String, dynamic>> getAppUpdateDict({AppUpdateChannel? channel}) async {
-    return channel != null ? await _getChannelUpdateDict(channel) : await _getLegacyUpdateDict();
+  /// The newest GitHub release for this platform. With a [channel] (Android) it's the newest on that track with an APK
+  /// to install; without one it's the desktop check.
+  Future<Map<String, dynamic>> getAppUpdateDict({AppUpdateChannel? channel}) =>
+      channel != null ? _getChannelUpdateDict(channel) : _getDesktopUpdateDict();
+
+  Future<Map<String, dynamic>> _getDesktopUpdateDict() async {
+    // Platform-only tags (v2.1.3+desktop.93, v2.1.5+android.95) are skipped by the other platform.
+    final release = await _findAppRelease((release) =>
+        !(release.isPrerelease ?? false) && !(kIsDesktop && release.tagName!.split('+').last.contains('android')));
+    if (release == null) return _updateDict(available: false);
+
+    final tag = _parseReleaseTag(release.tagName!);
+    final latest = _parseVersion(tag.version);
+    final available = _parseVersion(FilesystemSvc.packageInfo.version) < latest &&
+        PrefsSvc.server.getClientUpdateCheckCode() != tag.code &&
+        await _isReleaseInStore(latest);
+    return _updateDict(available: available, release: release, tag: tag);
   }
 
-  /// Newest non-draft, non-prerelease release — no channel awareness, no
-  /// APK requirement. Availability requires being sideloaded specifically
-  /// (stricter than [_getChannelUpdateDict]'s "just not the Play Store"),
-  /// then narrows further per-platform: build-code comparison on Android,
-  /// semver comparison everywhere else.
-  Future<Map<String, dynamic>> _getLegacyUpdateDict() async {
-    bool available = true;
-    if (!kIsDesktop && (kIsWeb || (await StoreChecker.getSource) != Source.IS_INSTALLED_FROM_LOCAL_SOURCE)) {
-      available = false;
-    }
-    if (kIsDesktop) {
-      available = false;
-    }
-
-    final releases = await _fetchAppReleases();
-    final release = releases.firstWhereOrNull(
-        (element) => !(element.isDraft ?? false) && !(element.isPrerelease ?? false) && element.tagName != null);
-    if (release?.tagName == null) {
-      return _unavailableUpdateDict(release: release, channel: null);
-    }
-
-    final parsed = _parseReleaseTag(release!.tagName!);
-    String buildNumber = "";
-    if (Platform.isAndroid) {
-      buildNumber =
-          FilesystemSvc.packageInfo.buildNumber.lastChars(min(4, FilesystemSvc.packageInfo.buildNumber.length));
-      if (!_isNewerBuild(parsed, buildNumber)) {
-        available = false;
-      }
-    } else {
-      final latest = _parseSemver(parsed.version);
-      final current = _parseSemver(FilesystemSvc.packageInfo.version);
-      if (current.compareTo(latest) < 0) {
-        available = true;
-      }
-    }
-
-    return _updateDict(
-      available: available,
-      release: release,
-      parsed: parsed,
-      buildNumber: buildNumber,
-      channel: null,
-    );
-  }
-
-  /// Matches a release on [channel]'s track that carries a `.apk` asset.
-  /// Availability requires not being installed from the Play Store (any
-  /// other source is eligible), then a genuinely newer build code.
+  /// Never available on a Play install, which updates through [_checkPlayUpdate].
   Future<Map<String, dynamic>> _getChannelUpdateDict(AppUpdateChannel channel) async {
-    final available = Platform.isAndroid && (await StoreChecker.getSource) != Source.IS_INSTALLED_FROM_PLAY_STORE;
-
-    final releases = await _fetchAppReleases();
-    ReleaseAsset? apkAsset;
-    final release = releases.firstWhereOrNull((element) {
-      if (element.isDraft ?? false) return false;
-      if (element.tagName == null) return false;
-      if (!channel.matchesTag(element.tagName!)) return false;
-      apkAsset = element.assets?.firstWhereOrNull((a) => (a.name ?? '').toLowerCase().endsWith('.apk'));
-      return apkAsset != null;
-    });
-    if (release?.tagName == null) {
-      return _unavailableUpdateDict(release: release, channel: channel);
+    if (!Platform.isAndroid || await StoreChecker.getSource == Source.IS_INSTALLED_FROM_PLAY_STORE) {
+      return _updateDict(available: false, channel: channel);
     }
 
-    final parsed = _parseReleaseTag(release!.tagName!);
-    final buildNumber =
-        FilesystemSvc.packageInfo.buildNumber.lastChars(min(4, FilesystemSvc.packageInfo.buildNumber.length));
+    ReleaseAsset? apk;
+    final release = await _findAppRelease((release) {
+      if (_parseReleaseTag(release.tagName!).isDesktopRelease) return false;
+      if (!channel.matches(release.tagName!, isPrerelease: release.isPrerelease ?? false)) return false;
+      apk = release.assets?.firstWhereOrNull((asset) => (asset.name ?? '').toLowerCase().endsWith('.apk'));
+      return apk != null;
+    });
+    if (release == null) return _updateDict(available: false, channel: channel);
 
+    final tag = _parseReleaseTag(release.tagName!);
+    // android/app/build.gradle adds 20002000 to the build number for the version code
+    final build = int.parse(FilesystemSvc.packageInfo.buildNumber) % 1000;
     return _updateDict(
-      available: available && _isNewerBuild(parsed, buildNumber),
+      available: (int.tryParse(tag.code) ?? 0) > build,
       release: release,
-      parsed: parsed,
-      buildNumber: buildNumber,
+      tag: tag,
+      buildNumber: build.toString(),
       channel: channel,
-      apkAsset: apkAsset,
+      apk: apk,
     );
   }
 
-  /// Fetches every release for the BlueBubbles app repo (newest first, per
-  /// the GitHub API's default ordering) — the one network round-trip shared
-  /// by both [_getLegacyUpdateDict] and [_getChannelUpdateDict].
-  Future<List<Release>> _fetchAppReleases() async {
+  /// The newest published release that passes [test]
+  Future<Release?> _findAppRelease(bool Function(Release release) test) async {
     final github = GitHub();
     try {
-      return await github.repositories.listReleases(RepositorySlug('bluebubblesapp', 'bluebubbles-app')).toList();
+      final releases = github.repositories.listReleases(RepositorySlug('bluebubblesapp', 'bluebubbles-app'));
+      await for (final release in releases) {
+        if (!(release.isDraft ?? false) && release.tagName != null && test(release)) return release;
+      }
+      return null;
     } finally {
       github.dispose();
     }
   }
 
-  /// Splits a tag like `v1.2.3+400-desktop` into its numeric version, build
-  /// code, and whether it's a desktop-flavored release.
   ({String version, String code, bool isDesktopRelease}) _parseReleaseTag(String tagName) {
+    final build = tagName.split("+").last;
     return (
       version: tagName.split("+").first.replaceAll("v", ""),
-      code: tagName.split("+").last.split('-').first,
-      isDesktopRelease: tagName.split('+').last.contains('desktop'),
+      // The build after the "+", without a platform prefix: v2.1.5+95 and v2.1.5+android.95 are both 95
+      code: build.split('-').first.split('.').last,
+      isDesktopRelease: build.contains('desktop'),
     );
   }
 
-  /// Whether [parsed]'s build code represents a real update over the running
-  /// app: strictly newer, not already dismissed via [PrefsSvc], and not a
-  /// desktop-flavored release (which would never apply on Android).
-  bool _isNewerBuild(({String version, String code, bool isDesktopRelease}) parsed, String currentBuildNumber) {
-    return int.parse(parsed.code) > int.parse(currentBuildNumber) &&
-        PrefsSvc.server.getClientUpdateCheckCode() != parsed.code &&
-        !parsed.isDesktopRelease;
-  }
-
-  Version _parseSemver(String version) {
+  Version _parseVersion(String version) {
     final parts = version.split(".");
     return Version(int.parse(parts[0]), int.parse(parts[1]), int.parse(parts[2]));
   }
 
-  Map<String, dynamic> _unavailableUpdateDict({required Release? release, required AppUpdateChannel? channel}) {
-    return {
-      'available': false,
-      'latestRelease': release,
-      'isDesktopRelease': false,
-      'channel': channel?.index,
-      'parsedVersion': {'version': '', 'code': '', 'build': ''},
-      'apkDownloadUrl': null,
-      'apkAssetName': null,
-      'apkSizeBytes': null,
-    };
-  }
-
   Map<String, dynamic> _updateDict({
     required bool available,
-    required Release release,
-    required ({String version, String code, bool isDesktopRelease}) parsed,
-    required String buildNumber,
-    required AppUpdateChannel? channel,
-    ReleaseAsset? apkAsset,
+    Release? release,
+    ({String version, String code, bool isDesktopRelease})? tag,
+    String buildNumber = "",
+    AppUpdateChannel? channel,
+    ReleaseAsset? apk,
   }) {
     return {
       'available': available,
       'latestRelease': release,
-      'isDesktopRelease': parsed.isDesktopRelease,
+      'isDesktopRelease': tag?.isDesktopRelease ?? false,
       'channel': channel?.index,
       'parsedVersion': {
-        'version': parsed.version,
-        'code': parsed.code,
+        'version': tag?.version ?? "",
+        'code': tag?.code ?? "",
         'build': buildNumber,
       },
-      'apkDownloadUrl': apkAsset?.browserDownloadUrl,
-      'apkAssetName': apkAsset?.name,
-      'apkSizeBytes': apkAsset?.size,
+      'apkDownloadUrl': apk?.browserDownloadUrl,
+      'apkAssetName': apk?.name,
+      'apkSizeBytes': apk?.size,
     };
   }
 
-  Future<AppUpdateInfo> checkForUpdate({AppUpdateChannel? channel}) async {
-    final updateDict = await getAppUpdateDict(channel: channel);
-    final channelIndex = updateDict['channel'] as int?;
-    return AppUpdateInfo(
-      available: updateDict['available'] as bool,
-      latestRelease: updateDict['latestRelease'] as Release?,
-      isDesktopRelease: updateDict['isDesktopRelease'] as bool,
-      channel: channelIndex != null ? AppUpdateChannel.values[channelIndex] : null,
-      version: (updateDict['parsedVersion'] as Map<String, String>)['version']!,
-      code: (updateDict['parsedVersion'] as Map<String, String>)['code']!,
-      buildNumber: (updateDict['parsedVersion'] as Map<String, String>)['build']!,
-      apkDownloadUrl: updateDict['apkDownloadUrl'] as String?,
-      apkAssetName: updateDict['apkAssetName'] as String?,
-      apkSizeBytes: updateDict['apkSizeBytes'] as int?,
-    );
+  /// Store listings lag behind GitHub releases, so only report an update once the install's store has it.
+  Future<bool> _isReleaseInStore(Version release) async {
+    if (!isSnap && !isFlatpak) return true;
+    try {
+      final dio = Dio();
+      String? storeVersion;
+      if (isSnap) {
+        final res = await dio.get("https://api.snapcraft.io/v2/snaps/info/bluebubbles?fields=version",
+            options: Options(headers: {'Snap-Device-Series': '16'}));
+        storeVersion = (res.data['channel-map'] as List)
+            .firstWhere((e) => e['channel']['name'] == 'stable')['version'] as String;
+      } else {
+        final res = await dio.get("https://flathub.org/api/v2/appstream/app.bluebubbles.BlueBubbles");
+        storeVersion = res.data['releases'][0]['version'] as String;
+      }
+      final parts = storeVersion.split('.').map(int.parse).toList();
+      return Version(parts[0], parts[1], parts[2]) >= release;
+    } catch (e, s) {
+      Logger.warn("Failed to check store version", error: e, trace: s);
+      return false;
+    }
   }
 
-  /// Generic/legacy update check — desktop only. Android uses
-  /// `AppUpdateService` instead (see startup_tasks.dart), which calls through
-  /// the same `AppInterface.checkForUpdate` / [getAppUpdateDict] but with an
-  /// [AppUpdateChannel] so it gets track-matched, APK-asset-backed releases.
-  Future<void> checkClientUpdate() async {
-    final updateInfo = await checkForUpdate();
-    if (!updateInfo.available || updateInfo.latestRelease == null) return;
-    final latestRelease = updateInfo.latestRelease!;
+  /// Play installs can't use GitHub releases, so Play downloads the update in the background instead.
+  Future<void> _checkPlayUpdate() async {
+    try {
+      final info = await play.InAppUpdate.checkForUpdate();
+      final versionCode = info.availableVersionCode;
+      if (info.updateAvailability != play.UpdateAvailability.updateAvailable ||
+          !info.flexibleUpdateAllowed ||
+          versionCode == null ||
+          PrefsSvc.server.getClientUpdateCheckCode() == versionCode.toString()) {
+        return;
+      }
+      // Play only reports a version code, not a version name.
+      _showUpdateDialog(
+        code: versionCode.toString(),
+        version: null,
+        release: null,
+        actionText: "Install",
+        onAction: () async {
+          try {
+            if (await play.InAppUpdate.startFlexibleUpdate() != play.AppUpdateResult.success) return;
+            showSnackbar(
+              "Update Downloaded",
+              "Restart BlueBubbles to finish updating",
+              durationMs: 10000,
+              actionLabel: "Restart",
+              onAction: () => play.InAppUpdate.completeFlexibleUpdate(),
+            );
+          } catch (e, s) {
+            Logger.warn("Failed to start Play Store update", error: e, trace: s);
+          }
+        },
+      );
+    } catch (e, s) {
+      Logger.warn("Failed to check Play Store for updates", error: e, trace: s);
+    }
+  }
 
+  /// Store-signed MSIX installs can't upgrade from GitHub builds, so hand the update to the Store's install dialog.
+  Future<void> _checkMsStoreUpdate() async {
+    const channel = MethodChannel('bluebubbles/store');
+    try {
+      final storeVersion = await channel.invokeMethod<String>('checkUpdate');
+      if (storeVersion == null || PrefsSvc.server.getClientUpdateCheckCode() == storeVersion) return;
+      _showUpdateDialog(
+        code: storeVersion,
+        version: storeVersion.split('.').take(3).join('.'),
+        release: null,
+        actionText: "Install",
+        onAction: () async {
+          try {
+            await channel.invokeMethod('installUpdate');
+          } catch (e, s) {
+            Logger.warn("Failed to start Microsoft Store update", error: e, trace: s);
+          }
+        },
+      );
+    } catch (e, s) {
+      Logger.warn("Failed to check Microsoft Store for updates", error: e, trace: s);
+    }
+  }
+
+  /// [code] is saved on either button so each version is only offered once. [onAction] runs after the dialog closes.
+  void _showUpdateDialog({
+    required String code,
+    required String? version,
+    required Release? release,
+    required String actionText,
+    required Future<void> Function() onAction,
+  }) {
     showBBDialog(
       context: Get.context!,
       title: "App Update Check",
@@ -635,29 +622,58 @@ class SettingsService {
           const Text("Updates available:"),
           const SizedBox(height: 15.0),
           Text(
-            "Version: ${updateInfo.version}\n"
-            "Release Date: ${buildDate(latestRelease.createdAt)}\n"
-            "Release Name: ${latestRelease.name}",
+            [
+              if (version != null) "Version: $version",
+              if (release != null) "Release Date: ${buildDate(release.createdAt)}",
+              if (release != null) "Release Name: ${release.name}",
+            ].join("\n"),
           ),
         ],
       ),
       actions: [
-        if (latestRelease.htmlUrl != null)
-          BBDialogAction(
-            text: "Download",
-            onPressed: () async {
-              await launchUrl(Uri.parse(latestRelease.htmlUrl!), mode: LaunchMode.externalApplication);
-            },
-          ),
+        BBDialogAction(
+          text: actionText,
+          onPressed: () async {
+            await PrefsSvc.server.setClientUpdateCheckCode(code);
+            Navigator.of(Get.context!, rootNavigator: true).pop();
+            await onAction();
+          },
+        ),
         BBDialogAction(
           text: "OK",
           isDefault: true,
           onPressed: () async {
-            await PrefsSvc.server.setClientUpdateCheckCode(updateInfo.code);
+            await PrefsSvc.server.setClientUpdateCheckCode(code);
             Navigator.of(Get.context!, rootNavigator: true).pop();
           },
         ),
       ],
+    );
+  }
+
+  /// On Android this respects the schedule and track from Settings' App Updates page, unless Play handles updates
+  Future<void> checkClientUpdate() async {
+    if (Platform.isAndroid) {
+      if (await StoreChecker.getSource == Source.IS_INSTALLED_FROM_PLAY_STORE) return _checkPlayUpdate();
+      return UpdateSvc.checkForUpdate();
+    }
+    if (isStoreMsix) return _checkMsStoreUpdate();
+    final updateInfo = AppUpdateInfo.fromMap(await getAppUpdateDict());
+    if (!updateInfo.available) return;
+
+    _showUpdateDialog(
+      code: updateInfo.code,
+      version: updateInfo.version,
+      release: updateInfo.latestRelease,
+      actionText: "Download",
+      onAction: () async {
+        final url = isSnap
+            ? "https://snapcraft.io/bluebubbles"
+            : isFlatpak
+            ? "https://flathub.org/apps/app.bluebubbles.BlueBubbles"
+            : updateInfo.latestRelease?.htmlUrl ?? "https://github.com/BlueBubblesApp/bluebubbles-app/releases";
+        await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+      },
     );
   }
 }

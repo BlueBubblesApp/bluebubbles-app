@@ -9,6 +9,7 @@ import 'package:bluebubbles/app/layouts/settings/dialogs/version_dialog.dart';
 import 'package:adaptive_theme/adaptive_theme.dart';
 import 'package:bluebubbles/app/components/avatars/contact_avatar_widget.dart';
 import 'package:bluebubbles/app/layouts/settings/pages/advanced/app_updates_panel.dart';
+import 'package:bluebubbles/app/layouts/settings/pages/advanced/firebase_panel.dart';
 import 'package:bluebubbles/app/layouts/settings/pages/advanced/notification_providers_panel.dart';
 import 'package:bluebubbles/app/layouts/settings/pages/advanced/private_api_panel.dart';
 import 'package:bluebubbles/app/layouts/settings/pages/advanced/redacted_mode_panel.dart';
@@ -146,8 +147,9 @@ List<Widget> buildSettingItemList({
               ),
             ),
 
-          if (Platform.isAndroid) const SettingsDivider(),
-          if (Platform.isAndroid)
+          // Linux can't schedule notifications.
+          if (Platform.isAndroid || Platform.isWindows) const SettingsDivider(),
+          if (Platform.isAndroid || Platform.isWindows)
             SearchableSettingItem(
               title: "Message Reminders",
               searchTags: ["Message Reminders"],
@@ -242,6 +244,7 @@ List<Widget> buildSettingItemList({
             "Enter Relative Path",
             "Save Documents Location",
             "Ask Where to Save Attachments",
+            "Multi-Attachment Layout",
             "Mute in Attachment Preview",
             "Mute in Fullscreen Player",
             "Arrow key direction",
@@ -313,7 +316,6 @@ List<Widget> buildSettingItemList({
             "Pin Configuration",
             "Pin Rows",
             "Pins Per Row",
-            "Pinned Order",
             "Swipe Actions for Conversation Tiles",
             "Swipe Right Action",
             "Swipe Left Action",
@@ -419,8 +421,9 @@ List<Widget> buildSettingItemList({
               "Close to Tray",
               "Desktop Notifications",
               "Notification Sound Volume",
-              "Actions",
-              "Show Reply Field",
+              "Notification Layout",
+              "Notification Actions",
+              "Reply Field",
             ],
             onTap: () {
               ns.pushAndRemoveSettingsUntil(context, const DesktopPanel(), (Route route) => route.isFirst);
@@ -567,29 +570,42 @@ List<Widget> buildSettingItemList({
             child: AppUpdatesTile(tileColor: tileColor),
           ),
 
-        // Notification Providers Tile
+        // Notification Providers Tile. Desktop gets notifications over the socket and only uses Firebase to find
+        // the server, so it goes straight to the Firebase page.
         SearchableSettingItem(
-          title: "Notification Providers", // Title to search
-          searchTags: ["Google Firebase (FCM)", "Background Service", "Unified Push"], // Search tags
+          title: kIsDesktop ? "Google Firebase" : "Notification Providers", // Title to search
+          searchTags: kIsDesktop
+              ? ["Google Firebase"]
+              : ["Google Firebase (FCM)", "Background Service", "Unified Push"], // Search tags
           onTap: () async {
-            ns.pushAndRemoveSettingsUntil(context, const NotificationProvidersPanel(), (Route route) => route.isFirst);
+            ns.pushAndRemoveSettingsUntil(
+              context,
+              kIsDesktop ? const FirebasePanel() : const NotificationProvidersPanel(),
+              (Route route) => route.isFirst,
+            );
           }, // On tap to search
           child: SettingsTile(
             backgroundColor: tileColor,
             onTap: () async {
               ns.pushAndRemoveSettingsUntil(
                 context,
-                const NotificationProvidersPanel(),
+                kIsDesktop ? const FirebasePanel() : const NotificationProvidersPanel(),
                 (Route route) => route.isFirst,
               );
             },
-            leading: const SettingsLeadingIcon(
-              iosIcon: CupertinoIcons.bell,
-              materialIcon: Icons.notifications,
-              containerColor: Colors.cyan,
-            ),
-            title: "Notification Providers",
-            activePage: NotificationProvidersPanel,
+            leading: kIsDesktop
+                ? const SettingsLeadingIcon(
+                    iosIcon: CupertinoIcons.cloud,
+                    materialIcon: Icons.cloud_outlined,
+                    containerColor: Colors.cyan,
+                  )
+                : const SettingsLeadingIcon(
+                    iosIcon: CupertinoIcons.bell,
+                    materialIcon: Icons.notifications,
+                    containerColor: Colors.cyan,
+                  ),
+            title: kIsDesktop ? "Google Firebase" : "Notification Providers",
+            activePage: kIsDesktop ? FirebasePanel : NotificationProvidersPanel,
             trailing: const NextButton(),
           ),
         ),
@@ -661,6 +677,9 @@ List<Widget> buildSettingItemList({
             "Disable Battery Optimizations",
             "Clear Last Opened Chat",
             "Sync Chat Info",
+            "Cache Tuning",
+            "Memory",
+            "Purge Caches",
           ], // Tags to search
           onTap: () async {
             ns.pushAndRemoveSettingsUntil(context, const TroubleshootPanel(), (Route route) => route.isFirst);

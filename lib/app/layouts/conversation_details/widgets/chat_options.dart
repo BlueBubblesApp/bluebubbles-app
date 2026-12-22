@@ -56,7 +56,7 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
         children: [
           _buildAppearanceGroup(context),
           Obx(() => _buildConversationGroup(context)),
-          _buildContentGroup(context),
+          Obx(() => _buildContentGroup(context)),
           Obx(() => _buildDangerZoneGroup(context)),
         ],
       ),
@@ -461,6 +461,22 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
         ),
       ),
       _OptionRow(
+        enabled: NameAndPhotoSharingSvc.hasSeenPhotos(chat),
+        build: (context) => SettingsTile(
+          title: "Show Shared Photos Again",
+          subtitle: "Offer photos you already saved or dismissed in this chat again",
+          backgroundColor: tileColor,
+          leading: const SettingsLeadingIcon(
+            iosIcon: CupertinoIcons.person_crop_circle_badge_plus,
+            materialIcon: Icons.person_add,
+            containerColor: Colors.blue,
+          ),
+          onTap: () async {
+            await NameAndPhotoSharingSvc.offerPhotosAgain(chat);
+          },
+        ),
+      ),
+      _OptionRow(
         enabled: true,
         build: (context) => SettingsTile(
           title: "Fetch Chat Details",
@@ -542,7 +558,7 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
             )).reversed.where((e) => e.dateCreated!.isAfter(date));
             if (messages.isEmpty) {
               Navigator.of(context, rootNavigator: true).pop();
-              showSnackbar("Error", "No messages found!");
+              showSnackbar("Error", "No messages found!", type: SnackbarType.error);
               return;
             }
             final List<String> lines = [];
@@ -563,7 +579,7 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
             await file.create(recursive: true);
             await file.writeAsString(lines.join('\n'));
             Navigator.of(context, rootNavigator: true).pop();
-            showSnackbar("Success", "Saved transcript to the downloads folder");
+            showSnackbar("Success", "Saved transcript to the downloads folder", type: SnackbarType.success);
           },
           onLongPress: () async {
             final date = await showTimeframePicker("Select Timeframe", context, additionalTimeframes: {"6 Hours": 6});
@@ -588,7 +604,7 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
             )).reversed.where((e) => e.dateCreated!.isAfter(date));
             if (messages.isEmpty) {
               Navigator.of(context, rootNavigator: true).pop();
-              showSnackbar("Error", "No messages found!");
+              showSnackbar("Error", "No messages found!", type: SnackbarType.error);
               return;
             }
             final doc = pw.Document();
@@ -683,7 +699,7 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
             await file.create(recursive: true);
             await file.writeAsBytes(await doc.save());
             Navigator.of(context, rootNavigator: true).pop();
-            showSnackbar("Success", "Saved transcript to the downloads folder");
+            showSnackbar("Success", "Saved transcript to the downloads folder", type: SnackbarType.success);
           },
         ),
       ),
@@ -741,7 +757,7 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
       ),
       _OptionRow(
         enabled:
-            chat.handles.length > 2 &&
+            chat.people.length > 2 &&
             SettingsSvc.settings.enablePrivateAPI.value &&
             SettingsSvc.serverDetails.supportsGroupChatManagement,
         build: (context) => SettingsTile(
@@ -783,7 +799,7 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
         if (response.statusCode == 200) {
           showSnackbar("Notice", "Left chat successfully!");
         } else {
-          showSnackbar("Error", "Failed to leave chat!");
+          showSnackbar("Error", "Failed to leave chat!", type: SnackbarType.error);
         }
       },
     );

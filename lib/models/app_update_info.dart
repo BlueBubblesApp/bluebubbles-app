@@ -45,6 +45,24 @@ class AppUpdateInfo {
     this.apkSizeBytes,
   });
 
+  /// From what `SettingsService.getAppUpdateDict` returns, which can cross an isolate boundary
+  factory AppUpdateInfo.fromMap(Map<String, dynamic> map) {
+    final channel = map['channel'] as int?;
+    final parsed = map['parsedVersion'] as Map<String, String>;
+    return AppUpdateInfo(
+      available: map['available'] as bool,
+      latestRelease: map['latestRelease'] as Release?,
+      isDesktopRelease: map['isDesktopRelease'] as bool,
+      channel: channel != null ? AppUpdateChannel.values[channel] : null,
+      version: parsed['version']!,
+      code: parsed['code']!,
+      buildNumber: parsed['build']!,
+      apkDownloadUrl: map['apkDownloadUrl'] as String?,
+      apkAssetName: map['apkAssetName'] as String?,
+      apkSizeBytes: map['apkSizeBytes'] as int?,
+    );
+  }
+
   /// " (Beta)"-style suffix for displaying [version] on a non-stable channel,
   /// or an empty string when there's nothing worth calling out (no channel,
   /// or the stable channel itself).
