@@ -994,6 +994,11 @@ class MessagesViewState extends State<MessagesView>
                                           messageIndex + 1 < _messages.length ? _messages[messageIndex + 1] : null;
                                       final newerMessage = messageIndex > 0 ? _messages[messageIndex - 1] : null;
                                       final rowKey = _rowGlobalKeys.putIfAbsent(row.key, () => GlobalKey());
+                                      // The gap between messages goes above a message's first part only; its parts
+                                      // space themselves
+                                      final gapAbove = row.isTop
+                                          ? TranscriptSpacing.above(message, olderMessage, threadLines: iOS)
+                                          : 0.0;
                                       final messageWidget = RepaintBoundary(
                                         key: rowKey,
                                         child: AnimatedPadding(
@@ -1001,11 +1006,7 @@ class MessagesViewState extends State<MessagesView>
                                           padding: EdgeInsets.only(
                                             left: TranscriptMetrics.current.listEdgeInset,
                                             right: TranscriptMetrics.current.listEdgeInset,
-                                            // The gap between messages goes above a message's first part only; its
-                                            // parts space themselves
-                                            top: row.isTop
-                                                ? TranscriptSpacing.above(message, olderMessage, threadLines: iOS)
-                                                : 0,
+                                            top: gapAbove,
                                           ),
                                           child: AutoScrollTag(
                                             // Stable across a GUID swap, so the row keeps its state
@@ -1050,8 +1051,13 @@ class MessagesViewState extends State<MessagesView>
                                       if (!iOS || kIsDesktop || kIsWeb) return item;
                                       return TranscriptDynamicsItem(
                                         dynamics: _dynamics,
-                                        // A message's parts move together
-                                        continuesAbove: !row.isTop,
+                                        // A sender's run of bubbles moves together: a message's parts, and the
+                                        // messages up to where a tail ends the run
+                                        continuesAbove: !row.isTop ||
+                                            (olderMessage != null &&
+                                                !olderMessage.isGroupEvent &&
+                                                !olderMessage.showTail(message)),
+                                        gapAbove: gapAbove,
                                         child: item,
                                       );
                                     } catch (e, stack) {

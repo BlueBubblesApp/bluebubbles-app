@@ -40,7 +40,9 @@ Messages' transcript drawer only moves its label. `ThreadLineSliver` rebuilds it
 
 Also on the iOS skin, rows have some give while the list scrolls, as in native Messages ("transcript dynamics",
 `shared/transcript_dynamics.dart`): each scroll step is added to every row's offset and eases back out, more slowly
-the further the row is from the finger, and a message's parts move together. `MessagesView` wraps each row in a
+the further the row is from the finger. A sender's run of bubbles (up to where a tail ends it) moves as one block, rows
+never close the gap to their neighbour past 2 px (`TranscriptDynamicsItem.gapAbove` is the room they have), and a row
+that comes on screen starts where its neighbour is. `MessagesView` wraps each row in a
 `TranscriptDynamicsItem` and feeds it scroll steps. A row moves by its layer's transform
 (`markNeedsCompositedLayerUpdate`, as `FadeTransition` changes opacity), so settling never rebuilds, lays out or
 repaints rows, and the ticker stops once they're at rest. It's off with reduced motion (the app's setting or the

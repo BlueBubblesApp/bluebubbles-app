@@ -12,10 +12,14 @@ import 'package:get/get.dart';
 /// Modelled on `CKTranscriptCompositionalLayout`: each scroll step is added to every row's offset, so for that frame
 /// the row holds its place on screen (`applyDynamicScrollResistanceToItemsForScrollDeltaY:`), and once per frame each
 /// offset eases back to zero at a rate set by the row's distance from an anchor, the finger while dragging
-/// (`updateAttributesForAnchorYChangeWithAttributes:`). A message's later parts take its first part's rate instead
-/// (native: a "contiguous type middle/end" chat item inherits "target easing" from the one before), so a message's
-/// bubbles move as one block. Fast scroll steps are skipped, as native turns it off above a scroll velocity, and it
-/// comes back as the scroll slows.
+/// (`updateAttributesForAnchorYChangeWithAttributes:`). A run of bubbles from one sender moves as one block, at the
+/// rate of its row nearest the anchor (native: a "contiguous type middle/end" chat item inherits "target easing" from
+/// the one before). Fast scroll steps are skipped, as native turns it off above a scroll velocity, and it comes back as
+/// the scroll slows.
+///
+/// Rows never move into each other: working out from the anchor, a row can close the gap to the one nearer the anchor
+/// only as far as [_minGap] ([TranscriptDynamicsItem.gapAbove]), so gaps stretch freely but bubbles don't overlap. A
+/// row that comes on screen starts where its neighbour is, not at rest, so it doesn't open a seam.
 ///
 /// Rows move by their layer's transform ([TranscriptDynamicsItem]), so settling never rebuilds, lays out or repaints
 /// a row. The ticker runs only while some row is off its rest position.
@@ -26,6 +30,9 @@ class TranscriptDynamics extends ChangeNotifier {
 
   /// Below this, an offset is gone.
   static const double _restThreshold = 0.1;
+
+  /// The least gap left between two runs, however much the scroll squeezes them.
+  static const double _minGap = 2;
 
   late final Ticker _ticker;
   final Set<RenderTranscriptDynamicsItem> _items = {};
@@ -95,30 +102,77 @@ class TranscriptDynamics extends ChangeNotifier {
 
     final rows = [
       for (final item in _items)
-        if (item._isLive) (item: item, y: item.localToGlobal(Offset(0, item.size.height / 2)).dy),
-    ]..sort((a, b) => a.y.compareTo(b.y));
+        if (item._isLive) _Row(item, item.localToGlobal(Offset.zero).dy, item.size.height),
+    ]..sort((a, b) => a.top.compareTo(b.top));
+
+    _placeNewRows(rows);
 
     final lagPerScreen = TranscriptDynamicsTuning.lagPerScreen.value;
     final maxLag = TranscriptDynamicsTuning.maxLag.value;
-    var moving = false;
-    double? groupRetain;
-    for (final (:item, :y) in rows) {
+    // Each run of rows moves as one: same offset, eased at the rate of its row nearest the anchor
+    var start = 0;
+    for (var i = 1; i <= rows.length; i++) {
+      if (i < rows.length && rows[i].item.continuesAbove) continue;
+      var lag = maxLag;
+      for (var j = start; j < i; j++) {
+        lag = min(lag, (rows[j].center - _anchorY).abs() / _span * lagPerScreen);
+      }
       // How much of the offset stays this frame. Keeping r per frame trails a steady scroll by r / (1 - r) frames'
       // worth, so r = lag / (1 + lag)
-      final double retain;
-      if (item.continuesAbove && groupRetain != null) {
-        retain = groupRetain;
-      } else {
-        final lag = min((y - _anchorY).abs() / _span * lagPerScreen, maxLag);
-        retain = pow(lag / (1 + lag), frames).toDouble();
+      final retain = pow(lag / (1 + lag), frames).toDouble();
+      final eased = rows[start].item.offset * retain;
+      final offset = eased.abs() < _restThreshold ? 0.0 : eased;
+      for (var j = start; j < i; j++) {
+        rows[j].item.offset = offset;
       }
-      groupRetain = retain;
-      final offset = item.offset * retain;
-      item.offset = offset.abs() < _restThreshold ? 0 : offset;
-      if (item.offset != 0) moving = true;
+      start = i;
     }
+
+    _keepGaps(rows);
+    final moving = rows.any((row) => row.item.offset != 0);
     if (!moving) _ticker.stop();
     notifyListeners();
+  }
+
+  /// Rows that came on screen since the last step take the offset of the nearest row that was already there.
+  void _placeNewRows(List<_Row> rows) {
+    for (var i = 0; i < rows.length; i++) {
+      final item = rows[i].item;
+      if (!item._isNew) continue;
+      item._isNew = false;
+      for (var d = 1; d < rows.length; d++) {
+        final neighbour = [i - d, i + d]
+            .where((j) => j >= 0 && j < rows.length && !rows[j].item._isNew)
+            .map((j) => rows[j].item)
+            .firstOrNull;
+        if (neighbour != null) {
+          item.offset = neighbour.offset;
+          break;
+        }
+      }
+    }
+  }
+
+  /// Working out from the row at the anchor, holds back any row that would close the gap to its neighbour nearer the
+  /// anchor past [_minGap].
+  void _keepGaps(List<_Row> rows) {
+    if (rows.length < 2) return;
+    var k = 0;
+    for (var i = 1; i < rows.length; i++) {
+      if ((rows[i].center - _anchorY).abs() < (rows[k].center - _anchorY).abs()) k = i;
+    }
+    // Rows above: their bottom stays above the next row's top, less the room its gap allows
+    for (var i = k - 1; i >= 0; i--) {
+      final below = rows[i + 1];
+      final limit = below.item.offset + (below.top - rows[i].bottom) + below.item._squeezable;
+      if (rows[i].item.offset > limit) rows[i].item.offset = limit;
+    }
+    // Rows below: their top stays below the previous row's bottom, less the room its own gap allows
+    for (var i = k + 1; i < rows.length; i++) {
+      final above = rows[i - 1];
+      final limit = above.item.offset - (rows[i].top - above.bottom) - rows[i].item._squeezable;
+      if (rows[i].item.offset < limit) rows[i].item.offset = limit;
+    }
   }
 
   void _settle() {
@@ -136,6 +190,17 @@ class TranscriptDynamics extends ChangeNotifier {
     _ticker.dispose();
     super.dispose();
   }
+}
+
+/// A live row as one step sees it: where it's laid out on screen, before its offset.
+class _Row {
+  _Row(this.item, this.top, double height) : bottom = top + height;
+
+  final RenderTranscriptDynamicsItem item;
+  final double top;
+  final double bottom;
+
+  double get center => (top + bottom) / 2;
 }
 
 /// TEMPORARY: [TranscriptDynamics]'s feel, adjustable on a device from Developer Tools → Scroll Jiggle
@@ -183,28 +248,34 @@ class TranscriptDynamicsItem extends SingleChildRenderObjectWidget {
     super.key,
     required this.dynamics,
     required this.continuesAbove,
+    required this.gapAbove,
     required Widget super.child,
   });
 
   final TranscriptDynamics dynamics;
 
-  /// The row is one of a message's later parts, so it moves with the row above.
+  /// The row carries on the run of bubbles from one sender in the row above (a later part of a message, or the next
+  /// message before a tail), so it moves with it.
   final bool continuesAbove;
+
+  /// Empty space at the top of the row, between it and the row above: how far the rows may squeeze together.
+  final double gapAbove;
 
   @override
   RenderTranscriptDynamicsItem createRenderObject(BuildContext context) =>
-      RenderTranscriptDynamicsItem(dynamics: dynamics, continuesAbove: continuesAbove);
+      RenderTranscriptDynamicsItem(dynamics: dynamics, continuesAbove: continuesAbove, gapAbove: gapAbove);
 
   @override
   void updateRenderObject(BuildContext context, RenderTranscriptDynamicsItem renderObject) {
     renderObject
       ..dynamics = dynamics
-      ..continuesAbove = continuesAbove;
+      ..continuesAbove = continuesAbove
+      ..gapAbove = gapAbove;
   }
 }
 
 class RenderTranscriptDynamicsItem extends RenderProxyBox {
-  RenderTranscriptDynamicsItem({required this._dynamics, required this.continuesAbove});
+  RenderTranscriptDynamicsItem({required this._dynamics, required this.continuesAbove, required this.gapAbove});
 
   TranscriptDynamics _dynamics;
   set dynamics(TranscriptDynamics value) {
@@ -218,6 +289,13 @@ class RenderTranscriptDynamicsItem extends RenderProxyBox {
   }
 
   bool continuesAbove;
+  double gapAbove;
+
+  /// How far the row above may close in on this one
+  double get _squeezable => max(0, gapAbove - TranscriptDynamics._minGap);
+
+  /// Came on screen since the last step, so it takes its neighbour's offset
+  bool _isNew = true;
 
   /// The list row this item sits in: the direct child of the list's sliver.
   RenderBox? _row;
@@ -271,8 +349,9 @@ class RenderTranscriptDynamicsItem extends RenderProxyBox {
         break;
       }
     }
-    // A row coming back (scrolled in again, kept alive) starts at rest
+    // A row coming back (scrolled in again, kept alive) starts where its neighbour is, at the next step
     offset = 0;
+    _isNew = true;
     _dynamics._register(this);
   }
 
