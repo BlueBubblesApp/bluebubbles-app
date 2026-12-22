@@ -20,8 +20,8 @@ bubble's `GlobalKey` and therefore its rect.
 
 Two things reach it:
 - **Auto-play** — `MessagesService.playPendingScreenEffect()` bumps `MessageState.playScreenEffect`
-  for the newest unplayed screen-effect message when a chat is opened, when a message arrives, or on
-  app resume. Only the newest one, since these cover the whole conversation, and only within
+  for the newest unplayed screen-effect message when a chat is opened, when a message arrives, or when
+  the user comes back to the chat. Off with reduced motion and high performance mode. Only the newest one, since these cover the whole conversation, and only within
   `effectMaxAge` (72h) of arrival. (Bubble effects share that age cutoff but not the newest-only
   rule: every unplayed one plays, handled by `BubbleEffects` itself.)
 - **Manual replay** — tapping "sent with \<effect\>" in `MessageProperties`, which calls

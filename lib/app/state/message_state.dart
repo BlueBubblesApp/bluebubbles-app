@@ -352,7 +352,7 @@ class MessageState extends StatefulController {
 
   /// Marks this message's send effect as having been played once.
   /// Persists the flag to the database so it survives app restarts.
-  /// Only called for auto-played effects — manual replays do not call this.
+  /// Called when an auto-played bubble effect finishes, and when a screen effect starts, auto-played or replayed.
   void markEffectPlayed() {
     if (hasEffectPlayed.value) return;
     hasEffectPlayed.value = true;

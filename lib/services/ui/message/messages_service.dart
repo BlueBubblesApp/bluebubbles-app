@@ -140,7 +140,8 @@ class MessagesService extends GetxController {
   ///
   /// Called whenever the loaded messages might have gained a screen effect the
   /// user hasn't seen: when a chat is first opened, when a message arrives in the
-  /// open chat, and when the app resumes onto a chat that was already open. Which
+  /// open chat, and when the user comes back to a chat that was already open (the
+  /// app resumed, or a page over the chat closed). Which
   /// of those it is doesn't change the decision — only the newest screen-effect
   /// message is ever a candidate, it has to have arrived within
   /// [effectMaxAge], and it has to be unplayed. So paging back through
@@ -161,8 +162,8 @@ class MessagesService extends GetxController {
     if (state == null || state.hasEffectPlayed.value) return;
     // Already queued from an earlier call — don't restart its delay.
     if (identical(state, _scheduledEffectState)) return;
-    // Backgrounded, or the user is looking at another chat. Leave it unplayed so
-    // it fires when they come back.
+    // Backgrounded, covered by another page, or the user is looking at another
+    // chat. Leave it unplayed so it fires when they come back.
     if (!ChatsSvc.isChatActive(chat.guid)) return;
 
     _scheduledEffectState = state;
@@ -174,8 +175,8 @@ class MessagesService extends GetxController {
       if (!ChatsSvc.isChatActive(chat.guid)) return;
       Logger.debug("Auto-playing ${effectNameOf(state.message)} screen effect for message ${state.guid.value}",
           tag: "MessageEffects");
+      // Its bubble flags it played as it hands the effect over
       state.triggerEffect();
-      state.markEffectPlayed();
     });
   }
 

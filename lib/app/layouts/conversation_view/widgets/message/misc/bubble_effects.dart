@@ -121,10 +121,12 @@ class _BubbleEffectsState extends State<BubbleEffects> with SingleTickerProvider
     if (!mounted) return;
     final message = widget.messageState.message;
     if (!effectOf(message).isScreen) return;
-    EventDispatcherSvc.emit('play-effect', {
-      'type': effectNameOf(message),
-      'size': widget.globalKey?.globalPaintBounds(context),
-    });
+    final bounds = widget.globalKey?.globalPaintBounds(context);
+    if (bounds == null) return;
+    EventDispatcherSvc.emit('play-effect', {'type': effectNameOf(message), 'size': bounds});
+    // Flagged here rather than where it's requested: a message scrolled out of the list has no bubble to play from,
+    // and stays unplayed
+    if (!widget.isPreview) widget.messageState.markEffectPlayed();
   }
 
   /// Safely reads the size of [widget.globalKey]'s render object.

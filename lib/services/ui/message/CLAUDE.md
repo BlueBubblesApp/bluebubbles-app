@@ -59,14 +59,16 @@ one-shot animation, so it renders on every appearance regardless of age or `hasE
 Bubble effects need no coordination: each animates its own bubble, so it plays when its message
 appears and flags itself. Screen effects animate over the whole conversation, so only one can
 meaningfully play — `playPendingScreenEffect()` is called from `MessagesView` on the chat's initial
-load, on a message arriving in the open chat, and on the app resuming onto an already-open chat, and
+load, on a message arriving in the open chat, and on the user coming back to an already-open chat (the app
+resumed, or a page over the chat closed), except with reduced motion or high performance mode on, and
 behaves the same way for all three:
 
 1. Take the **newest** screen-effect message in the chat (`pendingScreenEffectMessage`, in
    `helpers/ui/message_effect_helpers.dart`). Older ones are never candidates.
 2. If it has already been played, or is older than `effectMaxAge` (72h), do nothing.
 3. Otherwise wait out `delay` (so the bubble is laid out — spotlight/love/lasers need its rect),
-   play it via `MessageState.triggerEffect()`, and flag it played.
+   play it via `MessageState.triggerEffect()`. Its part-0 bubble flags it played as it hands the effect over, so a
+   message scrolled out of the list, with no bubble to play from, stays unplayed.
 
 Only that newest message ever gets flagged, and that is deliberate: it acts as a high-water mark, so
 a chat full of never-played historical screen effects stays quiet, while one that arrived while the
