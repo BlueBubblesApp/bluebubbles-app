@@ -21,6 +21,7 @@ import 'package:bluebubbles/app/animations/spotlight_rendering.dart';
 import 'package:bluebubbles/app/state/message_state.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_metrics.dart';
 import 'package:confetti/confetti.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -347,18 +348,13 @@ void sendEffectAction(
                                             messageState: previewState,
                                             globalKey: key,
                                             part: 0,
-                                              showTail: true,
+                                              style: BubbleStyle.current(isFromMe: true, hasTail: true),
                                               child: ClipPath(
-                                                clipper: TailClipper(
-                                                  isFromMe: true,
-                                                  showTail: true,
-                                                  connectLower: false,
-                                                  connectUpper: false,
-                                                ),
+                                                clipper:
+                                                    TailClipper(BubbleStyle.current(isFromMe: true, hasTail: true)),
                                                 child: Container(
                                                   constraints: BoxConstraints(
-                                                    maxWidth: NavigationSvc.width(context) *
-                                                            MessageState.maxBubbleSizeFactor -
+                                                    maxWidth: TranscriptMetrics.current.maxBubbleWidth(context) -
                                                         40,
                                                     minHeight: 40,
                                                   ),

@@ -80,6 +80,14 @@ class ConversationViewController extends StatefulController with GetSingleTicker
   /// long as the conversation is open.
   final Set<String> expandedCollectionGrids = {};
 
+  /// Messages whose delivered / read label the user tapped open (by GUID). A message's parts are separate list rows,
+  /// so the tap (on any part) and the label (below the last part) can't share widget state.
+  final RxSet<String> receiptsShown = <String>{}.obs;
+
+  void toggleReceiptShown(String guid) {
+    if (!receiptsShown.remove(guid)) receiptsShown.add(guid);
+  }
+
   /// True while any route is pushed on top of the conversation view route (e.g.
   /// ConversationDetails). Used by onAppResume to skip keyboard auto-focus on mobile.
   bool showingSubRoute = false;

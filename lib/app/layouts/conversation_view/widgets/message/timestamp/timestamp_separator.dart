@@ -3,6 +3,7 @@ import 'package:bluebubbles/app/state/message_state_scope.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_metrics.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -66,7 +67,7 @@ class TimestampSeparator extends StatelessWidget {
     );
 
     return Padding(
-      padding: const EdgeInsets.all(14.0),
+      padding: EdgeInsets.all(TranscriptMetrics.current.timestampSeparatorPadding),
       child: hasBackground
           ? Center(
               child: Container(

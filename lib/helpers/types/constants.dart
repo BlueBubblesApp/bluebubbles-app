@@ -220,8 +220,6 @@ enum LoadMessageResult { RETRIEVED_MESSAGES, FAILED_TO_RETRIEVE, RETRIEVED_LAST_
 
 enum SearchMethod { local, network }
 
-enum LineType { meToMe, otherToMe, meToOther, otherToOther }
-
 enum PlayerStatus { NONE, STOPPED, PAUSED, PLAYING, ENDED }
 
 enum PayloadType { url, app }

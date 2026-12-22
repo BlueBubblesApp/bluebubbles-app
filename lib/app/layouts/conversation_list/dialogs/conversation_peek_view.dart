@@ -3,6 +3,8 @@ import 'dart:ui';
 
 import 'package:bluebubbles/app/layouts/conversation_view/mixins/messages_service_mixin.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/message_holder.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_metrics.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_spacing.dart';
 import 'package:bluebubbles/app/state/chat_state_scope.dart';
 import 'package:bluebubbles/app/wrappers/bb_scaffold.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
@@ -265,8 +267,18 @@ class _ConversationPeekViewState extends State<ConversationPeekView>
                                             absorbing: true,
                                             child: Material(
                                               color: Colors.transparent,
-                                              child: Padding(
-                                                padding: const EdgeInsets.only(left: 5.0, right: 5.0),
+                                              child: AnimatedPadding(
+                                                duration: const Duration(milliseconds: 100),
+                                                padding: EdgeInsets.only(
+                                                  left: TranscriptMetrics.current.listEdgeInset,
+                                                  right: TranscriptMetrics.current.listEdgeInset,
+                                                  top: TranscriptSpacing.above(
+                                                    widget.messages[index],
+                                                    index == widget.messages.length - 1
+                                                        ? null
+                                                        : widget.messages[index + 1],
+                                                  ),
+                                                ),
                                                 child: MessageHolder(
                                                   key: Key(widget.messages[index].guid!),
                                                   cvController: cvController,

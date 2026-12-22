@@ -28,7 +28,7 @@ The widget observes its reaction's `MessageState` so it re-renders when a temp G
 
 ## Placement
 
-`ReactionHolder` is placed as a `Positioned` overlay inside the bubble `Stack` in `MessageHolder`. The x/y offset is calculated based on `isFromMe` (left or right alignment) and the bubble size.
+`ReactionHolder` is placed as a `Positioned` overlay inside the bubble `Stack` in `MessagePartRow`. The x/y offset is calculated based on `isFromMe` (left or right alignment) and the bubble size.
 
 ## Sending a Tapback
 

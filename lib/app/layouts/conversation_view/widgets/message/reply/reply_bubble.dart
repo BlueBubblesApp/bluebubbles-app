@@ -1,3 +1,4 @@
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/bubble_fill.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/attachment/attachment_holder.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/interactive/interactive_holder.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/misc/tail_clipper.dart';
@@ -9,10 +10,14 @@ import 'package:bluebubbles/app/state/message_state_scope.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_metrics.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 class ReplyBubble extends StatefulWidget {
+  /// Space around the iOS quoted preview's bubble inside its box. Thread lines end at the bubble, not the box.
+  static const double iosPreviewPadding = 10;
+
   const ReplyBubble({
     super.key,
     required this.part,
@@ -48,20 +53,8 @@ class _ReplyBubbleState extends State<ReplyBubble> with ThemeHelpers {
     showReplyThread(context, message, part, MessagesSvc(chatGuid), widget.cvController);
   }
 
-  Color getBubbleColor() {
-    Color bubbleColor = (context.theme.extensions[BubbleColors] as BubbleColors?)?.receivedBubbleColor ??
-        context.theme.colorScheme.surfaceContainerHighest;
-    if (SettingsSvc.settings.colorfulBubbles.value && !message.isFromMe!) {
-      final colorStr = controller.sender?.color.value;
-      final address = controller.sender?.handle.address;
-      if (colorStr == null) {
-        bubbleColor = toColorGradient(address).first;
-      } else {
-        bubbleColor = HexColor(colorStr);
-      }
-    }
-    return bubbleColor;
-  }
+  /// The colour of a received quoted bubble. Reads the sender's contact colour, so call it inside an Obx.
+  Color getBubbleColor() => BubbleFill.receivedColorOf(context, controller);
 
   /// Material preview text for [part], redacted the same way as the composer's reply preview (ReplyHolder).
   /// Reads redaction settings, so call it inside an Obx.
@@ -93,7 +86,7 @@ class _ReplyBubbleState extends State<ReplyBubble> with ThemeHelpers {
         cursor: MouseCursor.defer,
         child: ConstrainedBox(
           constraints: BoxConstraints(
-            maxWidth: NavigationSvc.width(context) * MessageState.maxBubbleSizeFactor - 30,
+            maxWidth: TranscriptMetrics.current.maxBubbleWidth(context) - 30,
             minHeight: 30,
           ),
           child: GestureDetector(
@@ -131,7 +124,7 @@ class _ReplyBubbleState extends State<ReplyBubble> with ThemeHelpers {
     }
 
     final iOSContent = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 10.0),
+      padding: const EdgeInsets.all(ReplyBubble.iosPreviewPadding),
       child: SizeTransition(
         sizeFactor: const AlwaysStoppedAnimation<double>(0.8),
         axisAlignment: 0,
@@ -158,25 +151,19 @@ class _ReplyBubbleState extends State<ReplyBubble> with ThemeHelpers {
                           borderThickness: 0.1,
                         ),
                       ClipPath(
-                        clipper: TailClipper(
-                          isFromMe: message.isFromMe!,
-                          showTail: true,
-                          connectUpper: false,
-                          connectLower: false,
-                        ),
+                        clipper: TailClipper(BubbleStyle.current(isFromMe: message.isFromMe!, hasTail: true)),
                         child: resolvedPart == null
                             ? Container(
                                 color: hasBackground
                                     ? context.theme.colorScheme.errorContainer.withValues(alpha: 0.4)
                                     : null,
                                 constraints: BoxConstraints(
-                                  maxWidth: NavigationSvc.width(context) * MessageState.maxBubbleSizeFactor - 30,
+                                  maxWidth: TranscriptMetrics.current.maxBubbleWidth(context) - 30,
                                   minHeight: 30,
                                 ),
                                 child: CustomPaint(
                                   painter: TailPainter(
-                                    isFromMe: message.isFromMe!,
-                                    showTail: true,
+                                    style: BubbleStyle.current(isFromMe: message.isFromMe!, hasTail: true),
                                     color: context.theme.colorScheme.errorContainer,
                                   ),
                                   child: Padding(
@@ -209,16 +196,14 @@ class _ReplyBubbleState extends State<ReplyBubble> with ThemeHelpers {
                                             : null,
                                         constraints: BoxConstraints(
                                           maxWidth:
-                                              NavigationSvc.width(context) * MessageState.maxBubbleSizeFactor - 30,
+                                              TranscriptMetrics.current.maxBubbleWidth(context) - 30,
                                           minHeight: 30,
                                         ),
                                         child: CustomPaint(
                                           painter: TailPainter(
-                                            isFromMe: message.isFromMe!,
-                                            showTail: true,
-                                            color: message.isFromMe!
-                                                ? context.theme.colorScheme.primary
-                                                : getBubbleColor(),
+                                            style: BubbleStyle.current(isFromMe: message.isFromMe!, hasTail: true),
+                                            color:
+                                                message.isFromMe! ? context.theme.colorScheme.primary : getBubbleColor(),
                                           ),
                                           child: Padding(
                                             padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 15).add(

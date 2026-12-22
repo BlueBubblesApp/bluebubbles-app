@@ -29,8 +29,9 @@ ObjectBox entities are heavy (lazy-loaded relations, DB context required). Re-qu
 | `muteType` / `muteArgs` | `RxnString` | mute settings |
 | `title` / `displayName` / `subtitle` | `RxnString` | contact name changes |
 | `latestMessage` | `Rxn<Message>` | new message received |
-| `textFieldText` / `textFieldAttachments` | reactive | draft persistence; `textFieldRuns` (plain, JSON) holds the draft's mention runs |
+| `textFieldText` / `textFieldAttachments` | reactive | draft persistence; `textFieldRuns` (`RxnString`, JSON) holds the draft's runs: mentions, text styles and effects |
 | `isActive` / `isAlive` | `RxBool` | lifecycle (conversation open) |
+| `isCovered` | `RxBool` | Settings, Find My or an opaque page over the open conversation (`ChatsSvc.setChatCovered`); `isChatActive` is false while it's true |
 
 ## MessageState Observable Fields
 Key observables: `guid`, `text`, `dateDelivered`, `dateRead`, `dateEdited`, `error`, `hasReactions`, `associatedMessages`, `isSending`, `isSent`, `hasError`, `isReaction`.
@@ -40,8 +41,8 @@ Also owns `attachmentStates: Map<String, AttachmentState>` keyed by attachment G
 **Part helpers** — `parts` holds raw message parts keyed by part id (`MessagePart.part`), not list index. Use
 `partById`, `isLeadingMessagePart` / `isTrailingMessagePart` and `hasSubjectAbove` rather than comparing `part.part`
 against `parts.length`. All of them treat a collapsed media collection (`MessagePart.collapseMediaCollections`) as
-covering every raw id in its span. Bubble connect styling (Material/Samsung) is `BubbleConnect.upper` / `.lower` in
-`conversation_view/widgets/message/misc/tail_clipper.dart`, built on these.
+covering every raw id in its span. Tightened corners between a message's parts (Material/Samsung) are `BubbleStyle.tightensTop` /
+`.tightensBottom` in `conversation_view/widgets/message/shared/bubble_style.dart`, built on these.
 
 `displayParts` is `parts` as rendered (media runs collapsed into collection bubbles). It is memoized on the raw parts
 and the flags that affect collapsing, so it returns the same `MessagePart` instances across rebuilds — read it instead
