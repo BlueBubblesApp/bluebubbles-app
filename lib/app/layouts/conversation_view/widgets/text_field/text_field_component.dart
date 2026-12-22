@@ -182,6 +182,23 @@ class TextFieldComponentState extends State<TextFieldComponent> {
   bool _showAttachmentPickerLocal = false;
   bool _pasteHandledOnKeyDown = false;
   final _fieldKey = GlobalKey();
+  final _formattingBarKey = GlobalKey();
+
+  /// Room the mobile selection menu takes above its anchor: the Material toolbar's 44px and its gap from the text.
+  static const double _selectionMenuHeight = 52;
+
+  /// [anchors] moved above the formatting bar where the selection menu would cover it, as it does for a selection on
+  /// the first line: the bar stays up while text is selected, and its buttons are what that selection is for. On
+  /// desktop the menu opens at the pointer instead, and stays there.
+  TextSelectionToolbarAnchors _anchorsClearOfFormattingBar(TextSelectionToolbarAnchors anchors) {
+    if (kIsDesktop) return anchors;
+    final bar = _formattingBarKey.currentContext?.findRenderObject();
+    if (bar is! RenderBox || !bar.attached || !bar.hasSize || bar.size.height == 0) return anchors;
+    final top = bar.localToGlobal(Offset.zero).dy;
+    final above = anchors.primaryAnchor;
+    if (above.dy <= top || above.dy - _selectionMenuHeight >= top + bar.size.height) return anchors;
+    return TextSelectionToolbarAnchors(primaryAnchor: Offset(above.dx, top), secondaryAnchor: anchors.secondaryAnchor);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -243,6 +260,7 @@ class TextFieldComponentState extends State<TextFieldComponent> {
                       ),
                     if (widget.controller != null) OpenPigeonPendingGame(controller: widget.controller!),
                     FormattingBar(
+                      key: _formattingBarKey,
                       controller: txtController,
                       focusNode: (controller?.focusNode ?? focusNode)!,
                       conversation: controller,
@@ -460,9 +478,11 @@ class TextFieldComponentState extends State<TextFieldComponent> {
                             }
                           }
 
-                          final toolbar = AdaptiveTextSelectionToolbar.buttonItems(
-                            anchors: editableTextState.contextMenuAnchors,
-                            buttonItems: items,
+                          final toolbar = _RebuiltAfterLayout(
+                            builder: (_) => AdaptiveTextSelectionToolbar.buttonItems(
+                              anchors: _anchorsClearOfFormattingBar(editableTextState.contextMenuAnchors),
+                              buttonItems: items,
+                            ),
                           );
 
                           // Use outerTheme (captured from the real build context) because the
@@ -732,4 +752,39 @@ class _PasteIntent extends Intent {
 
   /// Ctrl+Shift+V: without the text's formatting
   final bool plain;
+}
+
+/// Builds [builder] again once the frame it was built in is laid out. For the selection menu: selecting text (a double
+/// tap, Select all) opens it in the same frame that brings the formatting bar up, when the bar has no height to clear
+/// yet, and nothing rebuilds the menu afterwards.
+class _RebuiltAfterLayout extends StatefulWidget {
+  const _RebuiltAfterLayout({required this.builder});
+
+  final WidgetBuilder builder;
+
+  @override
+  State<_RebuiltAfterLayout> createState() => _RebuiltAfterLayoutState();
+}
+
+class _RebuiltAfterLayoutState extends State<_RebuiltAfterLayout> {
+  @override
+  void initState() {
+    super.initState();
+    _rebuildAfterLayout();
+  }
+
+  @override
+  void didUpdateWidget(_RebuiltAfterLayout oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _rebuildAfterLayout();
+  }
+
+  void _rebuildAfterLayout() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context);
 }

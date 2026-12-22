@@ -13,6 +13,8 @@ void openTextFormattingPanel(ConversationViewController controller) {
   final keyboard = view == null ? 0.0 : view.viewInsets.bottom / view.devicePixelRatio;
   // The panel takes the keyboard's height, nav bar included (its content keeps clear of that), so the field stays put
   if (keyboard > 100) controller.textFormattingPanelHeight = keyboard;
+  // The selection menu would float over the panel otherwise, when this is opened from the formatting bar
+  ContextMenuController.removeAny();
   SystemChannels.textInput.invokeMethod('TextInput.hide');
   controller.showTextFormattingPanel.value = true;
 }

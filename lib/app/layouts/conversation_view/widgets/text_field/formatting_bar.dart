@@ -7,8 +7,9 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 /// Formatting controls shown above a conversation's composer input while text is selected or formatting is active.
-/// Effects are behind one button: on mobile it swaps the keyboard for [TextFormattingPanel], on desktop it opens a
-/// popover.
+/// Effects are behind one button, shown only with text selected since that's all they go on: on mobile it swaps the
+/// keyboard for [TextFormattingPanel], on desktop it opens a popover. The selection menu is drawn above the bar rather
+/// than over it (see `TextFieldComponent`), so the bar stays up while text is selected.
 class FormattingBar extends StatelessWidget {
   const FormattingBar({super.key, required this.controller, required this.focusNode, this.conversation});
 
@@ -31,8 +32,8 @@ class FormattingBar extends StatelessWidget {
         // Also up while a style is toggled on or any of the text is formatted
         if (controller.selection.isCollapsed && !controller.hasActiveFormatting) return const SizedBox.shrink();
         final usePanel = !kIsDesktop;
-        // The selection menu covers the bar here, so its "Text Effects" item opens the panel instead
-        if (usePanel && !controller.selection.isCollapsed) return const SizedBox.shrink();
+        // Effects only go on selected text
+        final canPickEffect = !controller.selection.isCollapsed;
         final colors = context.theme.colorScheme;
         final effect = controller.selectionEffect;
 
@@ -72,28 +73,25 @@ class FormattingBar extends StatelessWidget {
                 onPressed: () => controller.toggleStyle(MentionTextEditingController.styleAttributes[style]!),
                 child: Text(label, style: labelStyle),
               ),
-            Container(
-              width: 1,
-              height: 18,
-              margin: const EdgeInsets.symmetric(horizontal: 6),
-              color: colors.outlineVariant,
-            ),
-            if (usePanel)
-              button(
-                active: effect != null,
-                onPressed: () => openTextFormattingPanel(conversation!),
-                child: effectsLabel,
-              )
-            else
-              _EffectsPopoverButton(
-                controller: controller,
-                // Effects only go on selected text
-                builder: (toggle) => button(
-                  active: effect != null,
-                  onPressed: controller.selection.isCollapsed ? null : toggle,
-                  child: effectsLabel,
-                ),
+            if (canPickEffect) ...[
+              Container(
+                width: 1,
+                height: 18,
+                margin: const EdgeInsets.symmetric(horizontal: 6),
+                color: colors.outlineVariant,
               ),
+              if (usePanel)
+                button(
+                  active: effect != null,
+                  onPressed: () => openTextFormattingPanel(conversation!),
+                  child: effectsLabel,
+                )
+              else
+                _EffectsPopoverButton(
+                  controller: controller,
+                  builder: (toggle) => button(active: effect != null, onPressed: toggle, child: effectsLabel),
+                ),
+            ],
           ],
         );
 
