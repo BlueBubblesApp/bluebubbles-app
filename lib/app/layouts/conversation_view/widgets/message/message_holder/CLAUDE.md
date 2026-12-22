@@ -1,13 +1,16 @@
-# message_holder/ — Master Message Composition
+# message_holder/ — Message Row Composition
 
-`MessageHolder` is the outermost widget for each message row. It composes every sub-widget into the final rendered bubble.
+`MessagePartRow` (`../message_part_row.dart`) renders one displayed part of a message as one list row, composing
+every sub-widget into the final bubble. `MessageHolder` (`../message_holder.dart`) stacks a message's part rows for
+lists that show one row per message. See `../CLAUDE.md` → Message Rows.
 
 ## Files
 
 | File | Purpose |
 |------|---------|
-| `../message_holder.dart` | Main widget; lives one level up in `widgets/message/` |
-| `message_holder_wrappers.dart` | `SelectModeWrapper` — Obx wrapper for selection-mode checkbox visibility |
+| `../message_part_row.dart` | `MessagePartRow` — one part's row; lives one level up in `widgets/message/` |
+| `../message_holder.dart` | `MessageHolder` — a whole message (its part rows stacked, or a collapsed earlier game turn) |
+| `message_holder_wrappers.dart` | `SelectModeWrapper` — selection tap, and the tap that shows a message's delivered label |
 | `message_holder_reactions.dart` | `ReactionObserver`, `StickerObserver` — isolated Obx scopes for reactions and sticker overlays |
 | `message_holder_timestamps.dart` | `SamsungTimestampObserver` — Samsung-only always-visible timestamp widget |
 | `message_reactions.dart` | Positioned reaction row (renders above top-left or top-right of bubble) |
@@ -15,16 +18,16 @@
 
 ## Layout Structure
 
-`MessageHolder` assembles this tree (simplified). The gap to neighbouring rows is not part of it: the list applies
-`TranscriptSpacing.above` (see `../CLAUDE.md` → Row Spacing).
+`MessagePartRow` assembles this tree (simplified). The gap to the message above is not part of it: the list applies
+`TranscriptSpacing.above` to the message's top row (see `../CLAUDE.md` → Row Spacing).
 
 ```
-TimestampSeparator                ← large date header between days
+TimestampSeparator                ← first part only: large date header between days
 Row
-  SelectCheckbox (if not fromMe)
-  Expanded → Column per messagePart:
+  SelectCheckbox (if not fromMe)  ← last part; invisible placeholder on the others
+  Expanded → Column:
     EditHistoryObserver
-    ReplyBubbleSection            ← iOS: above bubble; Material: inline
+    ReplyBubbleSection            ← first part; iOS: above bubble; Material: inline
     MessageSender                 ← group chats only, within 30-min window
     ReactionSpacing
     Stack:
@@ -37,42 +40,30 @@ Row
       StickerObserver             ← sticker overlays
       MessageReactions            ← tapback row
     MessageProperties             ← effect label, reply count, edit indicator
-DeliveredIndicator                ← bottom-right (sent/delivered/read)
+    DeliveredIndicator            ← last part only (sent/delivered/read)
+  SelectCheckbox (if fromMe), ErrorIndicator, MessageTimestamp (iOS)  ← last part; placeholders on the others
 ```
 
-## Key Getters
-
-- `showSender` — true if group chat, different sender from previous message, and within 30-min window
-- `canSwipeToReply` — requires Private API enabled + Big Sur sync; false for temp/error messages
-- `replyTo` — fetches reply target from `MessagesService.struct`
-- `messageParts` — `MessageState.displayParts` (raw parts with media runs collapsed; memoized), or the single targeted part in reply threads
+The delivered label a tap reveals is per message (`ConversationViewController.receiptsShown`), so tapping any part
+shows it under the last one.
 
 ## Reactivity
 
-The main `Obx()` observes `MessageState`: `isSending`, `isFromMe`, `associatedMessages`.
+Each row's main `Obx()` observes `MessageState`: `isSending`, `hasError`, the parts, `associatedMessageType`. Rows
+of the same message share one `MessageState`, so a change to it rebuilds each of that message's visible rows.
 
-Smaller inner widgets use their own `Obx()` scopes to avoid rebuilding the whole holder on narrow state changes (e.g., only reactions changed).
+Smaller inner widgets use their own `Obx()` scopes to avoid rebuilding the whole row on narrow state changes (e.g.,
+only reactions changed).
 
 ## Widget Pattern
 
-`MessageHolder` is a plain `StatefulWidget`. It receives a `MessageState ms` directly as a constructor parameter.
-
-```dart
-class MessageHolder extends StatefulWidget {
-  final MessageState ms; // pre-created by MessagesService
-  ...
-}
-
-class _MessageHolderState extends State<MessageHolder> with ThemeHelpers {
-  MessageState get controller => widget.ms;
-}
-```
-
-Per-part UI data (reply offsets, animation keys) are stored as `_MessageHolderState` instance lists — not in the state object — to keep `MessageState` clean.
+Both are plain `StatefulWidget`s that resolve their `MessageState` from `MessagesService` in the constructor and keep
+themselves alive. Per-part UI data (reply offset, popup / properties `GlobalKey`) lives on `_MessagePartRowState`,
+not on `MessageState`.
 
 ## Skin Branching
 
 No `ThemeSwitcher` here — message widgets branch inline using the `iOS`, `material`, `samsung` boolean getters from `ThemeHelpers`:
-- iOS: reply-thread lines are painted by the list (`reply/thread_line_sliver.dart`); the holder only wraps bubbles in `ThreadLineAnchor`
+- iOS: reply-thread lines are painted by the list (`reply/thread_line_sliver.dart`); the row only wraps bubbles in `ThreadLineAnchor`
 - Material: bubble tails via `TailClipper`
 - Samsung: always-visible timestamp via `SamsungTimestampObserver`

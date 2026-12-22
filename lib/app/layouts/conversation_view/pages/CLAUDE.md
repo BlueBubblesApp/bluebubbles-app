@@ -25,11 +25,18 @@ they want (`_withAdded` merges messages in at their sorted positions; deletes dr
 `_listKey` (that tears down the keep-alive cache); `_setRows` does that itself only when filling an empty list
 without animation, past `_maxEdits` (100), or if the list isn't mounted.
 
-- Rows are keyed by GUID as of the last apply (`_rowKeys`), not `message.guid`: sending and retrying rewrite a
-  message's GUID in place. A GUID swap (`handleUpdatedMessage` with `oldGuid`) renames the row's key, its
-  `GlobalKey` and its animation, so the row keeps its state.
-- Content updates (reactions, receipts, edits) never touch the list: rows render from `MessageState`. An update only
-  points the neighbouring rows' `MessageState.oldMessage` / `newMessage` at the new object, without rebuilding.
+- There is one row per displayed part (`_rows`, built by `_rowsOf`), keyed `guid#partId`; a message that draws as
+  one piece (`MessageHolder.drawsWhole`) gets one row keyed by its GUID. A message's rows are consecutive, its last
+  part first (the list is reversed). The gap above a message goes on its top row only. Part ids are cached per
+  message (`_partIds`); `_partsChanged` drops the cache and re-derives the rows when a part row reports that its
+  message's parts changed.
+- Row keys use the GUID as of the last apply (`_messageGuids` / `_rowKeys`), not `message.guid`: sending and retrying
+  rewrite a message's GUID in place. A GUID swap (`handleUpdatedMessage` with `oldGuid`) renames all of the
+  message's row keys, their `GlobalKey`s and its animation, so the rows keep their state.
+- Content updates (reactions, receipts) never touch the list: rows render from `MessageState`. An update points the
+  neighbouring messages' `MessageState.oldMessage` / `newMessage` at the new object, and only edits the list when the
+  message's part ids changed.
+- Scrolling to a message targets its top row and highlights all of its rows.
 - Structural edits rebuild the visible rows (the animated list does that itself), which is how neighbours of an
   inserted / removed row pick up their new `oldMessage` / `newMessage`.
 

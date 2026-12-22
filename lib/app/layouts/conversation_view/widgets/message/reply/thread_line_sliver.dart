@@ -126,8 +126,8 @@ class RenderThreadLineAnchor extends RenderProxyBox {
     _host?._anchorsChanged();
   }
 
-  /// Laid out, and in a row the list is currently showing: [MessageHolder] keeps its rows alive, so rows scrolled
-  /// far away stay attached with stale positions.
+  /// Laid out, and in a row the list is currently showing: message rows are kept alive, so rows scrolled far away
+  /// stay attached with stale positions.
   bool get _isLive {
     if (!attached || !hasSize) return false;
     final parentData = _row?.parentData;

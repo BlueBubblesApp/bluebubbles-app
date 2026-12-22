@@ -242,11 +242,11 @@ class MessageState extends StatefulController {
     return sender?.displayName.value ?? message.handleRelation.target?.displayName ?? 'Unknown';
   }
 
-  /// Adjacent messages for layout context (set by MessageHolder in initState)
+  /// Adjacent messages for layout context (set by the message's rows in initState)
   Message? oldMessage;
   Message? newMessage;
 
-  /// Parent conversation view controller (set by MessageHolder in initState)
+  /// Parent conversation view controller (set by the message's rows in initState)
   ConversationViewController? cvController;
 
   StreamSubscription? _sub;
