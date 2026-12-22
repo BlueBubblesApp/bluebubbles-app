@@ -9,15 +9,28 @@ class MethodChannelActions {
     await service.invokeMethod('ready');
   }
 
+  /// The clipboard's formatting as HTML (styled text or an HTML clip), or null when it's plain.
+  Future<String?> clipboardHtml() async => await service.invokeMethod('clipboard-html') as String?;
+
   Future<void> openBrowser({required String? link}) async {
     if (link == null || link.isEmpty) return;
     await service.invokeMethod('open-browser', {'link': link});
   }
 
-  Future<void> openContactForm({required String address, required bool isEmail}) async {
+  /// [newContact] opens a blank new contact instead of offering to add [address] to an existing one.
+  Future<void> openContactForm({
+    required String address,
+    required bool isEmail,
+    String? name,
+    Uint8List? avatar,
+    bool newContact = false,
+  }) async {
     await service.invokeMethod('open-contact-form', {
       'address': address,
       'address_type': isEmail ? 'email' : 'phone',
+      'new_contact': newContact,
+      'name': ?name,
+      'avatar': ?avatar,
     });
   }
 
@@ -64,10 +77,33 @@ class MethodChannelActions {
     await service.invokeMethod('stop-foreground-service');
   }
 
-  Future<void> deleteNotification({required int notificationId, String? tag}) async {
+  /// Asks the engine to drop its GPU, Skia/Impeller and VM caches, as it would on
+  /// a system low-memory signal. Android only; a no-op elsewhere.
+  Future<void> trimMemory() async {
+    await service.invokeMethod('trim-memory');
+  }
+
+  /// Current process memory in KB, keyed `pss`, `graphics`, `javaHeap`, `nativeHeap`,
+  /// `code`, `privateOther`. Android only; null elsewhere or on failure.
+  Future<Map<String, int>?> memoryStats() async {
+    final raw = await service.invokeMethod('memory-stats');
+    if (raw is! Map) return null;
+    return raw.map((key, value) => MapEntry(key.toString(), value is num ? value.toInt() : 0));
+  }
+
+  /// Cancels a notification. With [keepBubble] (for a chat that was read), a notification showing as a bubble is
+  /// hidden from the shade instead, since cancelling it would close the bubble.
+  Future<void> deleteNotification({
+    required int notificationId,
+    String? tag,
+    int? readBefore,
+    bool keepBubble = false,
+  }) async {
     await service.invokeMethod('delete-notification', {
       'notification_id': notificationId,
       'tag': ?tag,
+      'read_before': ?readBefore,
+      'keep_bubble': keepBubble,
     });
   }
 
@@ -78,6 +114,11 @@ class MethodChannelActions {
   Future<void> firebaseDeleteToken() async {
     await service.invokeMethod('firebase-delete-token');
   }
+
+  Future<void> flushPreferences() async {
+    await service.invokeMethod('flush-preferences');
+  }
+
 
   Future<String?> getServerUrl() async {
     return await service.invokeMethod('get-server-url') as String?;

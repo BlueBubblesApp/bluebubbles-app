@@ -69,6 +69,13 @@ static gboolean started_minimized(char** arguments) {
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
 
+  // A second launch forwards its activate here (GApplication uniqueness).
+  GList* windows = gtk_application_get_windows(GTK_APPLICATION(application));
+  if (windows != nullptr) {
+    gtk_window_present(GTK_WINDOW(windows->data));
+    return;
+  }
+
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
 
@@ -106,6 +113,8 @@ static void my_application_activate(GApplication* application) {
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(project, self->dart_entrypoint_arguments);
+  // Skia until flutter/flutter#192915 (Impeller flicker on VM/llvmpipe GPUs) is fixed.
+  fl_dart_project_set_enable_impeller(project, FALSE);
 
   FlView* view = fl_view_new(project);
 
@@ -173,6 +182,12 @@ static gboolean my_application_local_command_line(GApplication* application, gch
      return TRUE;
   }
 
+  // Autostart while already running: don't raise the existing window.
+  if (g_application_get_is_remote(application) && started_minimized(self->dart_entrypoint_arguments)) {
+    *exit_status = 0;
+    return TRUE;
+  }
+
   g_application_activate(application);
   *exit_status = 0;
 
@@ -193,11 +208,31 @@ static void my_application_class_init(MyApplicationClass* klass) {
   G_OBJECT_CLASS(klass)->dispose = my_application_dispose;
 }
 
-static void my_application_init(MyApplication* self) {}
+// "app.quit": desktop shells call this for their "Quit" menu item (GNOME Shell's dock/overview
+// menu activates it when the app exports it, and only falls back to closing the windows when it
+// does not). Without it, "Quit" just closes the window, which Close to Tray turns into a hide, so
+// the app keeps running with no visible way back on desktops without a tray.
+static void quit_activated(GSimpleAction* action, GVariant* parameter, gpointer user_data) {
+  (void)action;
+  (void)parameter;
+  GtkApplication* app = GTK_APPLICATION(user_data);
+  // Mirrors Flutter's quit_application(): windows hold a ref back to the app (GNOME/gtk#6190).
+  g_autoptr(GList) windows = g_list_copy(gtk_application_get_windows(app));
+  for (GList* link = windows; link != nullptr; link = link->next) {
+    gtk_window_set_application(GTK_WINDOW(link->data), nullptr);
+  }
+  g_application_quit(G_APPLICATION(app));
+}
+
+static void my_application_init(MyApplication* self) {
+  // Added at init so it's already in place when local_command_line registers the app on D-Bus.
+  static const GActionEntry app_actions[] = {{"quit", quit_activated, nullptr, nullptr, nullptr, {0}}};
+  g_action_map_add_action_entries(G_ACTION_MAP(self), app_actions, G_N_ELEMENTS(app_actions), self);
+}
 
 MyApplication* my_application_new() {
   return MY_APPLICATION(g_object_new(my_application_get_type(),
                                      "application-id", APPLICATION_ID,
-                                     "flags", G_APPLICATION_NON_UNIQUE,
+                                     "flags", G_APPLICATION_DEFAULT_FLAGS,
                                      nullptr));
 }

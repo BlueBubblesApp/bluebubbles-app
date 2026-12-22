@@ -34,7 +34,7 @@ enum IsolateEvent {
 
   /// Emitted after each page of messages is persisted during incremental sync.
   /// Payload: `Map<String, dynamic>` with keys:
-  ///   `messageIds`             — `List<int>` of all DB IDs saved in this page
+  ///   `messageIdsByChat`       — `Map<String, List<int>>` chatGuid → DB IDs saved in this page
   ///   `latestMessageIdPerChat` — `Map<String, int>` chatGuid → latest message DB ID in this page
   incrementalSyncPageComplete,
 
@@ -46,6 +46,10 @@ enum IsolateEvent {
   ///   `total`     — `int` total units in the current stage (0 when indeterminate)
   ///   `bytes`     — `int` bytes measured so far, for a live-updating total
   storageAnalysisProgress,
+
+  /// Emitted when the isolate saves settings, so main and the other isolates can update their copies.
+  /// Payload: `Map<String, dynamic>` of the changed settings keys (same shape as `Settings.toMap()`).
+  settingsChanged,
 }
 
 /// A standard event message format for isolate-to-main communication
