@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:bluebubbles/utils/logger/logger.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_local_notifications_windows/src/details/notification_to_xml.dart';
+import 'package:timezone/timezone.dart';
 import 'package:universal_io/io.dart';
 
 class _Callbacks {
@@ -54,11 +56,12 @@ class DesktopMessageData {
 }
 
 class DesktopMessageInteraction {
-  const DesktopMessageInteraction({required this.data, this.action, this.reply});
+  const DesktopMessageInteraction({required this.data, this.action, this.reply, this.focusWindow = true});
 
   final DesktopMessageData data;
   final String? action;
   final String? reply;
+  final bool focusWindow;
 
   static DesktopMessageInteraction? fromResponse(NotificationResponse response) {
     final String source = response.actionId?.startsWith('dm:') ?? false ? response.actionId! : response.payload ?? '';
@@ -150,17 +153,40 @@ class DesktopNotifications {
 
   /// Startup sweep: cancels leftovers from a previous run — their callbacks died
   /// with the process. Keeps toasts shown by this session (live callbacks) and
-  /// toasts in the id range of any group in [keepGroups] (chats still unread).
-  static Future<void> cancelStale({List<String> keepGroups = const []}) async {
+  /// toasts in the id range of any group in [keepGroups] (chats still unread), and ids [keep] accepts.
+  static Future<void> cancelStale({List<String> keepGroups = const [], bool Function(int id)? keep}) async {
     final List<int> bases = keepGroups.map(groupBase).toList();
     for (final int id in await activeIds()) {
       if (_callbacks.containsKey(id)) continue;
+      if (keep?.call(id) ?? false) continue;
       if (bases.any((base) => id >= base && id < base + groupRange)) continue;
       await cancel(id);
     }
   }
 
-  static void registerPlugin(FlutterLocalNotificationsPlugin plugin) => _plugin = plugin;
+  static void registerPlugin(FlutterLocalNotificationsPlugin plugin) {
+    _plugin = plugin;
+    if (Platform.isWindows) _forwardedActivations.setMethodCallHandler(_handleForwardedActivation);
+  }
+
+  /// Toast activations that Windows delivered to a second process instead of this one; the runner's
+  /// toast_forwarder hands them back here.
+  static const MethodChannel _forwardedActivations = MethodChannel('bluebubbles/notifications');
+
+  static Future<void> _handleForwardedActivation(MethodCall call) async {
+    if (call.method != 'activate') return;
+    final Map<dynamic, dynamic> args = call.arguments as Map;
+    final String payload = args['payload'] as String? ?? '';
+    Logger.info('Received toast activation forwarded from a second instance', tag: 'DesktopNotifications');
+    handleResponse(NotificationResponse(
+      notificationResponseType: payload.isEmpty
+          ? NotificationResponseType.selectedNotification
+          : NotificationResponseType.selectedNotificationAction,
+      payload: payload,
+      actionId: payload,
+      data: Map<String, dynamic>.from(args['data'] as Map? ?? const {}),
+    ));
+  }
 
   static void registerMessageInteractionHandler(
     FutureOr<void> Function(DesktopMessageInteraction interaction)? handler,
@@ -186,6 +212,10 @@ class DesktopNotifications {
     Logger.info('Replaying ${queued.length} notification interaction(s)', tag: 'DesktopNotifications');
     for (final DesktopMessageInteraction interaction in queued) {
       _dispatch(interaction);
+    }
+    final DesktopMessageInteraction last = queued.last;
+    if (last.reply != null || last.action != null) {
+      _dispatch(DesktopMessageInteraction(data: last.data, focusWindow: false));
     }
   }
 
@@ -256,6 +286,21 @@ class DesktopNotifications {
     }
   }
 
+  /// Notifications scheduled with the OS and not shown yet, such as reminders. Windows only: the Linux
+  /// plugin can't schedule.
+  static Future<List<WindowsPendingNotificationRequest>> pendingRequests() async {
+    final FlutterLocalNotificationsWindows? windowsPlugin = _plugin
+        ?.resolvePlatformSpecificImplementation<FlutterLocalNotificationsWindows>();
+    if (windowsPlugin == null) return [];
+    try {
+      final List<PendingNotificationRequest> pending = await windowsPlugin.pendingNotificationRequests();
+      return pending.whereType<WindowsPendingNotificationRequest>().toList();
+    } catch (e, s) {
+      Logger.error('Failed to get pending desktop notifications', error: e, trace: s, tag: 'DesktopNotifications');
+      return [];
+    }
+  }
+
   static Future<void> cancelAll() async {
     _callbacks.clear();
     try {
@@ -288,13 +333,13 @@ class DesktopNotifications {
   /// buttons, SMS sound, optional attribution line, replaceable in place.
   static Future<int?> showMessage({
     String? group,
-    int? replaceId,
     bool suppressPopup = false,
     String? avatarPath,
     required String title,
     required String body,
     String? attributionText,
     List<String> actionLabels = const [],
+    List<String?> actionImagePaths = const [],
     bool replyInput = false,
     bool silent = false,
     DesktopMessageData? messageData,
@@ -306,7 +351,6 @@ class DesktopNotifications {
     final Uri? avatarUri = _windowsFileUri(avatarPath);
     return _post(
       group: group,
-      replaceId: replaceId,
       suppressPopup: suppressPopup,
       title: title,
       body: body,
@@ -341,7 +385,11 @@ class DesktopNotifications {
               inputId: _replyId,
             ),
           for (int i = 0; i < labels.length; i++)
-            WindowsAction(content: labels[i], arguments: messageData?.actionPayload('action:$i') ?? '$_prefix:$id:$i'),
+            _windowsButton(
+              labels[i],
+              actionImagePaths.elementAtOrNull(i),
+              arguments: messageData?.actionPayload('action:$i') ?? '$_prefix:$id:$i',
+            ),
         ],
         audio: silent
             ? WindowsNotificationAudio.silent()
@@ -360,6 +408,61 @@ class DesktopNotifications {
         suppressSound: silent,
       ),
     );
+  }
+
+  /// Reminder toast, scheduled with the OS so it fires even when the app is closed. Windows
+  /// only: the Linux plugin can't schedule. Uses the reminder scenario (stays on screen until
+  /// dismissed), which Windows only honors when the toast has a button, hence Open + Dismiss.
+  static Future<bool> scheduleReminder({
+    required int id,
+    required String title,
+    required String body,
+    required TZDateTime scheduledDate,
+    String? avatarPath,
+    DesktopMessageData? messageData,
+  }) async {
+    final FlutterLocalNotificationsWindows? windowsPlugin = _plugin
+        ?.resolvePlatformSpecificImplementation<FlutterLocalNotificationsWindows>();
+    if (windowsPlugin == null) {
+      Logger.warn('Reminders are only supported on Windows', tag: 'DesktopNotifications');
+      return false;
+    }
+    final String payload = messageData?.payload ?? '';
+    final Uri? avatarUri = _windowsFileUri(avatarPath);
+    try {
+      await windowsPlugin.zonedScheduleRawXml(
+        id: id,
+        scheduledDate: scheduledDate,
+        xml: _windowsXml(
+          title: title,
+          body: body,
+          payload: payload,
+          details: WindowsNotificationDetails(
+            scenario: WindowsNotificationScenario.reminder,
+            images: [
+              if (avatarUri != null)
+                WindowsImage(
+                  avatarUri,
+                  altText: 'avatar',
+                  placement: WindowsImagePlacement.appLogoOverride,
+                  crop: WindowsImageCrop.circle,
+                ),
+            ],
+            actions: [WindowsAction(content: 'Open', arguments: payload)],
+            audio: WindowsNotificationAudio.preset(sound: WindowsNotificationSound.reminder),
+          ),
+          // System dismiss has no public API — splice it in. Empty content = localized "Dismiss".
+          editXml: (xml) => xml.replaceFirst(
+            '</actions>',
+            '<action activationType="system" arguments="dismiss" content=""/></actions>',
+          ),
+        ),
+      );
+      return true;
+    } catch (e, s) {
+      Logger.error('Failed to schedule reminder', error: e, trace: s, tag: 'DesktopNotifications');
+      return false;
+    }
   }
 
   /// Incoming-call toast: stays on screen ringing until acted on, large circular caller
@@ -422,6 +525,17 @@ class DesktopNotifications {
   /// that ArgumentError takes down the entire toast: the user silently stops
   /// getting notifications from whoever owns the bad avatar. A toast without a
   /// picture is a far better failure.
+  /// A button that's only its image when it has one, with [label] as its tooltip
+  static WindowsAction _windowsButton(String label, String? imagePath, {required String arguments}) {
+    final Uri? image = _windowsFileUri(imagePath);
+    return WindowsAction(
+      content: image == null ? label : '',
+      imageUri: image,
+      tooltip: image == null ? null : label,
+      arguments: arguments,
+    );
+  }
+
   static Uri? _windowsFileUri(String? path) {
     if (path == null) return null;
     try {
@@ -434,7 +548,6 @@ class DesktopNotifications {
 
   static Future<int?> _post({
     String? group,
-    int? replaceId,
     bool suppressPopup = false,
     required String title,
     required String body,
@@ -449,9 +562,7 @@ class DesktopNotifications {
       Logger.warn('Notification shown before plugin registration', tag: 'DesktopNotifications');
       return null;
     }
-    // New toasts get a fresh id. [replaceId] reuses one instead: Windows swaps the
-    // toast in place, keeping a single Action Center entry.
-    final int id = replaceId ?? (group == null ? _nextId++ : _nextGroupId(group));
+    final int id = group == null ? _nextId++ : _nextGroupId(group);
     if (callbacks != null) _callbacks[id] = callbacks;
     final String notificationPayload = payload ?? '$_prefix:$id';
 
@@ -461,18 +572,13 @@ class DesktopNotifications {
       final FlutterLocalNotificationsWindows? windowsPlugin = plugin
           .resolvePlatformSpecificImplementation<FlutterLocalNotificationsWindows>();
       if (windowsPlugin != null) {
-        // Windows toasts always go through raw XML: the plugin pretty-prints its XML, which
-        // collapses newlines in the body to spaces (package:xml normalizeText), so newlines
-        // hide behind a sentinel and come back as &#10; after generation — and the per-type
-        // editXml splices have no public API equivalent.
-        String xml = notificationToXml(
+        final String xml = _windowsXml(
           title: title,
-          body: body.replaceAll('\n', _newlineSentinel),
+          body: body,
           payload: notificationPayload,
-          notificationDetails: windows(id),
+          details: windows(id),
+          editXml: editXml,
         );
-        if (editXml != null) xml = editXml(xml);
-        xml = xml.replaceAll(_newlineSentinel, '&#10;');
         Logger.debug(xml);
         await windowsPlugin.showRawXml(id: id, xml: xml, suppressPopup: suppressPopup);
       } else {
@@ -490,6 +596,27 @@ class DesktopNotifications {
       return null;
     }
     return id;
+  }
+
+  /// Windows toasts always go through raw XML: the plugin pretty-prints its XML, which
+  /// collapses newlines in the body to spaces (package:xml normalizeText), so newlines
+  /// hide behind a sentinel and come back as &#10; after generation — and the per-type
+  /// editXml splices have no public API equivalent.
+  static String _windowsXml({
+    required String title,
+    required String body,
+    required String payload,
+    required WindowsNotificationDetails details,
+    String Function(String xml)? editXml,
+  }) {
+    String xml = notificationToXml(
+      title: title,
+      body: body.replaceAll('\n', _newlineSentinel),
+      payload: payload,
+      notificationDetails: details,
+    );
+    if (editXml != null) xml = editXml(xml);
+    return xml.replaceAll(_newlineSentinel, '&#10;');
   }
 
   // Private-use character: valid in XML, untouched by the pretty-printer's whitespace

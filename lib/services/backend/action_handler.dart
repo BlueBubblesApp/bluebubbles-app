@@ -106,11 +106,11 @@ class ActionHandler extends GetxService {
               IncomingPayload(
                 type: MessageEventType.newMessage,
                 source: MessageSource.socket,
-                chat: Chat.fromMap(payload.data['chats'].first.cast<String, Object>()),
+                chat: Chat.fromMap(payload.data['chats'].first.cast<String, dynamic>()),
                 message: message,
                 attachments: ((payload.data['attachments'] as List?) ?? const [])
                     .whereType<Map>()
-                    .map((e) => Attachment.fromMap(e.cast<String, Object>()))
+                    .map((e) => Attachment.fromMap(e.cast<String, dynamic>()))
                     .toList(),
                 tempGuid: payload.data['tempGuid'],
               ),
@@ -126,11 +126,11 @@ class ActionHandler extends GetxService {
               IncomingPayload(
                 type: MessageEventType.updatedMessage,
                 source: MessageSource.socket,
-                chat: Chat.fromMap(payload.data['chats'].first.cast<String, Object>()),
+                chat: Chat.fromMap(payload.data['chats'].first.cast<String, dynamic>()),
                 message: updatedMessage,
                 attachments: ((payload.data['attachments'] as List?) ?? const [])
                     .whereType<Map>()
-                    .map((e) => Attachment.fromMap(e.cast<String, Object>()))
+                    .map((e) => Attachment.fromMap(e.cast<String, dynamic>()))
                     .toList(),
                 tempGuid: payload.data['tempGuid'],
               ),
@@ -142,15 +142,22 @@ class ActionHandler extends GetxService {
       case "participant-added":
       case "participant-left":
         try {
-          MessageHandlerSvc.handleNewOrUpdatedChat(Chat.fromMap(data['chats'].first.cast<String, Object>()));
+          MessageHandlerSvc.handleNewOrUpdatedChat(Chat.fromMap(data['chats'].first.cast<String, dynamic>()));
         } catch (e, s) {
           Logger.warn("Failed to handle chat participant change event", error: e, trace: s, tag: 'ActionHandler');
         }
         return;
       case "chat-read-status-changed":
         Chat? chat = Chat.findOne(guid: data["chatGuid"]);
+        final int? readBefore = (data["lastReadMessageTimestamp"] as num?)?.toInt();
+        if (chat != null && data["read"] == true && await chat.clearNotificationsForPartialRead(readBefore)) return;
         if (chat != null && (data["read"] == true || data["read"] == false)) {
-          chat.toggleHasUnreadAsync(!data["read"]!, privateMark: false);
+          // Route through ChatsService so the ChatState the conversation list
+          // renders from is updated too. Writing only to the DB row leaves the
+          // unread dot stale until the state is rebuilt (open chat / restart).
+          // Forced so a chat already marked read locally (e.g. by a reply from another device) still clears.
+          await ChatsSvc.setChatHasUnread(chat, !data["read"]!,
+              force: data["read"] == true, privateMark: false, readBefore: readBefore);
         }
         return;
       case "typing-indicator":

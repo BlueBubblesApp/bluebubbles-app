@@ -20,6 +20,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:get/get.dart';
+import 'package:universal_io/io.dart';
 import 'package:scroll_to_index/scroll_to_index.dart';
 
 import 'handlers/drop_zone_manager.dart';
@@ -67,7 +68,7 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
   late final DropZoneManager dropZoneManager;
   late final MessageAnimationOrchestrator animationOrchestrator;
 
-  RxMap<String, Widget> internalSmartReplies = <String, Widget>{}.obs;
+  RxMap<String, Widget> quickActions = <String, Widget>{}.obs;
   final RxBool latestMessageDeliveredState = false.obs;
   final RxBool jumpingToOldestUnread = false.obs;
 
@@ -116,17 +117,15 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
         );
         if (!mounted) return;
         setState(() {});
-      } else if (e.type == "add-custom-smartreply") {
+      } else if (e.type == "offer-recent-photo") {
         if (!mounted) return;
-        if (e.data != null && internalSmartReplies['attach-recent'] == null) {
-          // Gated: this chip lives in the smart reply row, which sits between
-          // the message list and the text field and feeds SendAnimation's
-          // landing-target calculation. Adding/removing it mid-flight would
-          // move that target the same way the typing indicator does.
+        if (e.data != null && quickActions['attach-recent'] == null) {
+          // Gated: this chip sits between the message list and the text field, so adding or removing it while a send
+          // animates would move that animation's target, as the typing indicator would.
           controller.messageListGate.run(() {
-            internalSmartReplies['attach-recent'] = _buildReply("Attach recent photo", onTap: () async {
+            quickActions['attach-recent'] = _buildQuickAction("Attach recent photo", onTap: () async {
               controller.pickedAttachments.add(e.data);
-              controller.messageListGate.run(() => internalSmartReplies.clear());
+              controller.messageListGate.run(() => quickActions.clear());
             });
           });
         }
@@ -156,7 +155,7 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
 
         // Load messages if needed (check service flag to avoid redundant loads).
         // Wrap in try-catch: if loadChunk throws (e.g. server HTTP error for a
-        // brand-new chat), we must still initialise handlers and mark the view
+        // brand-new chat), we must still initialize handlers and mark the view
         // ready so pendingSend can fire and handleNewMessage works correctly.
         try {
           if (!service.messagesLoaded) {
@@ -207,11 +206,11 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
         Future.delayed(const Duration(milliseconds: 100), () {
           if (!mounted) return;
           if (messageService.getMessageStateIfExists(chat.lastReadMessageGuid!)?.built ?? false) return;
-          internalSmartReplies['scroll-last-read'] = _buildReply("Jump to oldest unread", onTap: () async {
+          quickActions['scroll-last-read'] = _buildQuickAction("Jump to oldest unread", onTap: () async {
             if (jumpingToOldestUnread.value) return;
             jumpingToOldestUnread.value = true;
             await jumpToMessage(chat.lastReadMessageGuid!);
-            internalSmartReplies.remove('scroll-last-read');
+            quickActions.remove('scroll-last-read');
             jumpingToOldestUnread.value = false;
           });
         });
@@ -318,7 +317,7 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
       await scrollController.scrollToIndex(index, preferPosition: AutoScrollPosition.middle);
       scrollController.highlight(index, highlightDuration: const Duration(milliseconds: 2000));
     } else {
-      showSnackbar("Error", "Failed to find message!");
+      showSnackbar("Error", "Failed to find message!", type: SnackbarType.error);
     }
   }
 
@@ -397,8 +396,10 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
     // via the SliverAnimatedList API instead of swapping _listKey, which would tear
     // down the whole sliver (and its AutomaticKeepAlive cache of loaded images/url
     // previews), causing them to redecode when scrolling back down.
+    // An empty list needs the setState below anyway: it's what lifts the list's empty-state opacity.
     final addedCount = _messages.length - previousLength;
-    final isSimpleAppend = addedCount > 0 &&
+    final isSimpleAppend = previousLength > 0 &&
+        addedCount > 0 &&
         const ListEquality().equals(_messages.sublist(0, previousLength), previousMessages);
 
     if (isSimpleAppend) {
@@ -437,6 +438,17 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
   void _applyNewMessage(Message message) async {
     // Check if widget is still mounted before processing
     if (!mounted) {
+      return;
+    }
+
+    // service.init() registers this callback before the initial loadChunk above
+    // has awaited, so a message arriving in that window (e.g. from incremental
+    // sync) lands here while the mixin's service reference is still null.
+    // MessagesService._handleNewMessage has already added the message to struct
+    // and created its MessageState, so the initializeMessagesService pass that
+    // follows the load picks it up — there is no built list to insert into yet.
+    if (!isMessagesServiceInitialized) {
+      Logger.debug("handleNewMessage: View not initialized yet, deferring ${message.guid} to initial load");
       return;
     }
 
@@ -561,9 +573,9 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
     }
   }
 
-  Widget _buildReply(String text, {Function()? onTap}) => Builder(
-        builder: (replyContext) {
-          final theme = Theme.of(replyContext);
+  Widget _buildQuickAction(String text, {Function()? onTap}) => Builder(
+        builder: (actionContext) {
+          final theme = Theme.of(actionContext);
           final hasBackground =
               ChatsSvc.getChatState(controller.chat.guid)?.hasCustomWallpaper ?? false;
           return Container(
@@ -619,6 +631,9 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
   @override
   Widget build(BuildContext context) {
     return DropTarget(
+      // desktop_drop 0.7 releases Android's URI permission before Dart can read a drop, so nothing would attach.
+      // Upstream 0.9 fixes it but needs cross_file 0.4, which the pickers and share_plus don't support yet.
+      enable: !Platform.isAndroid,
       onDragEntered: (DropEventDetails details) => dropZoneManager.onDropOver(details),
       onDragUpdated: (DropEventDetails details) => dropZoneManager.onDropOver(details),
       onDragExited: (DropEventDetails details) => dropZoneManager.onDropLeave(details),
@@ -626,7 +641,7 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
       child: GestureDetector(
           behavior: HitTestBehavior.deferToChild,
           onHorizontalDragUpdate: (details) {
-            if (controller.isGalleryDragging) return;
+            if (controller.isCollectionDragging) return;
             if (SettingsSvc.settings.skin.value != Skins.Samsung && !kIsWeb && !kIsDesktop) {
               controller.timestampOffset.value += details.delta.dx * 0.3;
             }
@@ -644,12 +659,14 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
           child: Stack(
             children: [
               Obx(
-                () => AnimatedOpacity(
-                  opacity: _messages.isEmpty && widget.customService == null
-                      ? 0
-                      : (dropZoneManager.dragging.value ? 0.3 : 1),
+                // Only the drag-over dim animates: an animating opacity paints the whole list, images included,
+                // through an offscreen layer, which is worth it for a drag but not on every chat open
+                () => TweenAnimationBuilder<double>(
+                  tween: Tween(end: dropZoneManager.dragging.value ? 0.3 : 1),
                   duration: const Duration(milliseconds: 150),
                   curve: Curves.easeIn,
+                  builder: (context, dim, child) =>
+                      Opacity(opacity: _messages.isEmpty && widget.customService == null ? 0 : dim, child: child),
                   child: DeferredPointerHandler(
                     child: ScrollbarWrapper(
                       reverse: true,
@@ -668,10 +685,10 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
                         scrollCacheExtent: const ScrollCacheExtent.pixels(500),
                         slivers: <Widget>[
                           SliverToBoxAdapter(
-                            child: SmartRepliesRow(
+                            child: ConversationPillsRow(
                               controller: controller,
                               smartReplies: smartRepliesManager.smartReplies,
-                              internalSmartReplies: internalSmartReplies,
+                              quickActions: quickActions,
                             ),
                           ),
                           if (!chat.isGroup && chat.isIMessage)

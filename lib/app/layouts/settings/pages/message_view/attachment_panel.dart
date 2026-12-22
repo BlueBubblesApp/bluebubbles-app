@@ -14,6 +14,30 @@ class AttachmentPanel extends StatefulWidget {
 }
 
 class _AttachmentPanelState extends State<AttachmentPanel> with ThemeHelpers {
+  /// One multi-attachment layout picker row (iOS shows the title as its own tile, like the other pickers here).
+  List<Widget> _collectionLayoutOption({
+    required String title,
+    required Rx<MediaCollectionLayout> setting,
+    required String settingKey,
+  }) {
+    return [
+      if (iOS) SettingsTile(title: title),
+      Obx(() => SettingsOptions<MediaCollectionLayout>(
+            initial: setting.value,
+            onChanged: (val) async {
+              if (val == null) return;
+              setting.value = val;
+              await SettingsSvc.settings.saveOneAsync(settingKey);
+            },
+            options: MediaCollectionLayout.values,
+            textProcessing: (val) => val.label,
+            capitalize: false,
+            title: title,
+            secondaryColor: headerColor,
+          )),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     return SettingsScaffold(
@@ -152,7 +176,7 @@ class _AttachmentPanelState extends State<AttachmentPanel> with ThemeHelpers {
                                       } else {
                                         final regex = RegExp(r"^[a-zA-Z0-9-_]+");
                                         if (!regex.hasMatch(pathController.text) || pathController.text.endsWith("/")) {
-                                          showSnackbar("Error", "Enter a valid path!");
+                                          showSnackbar("Error", "Enter a valid path!", type: SnackbarType.error);
                                           return;
                                         }
                                         Navigator.of(context, rootNavigator: true).pop();
@@ -177,7 +201,8 @@ class _AttachmentPanelState extends State<AttachmentPanel> with ThemeHelpers {
                               final savePath = await FilePicker.getDirectoryPath(
                                 initialDirectory: SettingsSvc.settings.autoSaveDocsLocation.value,
                                 dialogTitle: 'Choose a location to auto-save documents',
-                                lockParentWindow: true,
+                                windowsOptions: const WindowsOptions(lockParentWindow: true),
+                                linuxOptions: const LinuxOptions(lockParentWindow: true),
                               );
                               if (savePath != null) {
                                 SettingsSvc.settings.autoSaveDocsLocation.value = savePath;
@@ -198,6 +223,30 @@ class _AttachmentPanelState extends State<AttachmentPanel> with ThemeHelpers {
                             backgroundColor: tileColor,
                             isThreeLine: true,
                           )),
+                  ],
+                ),
+                SettingsHeader(
+                    iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Multi-Attachment Layout"),
+                SettingsSection(
+                  backgroundColor: tileColor,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.only(top: 16),
+                      child: SettingsSubtitle(
+                        subtitle: "Choose how multiple images and videos are arranged in conversations",
+                      ),
+                    ),
+                    ..._collectionLayoutOption(
+                      title: MediaCollectionLayout.smallRangeLabel,
+                      setting: SettingsSvc.settings.mediaCollectionLayoutSmall,
+                      settingKey: 'mediaCollectionLayoutSmall',
+                    ),
+                    const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
+                    ..._collectionLayoutOption(
+                      title: MediaCollectionLayout.largeRangeLabel,
+                      setting: SettingsSvc.settings.mediaCollectionLayoutLarge,
+                      settingKey: 'mediaCollectionLayoutLarge',
+                    ),
                   ],
                 ),
                 SettingsHeader(
@@ -256,8 +305,9 @@ class _AttachmentPanelState extends State<AttachmentPanel> with ThemeHelpers {
                         options: SwipeDirection.values,
                         textProcessing: (val) => val.toString().split(".").last,
                         capitalize: false,
-                        title: "Swipe Direction",
-                        subtitle: "Set the swipe direction to go to previous media items",
+                        title: kIsDesktop ? "Arrow Key Direction" : "Swipe Direction",
+                        subtitle:
+                            "Set the ${kIsDesktop ? "arrow key" : "swipe direction"} to go to previous media items",
                         secondaryColor: headerColor,
                         useModernMenu: true,
                       ),
