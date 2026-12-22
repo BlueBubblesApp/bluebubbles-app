@@ -550,6 +550,19 @@ class MentionTextEditingController extends SpellCheckTextEditingController {
     richClipboard = (text: text, runs: kept);
   }
 
+  /// [rememberCopy] for [start, end) of a message part's full text, or all of it.
+  static void rememberPartCopy(MessagePart part, {int start = 0, int? end}) {
+    // Runs are relative to the text; an inline attachment's U+FFFC, dropped from fullText, would shift them
+    final text = part.text ?? '';
+    if (text.contains(objectReplacementChar)) return;
+    final offset = isNullOrEmpty(part.subject) || text.isEmpty ? 0 : part.subject!.length + 1;
+    final runs = [
+      for (final run in part.runs) Run(range: [run.range[0] + offset, run.range[1]], attributes: run.attributes),
+    ];
+    final to = end ?? part.fullText.length;
+    rememberCopy(part.fullText.substring(start, to), copiedRuns(runs, start, to));
+  }
+
   /// [rememberCopy] for the selection, before it's copied or cut.
   void rememberSelection() {
     final start = selection.start;

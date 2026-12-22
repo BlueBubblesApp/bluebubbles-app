@@ -1,6 +1,7 @@
 import 'package:bluebubbles/app/state/message_state_scope.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/misc/slide_to_reply.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/reply/reply_bubble.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/message_clone_scope.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/models/models.dart' show MessageReplyContext;
 import 'package:bluebubbles/services/ui/chat/conversation_view_controller.dart';
@@ -50,7 +51,8 @@ class _SwipeToReplyWrapperState extends State<SwipeToReplyWrapper> {
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.enabled) {
+    // In the popup's copy a drag selects text instead
+    if (!widget.enabled || MessageCloneScope.of(context)) {
       return widget.child;
     }
 
