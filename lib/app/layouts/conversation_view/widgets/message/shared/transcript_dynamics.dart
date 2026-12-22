@@ -30,13 +30,13 @@ class TranscriptDynamics extends ChangeNotifier {
   /// How far a row trails a steady scroll, in scroll steps (per 60 Hz frame), for each screen it is from the anchor:
   /// a row half a screen from the finger trails a drag by half this many frames' worth of movement. Growing in
   /// proportion to the distance, so the list stretches evenly between the finger and the rows far from it.
-  static const double _lagPerScreen = 3.5;
+  static const double _lagPerScreen = 2.5;
 
   /// Rows further than this many frames behind don't lag more.
-  static const double _maxLag = 3;
+  static const double _maxLag = 2;
 
   /// No row lags further than this many pixels, however fast the scroll.
-  static const double _maxOffset = 40;
+  static const double _maxOffset = 20;
 
   /// Scroll steps faster than this (pixels per second) don't lag rows; rows keep settling, and lag again once the
   /// scroll slows.
