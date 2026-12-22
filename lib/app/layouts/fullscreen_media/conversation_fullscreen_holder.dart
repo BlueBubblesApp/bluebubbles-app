@@ -182,6 +182,10 @@ class ConversationFullscreenHolderState extends State<ConversationFullscreenHold
                 if (event is KeyUpEvent) return KeyEventResult.ignored;
                 final key = event.logicalKey;
                 if (key == LogicalKeyboardKey.arrowRight || key == LogicalKeyboardKey.arrowLeft) {
+                  // Restarting the slide on every repeat would stall it while the key is held
+                  if (event is KeyRepeatEvent && controller.position.isScrollingNotifier.value) {
+                    return KeyEventResult.handled;
+                  }
                   // A reversed PageView (swipe RIGHT setting) lays later pages out to the left
                   final reversed = SettingsSvc.settings.fullscreenViewerSwipeDir.value == SwipeDirection.RIGHT;
                   final forward = (key == LogicalKeyboardKey.arrowRight) != reversed;
