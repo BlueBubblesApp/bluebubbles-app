@@ -6,6 +6,7 @@ import 'package:bluebubbles/app/state/chat_state_scope.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_metrics.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -13,9 +14,13 @@ class DeliveredIndicator extends StatefulWidget {
   const DeliveredIndicator({
     super.key,
     required this.forceShow,
+    this.threadLineInset = false,
   });
 
   final bool forceShow;
+
+  /// A thread line passes this label, so it moves out of the line's way ([TranscriptMetrics.threadLabelInset]).
+  final bool threadLineInset;
 
   @override
   State<StatefulWidget> createState() => _DeliveredIndicatorState();
@@ -64,6 +69,7 @@ class _DeliveredIndicatorState extends State<DeliveredIndicator> with ThemeHelpe
   }
 
   bool get shouldShow {
+    if (controller.isPendingSendLater || controller.isRefusedSendLater) return true;
     if (controller.audioWasKept.value != null) return true;
     if (widget.forceShow || _isSendingDisplayed) return true;
     if ((!message.isFromMe! && iOS) || (controller.parts.lastOrNull?.isUnsent ?? false)) return false;
@@ -74,18 +80,19 @@ class _DeliveredIndicatorState extends State<DeliveredIndicator> with ThemeHelpe
     return controller.showReadIndicator.value || controller.showDeliveredIndicator.value;
   }
 
-  List<InlineSpan> buildTwoPiece(String action, String? date) {
+  List<InlineSpan> buildTwoPiece(String action, String? date, {Color? color}) {
+    color ??= context.theme.colorScheme.outline;
     return [
       TextSpan(
         text: "$action ",
         style: context.theme.textTheme.labelSmall!
-            .copyWith(fontWeight: FontWeight.w600, color: context.theme.colorScheme.outline),
+            .copyWith(fontWeight: FontWeight.w600, color: color),
       ),
       if (date != null)
         TextSpan(
             text: date,
             style: context.theme.textTheme.labelSmall!
-                .copyWith(color: context.theme.colorScheme.outline, fontWeight: FontWeight.normal))
+                .copyWith(color: color, fontWeight: FontWeight.normal))
     ];
   }
 
@@ -96,7 +103,12 @@ class _DeliveredIndicatorState extends State<DeliveredIndicator> with ThemeHelpe
     final wasDeliveredQuietly = controller.wasDeliveredQuietly.value;
     final didNotifyRecipient = controller.didNotifyRecipient.value;
 
-    if (controller.audioWasKept.value != null) {
+    // The server reports these as sent, and may report them as delivered
+    if (controller.isPendingSendLater) {
+      return buildTwoPiece("Scheduled for", buildScheduledDate(controller.dateCreated.value));
+    } else if (controller.isRefusedSendLater) {
+      return buildTwoPiece("Not sent", null, color: context.theme.colorScheme.error);
+    } else if (controller.audioWasKept.value != null) {
       return buildTwoPiece("Kept", buildDate(controller.audioWasKept.value!));
     } else if (!(message.isFromMe ?? false)) {
       return buildTwoPiece("Received", buildDate(message.dateCreated));
@@ -134,10 +146,16 @@ class _DeliveredIndicatorState extends State<DeliveredIndicator> with ThemeHelpe
         controller.audioWasKept.value;
         controller.dateDelivered.value;
         controller.dateRead.value;
+        final metrics = TranscriptMetrics.current;
         return shouldShow && getText().isNotEmpty
             ? Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 15).add(EdgeInsets.only(
-                    top: 2, bottom: 2, left: showAvatar || SettingsSvc.settings.alwaysShowAvatars.value ? 35 : 0)),
+                padding: EdgeInsets.symmetric(horizontal: metrics.labelInset).add(EdgeInsets.only(
+                    top: 2,
+                    bottom: 2,
+                    left: metrics.avatarInset(
+                            showAvatars: showAvatar || SettingsSvc.settings.alwaysShowAvatars.value,
+                            avatarScale: SettingsSvc.settings.avatarScale.value) +
+                        (widget.threadLineInset ? metrics.threadLabelInset : 0))),
                 child: Text.rich(TextSpan(
                   children: getText(),
                 )),

@@ -1,6 +1,8 @@
 import 'dart:ui';
 
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/message_holder.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_metrics.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_spacing.dart';
 import 'package:bluebubbles/app/state/chat_state_scope.dart';
 import 'package:bluebubbles/app/wrappers/bb_scaffold.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
@@ -17,7 +19,13 @@ import 'package:flutter_acrylic/flutter_acrylic.dart';
 void showReplyThread(BuildContext context, Message message, MessagePart part, MessagesService service,
     ConversationViewController cvController) {
   final originatorPart = message.threadOriginatorGuid != null ? message.normalizedThreadPart : part.part;
-  final _messages = service.struct.threads(message.threadOriginatorGuid ?? message.guid!, originatorPart);
+  final originatorGuid = message.threadOriginatorGuid ?? message.guid!;
+  final _messages = message.threadOriginatorGuid != null
+      ? service.struct.threads(originatorGuid, originatorPart)
+      : service.struct.threadsForParts(
+          originatorGuid,
+          part.coveredPartIds,
+        );
   _messages.sort((a, b) => Message.sort(a, b, descending: false));
   _buildThreadView(_messages, originatorPart, cvController, context);
 }
@@ -117,8 +125,17 @@ void _buildThreadView(
                                                 },
                                                 child: AbsorbPointer(
                                                   absorbing: true,
-                                                  child: Padding(
-                                                    padding: const EdgeInsets.only(left: 5.0, right: 5.0),
+                                                  child: AnimatedPadding(
+                                                    duration: const Duration(milliseconds: 100),
+                                                    padding: EdgeInsets.only(
+                                                      left: TranscriptMetrics.current.listEdgeInset,
+                                                      right: TranscriptMetrics.current.listEdgeInset,
+                                                      top: TranscriptSpacing.above(
+                                                        _messages[index],
+                                                        index > 0 ? _messages[index - 1] : null,
+                                                        isReplyThread: true,
+                                                      ),
+                                                    ),
                                                     child: MessageHolder(
                                                       cvController: cvController,
                                                       message: _messages[index],

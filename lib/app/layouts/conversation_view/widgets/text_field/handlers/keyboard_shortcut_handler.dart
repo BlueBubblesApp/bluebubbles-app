@@ -57,7 +57,7 @@ class KeyboardShortcutHandler {
           if (!isSending) {
             final parts = messageController.parts;
             final part = parts.where((p) => p.text?.isNotEmpty ?? false).lastOrNull;
-            if (part != null) {
+            if (part != null && part.canEditAsPlainText) {
               final FocusNode? node = kIsDesktop || kIsWeb ? FocusNode() : null;
               controller.editing.add(MessageEditEntry(
                 message: message,

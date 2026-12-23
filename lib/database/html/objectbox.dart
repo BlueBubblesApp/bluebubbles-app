@@ -96,10 +96,6 @@ class Store {
 
   void close() => throw Exception('Unsupported Platform');
 
-  dynamic get reference => throw Exception('Unsupported Platform');
-
-  Store.fromReference(dynamic _, dynamic _);
-
   Store.attach(dynamic _, String? directoryPath, {bool queriesCaseSensitiveDefault = true});
 }
 
@@ -255,6 +251,12 @@ class Message_ {
 
   /// see [Message.expressiveSendStyleId]
   static final expressiveSendStyleId = Temp();
+
+  /// see [Message.scheduleType]
+  static final scheduleType = Temp();
+
+  /// see [Message.scheduleState]
+  static final scheduleState = Temp();
 
   /// see [Message.hasAttachments]
   static final hasAttachments = Temp();

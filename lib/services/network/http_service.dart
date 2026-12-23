@@ -11,6 +11,8 @@ import 'package:bluebubbles/services/network/api/facetime_api.dart';
 import 'package:bluebubbles/services/network/api/fcm_api.dart';
 import 'package:bluebubbles/services/network/api/icloud_api.dart';
 import 'package:bluebubbles/services/network/api/firebase_api.dart';
+import 'package:bluebubbles/services/network/api/genmoji_api.dart';
+import 'package:bluebubbles/services/network/api/sticker_api.dart';
 import 'package:bluebubbles/services/network/api/handle_api.dart';
 import 'package:bluebubbles/services/network/api/message_api.dart';
 import 'package:bluebubbles/services/network/api/server_api.dart';
@@ -21,7 +23,6 @@ import 'package:dio/io.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart';
-import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart' hide Response, FormData, MultipartFile;
 import 'package:universal_io/io.dart';
 import 'package:get_it/get_it.dart';
@@ -49,6 +50,8 @@ class HttpService implements BaseApi {
   late FaceTimeApi faceTime;
   late iCloudApi icloud;
   late FirebaseApi firebase;
+  late GenmojiApi genmoji;
+  late StickerApi sticker;
 
   /// Get the URL origin from the current server address
   @override
@@ -59,6 +62,8 @@ class HttpService implements BaseApi {
           : '');
   @override
   String get apiRoot => "$origin/api/v1";
+  @override
+  String get apiRootV2 => "$origin/api/v2";
 
   /// iOS font download status
   RxBool downloadingFont = false.obs;
@@ -96,6 +101,10 @@ class HttpService implements BaseApi {
           : e is DioException
               ? e.response?.statusCode
               : null;
+      // A paid route refusing: the server has no subscription, whatever the last check said
+      if (statusCode == 402 && GetIt.I.isRegistered<SubscriptionService>()) {
+        SubscriptionSvc.refused(e is Response ? e.data : (e as DioException).response?.data);
+      }
       if (statusCode == 502 && apiRoot.contains("trycloudflare")) {
         try {
           return await func();
@@ -155,7 +164,7 @@ class HttpService implements BaseApi {
     }
     dio.interceptors.add(ApiInterceptor());
 
-    // Initialise sub-services after dio is ready.
+    // Initialize sub-services after dio is ready.
     server = ServerApi(this);
     fcm = FcmApi(this);
     attachment = AttachmentApi(this);
@@ -167,9 +176,8 @@ class HttpService implements BaseApi {
     faceTime = FaceTimeApi(this);
     icloud = iCloudApi(this);
     firebase = FirebaseApi(this);
-
-    // Uncomment to run tests on most API requests
-    // testAPI();
+    genmoji = GenmojiApi(this);
+    sticker = StickerApi(this);
   }
 
   void updateHeaders() {
@@ -234,132 +242,6 @@ class HttpService implements BaseApi {
     downloadingFont.value = false;
     fontDownloadProgress.value = null;
     fontDownloadTotalSize.value = null;
-  }
-
-  /// Test most API GET requests (the ones that don't have required parameters)
-  void testAPI() {
-    Stopwatch s = Stopwatch();
-    group("API Service Test", () {
-      test("Ping", () async {
-        s.start();
-        var res = await server.ping();
-        expect(res.data['message'], "pong");
-        s.stop();
-        Logger.info("Request took ${s.elapsedMilliseconds} ms");
-      });
-      test("Server Info", () async {
-        s.start();
-        var res = await server.info();
-        expect(res.data['status'], 200);
-        s.stop();
-        Logger.info("Request took ${s.elapsedMilliseconds} ms");
-      });
-      test("Server Stat Totals", () async {
-        s.start();
-        var res = await server.getTotalStats();
-        expect(res.data['status'], 200);
-        s.stop();
-        Logger.info("Request took ${s.elapsedMilliseconds} ms");
-      });
-      test("Server Stat Media", () async {
-        s.start();
-        var res = await server.getMediaStats();
-        expect(res.data['status'], 200);
-        s.stop();
-        Logger.info("Request took ${s.elapsedMilliseconds} ms");
-      });
-      test("Server Logs", () async {
-        s.start();
-        var res = await server.getLogs();
-        expect(res.data['status'], 200);
-        s.stop();
-        Logger.info("Request took ${s.elapsedMilliseconds} ms");
-      });
-      test("FCM Client", () async {
-        s.start();
-        var res = await fcm.getServiceAccount();
-        expect(res.data['status'], 200);
-        s.stop();
-        Logger.info("Request took ${s.elapsedMilliseconds} ms");
-      });
-      test("Attachment Count", () async {
-        s.start();
-        var res = await attachment.getCount();
-        expect(res.data['status'], 200);
-        s.stop();
-        Logger.info("Request took ${s.elapsedMilliseconds} ms");
-      });
-      test("Chats", () async {
-        s.start();
-        var res = await chat.query();
-        expect(res.data['status'], 200);
-        s.stop();
-        Logger.info("Request took ${s.elapsedMilliseconds} ms");
-      });
-      test("Chat Count", () async {
-        s.start();
-        var res = await chat.getCount();
-        expect(res.data['status'], 200);
-        s.stop();
-        Logger.info("Request took ${s.elapsedMilliseconds} ms");
-      });
-      test("Message Count", () async {
-        s.start();
-        var res = await message.getCount();
-        expect(res.data['status'], 200);
-        s.stop();
-        Logger.info("Request took ${s.elapsedMilliseconds} ms");
-      });
-      test("My Message Count", () async {
-        s.start();
-        var res = await message.getCount(onlyMe: true);
-        expect(res.data['status'], 200);
-        s.stop();
-        Logger.info("Request took ${s.elapsedMilliseconds} ms");
-      });
-      test("Messages", () async {
-        s.start();
-        var res = await message.query();
-        expect(res.data['status'], 200);
-        s.stop();
-        Logger.info("Request took ${s.elapsedMilliseconds} ms");
-      });
-      test("Handle Count", () async {
-        s.start();
-        var res = await handle.handleCount();
-        expect(res.data['status'], 200);
-        s.stop();
-        Logger.info("Request took ${s.elapsedMilliseconds} ms");
-      });
-      test("iCloud Contacts", () async {
-        s.start();
-        var res = await contact.fetchAll();
-        expect(res.data['status'], 200);
-        s.stop();
-        Logger.info("Request took ${s.elapsedMilliseconds} ms");
-      });
-      test("Theme Backup", () async {
-        s.start();
-        var res = await backup.getTheme();
-        expect(res.data['status'], 200);
-        s.stop();
-        Logger.info("Request took ${s.elapsedMilliseconds} ms");
-      });
-      test("Settings Backup", () async {
-        s.start();
-        var res = await backup.getSettings();
-        expect(res.data['status'], 200);
-        s.stop();
-        Logger.info("Request took ${s.elapsedMilliseconds} ms");
-      });
-      test("Landing Page", () async {
-        s.start();
-        var res = await server.landingPage();
-        expect(res.statusCode, 200);
-        s.stop();
-        Logger.info("Request took ${s.elapsedMilliseconds} ms");
-      });
-    });
   }
 }
 

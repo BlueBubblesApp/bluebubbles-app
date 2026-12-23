@@ -30,8 +30,8 @@ class IsolateActons {
       TestActions.executeTestThrowError(data as String);
     },
 
-    // App — no-arg, wrap to accept and ignore the data param
-    IsolateRequestType.checkForUpdate: (_) => AppActions.checkForUpdate(),
+    // App
+    IsolateRequestType.checkForUpdate: (data) => AppActions.checkForUpdate(data as Map<String, dynamic>? ?? {}),
 
     // Server — no-arg, wrap to accept and ignore the data param
     IsolateRequestType.checkForServerUpdate: (_) => ServerActions.checkForServerUpdate(),
@@ -48,6 +48,7 @@ class IsolateActons {
     // Prefs
     IsolateRequestType.saveReplyToMessageState: PrefsActions.saveReplyToMessageState,
     IsolateRequestType.loadReplyToMessageState: PrefsActions.loadReplyToMessageState,
+    IsolateRequestType.clearAllReplyToMessageStates: PrefsActions.clearAllReplyToMessageStates,
     IsolateRequestType.syncAllSettings: PrefsActions.syncAllSettings,
     IsolateRequestType.syncSettings: PrefsActions.syncSettings,
 
@@ -61,6 +62,7 @@ class IsolateActons {
     IsolateRequestType.findOneAsync: MessageActions.findOneAsync,
     IsolateRequestType.findAsync: MessageActions.findAsync,
     IsolateRequestType.relinkMessagesToHandle: MessageActions.relinkMessagesToHandle,
+    IsolateRequestType.loadPollThread: MessageActions.loadPollThread,
 
     // Chat
     IsolateRequestType.clearNotificationForChat: ChatActions.clearNotificationForChat,
@@ -124,6 +126,8 @@ class IsolateActons {
     IsolateRequestType.sendTapback: SendMessageActions.sendTapback,
     IsolateRequestType.sendMultipartMessage: SendMessageActions.sendMultipartMessage,
     IsolateRequestType.sendAttachmentMessage: SendMessageActions.sendAttachmentMessage,
+    IsolateRequestType.sendMultiAttachmentMessage: SendMessageActions.sendMultiAttachmentMessage,
+    IsolateRequestType.sendAppMessage: SendMessageActions.sendAppMessage,
 
     // CustomGroup
     IsolateRequestType.getAllCustomGroups: CustomGroupActions.getAllIds,

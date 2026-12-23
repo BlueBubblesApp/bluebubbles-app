@@ -2,7 +2,7 @@
 ; SEE THE DOCUMENTATION FOR DETAILS ON CREATING INNO SETUP SCRIPT FILES!
 
 #define MyAppName "BlueBubbles"
-#define MyAppVersion "2.1.2.0"
+#define MyAppVersion "2.1.6.0"
 #define MyAppPublisher "BlueBubbles"
 #define MyAppURL "https://bluebubbles.app/"
 #define MyAppExeName "bluebubbles_app.exe"
@@ -41,6 +41,11 @@ begin
   Result := True;
 end;
 
+function LocalDumpsKeyMissing: Boolean;
+begin
+  Result := not RegKeyExists(HKLM64, 'Software\Microsoft\Windows\Windows Error Reporting\LocalDumps');
+end;
+
 [Dirs]
 Name: "{app}\bluebubbles_app.exe.WebView2"; Permissions: users-modify
 
@@ -57,6 +62,8 @@ Source: "{#ProjectRoot}\build\windows\x64\runner\Release\*.exp"; DestDir: "{app}
 Source: "{#ProjectRoot}\build\windows\x64\runner\Release\*.dll"; DestDir: "{app}"; Flags: ignoreversion
 // Source: "{#ProjectRoot}\windows\dlls\*.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#ProjectRoot}\build\windows\x64\runner\Release\data\*"; DestDir: "{app}\data"; Flags: ignoreversion recursesubdirs createallsubdirs
+; LGPL/third-party notices the ffmpeg_kit plugin installs next to the exe (licenses\<package>\).
+Source: "{#ProjectRoot}\build\windows\x64\runner\Release\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; NOTE: Don't use "Flags: ignoreversion" on any shared system files
 
 ; Wipe all DLLs before install; [Files] re-copies the current set right after.
@@ -76,6 +83,12 @@ Root: HKA; Subkey: "Software\Classes\imessage"; ValueType: "string"; ValueData: 
 Root: HKA; Subkey: "Software\Classes\imessage"; ValueType: "string"; ValueName: "URL Protocol"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\imessage\DefaultIcon"; ValueType: "string"; ValueData: "{app}\{#MyAppExeName},0"
 Root: HKA; Subkey: "Software\Classes\imessage\shell\open\command"; ValueType: "string"; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
+; Engine crashes are __fastfail, which only out-of-process WER can dump. LocalDumps is only read from the 64-bit HKLM view.
+; The parent key existing turns on dumps for every app, so remove it on uninstall if we created it. Must precede the subkey.
+Root: HKLM64; Subkey: "Software\Microsoft\Windows\Windows Error Reporting\LocalDumps"; Flags: uninsdeletekeyifempty; Check: IsAdminInstallMode and LocalDumpsKeyMissing
+Root: HKLM64; Subkey: "Software\Microsoft\Windows\Windows Error Reporting\LocalDumps\{#MyAppExeName}"; ValueType: expandsz; ValueName: "DumpFolder"; ValueData: "%APPDATA%\BlueBubbles\bluebubbles\logs"; Flags: uninsdeletekey; Check: IsAdminInstallMode
+Root: HKLM64; Subkey: "Software\Microsoft\Windows\Windows Error Reporting\LocalDumps\{#MyAppExeName}"; ValueType: dword; ValueName: "DumpCount"; ValueData: 5; Check: IsAdminInstallMode
+Root: HKLM64; Subkey: "Software\Microsoft\Windows\Windows Error Reporting\LocalDumps\{#MyAppExeName}"; ValueType: dword; ValueName: "DumpType"; ValueData: 1; Check: IsAdminInstallMode
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent

@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/models.dart';
+import 'package:bluebubbles/models/models.dart' show PollOption, PollPayload;
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -87,16 +88,42 @@ extension ClientMessageErrorExtension on ClientMessageError {
   }
 }
 
-/// Returns a user-facing error message for an incoming server error code.
-/// Add specific mappings in the switch statement as needed.
-/// Defaults to "iMessage Error" for any unrecognised server code.
-String serverErrorMessage(int code) {
+/// The iMessage error code Messages on macOS writes on a sent message whose attachment it couldn't upload. Seen for a
+/// file Messages on the Mac itself called too large (119.5 MB), and reported elsewhere for files Messages couldn't
+/// read, so it means the upload failed, with size the likely cause. Apple doesn't document the code.
+const int attachmentUploadFailedError = 34;
+
+/// A user-facing explanation for an iMessage error code we know the meaning of, or null for the rest. Apple doesn't
+/// document these codes: each meaning here comes from Mac logs and tests.
+String? knownServerErrorMessage(int code) {
   switch (code) {
-    // Add specific server error code → message mappings here, e.g.:
-    // case 22: return "The recipient is not registered with iMessage.";
+    case attachmentUploadFailedError:
+      return "Your Mac couldn't upload the attachment to iMessage. The file may be too large to send over iMessage.";
     default:
-      return "iMessage Error";
+      return null;
   }
+}
+
+/// Returns a user-facing error message for an incoming server error code: [knownServerErrorMessage] when there is
+/// one, "iMessage Error" otherwise.
+String serverErrorMessage(int code) => knownServerErrorMessage(code) ?? "iMessage Error";
+
+/// The iMessage error code Messages on macOS writes on an incoming message whose attachments didn't download
+/// automatically when it arrived. It stays on the row after they download, and it's specific to that Mac (another
+/// Mac on the same account can record 0 for the same message), so it doesn't mean the message failed. Apple
+/// doesn't document the code: the meaning comes from observed rows.
+const int incomingAttachmentsNotDownloadedError = 35;
+
+/// Whether [error] means the message failed, which drives the error icon, the error dialog, and turning off
+/// reactions, reply and attachment downloads. Every non-zero code counts, except
+/// [incomingAttachmentsNotDownloadedError] on an incoming message. Only that combination has been seen on a
+/// message that arrived fine, so other codes on incoming messages still count as failures.
+bool isMessageFailure(int error, {required bool? isFromMe}) =>
+    error > 0 && !(isFromMe != true && error == incomingAttachmentsNotDownloadedError);
+
+extension MessageFailureExtension on Message {
+  /// See [isMessageFailure]. Use this instead of reading `error > 0` for anything the user sees.
+  bool get isFailed => isMessageFailure(error, isFromMe: isFromMe);
 }
 
 extension EffectHelper on MessageEffect {
@@ -105,6 +132,14 @@ extension EffectHelper on MessageEffect {
       this == MessageEffect.loud ||
       this == MessageEffect.gentle ||
       this == MessageEffect.invisibleInk;
+
+  /// Effects that animate over the whole conversation rather than the bubble.
+  ///
+  /// [MessageEffect.echo] is deliberately excluded even though it is one of
+  /// Apple's screen effects: it has no renderer here, and handing it to
+  /// `ScreenEffectsWidget` would leave that widget holding a selection it never
+  /// clears — blocking every effect that comes after it.
+  bool get isScreen => this != MessageEffect.none && this != MessageEffect.echo && !isBubble;
 }
 
 /// Used when playing iMessage effects
@@ -196,14 +231,6 @@ extension ChatListHelpers on RxList<Chat> {
     }
   }
 
-  RxList<Chat> bigPinHelper(bool pinned) {
-    if (pinned) {
-      return where((e) => e.isPinned ?? false).toList().obs;
-    } else {
-      return where((e) => !(e.isPinned ?? false)).toList().obs;
-    }
-  }
-
   RxList<Chat> unknownSendersHelper(bool unknown) {
     if (!SettingsSvc.settings.filterUnknownSenders.value) return this;
     if (unknown) {
@@ -213,6 +240,14 @@ extension ChatListHelpers on RxList<Chat> {
           .toList()
           .obs;
     }
+  }
+}
+
+/// An [RxList] emits on every assignment, even of an equal list, so clearing a list with `value = []` on each keystroke
+/// rebuilds its listeners each time. This only assigns when the items change.
+extension RxListSetIfChanged<T> on RxList<T> {
+  void setIfChanged(List<T> items) {
+    if (!listEquals(this, items)) value = items;
   }
 }
 
@@ -247,9 +282,9 @@ final RegExp _bidiControls = RegExp('[\u{061C}\u{200E}\u{200F}\u{202A}-\u{202E}\
 final RegExp _exoticSpaces = RegExp('[\u{00A0}\u{2000}-\u{200B}\u{202F}\u{205F}\u{3000}\u{FEFF}]');
 
 extension InvisibleCharacters on String {
-  /// Strips bidi overrides and normalises exotic spaces to plain ones.
+  /// Strips bidi overrides and normalizes exotic spaces to plain ones.
   ///
-  /// Normalising the spaces *before* any whitespace collapse is what makes a
+  /// Normalizing the spaces *before* any whitespace collapse is what makes a
   /// string built entirely out of them correctly come out empty.
   String get withoutInvisibleFormatting => replaceAll(_bidiControls, '').replaceAll(_exoticSpaces, ' ');
 }
@@ -292,6 +327,13 @@ extension TitleCase on String {
         .map((word) => word.isEmpty ? word : '${word[0].toUpperCase()}${word.substring(1).toLowerCase()}')
         .join(' ');
   }
+}
+
+/// [text] without its Genmoji placeholders (U+FFFC), or "Genmoji" if nothing else is left.
+String withoutInlineAttachments(String text) {
+  // Each run of Genmoji takes the spaces beside it, so only the person's own spacing is left
+  final words = text.replaceAll(RegExp(' ?(?: ?$objectReplacementChar)+ ?'), ' ').trim();
+  return words.isEmpty ? "Genmoji" : words;
 }
 
 // Returns the attachments as a string representation for message preview/notification text.
@@ -340,7 +382,108 @@ extension RandomListChoice<E> on List<E> {
 }
 
 extension MessageNotificationExtension on Message {
-  String getNotificationText({bool withSender = false, bool hideContactInfo = false, bool hideMessageContent = false}) {
+  /// The guids of the Genmoji drawn inside their part's text.
+  Set<String?> get inlineAttachmentGuids =>
+      attributedBody.firstOrNull?.inlineRuns.map((r) => r.attributes!.attachmentGuid).toSet() ?? const {};
+
+  /// The Genmoji drawn inside [part]'s text (every part's when null), one per U+FFFC placeholder in their order. One
+  /// that isn't loaded is null, so the ones after it keep their places.
+  List<Attachment?> inlineAttachmentsIn([int? part]) {
+    final body = attributedBody.firstOrNull;
+    if (body == null) return const [];
+    final byGuid = {for (final a in dbAttachments) a.guid: a};
+    return body.inlineRuns
+        .where((r) => part == null || r.attributes?.messagePart == part)
+        .sorted((a, b) => a.range.first.compareTo(b.range.first))
+        .map((r) => byGuid[r.attributes!.attachmentGuid])
+        .toList();
+  }
+
+  /// [inlineAttachmentsIn] every part, or empty unless every attachment is one.
+  List<Attachment?> get inlineAttachments {
+    final body = attributedBody.firstOrNull;
+    if (body == null || dbAttachments.isEmpty) return const [];
+    final guids = inlineAttachmentGuids;
+    // Every U+FFFC in the text must be a Genmoji, or the placeholders wouldn't line up with them
+    final onlyInline = dbAttachments.every((a) => guids.contains(a.guid)) &&
+        body.runs.where((r) => r.isAttachment).every((r) => guids.contains(r.attributes!.attachmentGuid));
+    return onlyInline ? inlineAttachmentsIn() : const [];
+  }
+
+  /// The attachments a preview counts and shows: all but the Genmoji drawn inside the text, unless that's all of them.
+  List<Attachment> get nonInlineAttachments {
+    final guids = inlineAttachmentGuids;
+    final rest = dbAttachments.where((a) => !guids.contains(a.guid)).toList();
+    return rest.isEmpty ? dbAttachments.toList() : rest;
+  }
+
+  /// The images a preview of this message draws in its text: its own Genmoji, or for a tapback the reacted part's,
+  /// after a sticker tapback's sticker ("reacted U+FFFC to" comes before the reacted text). Hits the DB for tapbacks.
+  List<Attachment?> get previewInlineAttachments {
+    final own = inlineAttachments;
+    if (own.isNotEmpty || associatedMessageGuid == null) return own;
+    final sticker = previewSticker;
+    final reacted = Message.findOne(guid: associatedMessageGuid);
+    if (reacted == null) return [?sticker];
+    return [
+      ?sticker,
+      ...(associatedMessagePart != null && reacted.attributedBody.isNotEmpty
+          ? reacted.inlineAttachmentsIn(associatedMessagePart)
+          : reacted.inlineAttachments),
+    ];
+  }
+
+  /// A sticker tapback's sticker, which a preview draws in its text. A removal's is the removed tapback's when it came
+  /// without one.
+  Attachment? get previewSticker {
+    if (!ReactionTypes.isStickerTapback(associatedMessageType)) return null;
+    final own = dbAttachments.firstOrNull;
+    if (own != null || associatedMessageType != ReactionTypes.REMOVED_STICKER) return own;
+    return Message.findRemovedStickerTapback(this)?.dbAttachments.firstOrNull;
+  }
+
+  /// The text of a message whose only attachments are Genmoji, keeping their U+FFFC when [keepPlaceholders].
+  String? inlineAttachmentText({bool keepPlaceholders = false}) {
+    if (inlineAttachments.isEmpty) return null;
+    final body = attributedBody.first.string;
+    final text = isNullOrEmpty(subject) ? body : "$subject\n$body";
+    return keepPlaceholders ? text.trim() : withoutInlineAttachments(text);
+  }
+
+  /// A game by its title, like "Anagrams", rather than "GamePigeon"; a poll by its choices; any other app by its name
+  String get _interactivePreviewText {
+    if (AppSessionTypes.isPoll(this)) {
+      final options = PollPayload.optionsOf(this)?.map((o) => o.text.withoutInvisibleFormatting.trim()).toList();
+      return isNullOrEmpty(options) ? "Poll" : "Poll: ${options!.join(", ").shorten(80)}";
+    }
+    return (AppSessionTypes.isGame(this) ? payloadData?.appData?.firstOrNull?.ldText : null) ?? interactiveText;
+  }
+
+  /// A vote reads like a tapback: who voted, for which choices of the poll state it names.
+  String _pollVoteText({required bool hideContactInfo}) {
+    final voter = isFromMe!
+        ? "You"
+        : (hideContactInfo ? "Someone" : (handleRelation.target?.reactionDisplayName ?? "Someone"));
+    final selection = PollPayload.selectionOf(this);
+    if (selection == null) return "$voter voted in a poll";
+    if (selection.isEmpty) return "$voter removed ${isFromMe! ? "your" : "their"} vote in a poll";
+    final state = associatedMessageGuid == null ? null : Message.findOne(guid: associatedMessageGuid);
+    final options = state == null ? null : PollPayload.optionsOf(state);
+    final chosen = [
+      for (final o in options ?? const <PollOption>[])
+        if (selection.contains(o.id)) "“${o.text.withoutInvisibleFormatting.trim().shorten(40)}”",
+    ];
+    if (chosen.isEmpty) return "$voter voted in a poll";
+    return "$voter voted for ${chosen.join(", ")}";
+  }
+
+  /// [keepInlineAttachments] keeps a U+FFFC where each Genmoji goes, for a preview that draws them.
+  String getNotificationText({
+    bool withSender = false,
+    bool hideContactInfo = false,
+    bool hideMessageContent = false,
+    bool keepInlineAttachments = false,
+  }) {
     String compute() {
       if (isGroupEvent) return groupEventText;
       if (expressiveSendStyleId == "com.apple.MobileSMS.expressivesend.invisibleink") {
@@ -353,11 +496,13 @@ extension MessageNotificationExtension on Message {
               ? "You: "
               : (hideContactInfo ? "Someone: " : "${handleRelation.target?.displayName ?? "Someone"}: ");
 
+      // A vote is an app message too, but reads like a reaction
+      if (AppSessionTypes.isPollVote(this)) return _pollVoteText(hideContactInfo: hideContactInfo);
       if (isInteractive) {
-        return "$sender$interactiveText";
+        return "$sender$_interactivePreviewText";
       }
 
-      if (isNullOrEmpty(fullText) && !hasAttachments && isNullOrEmpty(associatedMessageGuid)) {
+      if (isNullOrEmpty(fullText) && !hasAttachments && !isReaction) {
         if (dateEdited != null) {
           return "${sender}Unsent message";
         }
@@ -384,15 +529,22 @@ extension MessageNotificationExtension on Message {
         }
       }
 
+      // Genmoji sit inside the text, so the message reads as its text, not as attachments
+      final inlineText = inlineAttachmentText(keepPlaceholders: keepInlineAttachments);
+      if (inlineText != null) return "$sender$inlineText";
+
+      // A sticker tapback's sticker is its attachment, but it reads as a reaction
+      final stickerTapback = ReactionTypes.isStickerTapback(associatedMessageType);
+
       // If there are attachments, return the number of attachments
-      if (dbAttachments.isNotEmpty) {
+      if (!stickerTapback && dbAttachments.isNotEmpty) {
         if (isSticker) return "${sender}1 Sticker";
-        return "$sender${_getAttachmentText(dbAttachments.toList())}";
-      } else if (hasAttachments) {
+        return "$sender${_getAttachmentText(nonInlineAttachments)}";
+      } else if (!stickerTapback && hasAttachments) {
         // Fallback: message is marked as having attachments but they haven't loaded yet
         // (can happen with outgoing messages before the attachment links are fully persisted)
         return "${sender}Attachment";
-      } else if (!isNullOrEmpty(associatedMessageGuid)) {
+      } else if (isReaction) {
         // It's a reaction message, get the sender
         String reactionSender = isFromMe!
             ? 'You'
@@ -400,12 +552,11 @@ extension MessageNotificationExtension on Message {
         // fetch the associated message object
         Message? associatedMessage = Message.findOne(guid: associatedMessageGuid);
         if (associatedMessage != null) {
-          // grab the verb we'll use from the reactionToVerb map
-          String? verb = ReactionTypes.reactionToVerb[associatedMessageType];
+          String? verb = ReactionTypes.verbFor(this, inlineSticker: keepInlineAttachments && previewSticker != null);
           // we need to check balloonBundleId first because for some reason
           // game pigeon messages have the text "�"
           if (associatedMessage.isInteractive) {
-            return "$reactionSender $verb $interactiveText";
+            return "$reactionSender $verb ${associatedMessage._interactivePreviewText}";
             // now we check if theres a subject or text and construct out message based off that
           } else if (associatedMessage.expressiveSendStyleId == "com.apple.MobileSMS.expressivesend.invisibleink") {
             return "$reactionSender $verb a message with Invisible Ink";
@@ -414,8 +565,10 @@ extension MessageNotificationExtension on Message {
             bool attachment = false;
             if (associatedMessagePart != null && associatedMessage.attributedBody.firstOrNull != null) {
               final attrBod = associatedMessage.attributedBody.first;
+              // Only Genmoji keep their U+FFFC, so the placeholders line up with previewInlineAttachments
               final ranges = attrBod.runs
-                  .where((e) => e.attributes?.messagePart == associatedMessagePart)
+                  .where((e) =>
+                      e.attributes?.messagePart == associatedMessagePart && (!e.isAttachment || e.isEmojiImage))
                   .map((e) => e.range)
                   .sorted((a, b) => a.first.compareTo(b.first));
               final attachmentGuids = attrBod.runs
@@ -423,7 +576,10 @@ extension MessageNotificationExtension on Message {
                       (e) => e.attributes?.messagePart == associatedMessagePart && e.attributes?.attachmentGuid != null)
                   .map((e) => e.attributes?.attachmentGuid)
                   .toSet();
-              if (attachmentGuids.isNotEmpty) {
+              // A Genmoji shares its part with text, and the part reads as that text
+              final partHasText = attrBod.runs.any(
+                  (e) => e.attributes?.messagePart == associatedMessagePart && e.attributes?.attachmentGuid == null);
+              if (attachmentGuids.isNotEmpty && !partHasText) {
                 attachment = true;
                 messageText = _getAttachmentText(
                   associatedMessage.dbAttachments.where((e) => attachmentGuids.contains(e.guid)).toList(),
@@ -434,13 +590,17 @@ extension MessageNotificationExtension on Message {
                   final substring = attrBod.string.substring(range.first, range.first + range.last);
                   messageText = messageText! + substring;
                 }
+                if (attachmentGuids.isNotEmpty) {
+                  messageText = keepInlineAttachments ? messageText!.trim() : withoutInlineAttachments(messageText!);
+                }
               }
             }
             // fallback
+            messageText ??= associatedMessage.inlineAttachmentText(keepPlaceholders: keepInlineAttachments);
             if (messageText == null) {
               if (associatedMessage.hasAttachments) {
                 attachment = true;
-                messageText = _getAttachmentText(associatedMessage.dbAttachments.toList());
+                messageText = _getAttachmentText(associatedMessage.nonInlineAttachments);
               } else {
                 messageText = (associatedMessage.subject ?? "") +
                     (!isNullOrEmpty(associatedMessage.subject?.trim()) ? "\n" : "") +
@@ -454,7 +614,10 @@ extension MessageNotificationExtension on Message {
         // (or none of the above conditions about it are true)
         // then we should fallback to unparsed reaction messages
         Logger.info("Couldn't fetch associated message for message: $guid");
-        return "$reactionSender $text";
+        // Apple's text starts a sentence ("Loved “…”"); here it follows the sender's name
+        final appleText = text ?? "";
+        if (appleText.isEmpty) return reactionSender;
+        return "$reactionSender ${appleText[0].toLowerCase()}${appleText.substring(1)}";
       } else {
         // It's all other message types
         return sender + fullText;

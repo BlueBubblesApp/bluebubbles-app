@@ -5,7 +5,7 @@ import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/reply/
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
-import 'package:collection/collection.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_metrics.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -15,11 +15,9 @@ class MessageProperties extends StatefulWidget {
   const MessageProperties({
     super.key,
     required this.part,
-    this.globalKey,
   });
 
   final MessagePart part;
-  final GlobalKey? globalKey;
 
   @override
   State<StatefulWidget> createState() => _MessagePropertiesState();
@@ -41,28 +39,23 @@ class _MessagePropertiesState extends State<MessageProperties> with ThemeHelpers
 
   List<TextSpan> getProperties() {
     final properties = <TextSpan>[];
-    final replyList = service.struct.threads(message.guid!, widget.part.part, returnOriginator: false);
+    // Collections are per-attachment for replies (native iMessage). Skip the
+    // aggregate bubble-level count; open threads via per-card popup instead.
+    final replyList = widget.part.isMediaCollection
+        ? const <Message>[]
+        : service.struct.threads(message.guid!, widget.part.part, returnOriginator: false);
     if (message.expressiveSendStyleId != null) {
-      final effect =
-          effectMap.entries.firstWhereOrNull((element) => element.value == message.expressiveSendStyleId)?.key ??
-              "unknown";
+      final effectName = effectNameOf(message) ?? "unknown";
       properties.add(TextSpan(
-          text: "↺ sent with $effect",
+          text: "↺ sent with $effectName",
           recognizer: TapGestureRecognizer()
             ..onTap = () {
-              if (stringToMessageEffect[effect] == MessageEffect.echo) {
+              if (effectOf(message) == MessageEffect.echo) {
                 showSnackbar("Notice", "Echo animation is not supported at this time.", type: SnackbarType.error);
                 return;
               }
               HapticFeedback.mediumImpact();
-              if ((stringToMessageEffect[effect] ?? MessageEffect.none).isBubble) {
-                MessageStateScope.of(context).triggerBubbleEffect(widget.part.part);
-              } else if (widget.globalKey != null) {
-                EventDispatcherSvc.emit('play-effect', {
-                  'type': effect,
-                  'size': widget.globalKey!.globalPaintBounds(context),
-                });
-              }
+              MessageStateScope.of(context).triggerEffect(part: widget.part.part);
             }));
     }
     if (replyList.isNotEmpty) {
@@ -101,7 +94,8 @@ class _MessagePropertiesState extends State<MessageProperties> with ThemeHelpers
         duration: const Duration(milliseconds: 250),
         child: props.isNotEmpty
             ? Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 15).add(const EdgeInsets.only(top: 3)),
+                padding: EdgeInsets.symmetric(horizontal: TranscriptMetrics.current.labelInset)
+                    .add(const EdgeInsets.only(top: 3)),
                 child: Text.rich(
                   TextSpan(
                     children: intersperse(const TextSpan(text: " • "), props).toList(),

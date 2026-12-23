@@ -9,20 +9,27 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 /// Isolated widget for delivered indicator
-/// Only rebuilds when tapped state changes
+/// Only rebuilds when the message's receipt is tapped open or closed
 class DeliveredIndicatorObserver extends StatelessWidget {
   const DeliveredIndicatorObserver({
     super.key,
-    required this.tapped,
+    required this.cvController,
+    this.threadLineInset = false,
   });
 
-  final RxBool tapped;
+  final ConversationViewController cvController;
+  final bool threadLineInset;
 
   @override
   Widget build(BuildContext context) {
-    return Obx(() => DeliveredIndicator(
-          forceShow: tapped.value,
-        ));
+    return Obx(() {
+      // Read per build: a send swaps the message's GUID
+      final guid = MessageStateScope.messageOf(context).guid;
+      return DeliveredIndicator(
+        forceShow: guid != null && cvController.receiptsShown.contains(guid),
+        threadLineInset: threadLineInset,
+      );
+    });
   }
 }
 
@@ -45,10 +52,13 @@ class ErrorIndicatorObserver extends StatelessWidget {
       final message = ms.message;
       // Observe MessageState error field directly instead of boolean toggle
       final hasError = ms.hasError.value;
+      final refused = ms.isRefusedSendLater;
 
-      if (hasError) {
+      if (hasError || refused) {
         final errorCode = message.error;
-        final errorText = ErrorHelper.getErrorText(message);
+        final errorText = refused && !hasError
+            ? "This message was scheduled with Send Later, but iMessage refused it. It won't be sent."
+            : ErrorHelper.getErrorText(message);
 
         return IconButton(
           icon: Icon(
@@ -62,12 +72,15 @@ class ErrorIndicatorObserver extends StatelessWidget {
                 errorCode: errorCode,
                 errorText: errorText,
                 chatId: chat.id!,
-                onRetry: () => retryMessage(
-                  message: message,
-                  chat: chat,
-                  service: service,
-                  controller: ms,
-                ),
+                // Retrying sends right away, not when the message was scheduled for
+                onRetry: refused
+                    ? null
+                    : () => retryMessage(
+                          message: message,
+                          chat: chat,
+                          service: service,
+                          controller: ms,
+                        ),
                 onRemove: () async {
                   // Delete the message from DB and remove from service
                   await service.deleteMessage(message);

@@ -4,7 +4,6 @@ import 'package:bluebubbles/app/components/custom_text_editing_controllers.dart'
 import 'package:bluebubbles/app/layouts/chat_creator/chat_creator.dart' show SelectedContact;
 import 'package:bluebubbles/app/layouts/conversation_view/pages/conversation_view.dart';
 import 'package:bluebubbles/app/wrappers/stateful_boilerplate.dart';
-import 'package:bluebubbles/app/wrappers/titlebar_wrapper.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
@@ -62,7 +61,9 @@ class ChatCreatorController extends StatefulController {
   void onInit() {
     super.onInit();
 
-    textController = MentionTextEditingController(text: initialText, focusNode: messageNode);
+    // A brand-new chat has no formatting for now (chat/new sends plain text)
+    textController = MentionTextEditingController(text: initialText, focusNode: messageNode)
+      ..formattingAllowed = () => false;
 
     selectedContacts.addAll(initialSelected);
 
@@ -103,7 +104,7 @@ class ChatCreatorController extends StatefulController {
       filteredChats.value = result.chats;
       filteredContacts.value = result.contacts;
       if (text.isNotEmpty) {
-        filteredChats.sort((a, b) => a.handles.length.compareTo(b.handles.length));
+        filteredChats.sort((a, b) => a.people.length.compareTo(b.people.length));
       }
     });
   }
@@ -243,10 +244,22 @@ class ChatCreatorController extends StatefulController {
           : available == false
               ? ChatServiceType.sms
               : null;
+      // The lookup usually lands after findExistingChat ran, so re-resolve against the now-known service
+      if (selectedContacts.contains(contact) && _syncServiceToContacts()) await findExistingChat();
     } catch (e, s) {
       Logger.warn("Failed to check iMessage availability for contact",
           error: e, trace: s, tag: 'ChatCreatorController');
     }
+  }
+
+  /// Any SMS-only recipient makes the whole chat SMS. Returns whether the service changed.
+  bool _syncServiceToContacts() {
+    final service = selectedContacts.any((c) => c.serviceType.value == ChatServiceType.sms)
+        ? ChatServiceType.sms
+        : ChatServiceType.iMessage;
+    if (selectedService.value == service) return false;
+    selectedService.value = service;
+    return true;
   }
 
   Future<void> addSelectedFromChat(List<SelectedContact> contacts) async {
@@ -313,13 +326,7 @@ class ChatCreatorController extends StatefulController {
       return null;
     }
 
-    // Auto-update service type based on selected contact iMessage status
-    final hasSmsContact = selectedContacts.firstWhereOrNull((c) => c.serviceType.value == ChatServiceType.sms) != null;
-    if (hasSmsContact) {
-      selectedService.value = ChatServiceType.sms;
-    } else {
-      selectedService.value = ChatServiceType.iMessage;
-    }
+    _syncServiceToContacts();
     filteredChats.value = _allChats.where(_chatMatchesService).toList();
 
     Chat? existingChat;
@@ -342,10 +349,11 @@ class ChatCreatorController extends StatefulController {
     if (existingChat == null) {
       final searchList = checkDeleted ? ChatsSvc.allChats : _allChats.where(_chatMatchesService).toList();
       for (final c in searchList) {
-        if (c.handles.length != selectedContacts.length) continue;
+        final people = c.people;
+        if (people.length != selectedContacts.length) continue;
         int matches = 0;
         for (final contact in selectedContacts) {
-          for (final participant in c.handles) {
+          for (final participant in people) {
             if (contact.address.isEmail && !participant.address.isEmail) continue;
             if (contact.address == participant.address) {
               matches++;
@@ -408,9 +416,9 @@ class ChatCreatorController extends StatefulController {
       if (initialText != null && initialText!.isNotEmpty) {
         newCVC.textController.text = initialText!;
       } else if (activeController.value != null && activeController.value!.textController.text.isNotEmpty) {
-        newCVC.textController.text = activeController.value!.textController.text;
+        newCVC.textController.copyFrom(activeController.value!.textController);
       } else if (textController.text.isNotEmpty) {
-        newCVC.textController.text = textController.text;
+        newCVC.textController.copyFrom(textController);
       }
     }
 
@@ -432,7 +440,7 @@ class ChatCreatorController extends StatefulController {
   /// library can't parse it (e.g. for short-codes or unconventional numbers).
   ///
   /// Uses [isPossibleNumber] rather than [isValidNumber] so that structurally-
-  /// correct numbers (right length for the region) are normalised even if they
+  /// correct numbers (right length for the region) are normalized even if they
   /// aren't in an active subscriber range (e.g. 555 numbers in the US).
   String normalizeToE164(String phone) {
     if (phone.startsWith('+')) return phone; // already has country code
@@ -479,6 +487,12 @@ class ChatCreatorController extends StatefulController {
     // recipient — do nothing instead of crashing trying to create a chat
     // with an empty participants list.
     if (selectedContacts.isEmpty && activeController.value == null) return;
+
+    // The same attachments the send below picks up
+    final pendingAttachments = activeController.value?.pickedAttachments.isNotEmpty == true
+        ? activeController.value!.pickedAttachments
+        : initialAttachments;
+    if (!await confirmLargeAttachments(context, pendingAttachments)) return;
 
     // Re-check for an existing chat in case the debounce hasn't fired yet.
     Chat? resolvedChat = activeController.value?.chat ?? await findExistingChat(checkDeleted: true, update: false);
@@ -614,9 +628,11 @@ class ChatCreatorController extends StatefulController {
     // Capture content now, before _activateExistingChat runs.
     // For existing chats the CVC already has the live text; for new chats the
     // text is still only in the chat creator's own textController.
-    final capturedText = activeController.value?.textController.text.isNotEmpty == true
-        ? activeController.value!.textController.text
-        : textController.text;
+    final capturedController = activeController.value?.textController.text.isNotEmpty == true
+        ? activeController.value!.textController
+        : textController;
+    final capturedText = capturedController.text;
+    final capturedRuns = capturedController.sendableRuns;
     final capturedAttachments = activeController.value?.pickedAttachments.isNotEmpty == true
         ? activeController.value!.pickedAttachments.toList()
         : List<PlatformFile>.from(initialAttachments);
@@ -660,6 +676,7 @@ class ChatCreatorController extends StatefulController {
       activeCVC.pendingSend = SendData(
         attachments: capturedAttachments,
         text: capturedText,
+        runs: capturedRuns,
         subject: '',
         replyGuid: activeCVC.replyToMessage?.message.threadOriginatorGuid ?? activeCVC.replyToMessage?.message.guid,
         replyPart: activeCVC.replyToMessage?.partIndex,
@@ -672,7 +689,7 @@ class ChatCreatorController extends StatefulController {
     // - pendingSend path: data already captured above; dispose() must not re-save it as a draft.
     // - messageSentWithChat path: message sent via createChat; nothing left to draft.
     // Awaiting the DB clear ensures ConversationTextFieldState.getTextDraft() finds '' when
-    // the new ConversationView initialises, so the text field starts empty.
+    // the new ConversationView initializes, so the text field starts empty.
     // Also clear activeCVC.chat.textFieldText directly: cvc() may return an already-registered
     // CVC whose .chat is an older object instance than resolvedChat, so setChatTextFieldText
     // would update state.chat but not the CVC's own .chat — getTextDraft() reads the latter.
@@ -695,16 +712,7 @@ class ChatCreatorController extends StatefulController {
       ConversationView(chat: chat, customService: messagesService, fromChatCreator: true),
       (route) => route.isFirst,
       closeActiveChat: false,
-      customRoute: PageRouteBuilder(
-        pageBuilder: (_, __, ___) => TitleBarWrapper(
-          child: ConversationView(
-            chat: chat,
-            customService: messagesService,
-            fromChatCreator: true,
-          ),
-        ),
-        transitionDuration: Duration.zero,
-      ),
+      animate: false,
     );
   }
 

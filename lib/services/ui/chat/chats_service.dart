@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
 
 import 'package:app_links/app_links.dart';
 import 'package:bluebubbles/app/components/wallpaper/chat_wallpaper_type.dart';
@@ -11,6 +13,7 @@ import 'package:bluebubbles/helpers/backend/startup_tasks.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/backend/interfaces/chat_interface.dart';
+import 'package:bluebubbles/services/backend/interfaces/prefs_interface.dart';
 import 'package:bluebubbles/services/backend/notifications/desktop_notification.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
@@ -235,16 +238,80 @@ class ChatsService {
     return chats;
   }
 
+  /// [getFilteredChats] once, split into its pinned and unpinned chats, for a list that draws both: one filtering pass
+  /// instead of one per half.
+  ({List<Chat> pinned, List<Chat> unpinned}) getFilteredChatsSplit({
+    bool? showArchived,
+    bool? showUnknown,
+    ChatListFilters? filters,
+  }) {
+    final pinned = <Chat>[];
+    final unpinned = <Chat>[];
+    for (final chat in getFilteredChats(showArchived: showArchived, showUnknown: showUnknown, filters: filters)) {
+      ((chat.isPinned ?? false) ? pinned : unpinned).add(chat);
+    }
+    return (pinned: pinned, unpinned: unpinned);
+  }
+
   /// Get only group chats
   List<Chat> get groupChats {
     return allChats.where((c) => c.isGroup).toList();
   }
 
-  /// Get pinned chats
-  List<Chat> get pinnedChats {
-    return getSortedChats().where((c) => (c.pinIndex ?? -1) >= 0).toList()
-      ..sort((a, b) => (a.pinIndex ?? 0).compareTo(b.pinIndex ?? 0));
+  /// Pinned chats in pin order ([getSortedChats] already puts them first, ordered).
+  List<Chat> get pinnedChats => getSortedChats().where((c) => c.isPinned ?? false).toList();
+
+  /// Saves a new pin order. [visible] may be a filtered subset of the pins: the pins it leaves out keep their
+  /// positions, and the visible ones fill the remaining positions in the new order.
+  Future<void> reorderPins(List<Chat> visible) async {
+    final pins = pinnedChats;
+    final byGuid = {for (final chat in pins) chat.guid: chat};
+    final ordered = mergePinOrder(
+      pins.map((c) => c.guid).toList(),
+      visible.where((c) => c.isPinned ?? false).map((c) => c.guid).toList(),
+    ).map((guid) => byGuid[guid]!).toList();
+    // Each changed chat's index before this reorder, to put back if the save fails.
+    final previous = <Chat, int?>{};
+    ordered.forEachIndexed((i, chat) {
+      if (chat.pinIndex == i) return;
+      previous[chat] = chat.pinIndex;
+      _setPinIndex(chat, i);
+    });
+    if (previous.isEmpty) return;
+    // Re-sort before saving so the grid shows the new order without waiting on the DB.
+    _refreshPinOrder();
+    // All of them, even past a failure, so one bad write doesn't leave the rest of the order unsaved.
+    final saved = <Chat>[];
+    Object? error;
+    StackTrace? trace;
+    await Future.wait(previous.keys.map((chat) async {
+      try {
+        await chat.saveAsync(updatePinIndex: true);
+        saved.add(chat);
+      } catch (e, s) {
+        error ??= e;
+        trace ??= s;
+      }
+    }));
+    if (error == null) return;
+
+    Logger.error("Failed to save the pin order", error: error, trace: trace, tag: "ChatsService");
+    showToast("Failed to save the pin order!", isError: true);
+    // Back to the order before the drag, so the pins show what the database has: the writes that did land are
+    // written back too.
+    previous.forEach(_setPinIndex);
+    _refreshPinOrder();
+    await Future.wait(saved.map((chat) => chat.saveAsync(updatePinIndex: true).then<void>((_) {}, onError: (e, s) {
+          Logger.error("Failed to restore a pin's index", error: e, trace: s, tag: "ChatsService");
+        })));
   }
+
+  void _setPinIndex(Chat chat, int? index) {
+    chat.pinIndex = index;
+    chatStates[chat.guid]?.updatePinIndexInternal(index);
+  }
+
+  int get _nextPinIndex => pinnedChats.fold<int>(-1, (m, c) => max(m, c.pinIndex ?? -1)) + 1;
 
   /// Search chats by title
   List<Chat> searchChats(String query) {
@@ -405,6 +472,8 @@ class ChatsService {
       /* ----- IMESSAGE:// HANDLER ----- */
       final _appLinks = AppLinks();
       _appLinks.stringLinkStream.listen((String string) async {
+        // Second instances forward their argument here, including COM launches the toast forwarder couldn't handle.
+        Logger.info("Received app link: $string", tag: "ChatsService");
         if (!string.startsWith("imessage://")) return;
         final uri = Uri.tryParse(string
             .replaceFirst("imessage://", "imessage:")
@@ -414,7 +483,6 @@ class ChatsService {
 
         final address = uri.path;
         final handle = Handle.findOne(addressAndService: HandleLookupKey(address, "iMessage"));
-        NavigationSvc.closeSettings(Get.context!);
         await NavigationSvc.pushAndRemoveUntil(
           Get.context!,
           NewChatCreator(
@@ -617,12 +685,25 @@ class ChatsService {
 
   /// Re-sort [_sortedChats] in-place and notify the chat list UI.
   ///
-  /// Call this after bulk pin-index changes that were applied outside of the
-  /// normal [updateChat] / [_repositionChat] path (e.g. pinned-order panel).
+  /// Call this after bulk changes to what the list sorts on that were applied outside of the normal [updateChat] /
+  /// [_repositionChat] path. A pin reorder only moves pins, so [reorderPins] re-sorts just them.
   /// The UI notification is deferred to the next frame so this is safe to call
   /// from [State.dispose] (while the widget tree may still be locked).
   void refreshSortOrder() {
     _sortedChats.sort(_sortCompare);
+    _notifySortChanged();
+  }
+
+  /// [refreshSortOrder] for a change of pin indexes alone: pins always lead [_sortedChats], so only that prefix is
+  /// re-sorted.
+  void _refreshPinOrder() {
+    final pinCount = _sortedChats.takeWhile((c) => c.isPinned ?? false).length;
+    final pins = _sortedChats.sublist(0, pinCount)..sort(_sortCompare);
+    _sortedChats.setRange(0, pinCount, pins);
+    _notifySortChanged();
+  }
+
+  void _notifySortChanged() {
     SchedulerBinding.instance.addPostFrameCallback((_) {
       _scheduleListVersionUpdate(immediate: true);
     });
@@ -647,30 +728,18 @@ class ChatsService {
 
   /// State-aware sort comparison used by [_findInsertionIndex] and [refreshSortOrder].
   ///
-  /// Mirrors [Chat.sort] for pin-index ordering but resolves the latest-message
-  /// date from [chatStates] instead of [Chat.dbOnlyLatestMessageDate].  Using the
-  /// reactive state avoids a race condition where the DB write for the new message
-  /// has not yet completed when the chat list needs to be repositioned.
+  /// Pins first in [Chat.pinIndex] order, then everything else by latest message. The date comes from
+  /// [chatStates] rather than [Chat.dbOnlyLatestMessageDate], because the DB write for a new message may not
+  /// have landed yet when the list is repositioned.
   int _sortCompare(Chat a, Chat b) {
-    final aIsPinned = a.isPinned ?? false;
-    final bIsPinned = b.isPinned ?? false;
+    final byPin = comparePinOrder(
+      aPinned: a.isPinned ?? false,
+      aIndex: a.pinIndex,
+      bPinned: b.isPinned ?? false,
+      bIndex: b.pinIndex,
+    );
+    if (byPin != 0) return byPin;
 
-    // Both pinned with an explicit order → sort by pinIndex.
-    if (aIsPinned && bIsPinned && a.pinIndex != null && b.pinIndex != null) {
-      return a.pinIndex!.compareTo(b.pinIndex!);
-    }
-
-    // b is ordered-pinned, a is not → b comes first.
-    if (bIsPinned && b.pinIndex != null && (!aIsPinned || a.pinIndex == null)) return 1;
-    // a is ordered-pinned, b is not → a comes first.
-    if (aIsPinned && a.pinIndex != null && (!bIsPinned || b.pinIndex == null)) return -1;
-
-    // One pinned, one not.
-    if (!aIsPinned && bIsPinned) return 1;
-    if (aIsPinned && !bIsPinned) return -1;
-
-    // Both unpinned (or both pinned without an index): sort by most-recent message.
-    // Use ChatState latestMessage date to avoid the DB-write race condition.
     final aDate = chatStates[a.guid]?.latestMessage.value?.dateCreated ??
         a.dbOnlyLatestMessageDate ??
         DateTime.fromMillisecondsSinceEpoch(0);
@@ -819,6 +888,7 @@ class ChatsService {
             MethodChannelSvc.actions.deleteNotification(
               notificationId: id,
               tag: NotificationsService.NEW_MESSAGE_TAG,
+              keepBubble: true,
             );
           }
         }
@@ -833,50 +903,6 @@ class ChatsService {
     } catch (e, stack) {
       Logger.error("Error marking all chats as read", error: e, trace: stack, tag: "ChatsService");
       showToast("Failed to mark all chats as read!", isError: true);
-    }
-  }
-
-  void updateChatPinIndex(int oldIndex, int newIndex) {
-    final chatList = getSortedChats();
-    final items = List<Chat>.from(chatList.where((c) => (c.pinIndex ?? -1) >= 0));
-    items.sort((a, b) => (a.pinIndex ?? 0).compareTo(b.pinIndex ?? 0));
-
-    final item = items[oldIndex];
-
-    // Remove the item at the old index, and re-add it at the newIndex
-    // We dynamically subtract 1 from the new index depending on if the newIndex is > the oldIndex
-    items.removeAt(oldIndex);
-    items.insert(newIndex + (oldIndex < newIndex ? -1 : 0), item);
-
-    // Move the pinIndex for each of the chats, and save the pinIndex in the DB
-    items.forEachIndexed((i, e) async {
-      e.pinIndex = i;
-      await e.saveAsync(updatePinIndex: true);
-
-      // Update chat state
-      final state = chatStates[e.guid];
-      if (state != null) {
-        state.pinIndex.value = i;
-      }
-    });
-  }
-
-  void removePinIndices() {
-    final chatList = getSortedChats();
-    // Create a snapshot to avoid concurrent modification during iteration
-    final pinnedChats = List<Chat>.from(chatList.where((c) => (c.pinIndex ?? -1) >= 0 && c.pinIndex != null));
-    for (var element in pinnedChats) {
-      element.pinIndex = null;
-      element.saveAsync(updatePinIndex: true);
-
-      // Update chat state
-      final state = chatStates[element.guid];
-      if (state != null) {
-        state.pinIndex.value = null;
-      }
-
-      // Trigger reposition to re-sort the chat
-      _repositionChat(element, immediate: true);
     }
   }
 
@@ -960,7 +986,12 @@ class ChatsService {
       int? after,
       int? before}) async {
     Completer<List<dynamic>> completer = Completer();
-    final withQuery = <String>["message.attributedBody", "message.messageSummaryInfo", "message.payloadData"];
+    final withQuery = <String>[
+      "message.attributedBody",
+      "message.messageSummaryInfo",
+      "message.payloadData",
+      if (SettingsSvc.serverDetails.isV2Server) "message.appPayload",
+    ];
     if (withAttachment) withQuery.add("attachment");
     if (withHandle) withQuery.add("handle");
 
@@ -1056,7 +1087,22 @@ class ChatsService {
     activeChat?.updateAliveInternal(true);
   }
 
-  /// Check if a chat is currently active (both active and alive)
+  /// Whether Settings, Find My or an opaque page covers the chat's open conversation view.
+  ///
+  /// Messages arriving while covered stay unread, since the user isn't reading them, so the chat is marked read when
+  /// it's uncovered while still active and alive (as resuming the app does).
+  void setChatCovered(Chat chat, bool covered) {
+    final state = getOrCreateChatState(chat);
+    final wasCovered = state.isCovered.value;
+    state.updateCoveredInternal(covered);
+    if (!wasCovered || covered) return;
+    // Route observers can report the uncover mid-frame, and marking read updates observables the list is building from
+    Future.microtask(() {
+      if (state.isChatActive) return setChatHasUnread(state.chat, false);
+    });
+  }
+
+  /// Check if a chat is currently active (active, alive and not covered)
   bool isChatActive(String guid) {
     final state = getChatState(guid);
     return state?.isChatActive ?? false;
@@ -1105,9 +1151,16 @@ class ChatsService {
       messageIds: messages.map((e) => e.id!).toList(),
       handleIds: handleIds,
     );
+    await _clearChatPrefs(chat.guid);
 
     // Remove from service state
     removeChat(chat);
+  }
+
+  /// Forgets the prefs kept for [chatGuid]: its tapback emoji, its saved reply and being the chat to reopen.
+  Future<void> _clearChatPrefs(String chatGuid) async {
+    await PrefsSvc.messaging.clearChat(chatGuid);
+    await PrefsInterface.saveReplyToMessageState(chatGuid, null, null);
   }
 
   /// Performs a full messaging reset: wipes all Messages, Attachments, Chats,
@@ -1134,10 +1187,14 @@ class ChatsService {
 
     Database.resetMessagingData();
     await FilesystemSvc.deleteCacheDirectories();
+    await clearRemoteLibraryCaches();
 
     for (final guid in chatGuids) {
       maybeFindMessagesSvc(guid)?.close(force: true);
     }
+    // By key, so chats that were never loaded (or were deleted before their prefs were cleared) go too
+    await PrefsSvc.messaging.clearAllChats();
+    await PrefsInterface.clearAllReplyToMessageStates();
     HandleSvc.reset();
 
     // Use init() rather than reset() so the empty-database case is handled
@@ -1164,6 +1221,12 @@ class ChatsService {
     // Perform the actual DB soft delete
     await ChatInterface.softDeleteChat(chatData: chat.toMap());
     chat.clearTranscript();
+    // The DB row's draft is cleared, but this object can be reused if the chat comes back
+    chat.textFieldText = null;
+    chat.textFieldRuns = null;
+    chat.textFieldAttachments = [];
+    // Its transcript is gone, so what was kept for it goes too
+    await _clearChatPrefs(chat.guid);
 
     // Propagate dateDeleted to ChatState before removing it so any live
     // listeners (e.g. ConversationTileController) can react reactively.
@@ -1181,8 +1244,8 @@ class ChatsService {
 
   /// Toggle chat pin status with service updates
   Future<Chat> _toggleChatPin(Chat chat, bool isPinned) async {
-    // Perform DB operation
-    await chat.togglePinAsync(isPinned);
+    // A new pin goes at the end, like Messages on the Mac.
+    await chat.togglePinAsync(isPinned, pinIndex: isPinned ? _nextPinIndex : null);
 
     // Update service state
     updateChat(chat);
@@ -1211,7 +1274,7 @@ class ChatsService {
 
   /// Toggle chat unread status with active chat awareness
   Future<Chat> _toggleChatHasUnread(Chat chat, bool hasUnread,
-      {bool force = false, bool clearLocalNotifications = true, bool privateMark = true}) async {
+      {bool force = false, bool clearLocalNotifications = true, bool privateMark = true, int? readBefore}) async {
     // Check if chat is active and adjust behavior
     final isActive = isChatActive(chat.guid);
 
@@ -1233,7 +1296,10 @@ class ChatsService {
 
     // Perform DB operation with adjusted parameters
     await chat.toggleHasUnreadAsync(hasUnread,
-        force: actualForce, clearLocalNotifications: actualClearNotifications, privateMark: actualPrivateMark);
+        force: actualForce,
+        clearLocalNotifications: actualClearNotifications,
+        privateMark: actualPrivateMark,
+        readBefore: readBefore);
 
     // Update service state
     updateChat(chat);
@@ -1287,28 +1353,14 @@ class ChatsService {
   Future<void> setChatPinned(Chat chat, bool value) async {
     final state = getChatState(chat.guid);
 
-    if (state != null && state.isPinned.value == value) return;
+    if ((state?.isPinned.value ?? chat.isPinned ?? false) == value) return;
 
     // Update DB
     await _toggleChatPin(chat, value);
 
     // Update state if available
     state?.updateIsPinnedInternal(value);
-  }
-
-  /// Set chat pin index
-  Future<void> setChatPinIndex(Chat chat, int? value) async {
-    final state = getChatState(chat.guid);
-
-    if (state != null && state.pinIndex.value == value) return;
-
-    // Update Chat model (use state.chat if available, otherwise use passed in chat)
-    final chatToUpdate = state?.chat ?? chat;
-    chatToUpdate.pinIndex = value;
-    await chatToUpdate.saveAsync(updatePinIndex: true);
-
-    // Update state if available
-    state?.updatePinIndexInternal(value);
+    state?.updatePinIndexInternal(chat.pinIndex);
   }
 
   /// Set chat unread status
@@ -1318,6 +1370,7 @@ class ChatsService {
     bool force = false,
     bool clearLocalNotifications = true,
     bool privateMark = true,
+    int? readBefore,
   }) async {
     final state = getChatState(chat.guid);
 
@@ -1325,7 +1378,10 @@ class ChatsService {
 
     // Update DB with active chat awareness
     await _toggleChatHasUnread(chat, value,
-        force: force, clearLocalNotifications: clearLocalNotifications, privateMark: privateMark);
+        force: force,
+        clearLocalNotifications: clearLocalNotifications,
+        privateMark: privateMark,
+        readBefore: readBefore);
 
     // Update state if available
     state?.updateHasUnreadInternal(value);
@@ -1357,6 +1413,9 @@ class ChatsService {
 
     // Update state if available
     state?.updateArchivedInternal(value);
+    // Archiving unpins.
+    state?.updateIsPinnedInternal(chat.isPinned ?? false);
+    state?.updatePinIndexInternal(chat.pinIndex);
   }
 
   /// Set chat auto send read receipts
@@ -1566,7 +1625,7 @@ class ChatsService {
   /// Set chat latest message
   Future<void> setChatLatestMessage(Chat chat, Message value) async {
     final state = getChatState(chat.guid);
-    if (state == null) return;
+    if (state == null || value.isSendLater) return;
 
     // Update Chat model (use state.chat if available, otherwise use passed in chat)
     final chatToUpdate = state.chat;
@@ -1593,7 +1652,8 @@ class ChatsService {
   void updateChatLatestMessage(String chatGuid, Message message,
       {bool allowOlder = false, bool repositionImmediate = true}) {
     final state = getChatState(chatGuid);
-    if (state == null) return;
+    // The preview and position are for what was sent; a Send Later message counts once it is
+    if (state == null || message.isSendLater) return;
 
     if (!allowOlder) {
       final current = state.latestMessage.value;
@@ -1614,26 +1674,37 @@ class ChatsService {
     final redacted = SettingsSvc.settings.redactedMode.value;
     final hideContactInfo = redacted && SettingsSvc.settings.hideContactInfo.value;
     final hideMessageContent = redacted && SettingsSvc.settings.hideMessageContent.value;
-    state.updateSubtitleInternal(
-        message.getNotificationText(hideContactInfo: hideContactInfo, hideMessageContent: hideMessageContent));
+    state.updateSubtitleInternal(message.getNotificationText(
+        hideContactInfo: hideContactInfo, hideMessageContent: hideMessageContent, keepInlineAttachments: true));
     state.chat.setLatestMessage(message);
     _repositionChat(state.chat, immediate: repositionImmediate);
+  }
+
+  /// The composer replaces its runs list on every change to it, so the same list is the same runs: a draft saved
+  /// again after only typing plain text reuses the JSON from last time instead of encoding it again.
+  final _encodedDraftRuns = Expando<String>('encodedDraftRuns');
+
+  String? _encodeDraftRuns(List<Run> runs) {
+    if (runs.isEmpty) return null;
+    return _encodedDraftRuns[runs] ??= jsonEncode(runs.map((r) => r.toMap()).toList());
   }
 
   /// Set chat text field text
   /// ChatState is updated synchronously and is the source of truth for the UI.
   /// The DB write is fire-and-forget so callers never need to await this.
-  Future<void> setChatTextFieldText(Chat chat, String? value) async {
+  Future<void> setChatTextFieldText(Chat chat, String? value, {List<Run> runs = const []}) async {
     final state = getChatState(chat.guid);
+    final encodedRuns = _encodeDraftRuns(runs);
 
-    if (state != null && state.textFieldText.value == value) return;
+    if (state != null && state.textFieldText.value == value && state.textFieldRuns.value == encodedRuns) return;
 
     // Update ChatState first — this is the source of truth for the text field UI.
-    state?.updateTextFieldTextInternal(value);
+    state?.updateTextFieldTextInternal(value, encodedRuns);
 
     // Persist to the chat model and DB asynchronously (fire-and-forget).
     final chatToUpdate = state?.chat ?? chat;
     chatToUpdate.textFieldText = value;
+    chatToUpdate.textFieldRuns = encodedRuns;
     unawaited(chatToUpdate.saveAsync(updateTextFieldText: true));
   }
 

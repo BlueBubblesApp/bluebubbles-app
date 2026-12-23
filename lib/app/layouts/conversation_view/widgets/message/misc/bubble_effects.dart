@@ -3,9 +3,10 @@ import 'dart:ui';
 
 import 'package:bluebubbles/app/state/message_state.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/misc/tail_clipper.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/message_clone_scope.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/models.dart';
-import 'package:collection/collection.dart';
+import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:particles_flutter/engine.dart';
@@ -19,15 +20,25 @@ class BubbleEffects extends StatefulWidget {
     required this.child,
     required this.part,
     required this.globalKey,
-    required this.showTail,
+    required this.style,
     required this.messageState,
+    this.isPreview = false,
   });
 
   final Widget child;
   final int part;
   final GlobalKey? globalKey;
-  final bool showTail;
+  /// The bubble's shape, which the invisible ink overlay is clipped to.
+  final BubbleStyle style;
   final MessageState messageState;
+
+  /// Whether this bubble is a throwaway preview (the send-effect picker) rather
+  /// than a real message in a conversation.
+  ///
+  /// A preview still animates, but must never call
+  /// [MessageState.markEffectPlayed] — its `Message` is an unsent stand-in, and
+  /// marking it played would persist it to the database.
+  final bool isPreview;
 
   @override
   State<StatefulWidget> createState() => _BubbleEffectsState();
@@ -37,6 +48,7 @@ class _BubbleEffectsState extends State<BubbleEffects> with SingleTickerProvider
   late MovieTween tween;
   final rxControl = Rx<Control>(Control.stop);
   late final Worker _effectWorker;
+  Worker? _screenEffectWorker;
 
   /// True while an auto-triggered animation is in-flight. Set to false once
   /// the animation completes and [MessageState.markEffectPlayed] has been
@@ -60,11 +72,11 @@ class _BubbleEffectsState extends State<BubbleEffects> with SingleTickerProvider
     );
     _fadeAnimation = _fadeController;
 
-    // Auto-play invisible ink on first appearance.
+    // Invisible ink always covers its bubble on first appearance — it is a
+    // resting state rather than a one-shot animation, so it is gated on neither
+    // hasEffectPlayed nor age the way the other effects are.
     final message = widget.messageState.message;
-    final effectStr =
-        effectMap.entries.firstWhereOrNull((e) => e.value == message.expressiveSendStyleId)?.key ?? "unknown";
-    final effect = stringToMessageEffect[effectStr] ?? MessageEffect.none;
+    final effect = effectOf(message);
     if (effect == MessageEffect.invisibleInk) {
       // Set size first, then flip rxControl so the single Obx rebuild
       // that fires has the correct dimensions and BackdropFilter covers
@@ -74,7 +86,15 @@ class _BubbleEffectsState extends State<BubbleEffects> with SingleTickerProvider
         _fadeController.value = 1.0;
         rxControl.value = Control.play;
       });
-    } else if (effect.isBubble && !widget.messageState.hasEffectPlayed.value) {
+    } else if (effect.isBubble &&
+        !message.isSendLater &&
+        !widget.messageState.hasEffectPlayed.value &&
+        isEffectRecent(message)) {
+      // Bubble effects animate their own bubble, so every unplayed one plays on
+      // its own as it appears — unlike screen effects, which take over the whole
+      // conversation and so are limited to the newest one by
+      // [MessagesService.playPendingScreenEffect]. Both share the same staleness
+      // cutoff; a stale one is left unflagged, since it only gets older.
       _pendingAutoPlay = true;
       _whenSized((s) {
         _size.value = s;
@@ -89,6 +109,27 @@ class _BubbleEffectsState extends State<BubbleEffects> with SingleTickerProvider
         rxControl.value = Control.playFromStart;
       }
     });
+
+    // One bubble per message dispatches the full-screen effect — the popup's
+    // clone shares this MessageState, and both firing would emit the event
+    // twice with two different rects.
+    if (widget.part == 0 && !MessageCloneScope.of(context)) {
+      _screenEffectWorker = ever(widget.messageState.playScreenEffect, (_) => _playScreenEffect());
+    }
+  }
+
+  /// Hands the message's full-screen effect to [ScreenEffectsWidget], along with
+  /// the bubble's on-screen rect — spotlight, love and lasers animate around it.
+  void _playScreenEffect() {
+    if (!mounted) return;
+    final message = widget.messageState.message;
+    if (!effectOf(message).isScreen) return;
+    final bounds = widget.globalKey?.globalPaintBounds(context);
+    if (bounds == null) return;
+    EventDispatcherSvc.emit('play-effect', {'type': effectNameOf(message), 'size': bounds});
+    // Flagged here rather than where it's requested: a message scrolled out of the list has no bubble to play from,
+    // and stays unplayed
+    if (!widget.isPreview) widget.messageState.markEffectPlayed();
   }
 
   /// Safely reads the size of [widget.globalKey]'s render object.
@@ -116,6 +157,7 @@ class _BubbleEffectsState extends State<BubbleEffects> with SingleTickerProvider
   @override
   void dispose() {
     _effectWorker.dispose();
+    _screenEffectWorker?.dispose();
     _fadeController.dispose();
     super.dispose();
   }
@@ -180,9 +222,7 @@ class _BubbleEffectsState extends State<BubbleEffects> with SingleTickerProvider
   @override
   Widget build(BuildContext context) {
     final message = widget.messageState.message;
-    final effectStr =
-        effectMap.entries.firstWhereOrNull((e) => e.value == message.expressiveSendStyleId)?.key ?? "unknown";
-    final effect = stringToMessageEffect[effectStr] ?? MessageEffect.none;
+    final effect = effectOf(message);
     if (message.expressiveSendStyleId == null) return widget.child;
     if (effect == MessageEffect.invisibleInk) {
       return NotificationListener<SizeChangedLayoutNotification>(
@@ -219,12 +259,7 @@ class _BubbleEffectsState extends State<BubbleEffects> with SingleTickerProvider
                       FadeTransition(
                         opacity: _fadeAnimation,
                         child: ClipPath(
-                          clipper: TailClipper(
-                            isFromMe: message.isFromMe!,
-                            showTail: widget.showTail,
-                            connectLower: false,
-                            connectUpper: false,
-                          ),
+                          clipper: TailClipper(widget.style),
                           child: BackdropFilter(
                             filter: ImageFilter.blur(sigmaX: 5, sigmaY: 5),
                             child: Particles(
@@ -264,7 +299,7 @@ class _BubbleEffectsState extends State<BubbleEffects> with SingleTickerProvider
               rxControl.value = Control.stop;
               if (_pendingAutoPlay) {
                 _pendingAutoPlay = false;
-                widget.messageState.markEffectPlayed();
+                if (!widget.isPreview) widget.messageState.markEffectPlayed();
               }
             }
           },

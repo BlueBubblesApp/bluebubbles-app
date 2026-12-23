@@ -10,26 +10,41 @@ import 'package:flutter/material.dart';
 /// - Build animated widgets with slide/size/fade transitions
 /// - Clear animation flags when animations complete
 class MessageAnimationOrchestrator {
-  /// Track GUIDs of messages currently being animated
-  final Set<String> animatingMessageGuids = {};
+  /// Rows currently running their insert animation, by GUID, with whether they fade in (outgoing from this device).
+  ///
+  /// The kind is decided when the row is inserted and kept for the whole animation: a sent message's GUID and
+  /// `isSending` change when the server confirms it, often mid-flight, and the row must not switch animations then.
+  final Map<String, bool> _animating = {};
 
-  /// Check if a message should be animated
-  bool isMessageAnimating(Message message) {
-    return message.guid != null && animatingMessageGuids.contains(message.guid!);
+  /// Where each GUID renamed mid-animation went, so [clearAnimating] with the GUID it was marked under still finds it.
+  final Map<String, String> _renamed = {};
+
+  /// Whether [message]'s row is running its insert animation.
+  bool isMessageAnimating(Message message) => message.guid != null && _animating.containsKey(message.guid!);
+
+  /// Whether [message]'s row is running the outgoing (fading) insert animation.
+  bool isSentAnimation(Message message) => message.guid != null && (_animating[message.guid!] ?? false);
+
+  /// Marks [message]'s row as animating in; [sent] picks the outgoing animation, which fades in.
+  void markAnimating(Message message, {required bool sent}) {
+    if (message.guid != null) _animating[message.guid!] = sent;
   }
 
-  /// Mark a message as animating
-  void markAnimating(Message message) {
-    if (message.guid != null) {
-      animatingMessageGuids.add(message.guid!);
-    }
+  /// Follows a temp → real GUID swap, so the row keeps its animation.
+  void renameGuid(String from, String to) {
+    final sent = _animating.remove(from);
+    if (sent == null) return;
+    _animating[to] = sent;
+    _renamed[from] = to;
   }
 
-  /// Clear animation flag for a message
-  void clearAnimating(Message message, {bool mounted = true}) {
-    if (mounted && message.guid != null) {
-      animatingMessageGuids.remove(message.guid!);
+  /// Ends the animation of the row marked under [guid], following any renames since.
+  void clearAnimating(String guid) {
+    var current = guid;
+    while (_renamed.containsKey(current)) {
+      current = _renamed.remove(current)!;
     }
+    _animating.remove(current);
   }
 
   /// Build the animated widget for a sent (outgoing) message.

@@ -1,6 +1,7 @@
 import 'package:bluebubbles/app/components/wallpaper/wallpaper.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/header/cupertino_header.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/header/material_header.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/shared_contact_banner.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/messages_view_components.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/text_field/conversation_text_field.dart';
 import 'package:bluebubbles/app/state/chat_state_scope.dart';
@@ -65,9 +66,12 @@ class ConversationViewState extends State<ConversationView> with ThemeHelpers<Co
   @override
   void initState() {
     super.initState();
+    controller.viewOwner = this;
     controller.fromChatCreator = widget.fromChatCreator;
     controller.fromSearchResult = widget.initialScrollToGuid != null;
     ChatsSvc.setActiveChatSync(chat);
+    _sectionWorker = ever(NavigationSvc.openSection, (_) => _updateCovered());
+    _updateCovered();
     ChatsSvc.activeChat?.controller = controller;
     Logger.debug("Conversation View initialized for ${chat.guid}");
 
@@ -108,6 +112,26 @@ class ConversationViewState extends State<ConversationView> with ThemeHelpers<Co
   }
 
   Widget _buildBodyContent() {
+    // Built once so keyboard animation frames only rebuild the padding
+    final messages = Expanded(
+      child: Stack(
+        children: [
+          MessagesView(
+            key: Key(chat.guid),
+            customService: widget.customService,
+            initialScrollToGuid: widget.initialScrollToGuid,
+            controller: controller,
+          ),
+          ScrollDownButton(controller: controller),
+        ],
+      ),
+    );
+    final composer = GestureDetector(
+      onPanUpdate: _onPanUpdate,
+      child: ConversationTextField(
+        parentController: controller,
+      ),
+    );
     return GradientBackground(
       controller: controller,
       child: Stack(
@@ -125,7 +149,7 @@ class ConversationViewState extends State<ConversationView> with ThemeHelpers<Co
                     height: bottomInset,
                     child: IgnorePointer(
                       child: ColoredBox(
-                        color: controller.showAttachmentPicker.value
+                        color: controller.showAttachmentPicker.value || controller.showGamePicker.value
                             ? context.theme.colorScheme.surface
                             : Colors.transparent,
                       ),
@@ -135,35 +159,28 @@ class ConversationViewState extends State<ConversationView> with ThemeHelpers<Co
           ),
           Builder(
             builder: (context) {
-              final bottomInset = MediaQuery.paddingOf(context).bottom;
-              return Padding(
-                padding: EdgeInsets.only(bottom: bottomInset),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    Expanded(
-                      child: Stack(
-                        children: [
-                          MessagesView(
-                            key: Key(chat.guid),
-                            customService: widget.customService,
-                            initialScrollToGuid: widget.initialScrollToGuid,
-                            controller: controller,
-                          ),
-                          ScrollDownButton(controller: controller),
-                        ],
-                      ),
-                    ),
-                    GestureDetector(
-                      onPanUpdate: _onPanUpdate,
-                      child: ConversationTextField(
-                        parentController: controller,
-                      ),
-                    ),
-                  ],
-                ),
+              // padding.bottom reads 0 while the keyboard covers the nav bar
+              final bottomInset = MediaQuery.paddingOf(context).bottom + MediaQuery.viewInsetsOf(context).bottom;
+              final column = Column(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [messages, composer],
               );
+              // The formatting panel takes the keyboard's whole height (nav bar included) and pads its own content
+              // above the nav bar, as it must in the chat creator, so here it reaches the screen's bottom edge too
+              return Obx(() => Padding(
+                    padding: EdgeInsets.only(bottom: controller.showTextFormattingPanel.value ? 0 : bottomInset),
+                    child: column,
+                  ));
             },
+          ),
+          // The body extends behind the header, whose height is in the top padding
+          Builder(
+            builder: (context) => Positioned(
+              top: MediaQuery.paddingOf(context).top,
+              left: 0,
+              right: 0,
+              child: SharedContactBanner(chat: chat),
+            ),
           ),
         ],
       ),
@@ -172,47 +189,49 @@ class ConversationViewState extends State<ConversationView> with ThemeHelpers<Co
 
   void _buildActionsMap() {
     _actionsMap = {
-      OpenChatDetailsIntent: OpenChatDetailsAction(context, widget.chat.guid),
+      if (SettingsSvc.settings.enablePrivateAPI.value) ReplyRecentIntent: ReplyRecentAction(widget.chat.guid),
     };
-
-    if (SettingsSvc.settings.enablePrivateAPI.value) {
-      _actionsMap.addAll({
-        ReplyRecentIntent: ReplyRecentAction(widget.chat.guid),
-        HeartRecentIntent: HeartRecentAction(widget.chat.guid),
-        LikeRecentIntent: LikeRecentAction(widget.chat.guid),
-        DislikeRecentIntent: DislikeRecentAction(widget.chat.guid),
-        LaughRecentIntent: LaughRecentAction(widget.chat.guid),
-        EmphasizeRecentIntent: EmphasizeRecentAction(widget.chat.guid),
-        QuestionRecentIntent: QuestionRecentAction(widget.chat.guid),
-      });
-    }
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final route = ModalRoute.of(context);
-    if (route != null) {
-      routeObserver.subscribe(this, route);
-    }
+    if (route != null) NavigationSvc.paneRouteObserver.subscribe(this, route);
   }
+
+  bool _pageOver = false;
+  late final Worker _sectionWorker;
+
+  void _updateCovered() => ChatsSvc.setChatCovered(chat, _pageOver || NavigationSvc.openSection.value != null);
 
   @override
   void didPushNext() {
     // A route was pushed on top of the conversation view (e.g. ConversationDetails).
     controller.showingSubRoute = true;
+    _pageOver = true;
+    _updateCovered();
   }
 
   @override
   void didPopNext() {
     // The route above was popped — conversation view is visible again.
     controller.showingSubRoute = false;
+    _pageOver = false;
+    _updateCovered();
   }
 
   @override
   void dispose() {
-    routeObserver.unsubscribe(this);
+    _sectionWorker.dispose();
+    NavigationSvc.paneRouteObserver.unsubscribe(this);
     controller.saveReplyToMessageState(); // P8bda
+    // A replacement view may already have taken this controller over; deleting it would dispose the focus nodes
+    // and text controllers its composer is using
+    if (identical(controller.viewOwner, this)) {
+      controller.deleteIfCurrent();
+      if (controller.isClosed) controller.disposeComposer();
+    }
     super.dispose();
   }
 
@@ -242,7 +261,7 @@ class ConversationViewState extends State<ConversationView> with ThemeHelpers<Co
             : colorScheme.onBubble(context, chat.isIMessage);
 
         return Theme(
-          data: baseTheme.copyWith(
+          data: baseTheme.withEmojiFallback.copyWith(
             // Override primary color with our custom bubble color.
             primaryColor: bubbleColor,
             colorScheme: colorScheme.copyWith(
@@ -259,9 +278,26 @@ class ConversationViewState extends State<ConversationView> with ThemeHelpers<Co
                 controller.selected.clear();
                 return;
               }
+              // Back from the picker's Genmoji or sticker library goes to its photos first.
+              if (controller.showAttachmentPicker.value &&
+                  (controller.showGenmojiLibrary.value || controller.showStickerLibrary.value)) {
+                controller.showGenmojiLibrary.value = false;
+                controller.showStickerLibrary.value = false;
+                return;
+              }
               if (controller.showAttachmentPicker.value) {
                 controller.showAttachmentPicker.value = false;
                 controller.updateWidgets<ConversationTextField>(null);
+                return;
+              }
+              if (controller.showGamePicker.value) {
+                controller.showGamePicker.value = false;
+                return;
+              }
+              if (controller.showTextFormattingPanel.value) {
+                // Unfocused first, or the field taking input again brings the keyboard up in the panel's place
+                controller.focusNode.unfocus();
+                controller.showTextFormattingPanel.value = false;
                 return;
               }
               if (LifecycleSvc.isBubble) {
@@ -274,6 +310,7 @@ class ConversationViewState extends State<ConversationView> with ThemeHelpers<Co
             child: BBScaffold(
               backgroundColor: windowEffect != WindowEffect.disabled ? Colors.transparent : colorScheme.surface,
               extendBodyBehindAppBar: true,
+              resizeToAvoidBottomInset: false,
               appBar: _appBar,
               body: Actions(
                 actions: _actionsMap,

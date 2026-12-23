@@ -12,8 +12,6 @@ import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:collection/collection.dart';
 import 'package:get/get.dart';
 
-enum LineType { meToMe, otherToMe, meToOther, otherToOther }
-
 class Message {
   int? id;
   int? originalROWID;
@@ -35,7 +33,10 @@ class Message {
   String? associatedMessageGuid;
   int? associatedMessagePart;
   String? associatedMessageType;
+  String? associatedMessageEmoji;
   String? expressiveSendStyleId;
+  int? scheduleType;
+  int? scheduleState;
   Handle? handle;
   bool hasAttachments;
   bool hasReactions;
@@ -96,7 +97,10 @@ class Message {
     this.associatedMessageGuid,
     this.associatedMessagePart,
     this.associatedMessageType,
+    this.associatedMessageEmoji,
     this.expressiveSendStyleId,
+    this.scheduleType,
+    this.scheduleState,
     this.handle,
     this.hasAttachments = false,
     this.hasReactions = false,
@@ -189,7 +193,10 @@ class Message {
       associatedMessagePart: json["associatedMessagePart"] ??
           int.tryParse(json["associatedMessageGuid"].toString().replaceAll("p:", "").split("/").first),
       associatedMessageType: json["associatedMessageType"],
+      associatedMessageEmoji: json["associatedMessageEmoji"],
       expressiveSendStyleId: json["expressiveSendStyleId"],
+      scheduleType: json["scheduleType"] as int?,
+      scheduleState: json["scheduleState"] as int?,
       handle: json['handle'] != null ? Handle.fromMap(json['handle']) : null,
       hasAttachments: attachments.isNotEmpty || json['hasAttachments'] == true,
       attachments: (json['attachments'] as List? ?? []).map((a) => Attachment.fromMap(a)).toList(),
@@ -286,6 +293,8 @@ class Message {
     return null;
   }
 
+  static Message? findRemovedStickerTapback(Message removal) => null;
+
   static List<Message> find() {
     return [];
   }
@@ -308,6 +317,9 @@ class Message {
   String? get url => text?.replaceAll("\n", " ").split(" ").firstWhereOrNull((String e) => e.hasUrl);
 
   bool get isInteractive => balloonBundleId != null && !isLegacyUrlPreview;
+
+  /// A tapback or sticker on another message; see the io [Message.isReaction].
+  bool get isReaction => associatedMessageGuid != null && ReactionTypes.isReactionType(associatedMessageType);
 
   String get interactiveText {
     String text = "";
@@ -379,8 +391,15 @@ class Message {
       .where((item) => ReactionTypes.toList().contains(item.associatedMessageType?.replaceAll("-", "")))
       .toList();
 
+  bool get isSendLater => scheduleType == 2;
+
+  bool get isPendingSendLater =>
+      isSendLater && dateDeleted == null && const {1, 2, 3}.contains(scheduleState);
+
+  bool get isRefusedSendLater => isSendLater && dateDeleted == null && scheduleState == 4;
+
   MessageStatusIndicator get indicatorToShow {
-    if (!isFromMe!) return MessageStatusIndicator.NONE;
+    if (!isFromMe! || isSendLater) return MessageStatusIndicator.NONE;
     if (dateRead != null) return MessageStatusIndicator.READ;
     if (dateDelivered != null) return MessageStatusIndicator.DELIVERED;
     if (dateCreated != null) return MessageStatusIndicator.SENT;
@@ -411,40 +430,7 @@ class Message {
     return Message.merge(this, otherMessage);
   }
 
-  /// Get what shape the reply line should be
-  LineType getLineType(Message? olderMessage, Message threadOriginator) {
-    if (olderMessage?.threadOriginatorGuid != threadOriginatorGuid) olderMessage = threadOriginator;
-    if (isFromMe! && (olderMessage?.isFromMe ?? false)) {
-      return LineType.meToMe;
-    } else if (!isFromMe! && (olderMessage?.isFromMe ?? false)) {
-      return LineType.meToOther;
-    } else if (isFromMe! && !(olderMessage?.isFromMe ?? false)) {
-      return LineType.otherToMe;
-    } else {
-      return LineType.otherToOther;
-    }
-  }
-
-  /// Get whether the reply line from the message should connect to the message below
-  bool shouldConnectLower(Message? olderMessage, Message? newerMessage, Message threadOriginator) {
-    // if theres no newer message or it isn't part of the thread, don't connect
-    if (newerMessage == null || newerMessage.threadOriginatorGuid != threadOriginatorGuid) return false;
-    // if the line is from me to other or from other to other, don't connect lower.
-    // we only want lines ending at messages to me to connect downwards (this
-    // helps simplify some things and prevent rendering mistakes)
-    if (getLineType(olderMessage, threadOriginator) == LineType.meToOther ||
-        getLineType(olderMessage, threadOriginator) == LineType.otherToOther) {
-      return false;
-    }
-    // if the lower message isn't from me, then draw the connecting line
-    // (if the message is from me, that message will draw a connecting line up
-    // rather than this message drawing one downwards).
-    return isFromMe != newerMessage.isFromMe;
-  }
-
   int get normalizedThreadPart => threadOriginatorPart == null ? 0 : int.parse(threadOriginatorPart![0]);
-
-  bool connectToUpper() => threadOriginatorGuid != null;
 
   bool showUpperMessage(Message olderMessage) {
     // find the part count of the older message
@@ -462,53 +448,19 @@ class Message {
         (olderMessage.threadOriginatorGuid == threadOriginatorGuid && olderPartCount > 1);
   }
 
-  bool connectToLower(Message newerMessage) {
-    final thisPartCount = chat.target?.guid != null
-        ? maybeFindMessagesSvc(chat.target!.guid)?.getMessageStateIfExists(guid!)?.parts.length ?? 1
-        : 1;
-    if (newerMessage.isFromMe != isFromMe) return false;
-    if (newerMessage.normalizedThreadPart != thisPartCount - 1) return false;
-    if (threadOriginatorGuid != null) {
-      return newerMessage.threadOriginatorGuid == threadOriginatorGuid;
-    } else {
-      return newerMessage.threadOriginatorGuid == guid;
-    }
-  }
-
-  /// Get whether the reply line from the message should connect to the message above
-  bool shouldConnectUpper(Message? olderMessage, Message threadOriginator) {
-    // if theres no older message, or it isn't a part of the thread (make sure
-    // to check that it isn't actually an outlined bubble representing the
-    // thread originator), don't connect
-    if (olderMessage == null ||
-        (olderMessage.threadOriginatorGuid != threadOriginatorGuid && !upperIsThreadOriginatorBubble(olderMessage))) {
-      return false;
-    }
-    // if the older message is the outlined bubble, or the originator is from
-    // someone else and the message is from me, then draw the connecting line
-    // (the second condition might be redundant / unnecessary but I left it in
-    // just in case)
-    if (upperIsThreadOriginatorBubble(olderMessage) ||
-        (!threadOriginator.isFromMe! && isFromMe!) ||
-        getLineType(olderMessage, threadOriginator) == LineType.meToMe ||
-        getLineType(olderMessage, threadOriginator) == LineType.otherToMe) {
-      return true;
-    }
-    // if the upper message is from me, then draw the connecting line
-    // (if the message is not from me, that message will draw a connecting line
-    // down rather than this message drawing one upwards).
-    return isFromMe == olderMessage.isFromMe;
-  }
-
-  /// Get whether the upper bubble is actually the thread originator as the
-  /// outlined bubble
-  bool upperIsThreadOriginatorBubble(Message? olderMessage) {
-    return olderMessage?.threadOriginatorGuid != threadOriginatorGuid;
-  }
-
   static Message merge(Message existing, Message newMessage) {
     existing.id ??= newMessage.id;
     existing.guid ??= newMessage.guid;
+
+    // A Send Later message can be moved or sent earlier than it was due. A late copy of one already sent or canceled
+    // changes nothing.
+    if (newMessage.isSendLater && (!existing.isSendLater || existing.dateDeleted != null)) return existing;
+    if (existing.isSendLater) {
+      existing.dateCreated = newMessage.dateCreated ?? existing.dateCreated;
+      existing.text = newMessage.text ?? existing.text;
+      existing.scheduleType = newMessage.scheduleType;
+      existing.scheduleState = newMessage.scheduleState;
+    }
 
     // Update date created
     if ((existing.dateCreated == null && newMessage.dateCreated != null) ||
@@ -645,7 +597,10 @@ class Message {
       "associatedMessageGuid": associatedMessageGuid,
       "associatedMessagePart": associatedMessagePart,
       "associatedMessageType": associatedMessageType,
+      "associatedMessageEmoji": associatedMessageEmoji,
       "expressiveSendStyleId": expressiveSendStyleId,
+      "scheduleType": scheduleType,
+      "scheduleState": scheduleState,
       "handle": handle?.toMap(),
       "hasAttachments": hasAttachments,
       "hasReactions": hasReactions,

@@ -1,23 +1,30 @@
 import 'package:bluebubbles/app/state/message_state.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
+import 'package:bluebubbles/models/sticker_placement.dart';
 import 'package:bluebubbles/services/services.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:universal_io/io.dart';
 
 /// Helper class for getting error display information
 class ErrorHelper {
   /// Returns the body text to display for an error dialog.
-  /// Uses the message's [errorMessage] field when available; falls back to a
-  /// generic string for older/legacy entries that may not have it set.
+  /// An iMessage code with a known meaning gets its explanation ([knownServerErrorMessage]), worked out here rather
+  /// than read from [errorMessage], which was stored when the message arrived and is the generic text for messages
+  /// stored before that code was known. Otherwise uses [errorMessage], falling back to a generic string for older
+  /// entries that may not have it set.
   static String getErrorText(Message message) {
-    return maskUrlPassword(message.errorMessage ?? "An unknown error occurred.");
+    final isClientError = ClientMessageErrorExtension.fromCode(message.error) != null;
+    final known = isClientError ? null : knownServerErrorMessage(message.error);
+    return known ?? maskUrlPassword(message.errorMessage ?? "An unknown error occurred.");
   }
 
   /// Returns the dialog title for the given numeric error code.
   /// Client-side errors show their [ClientMessageError.friendlyTitle].
   /// Server-side errors (including the well-known code 22) fall back to
-  /// "iMessage Error (Code X)", and zero / unrecognised codes use a generic title.
+  /// "iMessage Error (Code X)", and zero / unrecognized codes use a generic title.
   static String getErrorTitle(int errorCode) {
     final clientError = ClientMessageErrorExtension.fromCode(errorCode);
     if (clientError != null) return clientError.friendlyTitle;
@@ -35,31 +42,42 @@ class MessageErrorDialog extends StatelessWidget {
     required this.onRetry,
     required this.onRemove,
     required this.chatId,
+    this.removeLabel = "Remove",
+    this.title,
   });
 
   final int errorCode;
   final String errorText;
-  final VoidCallback onRetry;
+
+  /// Null to not offer a retry.
+  final VoidCallback? onRetry;
   final VoidCallback onRemove;
   final int chatId;
+
+  /// [onRemove]'s button. A failed tapback removal's just dismisses it (the tapback stays), so it reads "OK"
+  final String removeLabel;
+
+  /// In place of the error code's title, for an error that's better named by what failed
+  final String? title;
 
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
       backgroundColor: context.theme.colorScheme.surfaceContainerHighest,
-      title: Text(ErrorHelper.getErrorTitle(errorCode), style: context.theme.textTheme.titleLarge),
+      title: Text(title ?? ErrorHelper.getErrorTitle(errorCode), style: context.theme.textTheme.titleLarge),
       content: Text(errorText, style: context.theme.textTheme.bodyLarge),
       actions: <Widget>[
+        if (onRetry != null)
+          TextButton(
+            child: Text("Retry",
+                style: context.theme.textTheme.bodyLarge!.copyWith(color: Get.context!.theme.colorScheme.primary)),
+            onPressed: () async {
+              Navigator.of(context).pop();
+              onRetry!();
+            },
+          ),
         TextButton(
-          child: Text("Retry",
-              style: context.theme.textTheme.bodyLarge!.copyWith(color: Get.context!.theme.colorScheme.primary)),
-          onPressed: () async {
-            Navigator.of(context).pop();
-            onRetry();
-          },
-        ),
-        TextButton(
-          child: Text("Remove",
+          child: Text(removeLabel,
               style: context.theme.textTheme.bodyLarge!.copyWith(color: Get.context!.theme.colorScheme.primary)),
           onPressed: () async {
             Navigator.of(context).pop();
@@ -86,6 +104,13 @@ Future<void> retryReaction({
   required Chat chat,
   required Message selected,
 }) async {
+  // A sticker is re-sent with its image, read before the failed one (and its file) goes
+  final sticker = ReactionTypes.sendsSticker(reaction.associatedMessageType)
+      ? reaction.dbAttachments.firstOrNull
+      : null;
+  final stickerFile = sticker == null || kIsWeb ? null : File(sticker.path);
+  final stickerBytes = stickerFile != null && await stickerFile.exists() ? await stickerFile.readAsBytes() : null;
+
   // Remove the original message and notification
   await MessagesSvc(chat.guid).deleteMessage(reaction);
   await NotificationsSvc.clearFailedToSend(chat.id!);
@@ -97,12 +122,36 @@ Future<void> retryReaction({
   }
 
   // Re-send
+  final placement = StickerPlacement.tryParse(sticker?.stickerPlacement);
+  if (stickerBytes != null && reaction.associatedMessageType == ReactionTypes.PLACED_STICKER && placement != null) {
+    await OutgoingMsgHandler.queuePlacedSticker(
+      chat: chat,
+      selected: selected,
+      part: reaction.associatedMessagePart ?? 0,
+      bytes: stickerBytes,
+      fileName: sticker!.transferName ?? 'sticker.png',
+      placement: placement,
+    );
+    return;
+  }
+  if (stickerBytes != null) {
+    await OutgoingMsgHandler.queueStickerTapback(
+      chat: chat,
+      selected: selected,
+      part: reaction.associatedMessagePart ?? 0,
+      bytes: stickerBytes,
+      fileName: sticker!.transferName ?? 'sticker.png',
+      remove: reaction.associatedMessageType == ReactionTypes.REMOVED_STICKER,
+    );
+    return;
+  }
   OutgoingMsgHandler.queue(
     OutgoingReaction(
       chat: chat,
       message: Message(
         associatedMessageGuid: selected.guid,
         associatedMessageType: reaction.associatedMessageType,
+        associatedMessageEmoji: reaction.associatedMessageEmoji,
         associatedMessagePart: reaction.associatedMessagePart,
         dateCreated: DateTime.now(),
         hasAttachments: false,

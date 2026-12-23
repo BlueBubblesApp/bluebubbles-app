@@ -7,6 +7,7 @@ These are the bridge between ObjectBox DB entities and the UI.
 - `message_state.dart` — `MessageState`: reactive wrapper for a `Message` entity
 - `attachment_state.dart` — `AttachmentState`: reactive wrapper for an `Attachment` entity
 - `handle_state.dart` — `HandleState`: reactive wrapper for a `Handle` entity, owned by `HandleService`
+- `poll_state.dart` — `PollState`: one poll across all its messages (states and votes) as an `Rxn<Poll>`, owned by `MessagesService` (`getOrCreatePollState`) and updated through `MessagesService.updatePollStateFor`
 - `chat_state_scope.dart`, `message_state_scope.dart`, `attachment_state_scope.dart` — `InheritedWidget` scopes exposing the corresponding state via `<X>StateScope.of(context)`
 
 ## Purpose
@@ -16,7 +17,7 @@ ObjectBox entities are heavy (lazy-loaded relations, DB context required). Re-qu
 - **Never write to a state object from UI code.** Only `*Internal()` methods may mutate observables.
 - `*Internal()` methods are called exclusively by:
   - `ChatsService` (for `ChatState`)
-  - `MessagesService` (for `MessageState`)
+  - `MessagesService` (for `MessageState` and `PollState`)
   - `MessagesService`, `OutgoingMessageHandler`, and `IncomingMessageHandler` (for `AttachmentState`)
 - Each `Rx*` field is independent — a badge update does not trigger a title rebuild.
 
@@ -29,13 +30,34 @@ ObjectBox entities are heavy (lazy-loaded relations, DB context required). Re-qu
 | `muteType` / `muteArgs` | `RxnString` | mute settings |
 | `title` / `displayName` / `subtitle` | `RxnString` | contact name changes |
 | `latestMessage` | `Rxn<Message>` | new message received |
-| `textFieldText` / `textFieldAttachments` | reactive | draft persistence |
+| `textFieldText` / `textFieldAttachments` | reactive | draft persistence; `textFieldRuns` (`RxnString`, JSON) holds the draft's runs: mentions, text styles and effects |
 | `isActive` / `isAlive` | `RxBool` | lifecycle (conversation open) |
+| `isCovered` | `RxBool` | Settings, Find My or an opaque page over the open conversation (`ChatsSvc.setChatCovered`); `isChatActive` is false while it's true |
 
 ## MessageState Observable Fields
-Key observables: `guid`, `text`, `dateDelivered`, `dateRead`, `dateEdited`, `error`, `hasReactions`, `associatedMessages`, `isSending`, `isSent`, `hasError`, `isReaction`.
+Key observables: `guid`, `text`, `dateDelivered`, `dateRead`, `dateEdited`, `error`, `hasReactions`, `associatedMessages`, `isSending`, `isSent`, `hasError`, `isReaction`, `scheduleType`, `scheduleState` (read these two through
+`isPendingSendLater` / `isRefusedSendLater`; `isSent` is already true while a Send Later message waits).
+
+Send effects are driven through three of them — `playEffectPart` (bubble animation, per part),
+`playScreenEffect` (full-screen animation), and `hasEffectPlayed` (persisted "already seen" flag,
+shared by both kinds since a message carries exactly one effect). Call `triggerEffect()` to play
+whichever kind the message carries. *When* that happens differs: `BubbleEffects` auto-plays every
+unplayed bubble effect itself, while `MessagesService.playPendingScreenEffect()` limits screen
+effects to the newest unplayed one. Both skip anything older than `effectMaxAge` (72h); invisible
+ink is exempt from all of it, since it renders until swiped rather than playing once.
 
 Also owns `attachmentStates: Map<String, AttachmentState>` keyed by attachment GUID.
+
+**Part helpers** — `parts` holds raw message parts keyed by part id (`MessagePart.part`), not list index. Use
+`partById`, `isLeadingMessagePart` / `isTrailingMessagePart` and `hasSubjectAbove` rather than comparing `part.part`
+against `parts.length`. All of them treat a collapsed media collection (`MessagePart.collapseMediaCollections`) as
+covering every raw id in its span. Tightened corners between a message's parts (Material/Samsung) are `BubbleStyle.tightensTop` /
+`.tightensBottom` in `conversation_view/widgets/message/shared/bubble_style.dart`, built on these.
+
+`displayParts` is `parts` as rendered (media runs collapsed into collection bubbles). It is memoized on the raw parts
+and the flags that affect collapsing, so it returns the same `MessagePart` instances across rebuilds — read it instead
+of calling `collapseMediaCollections` in a widget. `tapbacksForBubble` / `stickersForBubble` use its length to decide
+whether the message is a single bubble.
 
 ## AttachmentState Observable Fields
 | Field | Type | Driven by |
@@ -91,3 +113,5 @@ final state = controller.messageState?.getAttachmentState(attachmentGuid);
 // or via service:
 final state = msvc.getAttachmentState(messageGuid, attachmentGuid);
 ```
+
+`attributedBodyToMessagePart` preserves runs with offsets relative to each part's text, including edit-history parts. Mentions remain run attributes rather than a separate range list. Skipped standalone attachment placeholders do not shift later text runs.

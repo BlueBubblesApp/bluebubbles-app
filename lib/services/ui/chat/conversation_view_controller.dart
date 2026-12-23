@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:audio_waveforms/audio_waveforms.dart';
 import 'package:bluebubbles/app/components/custom_text_editing_controllers.dart';
@@ -25,13 +26,17 @@ class MessageEditEntry {
 ConversationViewController cvc(Chat chat, {String? tag}) =>
     Get.isRegistered<ConversationViewController>(tag: tag ?? chat.guid)
         ? Get.find<ConversationViewController>(tag: tag ?? chat.guid)
-        : Get.put(ConversationViewController(chat, tag_: tag), tag: tag ?? chat.guid);
+        : Get.put(ConversationViewController(chat, tag_: tag), tag: tag ?? chat.guid, permanent: true);
 
 class ConversationViewController extends StatefulController with GetSingleTickerProviderStateMixin {
   final Chat chat;
   late final String tag;
   bool fromChatCreator = false;
   bool fromSearchResult = false;
+
+  /// The ConversationView that may delete this controller. Moving across the tablet breakpoint builds the new view
+  /// before disposing the old one, and both share this controller.
+  Object? viewOwner;
   bool addedRecentPhotoReply = false;
   final AutoScrollController scrollController = AutoScrollController();
 
@@ -48,21 +53,52 @@ class ConversationViewController extends StatefulController with GetSingleTicker
   // message view items
   final RxBool showTypingIndicator = false.obs;
   final RxBool showScrollDown = false.obs;
-  final RxDouble timestampOffset = 0.0.obs;
+  /// How far the iOS timestamp drawer is pulled open (see [TimestampDrawer]); owned and driven by [MessagesView].
+  Animation<double>? timestampDrawer;
+
+  /// The height of the Send Later messages at the bottom of the list, below the newest message; set by [MessagesView].
+  double Function()? scheduledRowsHeight;
+
+  /// Whether any of the Send Later messages below the newest message are on screen.
+  bool get scheduledInView {
+    final height = scheduledRowsHeight?.call() ?? 0;
+    final position = scrollController.positions.firstOrNull;
+    return height > 0 && position != null && position.pixels < height - 1;
+  }
   final RxBool inSelectMode = false.obs;
   final RxList<Message> selected = <Message>[].obs;
   final RxList<MessageEditEntry> editing = <MessageEditEntry>[].obs;
   final GlobalKey focusInfoKey = GlobalKey();
   final GlobalKey typingInfoKey = GlobalKey();
   final RxBool recipientNotifsSilenced = false.obs;
-  final RxBool showSmartReplyRow = false.obs;
-  final RxDouble smartReplyRowHeight = 0.0.obs;
+  final RxBool showPillRow = false.obs;
+  final RxDouble pillRowHeight = 0.0.obs;
+
+  /// Whether the pill row holds any quick action. The row shows two kinds of pill: smart replies (ML suggestions,
+  /// cleared when an outgoing message lands) and quick actions (the app's own "Attach recent photo" and "Jump to
+  /// oldest unread", which are not). A row with a quick action therefore keeps its height through a send, and
+  /// [SendAnimation] reads this to decide whether to leave that height in its landing target.
+  bool pillRowHasQuickActions = false;
   bool showingOverlays = false;
 
-  /// True while a pointer is actively dragging a [MessageImageGallery] fan of
+  /// True while a pointer is actively dragging a [CollectionGroupStack] fan of
   /// cards, so the list-wide timestamp-reveal swipe in [MessagesView] can
-  /// ignore that drag instead of fighting the gallery for the same gesture.
-  bool isGalleryDragging = false;
+  /// ignore that drag instead of fighting the collection stack for the same gesture.
+  bool isCollectionDragging = false;
+
+  /// Media collection grids the user expanded with a `+N` long-press, keyed by
+  /// `CollectionGroupGrid.expansionKey`. Lives here rather than in the grid's
+  /// State so a grid stays expanded after scrolling off screen and back, for as
+  /// long as the conversation is open.
+  final Set<String> expandedCollectionGrids = {};
+
+  /// Messages whose delivered / read label the user tapped open (by GUID). A message's parts are separate list rows,
+  /// so the tap (on any part) and the label (below the last part) can't share widget state.
+  final RxSet<String> receiptsShown = <String>{}.obs;
+
+  void toggleReceiptShown(String guid) {
+    if (!receiptsShown.remove(guid)) receiptsShown.add(guid);
+  }
 
   /// True while any route is pushed on top of the conversation view route (e.g.
   /// ConversationDetails). Used by onAppResume to skip keyboard auto-focus on mobile.
@@ -75,9 +111,32 @@ class ConversationViewController extends StatefulController with GetSingleTicker
 
   // text field items
   final RxBool showAttachmentPicker = false.obs;
-  RxBool showEmojiPicker = false.obs;
+
+  /// OpenPigeon's game picker, shown below the text field in the keyboard's place.
+  final RxBool showGamePicker = false.obs;
+
+  /// Formatting and text effects, shown below the text field in the keyboard's place (mobile).
+  final RxBool showTextFormattingPanel = false.obs;
+
+  /// Whether this chat can send formatted text: formatted text goes out as a multipart message, which needs the
+  /// Private API, an iMessage chat, and a server that sends `textFormatting`.
+  bool get canFormatText =>
+      SettingsSvc.settings.enablePrivateAPI.value && chat.isIMessage && SettingsSvc.serverDetails.supportsTextFormatting;
+
+  /// The keyboard's height when the panel last opened, so swapping one for the other doesn't move the field.
+  double textFormattingPanelHeight = 300;
+  /// The mobile attachment picker's grid is showing the Genmoji library rather than photos.
+  /// Lives here so the conversation view's back handler can step back to photos before it
+  /// closes the picker. The picker resets it to false each time it opens.
+  final RxBool showGenmojiLibrary = false.obs;
+
+  /// The same, for the Mac's sticker library. At most one of the two is set.
+  final RxBool showStickerLibrary = false.obs;
   final GlobalKey textFieldKey = GlobalKey();
   final RxList<PlatformFile> pickedAttachments = <PlatformFile>[].obs;
+
+  /// An OpenPigeon game picked from the game picker, sent with the next send.
+  final Rxn<Map<String, dynamic>> pendingGame = Rxn<Map<String, dynamic>>();
   final focusNode = FocusNode();
   final subjectFocusNode = FocusNode();
   late final textController = MentionTextEditingController(focusNode: focusNode);
@@ -98,7 +157,7 @@ class ConversationViewController extends StatefulController with GetSingleTicker
     }
   }
 
-  late final mentionables = chat.handles
+  late final mentionables = chat.people
       .map((e) => Mentionable(
             handle: e,
           ))
@@ -153,6 +212,7 @@ class ConversationViewController extends StatefulController with GetSingleTicker
     super.onInit();
 
     textController.mentionables = mentionables;
+    textController.formattingAllowed = () => canFormatText;
     KeyboardVisibilityController().onChange.listen((bool visible) async {
       keyboardOpen = visible;
       if (scrollController.hasClients && scrollController.positions.length == 1) {
@@ -199,7 +259,7 @@ class ConversationViewController extends StatefulController with GetSingleTicker
   @override
   void onClose() {
     messageListGate.dispose();
-    updateSmartReplyLayout(visible: false, height: 0);
+    updatePillRowLayout(visible: false, height: 0);
     for (PlayerController a in audioPlayers.values) {
       a.pausePlayer();
       a.dispose();
@@ -211,12 +271,17 @@ class ConversationViewController extends StatefulController with GetSingleTicker
       a.player.pause();
       a.player.dispose();
     }
+    super.onClose();
+  }
+
+  /// Back and chat switches close this before the old route finishes animating out, and disposing a FocusNode that a
+  /// mounted field still holds corrupts the focus tree. So the view calls this once it has unmounted.
+  void disposeComposer() {
     scrollController.dispose();
     focusNode.dispose();
     subjectFocusNode.dispose();
     textController.dispose();
     subjectTextController.dispose();
-    super.onClose();
   }
 
   /// Disposes and evicts the cached [VideoController] for [attachmentGuid] -- call before a
@@ -244,15 +309,41 @@ class ConversationViewController extends StatefulController with GetSingleTicker
     return released;
   }
 
-  Future<void> scrollToBottom() async {
-    if (scrollController.positions.isNotEmpty && scrollController.positions.first.extentBefore > 0) {
-      await scrollController.animateTo(
-        0.0,
-        curve: Curves.easeOut,
-        duration: const Duration(milliseconds: 300),
-      );
-    }
+  /// Scrolls so the newest message sent or received is at the bottom, with any Send Later messages out of view below
+  /// it. That's where native Messages rests, and scrolls to for a send. A chat too short for it scrolls as far as it
+  /// can.
+  Future<void> scrollToNewest() async {
+    await _animateTo(scheduledRowsHeight?.call() ?? 0);
+    // From further up the Send Later rows weren't laid out, so their height wasn't known
+    if (scheduledInView) await _animateTo(scheduledRowsHeight?.call() ?? 0);
+  }
 
+  Future<void> _animateTo(double offset) async {
+    final position = scrollController.positions.firstOrNull;
+    if (position == null) return;
+    final target = min(offset, position.maxScrollExtent);
+    if ((max(position.pixels, 0.0) - target).abs() < 0.5) return;
+    // Not the user scrolling away, which may hide the keyboard
+    _keyboardOffset = max(_keyboardOffset, target);
+    await scrollController.animateTo(
+      target,
+      curve: Curves.easeOut,
+      duration: const Duration(milliseconds: 300),
+    );
+  }
+
+  Future<void> scrollToBottom() async {
+    await _animateTo(0);
+    _focusAfterScroll();
+  }
+
+  /// [scrollToNewest], before a send.
+  Future<void> scrollForSend() async {
+    await scrollToNewest();
+    _focusAfterScroll();
+  }
+
+  void _focusAfterScroll() {
     if (SettingsSvc.settings.openKeyboardOnSTB.value) {
       focusNode.requestFocus();
     }
@@ -270,21 +361,30 @@ class ConversationViewController extends StatefulController with GetSingleTicker
     return editing.firstWhereOrNull((e) => e.message.guid == guid && e.part.part == part) != null;
   }
 
-  void updateSmartReplyLayout({required bool visible, required double height}) {
-    if (showSmartReplyRow.value != visible) {
-      showSmartReplyRow.value = visible;
+  void updatePillRowLayout({required bool visible, required double height, bool hasQuickActions = false}) {
+    pillRowHasQuickActions = visible && hasQuickActions;
+    if (showPillRow.value != visible) {
+      showPillRow.value = visible;
     }
 
     final nextHeight = visible ? height : 0.0;
-    if (smartReplyRowHeight.value != nextHeight) {
-      smartReplyRowHeight.value = nextHeight;
+    if (pillRowHeight.value != nextHeight) {
+      pillRowHeight.value = nextHeight;
     }
   }
 
   void close() {
-    updateSmartReplyLayout(visible: false, height: 0);
+    updatePillRowLayout(visible: false, height: 0);
     ChatsSvc.setAllInactiveSync();
-    Get.delete<ConversationViewController>(tag: tag);
+    deleteIfCurrent();
+  }
+
+  /// Deletes this controller unless a newer one for the same chat has taken over its tag.
+  void deleteIfCurrent() {
+    if (Get.isRegistered<ConversationViewController>(tag: tag) &&
+        identical(Get.find<ConversationViewController>(tag: tag), this)) {
+      Get.delete<ConversationViewController>(tag: tag, force: true);
+    }
   }
 
   Future<void> saveReplyToMessageState() async {

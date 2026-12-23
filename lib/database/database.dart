@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:bluebubbles/env.dart';
 import 'package:bluebubbles/helpers/backend/startup_tasks.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
+import 'package:bluebubbles/services/backend/actions/image_actions.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/database/migrations/chat_latest_message_migration.dart';
 import 'package:bluebubbles/database/migrations/message_handle_relationship_migration.dart';
@@ -16,7 +18,7 @@ import 'package:io/io.dart';
 import 'package:path/path.dart';
 
 class Database {
-  static int version = 9;
+  static int version = 11;
 
   /// Bump this whenever preset theme definitions change (colors, font sizes,
   /// etc.) to force existing installs to re-seed preset themes on next launch.
@@ -110,40 +112,12 @@ class Database {
     await initComplete.future;
   }
 
-  static Future<void> _initDatabaseMobile({bool? storeOpenStatus, ByteData? storeReference}) async {
-    if (storeReference != null) {
-      Logger.info("Attaching to existing ObjectBox store via reference");
-      store = Store.fromReference(getObjectBoxModel(), storeReference);
-      return;
-    }
+  static Future<void> _initDatabaseMobile() async {
     Directory objectBoxDirectory = Directory(join(FilesystemSvc.appDocDir.path, 'objectbox'));
-    final isStoreOpen = storeOpenStatus ?? Store.isOpen(objectBoxDirectory.path);
-
-    try {
-      if (isStoreOpen) {
-        Logger.info("Attempting to attach to an existing ObjectBox store...");
-        store = Store.attach(getObjectBoxModel(), objectBoxDirectory.path);
-        Logger.info("Successfully attached to an existing ObjectBox store");
-      } else {
-        Logger.info("Opening new ObjectBox store from path: ${objectBoxDirectory.path}");
-        store = await openStore(directory: objectBoxDirectory.path);
-      }
-    } catch (e, s) {
-      Logger.error("Failed to open ObjectBox store!", error: e, trace: s);
-
-      if (e.toString().contains("another store is still open using the same path")) {
-        Logger.info("Retrying to attach to an existing ObjectBox store");
-        await _initDatabaseMobile(storeOpenStatus: true);
-      }
-    }
+    await _openOrAttachStore(objectBoxDirectory);
   }
 
-  static Future<void> _initDatabaseDesktop({ByteData? storeReference}) async {
-    if (storeReference != null) {
-      Logger.info("Attaching to existing ObjectBox store via reference");
-      store = Store.fromReference(getObjectBoxModel(), storeReference);
-      return;
-    }
+  static Future<void> _initDatabaseDesktop() async {
     Directory objectBoxDirectory = Directory(join(FilesystemSvc.appDocDir.path, 'objectbox'));
 
     try {
@@ -152,23 +126,39 @@ class Database {
       if (PrefsSvc.database.shouldUseCustomPath() && customPath != null) {
         Directory oldCustom = Directory(join(customPath, 'objectbox'));
         if (oldCustom.existsSync()) {
-          Logger.info("Detected prior use of custom path option. Migrating...");
+          Logger.info("Detected prior use of custom path option. Migrating...", tag: "Database");
           await copyPath(oldCustom.path, objectBoxDirectory.path);
         }
         await PrefsSvc.database.clearCustomPathConfig();
       }
+    } catch (e, s) {
+      Logger.error("Failed to prepare ObjectBox directory!", error: e, trace: s, tag: "Database");
+      // Opening here could create an empty store in place of a custom-path copy that failed part way. The custom
+      // path config is only cleared after a successful copy, so the next launch retries it.
+      return;
+    }
 
-      Logger.info("Opening ObjectBox store from path: ${objectBoxDirectory.path}");
-      store = await openStore(directory: objectBoxDirectory.path);
-    } catch (e) {
-      if (e.toString().contains("another store is still open using the same path")) {
-        Logger.debug("Retrying to attach to an existing ObjectBox store");
+    await _openOrAttachStore(objectBoxDirectory);
+  }
+
+  static Future<void> _openOrAttachStore(Directory objectBoxDirectory, {bool? storeOpenStatus}) async {
+    final isStoreOpen = storeOpenStatus ?? Store.isOpen(objectBoxDirectory.path);
+
+    try {
+      if (isStoreOpen) {
+        Logger.info("Attempting to attach to an existing ObjectBox store...", tag: "Database");
         store = Store.attach(getObjectBoxModel(), objectBoxDirectory.path);
-      } else if (Platform.isLinux) {
-        Logger.debug("Another instance is probably running. Sending foreground signal");
-        final instanceFile = File(join(FilesystemSvc.appDocDir.path, '.instance'));
-        instanceFile.openSync(mode: FileMode.write).closeSync();
-        exit(0);
+        Logger.info("Successfully attached to an existing ObjectBox store", tag: "Database");
+      } else {
+        Logger.info("Opening new ObjectBox store from path: ${objectBoxDirectory.path}", tag: "Database");
+        store = await openStore(directory: objectBoxDirectory.path);
+      }
+    } catch (e, s) {
+      Logger.error("Failed to open ObjectBox store!", error: e, trace: s, tag: "Database");
+
+      if (!isStoreOpen && e.toString().contains("another store is still open using the same path")) {
+        Logger.info("Retrying to attach to an existing ObjectBox store", tag: "Database");
+        await _openOrAttachStore(objectBoxDirectory, storeOpenStatus: true);
       }
     }
   }
@@ -281,6 +271,46 @@ class Database {
             );
           }
           await PrefsSvc.admin.remove('monetTheming');
+          break;
+
+        // Version 10: favicons cached before convertIcoToPng passed `singleFrame: true` are APNGs that cycle
+        // through every .ico resolution, and the cache is never re-fetched, so flatten them in place.
+        case 10:
+          final query = Database.messages.query(Message_.dbMetadata.contains('previewIconMd5')).build();
+          final hashes = query
+              .property(Message_.dbMetadata)
+              .find()
+              .map((json) => (jsonDecode(json) as Map<String, dynamic>)['previewIconMd5'])
+              .whereType<String>()
+              .toSet();
+          query.close();
+          for (final hash in hashes) {
+            final path = FilesystemSvc.urlPreviewImagePath(hash);
+            if (File(path).existsSync()) ImageActions.flattenAnimatedPng(path);
+          }
+          break;
+
+        // Version 11: every pin has an index. Unordered pins, which showed after the ordered ones by latest
+        // message, get indexes in that same order, and unpinned chats drop any index they kept.
+        case 11:
+          Database.runInTransaction(TxMode.write, () {
+            final query = Database.chats.query(Chat_.isPinned.equals(true).or(Chat_.pinIndex.notNull())).build();
+            final chats = query.find();
+            query.close();
+            final indexes = migratePinIndexes([
+              for (final c in chats)
+                (
+                  guid: c.guid,
+                  isPinned: c.isPinned ?? false,
+                  pinIndex: c.pinIndex,
+                  latestMessageDate: c.dbOnlyLatestMessageDate,
+                ),
+            ]);
+            for (final chat in chats) {
+              chat.pinIndex = indexes[chat.guid];
+            }
+            Database.chats.putMany(chats);
+          });
           break;
       }
 

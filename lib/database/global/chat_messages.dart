@@ -13,24 +13,35 @@ class ChatMessages {
   List<Message> get reactions => _reactions.values.toList();
   List<Attachment> get attachments => _attachments.values.toList();
   List<Message> threads(String originatorGuid, int originatorPart, {bool returnOriginator = true}) =>
-      _threads[originatorGuid]
-          ?.values
-          .where((e) =>
-              (e.normalizedThreadPart == originatorPart && e.guid != originatorGuid) ||
-              (returnOriginator ? e.guid == originatorGuid : false))
-          .toList() ??
-      [];
+      threadsForParts(originatorGuid, [originatorPart], returnOriginator: returnOriginator);
+
+  /// Returns replies whose [Message.normalizedThreadPart] matches any value in
+  /// [originatorParts], plus the originator when [returnOriginator] is true.
+  List<Message> threadsForParts(
+    String originatorGuid,
+    Iterable<int> originatorParts, {
+    bool returnOriginator = true,
+  }) {
+    final partIds = originatorParts.toSet();
+    return _threads[originatorGuid]
+            ?.values
+            .where((e) =>
+                (partIds.contains(e.normalizedThreadPart) && e.guid != originatorGuid) ||
+                (returnOriginator ? e.guid == originatorGuid : false))
+            .toList() ??
+        [];
+  }
 
   void addMessages(List<Message> __messages) {
     for (Message m in __messages) {
-      if (m.associatedMessageGuid != null) {
+      if (m.isReaction) {
         // add reactions
         _reactions[m.guid!] = m;
       } else {
         // add regular texts
         _messages[m.guid!] = m;
       }
-      if (m.threadOriginatorGuid != null && !m.guid!.startsWith("temp") && m.associatedMessageGuid == null) {
+      if (m.threadOriginatorGuid != null && !m.guid!.startsWith("temp") && !m.isReaction) {
         // add threaded messages
         _threads[m.threadOriginatorGuid!] ??= {};
         _threads[m.threadOriginatorGuid]![m.guid!] = m;
@@ -93,13 +104,15 @@ class ChatMessages {
     }
   }
 
-  Message? getPreviousReply(String threadGuid, int threadPart, String messageGuid) {
-    final thread = threads(threadGuid, threadPart)..sort((a, b) => Message.sort(a, b, descending: false));
-    final index = thread.indexWhere((element) => element.guid == messageGuid);
-    if (index > 0) {
-      return thread[index - 1];
+  /// The message before [message] in its thread (the originator for the first reply), or null if there's none.
+  /// [message] doesn't have to be in the thread: one still sending (temp GUID) isn't added until it's confirmed.
+  Message? getPreviousReply(String threadGuid, int threadPart, Message message) {
+    Message? previous;
+    for (final m in threads(threadGuid, threadPart)) {
+      if (m.guid == message.guid || Message.sort(m, message, descending: false) >= 0) continue;
+      if (previous == null || Message.sort(m, previous, descending: false) > 0) previous = m;
     }
-    return null;
+    return previous;
   }
 
   void flush() {

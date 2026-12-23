@@ -37,17 +37,8 @@ class _ConversationDetailsState extends State<ConversationDetails> with WidgetsB
   bool isLoadingAttachments = true;
 
   @override
-  void initState() {
-    super.initState();
-    ChatsSvc.setActiveToDead();
-  }
-
-  @override
   void dispose() {
-    if (ChatsSvc.activeChat != null) {
-      ChatsSvc.setActiveToAlive();
-      cvc(ChatsSvc.activeChat!.chat).lastFocusedNode.requestFocus();
-    }
+    if (ChatsSvc.activeChat != null) cvc(ChatsSvc.activeChat!.chat).lastFocusedNode.requestFocus();
     super.dispose();
   }
 
@@ -105,13 +96,7 @@ class _ConversationDetailsState extends State<ConversationDetails> with WidgetsB
                       color: context.theme.colorScheme.onSurface,
                     ),
                     onPressed: () {
-                      final attachments = media.where((e) => selected.contains(e.guid!));
-                      for (Attachment a in attachments) {
-                        final file = AttachmentsSvc.getContent(a, autoDownload: false);
-                        if (file is PlatformFile) {
-                          AttachmentsSvc.saveToDisk(file);
-                        }
-                      }
+                      AttachmentsSvc.saveAllToDisk(media.where((e) => selected.contains(e.guid!)));
                     },
                   );
                 } else {

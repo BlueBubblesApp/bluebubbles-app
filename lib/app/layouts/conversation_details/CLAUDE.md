@@ -9,6 +9,7 @@ Displayed as a right-side panel on tablet or pushed screen on mobile.
 ## Dialogs (`dialogs/`)
 - `address_picker.dart` — pick which phone/email address to use for a contact
 - `change_name.dart` — rename a group chat
+- `facetime_call.dart` — outgoing FaceTime via the server (v2), used by both skins' DM quick actions
 - `timeframe_picker.dart` — date range selector (for media/docs filtering)
 - `add_participant.dart` — add a member to a group chat
 - `chat_sync_dialog.dart` — progress dialog for re-syncing chat history
@@ -42,3 +43,13 @@ of the iOS widgets below based on `SettingsSvc.settings.skin.value`. See
 - `sections/links/` — shared URLs list + search helper
 - `sections/documents/` — shared files list + search helper
 - `sections/locations/` — shared location messages list
+
+## Chat stats (`pages/chat_stats/`)
+`chat_stats_page.dart` + `chat_stats_controller.dart`, with `tabs/` and `widgets/`; the queries and aggregation live in
+`lib/services/ui/chat/chat_stats/`.
+- Who is in the chat now (member counts, lists, avatars): `Chat.people` / `Chat.peopleIn(handles)`, one handle per
+  address, as everywhere else. Don't count `chat.handles`: a merged iMessage/SMS chat links a person twice.
+- Who sent what: `ParticipantResolver` (`chat_stats_queries.dart`). It can't use `people`, because stats cover members
+  who have left, whose handles are no longer in `chat.handles`, and messages that arrived under either of a person's
+  handles. It groups every handle row with the sender's address into one participant id, preferring a handle still
+  linked to the chat, so a current member's id is always in `chat.handles` (the tabs' departed-member check relies on it).

@@ -12,7 +12,6 @@ import 'package:bluebubbles/app/state/chat_state_scope.dart';
 import 'package:bluebubbles/app/wrappers/bb_app_bar.dart';
 import 'package:bluebubbles/app/wrappers/bb_scaffold.dart';
 import 'package:bluebubbles/app/wrappers/theme_switcher.dart';
-import 'package:bluebubbles/app/wrappers/titlebar_wrapper.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/pages/messages_view.dart';
 import 'package:bluebubbles/database/database.dart';
@@ -114,7 +113,7 @@ class ChatCreatorState extends State<ChatCreator> with ThemeHelpers {
         filteredContacts.value = tuple.contacts;
         filteredChats.value = List<Chat>.from(tuple.chats);
         if (addressController.text.isNotEmpty) {
-          filteredChats.sort((a, b) => a.handles.length.compareTo(b.handles.length));
+          filteredChats.sort((a, b) => a.people.length.compareTo(b.people.length));
         }
       });
     });
@@ -227,9 +226,9 @@ class ChatCreatorState extends State<ChatCreator> with ThemeHelpers {
           ChatsSvc.activeChat!.controller!.textController.text = widget.initialText!;
         } else if (fakeController.value?.textController.text != null &&
             fakeController.value!.textController.text.isNotEmpty) {
-          ChatsSvc.activeChat!.controller!.textController.text = fakeController.value!.textController.text;
+          ChatsSvc.activeChat!.controller!.textController.copyFrom(fakeController.value!.textController);
         } else if (textController.text.isNotEmpty) {
-          ChatsSvc.activeChat!.controller!.textController.text = textController.text;
+          ChatsSvc.activeChat!.controller!.textController.copyFrom(textController);
         }
 
         fakeController.value = ChatsSvc.activeChat!.controller;
@@ -496,6 +495,8 @@ class ChatCreatorState extends State<ChatCreator> with ThemeHelpers {
                             }
 
                             if (chat != null) {
+                              if (!context.mounted) return;
+                              if (!await confirmLargeAttachments(context, widget.initialAttachments)) return;
                               final existingChat = chat;
                               // Ensure fakeController is set up for this chat
                               if (fakeController.value == null) {
@@ -509,7 +510,7 @@ class ChatCreatorState extends State<ChatCreator> with ThemeHelpers {
                               }
 
                               final ctrl = fakeController.value!;
-                              ctrl.textController.text = textController.text;
+                              ctrl.textController.copyFrom(textController);
                               ctrl.pickedAttachments.value = List<PlatformFile>.from(widget.initialAttachments);
                               ctrl.replyToMessage = null;
 
@@ -518,6 +519,7 @@ class ChatCreatorState extends State<ChatCreator> with ThemeHelpers {
                               ctrl.pendingSend = SendData(
                                 attachments: widget.initialAttachments,
                                 text: ctrl.textController.text,
+                                runs: ctrl.textController.sendableRuns,
                                 subject: "",
                                 replyGuid: ctrl.replyToMessage?.message.threadOriginatorGuid ??
                                     ctrl.replyToMessage?.message.guid,
@@ -535,16 +537,7 @@ class ChatCreatorState extends State<ChatCreator> with ThemeHelpers {
                                 (route) => route.isFirst,
                                 // don't force close the active chat in tablet mode
                                 closeActiveChat: false,
-                                // only used in non-tablet mode context
-                                customRoute: PageRouteBuilder(
-                                  pageBuilder: (_, _, _) => TitleBarWrapper(
-                                      child: ConversationView(
-                                    chat: existingChat,
-                                    customService: messagesService,
-                                    fromChatCreator: true,
-                                  )),
-                                  transitionDuration: Duration.zero,
-                                ),
+                                animate: false,
                               );
                             } else {
                               if (!(createCompleter?.isCompleted ?? true)) return;
@@ -617,17 +610,9 @@ class ChatCreatorState extends State<ChatCreator> with ThemeHelpers {
                                 if (!mounted) return;
                                 NavigationSvc.pushAndRemoveUntil(
                                   Get.context!,
-                                  ConversationView(chat: newChat),
+                                  ConversationView(chat: newChat, fromChatCreator: true),
                                   (route) => route.isFirst,
-                                  customRoute: PageRouteBuilder(
-                                    pageBuilder: (_, _, _) => TitleBarWrapper(
-                                      child: ConversationView(
-                                        chat: newChat,
-                                        fromChatCreator: true,
-                                      ),
-                                    ),
-                                    transitionDuration: Duration.zero,
-                                  ),
+                                  animate: false,
                                 );
                               }).catchError((error) {
                                 if (createDialogCtx != null) Navigator.of(createDialogCtx!).pop();

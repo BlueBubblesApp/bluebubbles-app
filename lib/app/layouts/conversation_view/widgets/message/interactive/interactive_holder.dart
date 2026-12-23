@@ -1,9 +1,12 @@
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/bubble_fill.dart';
 import 'package:bluebubbles/app/state/message_state.dart';
 import 'package:bluebubbles/app/state/message_state_scope.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/interactive/apple_pay.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/interactive/embedded_media.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/interactive/game_pigeon.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/interactive/open_pigeon_view.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/interactive/photo_slideshow.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/interactive/poll_bubble.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/interactive/supported_interactive.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/interactive/unsupported_interactive.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/interactive/url_preview.dart';
@@ -44,6 +47,10 @@ class _InteractiveHolderState extends State<InteractiveHolder> with AutomaticKee
   @override
   bool get wantKeepAlive => true;
 
+  /// A game OpenPigeon could open, or explain the subscription for.
+  bool get _opensWithOpenPigeon =>
+      OpenPigeon.offered && AppSessionTypes.isGame(message) && !message.isSending && controller.cvController != null;
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
@@ -51,16 +58,22 @@ class _InteractiveHolderState extends State<InteractiveHolder> with AutomaticKee
       // Observe selection state
       final selected = !iOS && (controller.cvController?.selected.any((m) => m.guid == message.guid) ?? false);
 
-      return ColorFiltered(
-        colorFilter: ColorFilter.mode(
-            !selected ? Colors.transparent : context.theme.colorScheme.tertiaryContainer.withValues(alpha: 0.5),
-            BlendMode.srcOver),
+      return DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          color: selected ? context.theme.colorScheme.tertiaryContainer.withValues(alpha: 0.5) : null,
+        ),
         child: Material(
           color: Colors.transparent,
           child: InkWell(
-            onTap: (payloadData == null && !message.isLegacyUrlPreview)
-                ? null
-                : () async {
+            // A game's payload URL means nothing outside GamePigeon, so where OpenPigeon can't open it the tile is inert
+            onTap: _opensWithOpenPigeon
+                ? () => openOpenPigeonGame(context, message, controller.cvController!.chat)
+                : (payloadData == null && !message.isLegacyUrlPreview) ||
+                        AppSessionTypes.isGame(message) ||
+                        AppSessionTypes.isPoll(message)
+                    ? null
+                    : () async {
                     String? url;
                     if (payloadData == null) {
                       url = message.url;
@@ -80,15 +93,12 @@ class _InteractiveHolderState extends State<InteractiveHolder> with AutomaticKee
               painter: iOS
                   ? null
                   : TailPainter(
-                      isFromMe: message.isFromMe!,
-                      showTail: false,
-                      color: (context.theme.extensions[BubbleColors] as BubbleColors?)?.receivedBubbleColor ??
-                          context.theme.colorScheme.surfaceContainerHighest,
+                      style: BubbleStyle.current(isFromMe: message.isFromMe!),
+                      color: BubbleFill.receivedColor(context),
                       width: 1.5,
                     ),
               child: Ink(
-                color: (context.theme.extensions[BubbleColors] as BubbleColors?)?.receivedBubbleColor ??
-                    context.theme.colorScheme.surfaceContainerHighest,
+                color: BubbleFill.receivedColor(context),
                 child: ConstrainedBox(
                   constraints: BoxConstraints(
                     maxWidth: NavigationSvc.width(context) * (NavigationSvc.isTabletMode(context) ? 0.5 : 0.6),
@@ -108,6 +118,12 @@ class _InteractiveHolderState extends State<InteractiveHolder> with AutomaticKee
                               return Opacity(
                                   opacity: isTempMessage ? 0.5 : 1,
                                   child: Builder(builder: (context) {
+                                    // A game can always be drawn, even before its payload arrives
+                                    if (AppSessionTypes.isGame(message) && (payloadData?.appData?.isEmpty ?? true)) {
+                                      return const OpenPigeonCollapsedGame();
+                                    }
+                                    // A poll draws its choices from its whole thread, and a placeholder until they come
+                                    if (AppSessionTypes.isPoll(message)) return const PollBubble();
                                     if (payloadData == null && !(message.isLegacyUrlPreview)) {
                                       switch (message.interactiveText) {
                                         case "Handwriten Message":
@@ -147,8 +163,10 @@ class _InteractiveHolderState extends State<InteractiveHolder> with AutomaticKee
                                             data: data,
                                           );
                                         case "GamePigeon":
-                                          return GamePigeon(
+                                          return OpenPigeonGameBubble(
+                                            message: message,
                                             data: data,
+                                            card: GamePigeon(data: data),
                                           );
                                         case "Apple Pay":
                                           return ApplePay(

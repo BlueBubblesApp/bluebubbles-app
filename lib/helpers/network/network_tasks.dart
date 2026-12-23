@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:isolate';
 
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/isolates/global_isolate.dart';
+import 'package:bluebubbles/services/backend/sync/server_v2_migrations.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -10,6 +12,7 @@ import 'package:get_it/get_it.dart';
 import 'package:network_info_plus/network_info_plus.dart';
 import 'package:network_tools/network_tools.dart'
     if (dart.library.html) 'package:bluebubbles/models/html/network_tools.dart';
+import 'package:universal_io/io.dart';
 
 class NetworkTasks {
   static Future<void>? _configureNetworkToolsFuture;
@@ -40,11 +43,26 @@ class NetworkTasks {
       }
     }
 
-    // When we re-connect, try an incremental sync.
-    // The sync function has a guard based on time to ensure that it doesn't
-    // get invoked multiple times in quick succession.
-    unawaited(SyncSvc.startIncrementalSync());
+    // When we re-connect, try an incremental sync. The sync's cooldown keeps it from running several times in quick
+    // succession. Without pushes this one is a catch-up: a sync that started before the socket connected (the one on
+    // resume) may have missed what reached the server in between, so it runs once the cooldown is over instead of
+    // not at all. With pushes, that message arrives as one and its push copy asks for a catch-up itself, so a device
+    // that gets pushes doesn't sync a second time on every resume: the server pays for each device that does.
+    unawaited(
+      SyncSvc.startIncrementalSync(catchUp: !_receivesPushes)
+          .whenComplete(ServerV2Migrations.retryAfterReconnect)
+          .catchError(
+            (Object e, StackTrace s) => Logger.warn('Reconnect sync failed', error: e, trace: s, tag: 'NetworkTasks'),
+          ),
+    );
   }
+
+  /// Whether the server pushes this device every message (FCM or UnifiedPush), socket or not.
+  static bool get _receivesPushes =>
+      !kIsWeb &&
+      Platform.isAndroid &&
+      (SettingsSvc.settings.endpointUnifiedPush.value.isNotEmpty ||
+          (!SettingsSvc.fcmData.isNull && SettingsSvc.settings.firstFcmRegisterDate.value != 0));
 
   static Future<void> detectLocalhost({bool createSnackbar = false}) {
     // Deduplicate: if already running, all callers share the same future.
@@ -120,7 +138,7 @@ class NetworkTasks {
     await _configureNetworkToolsFuture;
 
     Logger.debug('Falling back to port scanning', tag: 'NetworkTasks');
-    final wifiIP = await NetworkInfo().getWifiIP();
+    final wifiIP = await _lanIPv4();
     if (wifiIP == null) {
       setOriginOverride(null);
       return;
@@ -144,6 +162,21 @@ class NetworkTasks {
       },
     );
     await completer.future;
+  }
+
+  /// The Wi-Fi IPv4 whose /24 gets scanned. On Windows network_info_plus answers through synchronous WLAN API FFI,
+  /// which can take seconds while the network is changing; on the main isolate that blocks the merged UI/platform
+  /// thread and freezes typing, so it runs in a short-lived isolate there.
+  static Future<String?> _lanIPv4() async {
+    if (kIsWeb || !Platform.isWindows) return NetworkInfo().getWifiIP();
+    return Isolate.run(() async {
+      final plugin = NetworkInfoPlusWindowsPlugin();
+      try {
+        return await plugin.getWifiIP();
+      } finally {
+        plugin.closeHandle();
+      }
+    });
   }
 
   /// Sets [HttpSvc.originOverride] and syncs the new value to registered isolates.

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:bluebubbles/app/animations/balloon_classes.dart';
@@ -35,12 +36,15 @@ class _ScreenEffectsWidgetState extends State<ScreenEffectsWidget> with TickerPr
   late final SpotlightController spotlightController;
   late final LaserController laserController;
   String screenSelected = "";
+  bool _controllersReady = false;
+  StreamSubscription? _eventSubscription;
 
   @override
   void initState() {
     super.initState();
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       fireworkController =
           FireworkController(vsync: this, windowSize: Size(NavigationSvc.width(context), context.height));
       celebrationController =
@@ -52,10 +56,11 @@ class _ScreenEffectsWidgetState extends State<ScreenEffectsWidget> with TickerPr
       spotlightController =
           SpotlightController(vsync: this, windowSize: Size(NavigationSvc.width(context), context.height));
       laserController = LaserController(vsync: this, windowSize: Size(NavigationSvc.width(context), context.height));
+      _controllersReady = true;
     });
 
-    EventDispatcherSvc.stream.listen((event) async {
-      if (event.type == 'play-effect' && mounted && screenSelected.isEmpty) {
+    _eventSubscription = EventDispatcherSvc.stream.listen((event) async {
+      if (event.type == 'play-effect' && mounted && _controllersReady && screenSelected.isEmpty) {
         setState(() {
           screenSelected = event.data['type'];
         });
@@ -64,69 +69,73 @@ class _ScreenEffectsWidgetState extends State<ScreenEffectsWidget> with TickerPr
           fireworkController.windowSize = Size(NavigationSvc.width(context), context.height);
           fireworkController.start();
           await Future.delayed(const Duration(seconds: 1));
-          fireworkController.stop(onStop: () {
-            setState(() {
-              screenSelected = "";
-            });
-          });
+          fireworkController.stop(onStop: _clearSelected);
         } else if (screenSelected == "celebration" && !celebrationController.isPlaying) {
           celebrationController.windowSize = Size(NavigationSvc.width(context), context.height);
           celebrationController.start();
           await Future.delayed(const Duration(seconds: 1));
-          celebrationController.stop(onStop: () {
-            setState(() {
-              screenSelected = "";
-            });
-          });
+          celebrationController.stop(onStop: _clearSelected);
         } else if (screenSelected == "balloons" && !balloonController.isPlaying) {
           balloonController.windowSize = Size(NavigationSvc.width(context), context.height);
           balloonController.start();
           await Future.delayed(const Duration(seconds: 1));
-          balloonController.stop(onStop: () {
-            setState(() {
-              screenSelected = "";
-            });
-          });
+          balloonController.stop(onStop: _clearSelected);
         } else if (screenSelected == "love" && !loveController.isPlaying) {
           if (rect != null) {
             loveController.windowSize = Size(NavigationSvc.width(context), context.height);
             loveController.start(Point((rect!.left + rect!.right) / 2, (rect!.top + rect!.bottom) / 2));
             await Future.delayed(const Duration(seconds: 1));
-            loveController.stop(onStop: () {
-              setState(() {
-                screenSelected = "";
-              });
-            });
+            loveController.stop(onStop: _clearSelected);
+          } else {
+            _clearSelected();
           }
         } else if (screenSelected == "spotlight" && !spotlightController.isPlaying) {
           if (rect != null) {
             spotlightController.windowSize = Size(NavigationSvc.width(context), context.height);
             spotlightController.start(rect!);
             await Future.delayed(const Duration(seconds: 1));
-            spotlightController.stop(onStop: () {
-              setState(() {
-                screenSelected = "";
-              });
-            });
+            spotlightController.stop(onStop: _clearSelected);
+          } else {
+            _clearSelected();
           }
         } else if (screenSelected == "lasers" && !laserController.isPlaying) {
           if (rect != null) {
             laserController.windowSize = Size(NavigationSvc.width(context), context.height);
             laserController.start(rect!);
             await Future.delayed(const Duration(seconds: 1));
-            laserController.stop(onStop: () {
-              setState(() {
-                screenSelected = "";
-              });
-            });
+            laserController.stop(onStop: _clearSelected);
+          } else {
+            _clearSelected();
           }
         } else if (screenSelected == "confetti") {
           confettiController.play();
           await Future.delayed(const Duration(seconds: 1));
+          // Without a rebuild, which would remove the confetti still falling
           screenSelected = "";
         }
       }
     });
+  }
+
+  /// Lets the next effect play. An effect can end after the chat was left.
+  void _clearSelected() {
+    if (mounted) setState(() => screenSelected = "");
+  }
+
+  @override
+  void dispose() {
+    _eventSubscription?.cancel();
+    if (_controllersReady) {
+      // A controller has a ticker to stop only while it plays
+      if (fireworkController.isPlaying) fireworkController.dispose();
+      if (celebrationController.isPlaying) celebrationController.dispose();
+      if (balloonController.isPlaying) balloonController.dispose();
+      if (loveController.isPlaying) loveController.dispose();
+      if (spotlightController.isPlaying) spotlightController.dispose();
+      if (laserController.isPlaying) laserController.dispose();
+      confettiController.dispose();
+    }
+    super.dispose();
   }
 
   @override

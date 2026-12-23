@@ -42,9 +42,11 @@ class _FirebasePanelState extends State<FirebasePanel> with ThemeHelpers {
                       child: RichText(
                         text: TextSpan(
                           children: [
-                            const TextSpan(
-                                text:
-                                    "BlueBubbles' main notification provider is Google Firebase, utilizing Firebase Cloud Messaging (FCM). "),
+                            TextSpan(
+                                text: kIsDesktop
+                                    ? "BlueBubbles uses Google Firebase to find your server when its URL changes. "
+                                    : "BlueBubbles' main notification provider is Google Firebase, "
+                                        "utilizing Firebase Cloud Messaging (FCM). "),
                             const TextSpan(
                               text:
                                   "The server has an automated set up process built-in to make it easy to get set up with your very own Firebase Project. ",
@@ -74,7 +76,9 @@ class _FirebasePanelState extends State<FirebasePanel> with ThemeHelpers {
                   ],
                 ),
                 SettingsHeader(
-                    iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Firebase Cloud Messaging"),
+                    iosSubtitle: iosSubtitle,
+                    materialSubtitle: materialSubtitle,
+                    text: kIsDesktop ? "Configuration" : "Firebase Cloud Messaging"),
                 Obx(() {
                   final statusOk = (kIsDesktop || SettingsSvc.settings.firstFcmRegisterDate.value != 0) &&
                       !SettingsSvc.fcmData.isNull;
@@ -375,11 +379,9 @@ class _FirebasePanelState extends State<FirebasePanel> with ThemeHelpers {
 
                                     SettingsSvc.settings.firstFcmRegisterDate.value = 0;
                                     await SettingsSvc.settings.saveOneAsync('firstFcmRegisterDate');
-                                    // deleteFcmData() clears the FCM config from SharedPreferences via an
-                                    // async write. exit(0) hard-kills the process, which can terminate that
-                                    // background write before it flushes to disk, leaving a stale config that
-                                    // reloads on next launch. Give the write a moment to land before exiting.
-                                    await Future.delayed(const Duration(seconds: 1));
+                                    // Without the flush, exit(0) can beat deleteFcmData()'s preference writes to
+                                    // disk, and the stale FCM config reloads on next launch.
+                                    await PrefsSvc.admin.flushToDisk();
                                     exit(0);
                                   },
                                 ),

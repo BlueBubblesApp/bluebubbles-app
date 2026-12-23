@@ -73,8 +73,9 @@ class _ChatSyncDialogState extends State<ChatSyncDialog> {
         }
 
         // Track the overall latest message across all batches.
-        if (result.messages.isNotEmpty) {
-          final batchLatest = result.messages.reduce((a, b) => (a.dateCreated ?? DateTime.fromMillisecondsSinceEpoch(0))
+        final sent = result.messages.where((m) => !m.isSendLater);
+        if (sent.isNotEmpty) {
+          final batchLatest = sent.reduce((a, b) => (a.dateCreated ?? DateTime.fromMillisecondsSinceEpoch(0))
                   .isAfter(b.dateCreated ?? DateTime.fromMillisecondsSinceEpoch(0))
               ? a
               : b);

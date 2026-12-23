@@ -1,5 +1,8 @@
 import 'package:bluebubbles/app/components/custom/custom_cupertino_alert_dialog.dart';
+import 'package:bluebubbles/database/global/platform_file.dart';
 import 'package:bluebubbles/helpers/types/constants.dart';
+import 'package:bluebubbles/helpers/types/extensions/extensions.dart';
+import 'package:bluebubbles/helpers/types/helpers/misc_helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/cupertino.dart' hide CupertinoAlertDialog, CupertinoDialogAction;
 import 'package:flutter/material.dart';
@@ -153,6 +156,109 @@ Future<void> showAreYouSure(
       ),
     ],
   );
+}
+
+/// Asks for one line of text, like a name. Returns it trimmed, or null when cancelled; empty text can't be submitted.
+Future<String?> showBBTextInputDialog(
+  BuildContext context, {
+  required String title,
+  required String label,
+  String? initialText,
+  String confirmText = "Save",
+  TextCapitalization textCapitalization = TextCapitalization.sentences,
+}) {
+  // The field owns its controller, so nothing here outlives the dialog's closing animation
+  var text = initialText ?? "";
+  void submit() {
+    final trimmed = text.trim();
+    // showBBDialog pushes on the root navigator; from the caller's context, Navigator.of(context) can find a nested one
+    if (trimmed.isNotEmpty) Navigator.of(context, rootNavigator: true).pop(trimmed);
+  }
+
+  return showBBDialog<String>(
+    context: context,
+    title: title,
+    content: _BBTextInputField(
+      initialText: initialText,
+      label: label,
+      textCapitalization: textCapitalization,
+      onChanged: (value) => text = value,
+      onSubmitted: submit,
+    ),
+    actions: [
+      BBDialogAction(text: "Cancel", onPressed: () => Navigator.of(context, rootNavigator: true).pop()),
+      BBDialogAction(text: confirmText, isDefault: true, onPressed: submit),
+    ],
+  );
+}
+
+/// [showBBTextInputDialog]'s field, in the skin's style: an iOS alert's field on the iOS skin, an outlined field
+/// elsewhere. Owns its controller, so nothing outlives the dialog's closing animation.
+class _BBTextInputField extends StatefulWidget {
+  const _BBTextInputField({
+    required this.initialText,
+    required this.label,
+    required this.textCapitalization,
+    required this.onChanged,
+    required this.onSubmitted,
+  });
+
+  final String? initialText;
+  final String label;
+  final TextCapitalization textCapitalization;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onSubmitted;
+
+  @override
+  State<_BBTextInputField> createState() => _BBTextInputFieldState();
+}
+
+class _BBTextInputFieldState extends State<_BBTextInputField> {
+  late final TextEditingController _controller = TextEditingController(text: widget.initialText);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    if (SettingsSvc.settings.skin.value == Skins.iOS) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: CupertinoTextField(
+          controller: _controller,
+          autofocus: true,
+          placeholder: widget.label,
+          style: Theme.of(context).textTheme.bodyLarge!.copyWith(color: colors.onSurface),
+          placeholderStyle: Theme.of(context).textTheme.bodyLarge!.copyWith(color: colors.outline),
+          cursorColor: colors.primary,
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+          decoration: BoxDecoration(color: colors.surface, borderRadius: BorderRadius.circular(8)),
+          textCapitalization: widget.textCapitalization,
+          textInputAction: TextInputAction.done,
+          onChanged: widget.onChanged,
+          onSubmitted: (_) => widget.onSubmitted(),
+        ),
+      );
+    }
+
+    return TextField(
+      controller: _controller,
+      autofocus: true,
+      textCapitalization: widget.textCapitalization,
+      textInputAction: TextInputAction.done,
+      onChanged: widget.onChanged,
+      onSubmitted: (_) => widget.onSubmitted(),
+      decoration: InputDecoration(
+        labelText: widget.label,
+        enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: colors.outline)),
+        focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: colors.primary)),
+      ),
+    );
+  }
 }
 
 /// A single selectable option for [showBBListSelector].
@@ -364,10 +470,18 @@ Future<DateTime?> showBBDateTimePicker({
     );
   }
 
-  final date = await showDatePicker(context: context, initialDate: initial, firstDate: first, lastDate: last);
+  final date = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: first,
+      lastDate: last,
+      initialEntryMode: kIsDesktop ? DatePickerEntryMode.input : DatePickerEntryMode.calendar);
   if (date == null || !context.mounted) return null;
 
-  final time = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(initial));
+  final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(initial),
+      initialEntryMode: kIsDesktop ? TimePickerEntryMode.input : TimePickerEntryMode.dial);
   if (time == null) return null;
 
   return DateTime(date.year, date.month, date.day, time.hour, time.minute);
@@ -527,4 +641,33 @@ class _CupertinoProgressIndicator extends StatelessWidget {
 extension _ContextTheme on BuildContext {
   TextTheme get textTheme => Theme.of(this).textTheme;
   ColorScheme get colorScheme => Theme.of(this).colorScheme;
+}
+
+/// Attachments over this size get a warning before they're sent. Apple publishes no iMessage attachment limit: about
+/// 100 MB is the commonly reported figure, and Messages on a Mac called a 119.5 MB file too large.
+const int largeAttachmentWarningBytes = 100 * 1000 * 1000;
+
+/// Before sending [files], warns when any is over [largeAttachmentWarningBytes]: iMessage may refuse it, and only
+/// after the whole file has been uploaded to the server. Returns whether to go ahead with the send. A warning, not a
+/// block, since the limit isn't published.
+Future<bool> confirmLargeAttachments(BuildContext context, Iterable<PlatformFile> files) async {
+  final large = files.where((f) => f.size > largeAttachmentWarningBytes).toList();
+  if (large.isEmpty) return true;
+
+  final list = large.map((f) => "${f.name} (${f.size.toDouble().getFriendlySize()})").join("\n");
+  final send = await showBBDialog<bool>(
+    context: context,
+    title: large.length == 1 ? "Large Attachment" : "Large Attachments",
+    body: "$list\n\niMessage may refuse attachments over about 100 MB, and you'd only find out once "
+        "${large.length == 1 ? "it's" : "they're"} uploaded to your server. Send anyway?",
+    actions: [
+      BBDialogAction(text: "Cancel", onPressed: () => Navigator.of(context, rootNavigator: true).pop(false)),
+      BBDialogAction(
+        text: "Send Anyway",
+        isDefault: true,
+        onPressed: () => Navigator.of(context, rootNavigator: true).pop(true),
+      ),
+    ],
+  );
+  return send ?? false;
 }

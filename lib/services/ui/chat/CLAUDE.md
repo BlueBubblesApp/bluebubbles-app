@@ -23,6 +23,7 @@ GetIt singleton. Accessed via `ChatsSvc`.
 - `getChatState(String guid)` → `ChatState?` — the standard way to get reactive state for a chat
 - `setAllInactive()` — marks all chats as not active (called when navigating away)
 - `getActiveChat()` → `ChatState?` — the currently open chat
+- `setChatCovered(Chat, bool)` — `ConversationView` reports Settings/Find My/an opaque page covering it; `isChatActive` is false while covered, so arriving messages stay unread and notify. Uncovering an active, alive chat marks it read, as resuming the app does
 
 **Loading:** Chats are loaded in batches of 100 (`loadChats()`). After the initial load, incremental updates come through `updateChat()`.
 
@@ -47,6 +48,8 @@ GetX controller, one instance per open chat. Accessed via `cvc(chat)` helper or 
 **Key properties:**
 - `isAlive` — `RxBool`; false when the view is popped. Check this before posting to the controller.
 - `sendFunc` — callback registered by `SendAnimation`; call `controller.send(...)` to trigger it
+- `scrollToBottom()` / `scrollToNewest()` — the very end of the list, or the newest message sent or received with any
+  Send Later messages out of view below it (what a send uses, via `scrollForSend()`)
 
 **Lifecycle:** Created when a conversation opens, closed when it pops. A conversation can remain "alive" in the background when in tablet mode.
 
@@ -66,6 +69,6 @@ One instance per `ConversationViewController`, reached as `controller.messageLis
 
 **Rules:**
 - Anything representing the send itself must bypass the gate — the send takes precedence over everything.
-- Only submit work that is order-independent with respect to bypassing work. Insertions qualify (`_applyNewMessage` re-sorts and recomputes the index); removals do not — see the comment on `MessagesView.handleDeletedMessage`.
+- Only submit work that is order-independent with respect to bypassing work. Insertions qualify (`_applyNewMessage` merges at the sorted position and the list diff derives the index); removals do not — see the comment on `MessagesView.handleDeletedMessage`.
 
 Full rationale and the current list of gated/bypassing call sites: **Step 8b** of `docs/MESSAGE_RECEIVE_FLOW.md`.
