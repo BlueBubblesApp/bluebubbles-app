@@ -24,7 +24,7 @@ class SharedPreferencesMessagingActions {
   static const String _replyToMessagePartPrefix = 'replyToMessagePart';
   static const String _tapbackEmojiUsageKey = 'tapback-emoji-usage';
   static const int _tapbackEmojiLimit = 28;
-  // Enough for a chat's own favourites; kept short since there's one list per chat
+  // Enough for a chat's own favorites; kept short since there's one list per chat
   static const int _chatTapbackEmojiLimit = 8;
   static const String _seenSharedPhotoPrefix = 'seen-shared-photo';
 

@@ -729,8 +729,7 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
             },
             child: Padding(
               // Emoji ink covers less of its box than the tapback icons do
-              padding: EdgeInsets.all(isEmoji || isSticker || recentSticker != null ? 4.5 : 6.5)
-                  .add(EdgeInsets.only(right: item == ReactionTypes.EMPHASIZE ? 2.5 : 0)),
+              padding: EdgeInsets.all(isEmoji || isSticker || recentSticker != null ? 4.5 : 6.5),
               child: glyph,
             ),
           ),
