@@ -1,3 +1,4 @@
+export 'package:bluebubbles/app/layouts/settings/widgets/content/settings_action_order.dart';
 export 'package:bluebubbles/app/layouts/settings/widgets/content/settings_dropdown.dart';
 export 'package:bluebubbles/app/layouts/settings/widgets/content/settings_leading_icon.dart';
 export 'package:bluebubbles/app/layouts/settings/widgets/content/settings_slider.dart';

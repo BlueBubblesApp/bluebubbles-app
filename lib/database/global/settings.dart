@@ -1096,9 +1096,10 @@ List<DetailsMenuAction> _filterDetailsMenuActions(List<DetailsMenuAction> action
   List<(DetailsMenuAction, int)> remainingIndexed =
       allActions.mapIndexed((i, action) => (action, i)).whereNot((mapEntry) => actions.contains(mapEntry.$1)).toList();
 
+  final all = actions.toList();
   for ((DetailsMenuAction, int) item in remainingIndexed) {
-    actions.insert(item.$2, item.$1);
+    all.insert(item.$2, item.$1);
   }
 
-  return actions;
+  return all;
 }
