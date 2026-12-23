@@ -1,5 +1,4 @@
-final RegExp _sensitiveQueryParam =
-    RegExp(r'''([?&])(guid|password)=([^&\s#'",)}\]]*)''', caseSensitive: false);
+final RegExp _sensitiveQueryParam = RegExp(r'([?&])(guid|password)=([^&\s#"]*)', caseSensitive: false);
 
 /// Masks the values of sensitive auth query parameters (`guid` and `password`)
 /// anywhere they appear in a string (standalone URL or an error message
