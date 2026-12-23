@@ -1444,7 +1444,7 @@ class OutgoingMessageHandler {
     }
     if (error != null) {
       m = handleSendError(error, m);
-      if (!LifecycleSvc.isAlive || !(ChatsSvc.getChatController(c.guid)?.isAlive.value ?? false)) {
+      if (!LifecycleSvc.isAlive || !ChatsSvc.isChatActive(c.guid)) {
         await NotificationsSvc.createFailedToSend(c);
       }
     }
