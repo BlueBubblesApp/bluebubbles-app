@@ -255,6 +255,14 @@ class Settings {
   /// Use [setDetailsMenuActions] to set this value
   List<DetailsMenuAction> get detailsMenuActions => _detailsMenuActions;
 
+  final RxBool hoverBar = true.obs;
+
+  // Desktop hover bar: every action's order. The first ones show, and the others while Shift is held.
+  final RxList<DetailsMenuAction> hoverActions = RxList.from(hoverActionChoices);
+
+  // Desktop hover bar: the three tapbacks used most in the chat
+  final RxBool hoverTapbacks = true.obs;
+
   // Linux settings
   final Rx<BBTitleBarStyle> titleBarStyle = BBTitleBarStyle.custom.obs;
 
@@ -426,6 +434,9 @@ class Settings {
       'actionList': List<String>.from(actionList),
       'detailsMenuActions': detailsMenuActions.map((action) => action.name).toList(),
       'textFieldButtons': textFieldButtons.map((button) => button.name).toList(),
+      'hoverActions': hoverActions.map((action) => action.name).toList(),
+      'hoverTapbacks': hoverTapbacks.value,
+      'hoverBar': hoverBar.value,
       'askWhereToSave': askWhereToSave.value,
       'statusIndicatorsOnChats': statusIndicatorsOnChats.value,
       'apiTimeout': apiTimeout.value,
@@ -775,6 +786,11 @@ class Settings {
     if (map.containsKey('textFieldButtons')) {
       SettingsSvc.settings.textFieldButtons.value = _processTextFieldButtons(map['textFieldButtons']);
     }
+    SettingsSvc.settings.hoverTapbacks.value = map['hoverTapbacks'] ?? SettingsSvc.settings.hoverTapbacks.value;
+    SettingsSvc.settings.hoverBar.value = map['hoverBar'] ?? SettingsSvc.settings.hoverBar.value;
+    if (map.containsKey('hoverActions')) {
+      SettingsSvc.settings.hoverActions.value = _processHoverActions(map['hoverActions']);
+    }
 
     SettingsSvc.settings.windowEffect.value = kIsDesktop && Platform.isWindows
         ? WindowEffect.values.firstWhereOrNull((e) => e.name == map['windowEffect']) ??
@@ -968,6 +984,9 @@ class Settings {
     s.selectedActionIndices.value = List.generate(s.actionList.length, (i) => i);
     s._detailsMenuActions.value = _processDetailsMenuActions(map['detailsMenuActions'], DetailsMenuAction.values);
     s.textFieldButtons.value = _processTextFieldButtons(map['textFieldButtons']);
+    s.hoverActions.value = _processHoverActions(map['hoverActions']);
+    s.hoverTapbacks.value = map['hoverTapbacks'] ?? true;
+    s.hoverBar.value = map['hoverBar'] ?? true;
 
     s.windowEffect.value = (kIsDesktop && Platform.isWindows)
         ? WindowEffect.values.firstWhereOrNull((e) => e.name == map['windowEffect']) ?? WindowEffect.disabled
@@ -1007,6 +1026,13 @@ class Settings {
     SettingsSvc.settings.textFieldButtons.value = buttons;
     // saveOneAsync (not save()) so the GlobalIsolate's copy is synced too
     unawaited(SettingsSvc.settings.saveOneAsync('textFieldButtons'));
+  }
+
+  /// Set the order of the desktop hover bar's actions
+  void setHoverActions(List<DetailsMenuAction> actions) {
+    SettingsSvc.settings.hoverActions.value = actions;
+    // saveOneAsync (not save()) so the GlobalIsolate's copy is synced too
+    unawaited(SettingsSvc.settings.saveOneAsync('hoverActions'));
   }
 
   void resetDetailsMenuActions() {
@@ -1074,6 +1100,19 @@ List<TextFieldButton> _processTextFieldButtons(dynamic rawJson) {
   } catch (e) {
     debugPrint("Using default textFieldButtons");
     return defaultTextFieldButtons;
+  }
+}
+
+List<DetailsMenuAction> _processHoverActions(dynamic rawJson) {
+  try {
+    final saved = (rawJson is List ? rawJson : jsonDecode(rawJson) as List)
+        .map((s) => hoverActionChoices.firstWhereOrNull((action) => action.name == s))
+        .nonNulls;
+    // Then any added since it was saved
+    return {...saved, ...hoverActionChoices}.toList();
+  } catch (e) {
+    debugPrint("Using default hoverActions");
+    return hoverActionChoices;
   }
 }
 

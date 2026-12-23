@@ -352,6 +352,7 @@ List<Widget> buildSettingItemList({
             "Smart Suggestions",
             "Show Replies To Previous Message",
             "Message Options Order",
+            if (kIsDesktop) ...["Hover Actions", "Quick Tapbacks"],
             "Sync Group Chat Icons",
             "Store Last Read Message",
             "Hide Names in Reaction Details",

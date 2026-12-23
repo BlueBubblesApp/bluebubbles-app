@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/message_popup.dart';
 import 'package:bluebubbles/app/state/chat_state_scope.dart';
 import 'package:bluebubbles/app/state/message_state.dart';
@@ -31,10 +33,10 @@ class MessagePopupHolder extends StatefulWidget {
   final bool enableGestures;
 
   @override
-  State<StatefulWidget> createState() => _MessagePopupHolderState();
+  State<StatefulWidget> createState() => MessagePopupHolderState();
 }
 
-class _MessagePopupHolderState extends State<MessagePopupHolder> with ThemeHelpers {
+class MessagePopupHolderState extends State<MessagePopupHolder> with ThemeHelpers {
   final GlobalKey globalKey = GlobalKey();
 
   Message get message => widget.controller.message;
@@ -139,6 +141,9 @@ class _MessagePopupHolderState extends State<MessagePopupHolder> with ThemeHelpe
     final quickEmoji = type == null && !ReactionTypes.toList().contains(quick);
     final reaction = type ?? (quickEmoji ? ReactionTypes.EMOJI : quick);
     if (quickEmoji) emoji = quick;
+    if (ReactionTypes.toList().contains(reaction)) {
+      unawaited(PrefsSvc.messaging.addNamedTapback(reaction, chatGuid: widget.cvController.chat.guid));
+    }
     Logger.info("Sending reaction type: $reaction");
 
     final tempMessage = Message(

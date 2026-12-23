@@ -5,6 +5,8 @@ import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/models/models.dart' show MessageReplyContext;
 import 'package:bluebubbles/services/ui/chat/conversation_view_controller.dart';
+import 'package:bluebubbles/services/services.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
@@ -59,6 +61,10 @@ class _SwipeToReplyWrapperState extends State<SwipeToReplyWrapper> {
     final message = MessageStateScope.messageOf(context);
     return GestureDetector(
       behavior: HitTestBehavior.deferToChild,
+      // A mouse has the hover bar's reply button
+      supportedDevices: kIsDesktop && SettingsSvc.settings.hoverBar.value
+          ? const {PointerDeviceKind.touch, PointerDeviceKind.stylus}
+          : null,
       onHorizontalDragUpdate: (details) {
         if (ReplyScope.maybeOf(context) != null) return;
 

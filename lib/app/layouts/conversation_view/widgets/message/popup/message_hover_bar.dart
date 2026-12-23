@@ -1,0 +1,560 @@
+import 'dart:async';
+import 'dart:math';
+
+import 'package:bluebubbles/app/layouts/conversation_view/pages/messages_view.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/actions/message_actions.dart'
+    as message_actions;
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/actions/navigation_actions.dart'
+    as navigation_actions;
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/actions/text_actions.dart'
+    as text_actions;
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/details_menu_action.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/message_action_rules.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/message_popup_action_context.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/message_popup_holder.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/part_tapbacks.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/widgets/emoji_tapback_picker.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/widgets/hover_bar_parts.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/reaction/sticker_tapback_image.dart';
+import 'package:bluebubbles/app/state/message_state.dart';
+import 'package:bluebubbles/database/models.dart';
+import 'package:bluebubbles/helpers/helpers.dart';
+import 'package:bluebubbles/services/services.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:get/get.dart';
+
+/// Shows a bar of quick actions beside a message while the mouse is on its bubble (desktop only), modeled on
+/// Discord's: a few tapbacks, the first actions in the order set in settings, and the full popup. Holding Shift shows
+/// the others.
+class MessageHoverBar extends StatefulWidget {
+  const MessageHoverBar({
+    super.key,
+    required this.messageState,
+    required this.part,
+    required this.cvController,
+    required this.popupKey,
+    required this.child,
+  });
+
+  final MessageState messageState;
+  final MessagePart part;
+  final ConversationViewController cvController;
+
+  /// The bubble's popup, for `More` and for sending tapbacks.
+  final GlobalKey<MessagePopupHolderState> popupKey;
+
+  /// The bubble.
+  final Widget child;
+
+  @override
+  State<MessageHoverBar> createState() => _MessageHoverBarState();
+}
+
+class _MessageHoverBarState extends State<MessageHoverBar> with ThemeHelpers {
+  static const double _buttonSize = HoverBarSurface.buttonSize;
+  static const double _padding = HoverBarSurface.padding;
+
+  /// Between the bubble and the bar, with more room past a tapback, which hangs off the bubble's inner corner.
+  static const double _gap = HoverBarFit.gap;
+  static const double _tapbackGap = 26;
+
+  /// How far the mouse can stray from straight out of the bubble on its way to the bar.
+  static const double _drift = 16;
+
+  /// The one bar showing, so moving to another message never shows two.
+  static _MessageHoverBarState? _current;
+
+  /// The one the mouse is on, which may be waiting for [_current] to let go.
+  static _MessageHoverBarState? _hovered;
+
+  /// The bar, while it's showing. Not an [OverlayPortal]: that ties every bubble into the accessibility tree, which the
+  /// Windows engine floods with errors, and stalls on, when they scroll.
+  OverlayEntry? _entry;
+
+  /// The bar and its gap.
+  final _barKey = GlobalKey();
+  Timer? _hideTimer;
+  Timer? _showTimer;
+  Timer? _aimTimer;
+  ScrollPosition? _scroll;
+
+  /// The bar's width before Shift or Add Tapback changed its buttons.
+  double _fullWidth = 0;
+  bool _hovering = false;
+
+  /// Where the mouse last was on the bubble.
+  Offset _pointer = Offset.zero;
+
+  /// The mouse left the bubble towards the bar.
+  bool _aiming = false;
+  bool _shift = false;
+  bool _pickingTapback = false;
+  late PartTapbacks _tapbacks;
+  bool _matching = false;
+
+  MessageState get _state => widget.messageState;
+  Message get _message => _state.message;
+  Chat get _chat => widget.cvController.chat;
+  bool get _isFromMe => _message.isFromMe!;
+
+  @override
+  void dispose() {
+    if (_hovered == this) _hovered = null;
+    _hovering = false;
+    _hide();
+    super.dispose();
+  }
+
+  void _onEnter(PointerEvent event) {
+    _hideTimer?.cancel();
+    _stopAiming();
+    _hovered = this;
+    _hovering = true;
+    _pointer = event.position;
+    if (_scroll == null) {
+      _scroll = Scrollable.maybeOf(context)?.position;
+      _scroll?.isScrollingNotifier.addListener(_onScroll);
+    }
+    _show();
+  }
+
+  /// Hides the bar while the messages scroll, and shows it once they stop with the mouse still on this one.
+  void _onScroll() {
+    if (_scroll?.isScrollingNotifier.value ?? false) {
+      _hide();
+    } else if (_hovering) {
+      // Each step of the wheel is its own scroll, and the bar would flash between them
+      _showTimer?.cancel();
+      _showTimer = Timer(const Duration(milliseconds: 150), _show);
+    }
+  }
+
+  void _onExit(PointerEvent event) {
+    _hovering = false;
+    if (_hovered == this) _hovered = null;
+    // Something covering the bubble (the popup) is an exit too, but the mouse hasn't moved then
+    if (_current == this && event.position != _pointer && _headsForBar(event.position)) {
+      _aiming = true;
+      GestureBinding.instance.pointerRouter.addGlobalRoute(_onAim);
+      _onAim(event);
+    } else {
+      _hideSoon();
+    }
+  }
+
+  void _hideSoon() {
+    // Moving onto the bar leaves the bubble first, then cancels this right away
+    _hideTimer?.cancel();
+    _hideTimer = Timer(Duration.zero, _hide);
+  }
+
+  /// Follows the mouse on its way to the bar, over whatever is in between.
+  void _onAim(PointerEvent event) {
+    _aimTimer?.cancel();
+    if (_headsForBar(event.position)) {
+      _aimTimer = Timer(const Duration(milliseconds: 300), _giveUp);
+    } else {
+      _giveUp();
+    }
+  }
+
+  void _giveUp() {
+    _hide();
+    _hovered?._show();
+  }
+
+  void _stopAiming() {
+    _aimTimer?.cancel();
+    if (!_aiming) return;
+    _aiming = false;
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_onAim);
+  }
+
+  /// Whether [position] is on the bar, or between it and where the mouse left the bubble. The outer edge is an arc,
+  /// like a hand moves the mouse: straight out of the bubble, then bending to the bar's far end.
+  bool _headsForBar(Offset position) {
+    final bar = _barKey.currentContext?.findRenderObject() as RenderBox?;
+    if (bar == null || !bar.hasSize) return false;
+    final rect = (bar.localToGlobal(Offset.zero) & bar.size).inflate(4);
+    if (rect.contains(position)) return true;
+    final (near, far) = _isFromMe ? (rect.right, rect.left) : (rect.left, rect.right);
+    // The bar's side facing the mouse, and the other one
+    final (facing, other) = _pointer.dy < rect.center.dy ? (rect.top, rect.bottom) : (rect.bottom, rect.top);
+    final bubble = context.findRenderObject() as RenderBox;
+    final edge = bubble.localToGlobal(Offset(_isFromMe ? 1 : bubble.size.width - 1, 0)).dx;
+    // Room to drift while leaving, only beside the bubble, so moving up or down still goes to the next message
+    final start = _pointer.dy + (facing < other ? -_drift : _drift);
+    final approach = Path()
+      ..moveTo(_pointer.dx, _pointer.dy)
+      ..lineTo(edge, _pointer.dy)
+      ..lineTo(edge, start)
+      ..quadraticBezierTo(far, start, far, facing)
+      ..lineTo(far, other)
+      ..lineTo(near, other)
+      ..close();
+    return approach.contains(position);
+  }
+
+  bool _barContains(Offset pointer) {
+    final bar = _barKey.currentContext?.findRenderObject() as RenderBox?;
+    return bar != null && bar.hasSize && (Offset.zero & bar.size).contains(bar.globalToLocal(pointer));
+  }
+
+  void _show({bool matched = false}) {
+    if (_matching) return;
+    // The gap lets the mouse through to the message behind it
+    final current = _current;
+    if (current != null && current != this && (current._aiming || current._barContains(_pointer))) return;
+    if (!SettingsSvc.settings.hoverBar.value) return;
+    if (_entry != null || widget.cvController.showingOverlays || widget.cvController.inSelectMode.value) return;
+    if (widget.cvController.isEditing(_message.guid!, widget.part.part)) return;
+    if (_scroll?.isScrollingNotifier.value ?? false) return;
+    final messages = context.findAncestorStateOfType<MessagesViewState>();
+    final overlay = messages?.hoverBarOverlay.currentState;
+    if (messages == null || overlay == null) return;
+    if (!matched) {
+      _tapbacks = PartTapbacks(
+        state: _state,
+        part: widget.part.part,
+        chat: _chat,
+        send: ([type, part, emoji]) => widget.popupKey.currentState?.sendTapback(type, part, emoji),
+      );
+      _tapbacks.load(onStickerMatched: () => _entry?.markNeedsBuild());
+      // Which sticker yours is decides where it goes, so it's known first rather than moving once the bar is up
+      if (_tapbacks.matching case final matching?) {
+        _matching = true;
+        unawaited(
+          matching.timeout(const Duration(milliseconds: 150), onTimeout: () {}).then((_) {
+            _matching = false;
+            if (mounted && _hovering) _show(matched: true);
+          }),
+        );
+        return;
+      }
+    }
+    if (_current != this) _current?._hide();
+    _current = this;
+    _pickingTapback = false;
+    _fullWidth = 0;
+    _shift = HardwareKeyboard.instance.isShiftPressed;
+    HardwareKeyboard.instance.addHandler(_onKey);
+    final themes = InheritedTheme.capture(from: context, to: messages.context);
+    _entry = OverlayEntry(builder: (_) => themes.wrap(Builder(builder: (context) => _bar(context, overlay))));
+    overlay.insert(_entry!);
+    // Recent sticker tapbacks draw from it
+    if (_canSendStickers && !StickerLibrarySvc.loaded.value) {
+      StickerLibrarySvc.load().then((_) => _entry?.markNeedsBuild());
+    }
+  }
+
+  void _hide() {
+    _hideTimer?.cancel();
+    _showTimer?.cancel();
+    _stopAiming();
+    if (!_hovering) {
+      _scroll?.isScrollingNotifier.removeListener(_onScroll);
+      _scroll = null;
+    }
+    if (_current != this) return;
+    _current = null;
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    _entry?.remove();
+    _entry?.dispose();
+    _entry = null;
+  }
+
+  bool _onKey(KeyEvent event) {
+    final shift = HardwareKeyboard.instance.isShiftPressed;
+    if (shift != _shift) {
+      _shift = shift;
+      _entry?.markNeedsBuild();
+    }
+    return false;
+  }
+
+  bool _canSend(String tapback) =>
+      ReactionTypes.toList().contains(tapback) ||
+      (PartTapbacks.isStickerKey(tapback)
+          // Not one whose image isn't here to draw yet
+          ? StickerLibrarySvc.cachedThumbnails.contains(PartTapbacks.recentSticker(tapback)?.identifier)
+          : SettingsSvc.serverDetails.supportsEmojiTapbacks);
+
+  /// Up to [count] of the tapbacks used most in this chat, with yours always among them.
+  List<String> _quickTapbacks(int count) {
+    final most = {
+      ...PrefsSvc.messaging.getChatTapbacks(chatGuid: _chat.guid).where(_canSend),
+      ReactionTypes.LOVE,
+      ReactionTypes.LIKE,
+      ReactionTypes.LAUGH,
+    }.take(count).toList();
+    final own = _tapbacks.own;
+    if (own != null && most.isNotEmpty && !most.any(_tapbacks.isOwn)) most.last = own;
+    return most;
+  }
+
+  /// The named tapbacks, yours, then emoji and stickers used here or in other chats, with the [shown] ones last.
+  List<String> _moreTapbacks(List<String> shown) => {
+    ...{
+      ...ReactionTypes.toList(),
+      if (!shown.any(_tapbacks.isOwn)) ?_tapbacks.own,
+      ...PrefsSvc.messaging
+          .getRecentTapbackEmojis(chatGuid: _chat.guid)
+          .where((e) => _canSend(e) && !_tapbacks.isOwn(e)),
+    }.difference(shown.toSet()),
+    ...shown,
+  }.toList();
+
+  void _react(String tapback) => unawaited(_tapbacks.toggle(tapback, context: context, close: _hide));
+
+  Widget? _stickerImage(String tapback) {
+    if (tapback == PartTapbacks.ownStickerItem) {
+      return StickerTapbackImage(attachment: _tapbacks.sticker?.dbAttachments.firstOrNull);
+    }
+    final sticker = PartTapbacks.recentSticker(tapback);
+    return sticker == null
+        ? null
+        : Image.file(StickerLibrarySvc.thumbnailFile(sticker.identifier), fit: BoxFit.contain);
+  }
+
+  void _openPopup() {
+    _hide();
+    widget.popupKey.currentState?.openPopup();
+  }
+
+  bool get _canSendStickers => SettingsSvc.serverDetails.supportsStickerTapbacks;
+
+  Future<void> _pickTapback() async {
+    _hide();
+    final picked = await showEmojiTapbackPicker(context, stickers: _canSendStickers);
+    if (!mounted) return;
+    switch (picked) {
+      case EmojiTapbackPick(:final emoji):
+        _react(emoji);
+      case StickerTapbackPick(:final sticker):
+        await _tapbacks.sendSticker(sticker, close: _hide);
+      case null:
+        break;
+    }
+  }
+
+  /// What [action] runs, or null when it doesn't apply to this message.
+  void Function(MessagePopupActionContext)? _handler(DetailsMenuAction action) => switch (action) {
+    DetailsMenuAction.Edit when _state.isEditable(widget.part) && _state.isRecentEnoughToEdit => _edit,
+    DetailsMenuAction.Reply when _state.canReply(_chat) => navigation_actions.reply,
+    DetailsMenuAction.Forward when !_message.isInteractive => navigation_actions.forward,
+    DetailsMenuAction.CopyText when !isNullOrEmptyString(widget.part.fullText) => text_actions.copyText,
+    DetailsMenuAction.Bookmark => message_actions.toggleBookmark,
+    DetailsMenuAction.RemindLater => message_actions.remindLater,
+    DetailsMenuAction.SelectMultiple => (ctx) {
+      // The popup selects its message as it opens, except on iOS, where the action does
+      if (!iOS) widget.cvController.selected.add(_message);
+      message_actions.selectMultiple(ctx);
+    },
+    DetailsMenuAction.UndoSend when _state.isUnsendable && _state.isRecentEnoughToUnsend => message_actions.unsend,
+    DetailsMenuAction.Delete => message_actions.delete,
+    _ => null,
+  };
+
+  void _edit(MessagePopupActionContext ctx) {
+    message_actions.edit(ctx);
+    // The popup does this as it closes
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => widget.cvController.editing.lastOrNull?.controller.focusNode?.requestFocus(),
+    );
+  }
+
+  void _run(DetailsMenuAction action, void Function(MessagePopupActionContext) handler) {
+    _hide();
+    final server = SettingsSvc.serverDetails;
+    handler(
+      MessagePopupActionContext(
+        context: context,
+        widthContext: context,
+        cvController: widget.cvController,
+        messageState: _state,
+        message: _message,
+        part: widget.part,
+        chat: _chat,
+        service: MessagesSvc(_chat.guid),
+        serverDetails: MessagePopupServerDetails(
+          minSierra: server.isMinSierra,
+          minBigSur: server.isMinBigSur,
+          supportsOriginalDownload: server.supportsOriginalDownload,
+          supportsStickerTapbacks: server.supportsStickerTapbacks,
+        ),
+        action: action,
+        // No popup to close
+        popDetails: ({bool returnVal = true}) {},
+        showSnack: showSnackbar,
+        dmChat: null,
+        isEmbeddedMedia: false,
+      ),
+    );
+  }
+
+  /// At most [limit] buttons, dropping quick tapbacks before the last action, or none when that's too few. With Shift,
+  /// the actions left out, up to [shiftLimit] buttons.
+  List<Widget> _buttons(BuildContext context, int limit, int shiftLimit) {
+    final canTapback = _state.canTapback(_chat);
+    _tapbacks.load(onStickerMatched: () => _entry?.markNeedsBuild());
+    Widget tapback(String e) => HoverBarTapback(
+      e,
+      sticker: _stickerImage(e),
+      selectedColor: _tapbacks.isOwn(e) ? context.theme.colorScheme.bubble(context, _chat.isIMessage) : null,
+      onTap: () => _react(e),
+    );
+    final offered = HoverBarFit.offered(SettingsSvc.settings.hoverActions, (e) => _handler(e) != null);
+    final actions = HoverBarFit.withoutShift(offered);
+    final split = HoverBarFit.split(limit, canTapback: canTapback, actions: actions.length);
+    if (split == null) return [];
+    final quickTapbacks = _quickTapbacks(split.tapbacks);
+    final shown = actions.take(split.actions).toList();
+    if (_pickingTapback && canTapback) {
+      // In the space the bar already has
+      final more = _moreTapbacks(quickTapbacks);
+      final room = quickTapbacks.length + shown.length + 1;
+      return [
+        for (final e in more.take(room)) tapback(e),
+        if (SettingsSvc.serverDetails.supportsEmojiTapbacks)
+          HoverBarButton.icon(
+            Icons.add,
+            tooltip: _canSendStickers ? 'Emoji & Stickers' : 'More Emoji',
+            onTap: _pickTapback,
+          )
+        else if (more.length > room)
+          HoverBarButton.icon(Icons.add, tooltip: 'More Tapbacks', onTap: _openPopup),
+      ];
+    }
+    final rest = _shift ? offered.where((e) => !shown.contains(e)).take(shiftLimit - 1) : const <DetailsMenuAction>[];
+    return [
+      if (canTapback && rest.isEmpty) ...[
+        for (final e in quickTapbacks) tapback(e),
+        HoverBarButton.icon(
+          Icons.add_reaction_outlined,
+          tooltip: quickTapbacks.isEmpty ? 'Add Tapback' : 'More Tapbacks',
+          onTap: () {
+            _pickingTapback = true;
+            _entry?.markNeedsBuild();
+          },
+        ),
+      ],
+      for (final action in rest.isEmpty ? shown : rest)
+        if (_handler(action) case final handler?)
+          HoverBarButton.action(
+            context,
+            action,
+            tooltip: action != DetailsMenuAction.Bookmark
+                ? null
+                : (_message.isBookmarked ? 'Remove Bookmark' : 'Add Bookmark'),
+            onTap: () => _run(action, handler),
+          ),
+      HoverBarButton.icon(Icons.more_horiz, tooltip: 'More', onTap: _openPopup),
+    ];
+  }
+
+  /// Scrolls the messages with the wheel over the bar, which is on top of them.
+  void _onPointerSignal(PointerSignalEvent event) {
+    final scroll = _scroll;
+    if (event is! PointerScrollEvent || scroll == null) return;
+    GestureBinding.instance.pointerSignalResolver.register(event, (event) {
+      final delta = (event as PointerScrollEvent).scrollDelta.dy;
+      scroll.pointerScroll(axisDirectionIsReversed(scroll.axisDirection) ? -delta : delta);
+    });
+  }
+
+  /// [child] popping in from the bubble's side as the bar shows.
+  Widget _popIn(BuildContext context, Widget child) {
+    final still = SettingsSvc.settings.reduceMotion.value || MediaQuery.disableAnimationsOf(context);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: still ? Duration.zero : const Duration(milliseconds: 70),
+      curve: Curves.easeOutCubic,
+      builder: (context, shown, child) => Opacity(
+        opacity: shown,
+        child: Transform.scale(
+          scale: 0.9 + 0.1 * shown,
+          alignment: _isFromMe ? Alignment.centerRight : Alignment.centerLeft,
+          // Scales the bar as an image. Drawn at each size instead, icons this small jitter
+          filterQuality: shown < 1 ? FilterQuality.medium : null,
+          child: child,
+        ),
+      ),
+      child: child,
+    );
+  }
+
+  Widget _bar(BuildContext context, OverlayState overlay) {
+    // Read here so the bar follows tapbacks and sending while it's up
+    return Obx(() {
+      final box = this.context.findRenderObject() as RenderBox;
+      final overlayBox = overlay.context.findRenderObject() as RenderBox;
+      final bubble = overlayBox.globalToLocal(box.localToGlobal(Offset.zero)) & box.size;
+      final gap = _state.tapbacksForPartId(widget.part.part).isEmpty ? _gap : _tapbackGap;
+      final edge = _isFromMe ? bubble.right : overlayBox.size.width - bubble.left;
+      final fit = HoverBarFit.beside(bubble.width, room: edge, gap: gap);
+      if (fit < 1) return const SizedBox.shrink();
+      final widest = HoverBarFit.besideWidest(NavigationSvc.width(this.context), room: edge);
+      final buttons = _buttons(context, min(fit, widest), HoverBarFit.across(overlayBox.size.width));
+      if (buttons.isEmpty) return const SizedBox.shrink();
+      final width = buttons.length * _buttonSize + 2 * _padding;
+      if (!_shift && !_pickingTapback) _fullWidth = width;
+      // A shorter bar keeps the space, or the mouse could end up off it
+      final space = max(width, _fullWidth);
+      const height = _buttonSize + 2 * _padding;
+      return Stack(
+        children: [
+          Positioned(
+            // Only the actions for Shift can need more room than there is, and go over the message
+            left: _isFromMe
+                ? max(HoverBarFit.margin, bubble.left - gap - space)
+                : min(bubble.right, overlayBox.size.width - HoverBarFit.margin - space - gap),
+            top: bubble.center.dy - height / 2,
+            width: space + gap,
+            child: Listener(
+              onPointerSignal: _onPointerSignal,
+              // The gap counts as the bar, so crossing it doesn't hide it, but clicks go through to a tapback there
+              child: MouseRegion(
+                key: _barKey,
+                opaque: false,
+                hitTestBehavior: HitTestBehavior.translucent,
+                onEnter: (_) {
+                  _hideTimer?.cancel();
+                  _stopAiming();
+                },
+                onExit: (_) {
+                  // Still on the bubble when a bar over it shrinks as Shift is let go
+                  if (!_hovering) _hideSoon();
+                },
+                child: Padding(
+                  padding: EdgeInsets.only(left: _isFromMe ? 0 : gap, right: _isFromMe ? gap : 0),
+                  child: Align(
+                    // The tapbacks open where the mouse is, on Add Tapback
+                    alignment: _isFromMe && !_pickingTapback ? Alignment.centerRight : Alignment.centerLeft,
+                    heightFactor: 1,
+                    child: _popIn(context, HoverBarSurface(buttons: buttons)),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      hitTestBehavior: HitTestBehavior.translucent,
+      onEnter: _onEnter,
+      onHover: (event) {
+        _pointer = event.position;
+        if (_hovering) _show();
+      },
+      onExit: _onExit,
+      child: widget.child,
+    );
+  }
+}

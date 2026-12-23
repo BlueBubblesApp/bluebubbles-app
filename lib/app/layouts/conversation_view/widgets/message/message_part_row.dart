@@ -19,6 +19,7 @@ import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/misc/s
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/misc/slide_to_reply.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/misc/swipe_to_reply_wrapper.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/misc/tail_clipper.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/message_hover_bar.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/message_popup_holder.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/reply/thread_line_sliver.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/reply/thread_lines.dart';
@@ -130,7 +131,7 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
   final RxDouble replyOffset = 0.0.obs;
 
   /// Locates this part's bubble for its popup, effects and properties.
-  final GlobalKey partKey = GlobalKey();
+  final GlobalKey<MessagePopupHolderState> partKey = GlobalKey();
 
   Worker? _partsWorker;
   Worker? _typeWorker;
@@ -452,6 +453,18 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
     );
   }
 
+  Widget _withHoverBar(MessagePart e, Widget bubble) {
+    // A collection's items each have their own popup and tapbacks, so there's no one part for the bar to act on
+    if (!kIsDesktop || widget.isReplyThread || e.isMediaCollection) return bubble;
+    return MessageHoverBar(
+      messageState: controller,
+      part: e,
+      cvController: widget.cvController,
+      popupKey: partKey,
+      child: bubble,
+    );
+  }
+
   /// The bubble itself, with its subject, stickers, sticker drop target and tapbacks.
   Widget _content(MessagePart e, BubbleStyle bubbleStyle, bool isFromMe, BoxConstraints constraints) {
     return Column(
@@ -495,57 +508,60 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
                 clipBehavior: Clip.none,
                 children: [
                   // actual message content
-                  BubbleEffects(
-                    part: e.part,
-                    globalKey: partKey,
-                    style: bubbleStyle,
-                    messageState: controller,
-                    child: MessagePopupHolder(
-                      key: partKey,
-                      controller: controller,
-                      cvController: widget.cvController,
-                      part: e,
-                      enableGestures: !e.isMediaCollection,
-                      child: SwipeToReplyWrapper(
-                        enabled: canSwipeToReply && !isEditing(e.part) && !e.isMediaCollection,
-                        partIndex: e.part,
-                        replyOffset: replyOffset,
+                  _withHoverBar(
+                    e,
+                    BubbleEffects(
+                      part: e.part,
+                      globalKey: partKey,
+                      style: bubbleStyle,
+                      messageState: controller,
+                      child: MessagePopupHolder(
+                        key: partKey,
+                        controller: controller,
                         cvController: widget.cvController,
-                        child: Builder(
-                          builder: (_) {
-                            final inner = Stack(
-                              alignment: Alignment.centerRight,
-                              children: [
-                                MessagePartContent(
-                                  messagePart: e,
-                                  cvController: widget.cvController,
-                                  canSwipeToReply: canSwipeToReply,
-                                ),
-                                if (message.isFromMe!)
-                                  Obx(() {
-                                    final editStuff = widget.cvController.editing.firstWhereOrNull(
-                                        (e2) => e2.message.guid == message.guid! && e2.part.part == e.part);
-                                    return AnimatedSize(
-                                        duration: const Duration(milliseconds: 250),
-                                        alignment: Alignment.centerRight,
-                                        curve: Curves.easeOutBack,
-                                        child: editStuff == null
-                                            ? const SizedBox.shrink()
-                                            : MessageEditField(
-                                                part: e.part,
-                                                editController: editStuff.controller,
-                                                cvController: widget.cvController,
-                                                onComplete: completeEdit,
-                                              ));
-                                  }),
-                              ],
-                            );
-                            if (e.isMediaCollection) return inner;
-                            return ClipPath(
-                              clipper: TailClipper(bubbleStyle),
-                              child: ScheduledBubbleOutline(style: bubbleStyle, child: inner),
-                            );
-                          },
+                        part: e,
+                        enableGestures: !e.isMediaCollection,
+                        child: SwipeToReplyWrapper(
+                          enabled: canSwipeToReply && !isEditing(e.part) && !e.isMediaCollection,
+                          partIndex: e.part,
+                          replyOffset: replyOffset,
+                          cvController: widget.cvController,
+                          child: Builder(
+                            builder: (_) {
+                              final inner = Stack(
+                                alignment: Alignment.centerRight,
+                                children: [
+                                  MessagePartContent(
+                                    messagePart: e,
+                                    cvController: widget.cvController,
+                                    canSwipeToReply: canSwipeToReply,
+                                  ),
+                                  if (message.isFromMe!)
+                                    Obx(() {
+                                      final editStuff = widget.cvController.editing.firstWhereOrNull(
+                                          (e2) => e2.message.guid == message.guid! && e2.part.part == e.part);
+                                      return AnimatedSize(
+                                          duration: const Duration(milliseconds: 250),
+                                          alignment: Alignment.centerRight,
+                                          curve: Curves.easeOutBack,
+                                          child: editStuff == null
+                                              ? const SizedBox.shrink()
+                                              : MessageEditField(
+                                                  part: e.part,
+                                                  editController: editStuff.controller,
+                                                  cvController: widget.cvController,
+                                                  onComplete: completeEdit,
+                                                ));
+                                    }),
+                                ],
+                              );
+                              if (e.isMediaCollection) return inner;
+                              return ClipPath(
+                                clipper: TailClipper(bubbleStyle),
+                                child: ScheduledBubbleOutline(style: bubbleStyle, child: inner),
+                              );
+                            },
+                          ),
                         ),
                       ),
                     ),
