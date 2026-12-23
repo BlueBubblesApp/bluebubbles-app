@@ -45,6 +45,7 @@ class KeyboardShortcutHandler {
     // Regular conversation: Up arrow edits last sent message (if empty)
     if (ev.logicalKey == LogicalKeyboardKey.arrowUp) {
       if (messageTextController.text.isEmpty &&
+          SettingsSvc.settings.enablePrivateAPI.value &&
           SettingsSvc.settings.editLastSentMessageOnUpArrow.value &&
           SettingsSvc.serverDetails.isMinVentura &&
           SettingsSvc.serverDetails.supportsEditAndUnsend) {

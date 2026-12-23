@@ -8,7 +8,9 @@ import 'package:bluebubbles/services/services.dart';
 bool canEverDo(DetailsMenuAction action) => switch (action) {
   DetailsMenuAction.Reply => SettingsSvc.settings.enablePrivateAPI.value && SettingsSvc.serverDetails.isMinBigSur,
   DetailsMenuAction.Edit || DetailsMenuAction.UndoSend =>
-    SettingsSvc.serverDetails.isMinVentura && SettingsSvc.serverDetails.supportsEditAndUnsend,
+    SettingsSvc.settings.enablePrivateAPI.value &&
+        SettingsSvc.serverDetails.isMinVentura &&
+        SettingsSvc.serverDetails.supportsEditAndUnsend,
   _ => true,
 };
 
