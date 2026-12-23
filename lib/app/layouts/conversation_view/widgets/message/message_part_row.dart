@@ -1,4 +1,5 @@
 import 'package:bluebubbles/app/state/message_state.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/scheduled_bubble_outline.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/attachment/sticker_drop_target.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/chat_event/chat_event.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/message_holder.dart';
@@ -115,7 +116,8 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
       chat.isIMessage &&
       !widget.isReplyThread &&
       !controller.isSending.value &&
-      !controller.hasError.value;
+      !controller.hasError.value &&
+      controller.scheduleType.value != Message.sendLaterType;
 
   bool get showAvatar => chat.isGroup;
 
@@ -239,6 +241,8 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
         final rxGuard = (controller.isSending.value, controller.hasError.value, controller.parts.length);
         // Read so a game turn collapses when an update marks it replaced
         controller.associatedMessageType.value;
+        // Read so replying is offered once a Send Later message is sent
+        controller.scheduleType.value;
 
         // displayParts is memoized, so a part keeps its identity across rebuilds of this Obx
         final messageParts = widget.parts ?? controller.displayParts;
@@ -537,7 +541,10 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
                               ],
                             );
                             if (e.isMediaCollection) return inner;
-                            return ClipPath(clipper: TailClipper(bubbleStyle), child: inner);
+                            return ClipPath(
+                              clipper: TailClipper(bubbleStyle),
+                              child: ScheduledBubbleOutline(style: bubbleStyle, child: inner),
+                            );
                           },
                         ),
                       ),

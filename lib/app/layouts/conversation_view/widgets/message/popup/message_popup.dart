@@ -137,7 +137,8 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
   bool get isSent {
     final isSending = widget.controller.isSending.value;
     final hasError = widget.controller.hasError.value;
-    return !isSending && !hasError;
+    // Send Later messages aren't sent yet, whatever the server says: there's nothing to reply or react to
+    return !isSending && !hasError && !message.isSendLater;
   }
 
   // A Genmoji part is a text bubble, so attachment actions don't apply to it
@@ -847,6 +848,7 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
         ),
       if (SettingsSvc.serverDetails.isMinVentura &&
           message.isFromMe! &&
+          !message.isSendLater &&
           !widget.controller.isSending.value &&
           SettingsSvc.serverDetails.supportsEditAndUnsend)
         DetailsMenuActionWidget(
@@ -862,6 +864,7 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
         ),
       if (SettingsSvc.serverDetails.isMinVentura &&
           message.isFromMe! &&
+          !message.isSendLater &&
           !widget.controller.isSending.value &&
           SettingsSvc.serverDetails.supportsEditAndUnsend &&
           (part.text?.isNotEmpty ?? false) &&

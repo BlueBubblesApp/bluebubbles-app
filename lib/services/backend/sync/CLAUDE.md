@@ -8,6 +8,7 @@
 | `full_sync_manager.dart` | Bulk fetch all chats + messages (initial setup or full resync); batches 25–100 msgs/chat |
 | `incremental_sync_manager.dart` | Delta sync since last run; paginated by timestamp/rowId; saves resume markers |
 | `message_sync_deduplicator.dart` | Tracks message snapshots per chat during v2 incremental sync; skips identical overlapping results while allowing changed snapshots |
+| `send_later_reconciler.dart` | After each incremental sync, looks up every message stored as a pending Send Later one: a 404 from the server means canceled, a copy is applied as a live update, anything else leaves it alone |
 | `chat_sync_manager.dart` | Syncs chat list only (no messages); tracks per-chat progress |
 | `handle_sync_manager.dart` | Syncs phone/email handles; requires server v1.5.2+; supports rollback |
 | `sync_manager_impl.dart` | Abstract base: `SyncStatus` enum, progress `double`, log output `RxList` |

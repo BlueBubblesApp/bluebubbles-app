@@ -48,7 +48,9 @@ class MessageErrorDialog extends StatelessWidget {
 
   final int errorCode;
   final String errorText;
-  final VoidCallback onRetry;
+
+  /// Null to not offer a retry.
+  final VoidCallback? onRetry;
   final VoidCallback onRemove;
   final int chatId;
 
@@ -65,14 +67,15 @@ class MessageErrorDialog extends StatelessWidget {
       title: Text(title ?? ErrorHelper.getErrorTitle(errorCode), style: context.theme.textTheme.titleLarge),
       content: Text(errorText, style: context.theme.textTheme.bodyLarge),
       actions: <Widget>[
-        TextButton(
-          child: Text("Retry",
-              style: context.theme.textTheme.bodyLarge!.copyWith(color: Get.context!.theme.colorScheme.primary)),
-          onPressed: () async {
-            Navigator.of(context).pop();
-            onRetry();
-          },
-        ),
+        if (onRetry != null)
+          TextButton(
+            child: Text("Retry",
+                style: context.theme.textTheme.bodyLarge!.copyWith(color: Get.context!.theme.colorScheme.primary)),
+            onPressed: () async {
+              Navigator.of(context).pop();
+              onRetry!();
+            },
+          ),
         TextButton(
           child: Text(removeLabel,
               style: context.theme.textTheme.bodyLarge!.copyWith(color: Get.context!.theme.colorScheme.primary)),

@@ -36,6 +36,9 @@ without animation, past `_maxEdits` (100), or if the list isn't mounted.
 - Content updates (reactions, receipts) never touch the list: rows render from `MessageState`. An update points the
   neighbouring messages' `MessageState.oldMessage` / `newMessage` at the new object, and only edits the list when the
   message's part ids changed.
+- A Send Later message sorts by when it's due, so it stays below everything sent until then. `handleUpdatedMessage`'s
+  `moved` re-sorts it when its date changes. Use `_newestMessage`, not `_messages.first`, for the newest message that
+  was actually sent or received.
 - Scrolling to a message targets its top row and highlights all of its rows.
 - Older messages load when the reader, or where a fling will come to rest, is within a screen of the oldest loaded
   one (`_loadHistoryIfNeeded`), as native Messages checks a drag's target offset. Scroll updates, the list's size

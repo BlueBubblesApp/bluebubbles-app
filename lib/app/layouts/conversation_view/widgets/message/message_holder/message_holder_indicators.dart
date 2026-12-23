@@ -52,10 +52,13 @@ class ErrorIndicatorObserver extends StatelessWidget {
       final message = ms.message;
       // Observe MessageState error field directly instead of boolean toggle
       final hasError = ms.hasError.value;
+      final refused = ms.isRefusedSendLater;
 
-      if (hasError) {
+      if (hasError || refused) {
         final errorCode = message.error;
-        final errorText = ErrorHelper.getErrorText(message);
+        final errorText = refused && !hasError
+            ? "This message was scheduled with Send Later, but iMessage refused it. It won't be sent."
+            : ErrorHelper.getErrorText(message);
 
         return IconButton(
           icon: Icon(
@@ -69,12 +72,15 @@ class ErrorIndicatorObserver extends StatelessWidget {
                 errorCode: errorCode,
                 errorText: errorText,
                 chatId: chat.id!,
-                onRetry: () => retryMessage(
-                  message: message,
-                  chat: chat,
-                  service: service,
-                  controller: ms,
-                ),
+                // Retrying sends right away, not when the message was scheduled for
+                onRetry: refused
+                    ? null
+                    : () => retryMessage(
+                          message: message,
+                          chat: chat,
+                          service: service,
+                          controller: ms,
+                        ),
                 onRemove: () async {
                   // Delete the message from DB and remove from service
                   await service.deleteMessage(message);

@@ -554,7 +554,7 @@ final _entities = <obx_int.ModelEntity>[
   obx_int.ModelEntity(
     id: const obx_int.IdUid(13, 4148278195232901830),
     name: 'Message',
-    lastPropertyId: const obx_int.IdUid(55, 4673117792989945365),
+    lastPropertyId: const obx_int.IdUid(57, 8073788783514481244),
     flags: 0,
     properties: <obx_int.ModelProperty>[
       obx_int.ModelProperty(
@@ -834,6 +834,18 @@ final _entities = <obx_int.ModelEntity>[
         id: const obx_int.IdUid(55, 4673117792989945365),
         name: 'associatedMessageEmoji',
         type: 9,
+        flags: 0,
+      ),
+      obx_int.ModelProperty(
+        id: const obx_int.IdUid(56, 7495848742453231999),
+        name: 'scheduleType',
+        type: 6,
+        flags: 0,
+      ),
+      obx_int.ModelProperty(
+        id: const obx_int.IdUid(57, 8073788783514481244),
+        name: 'scheduleState',
+        type: 6,
         flags: 0,
       ),
     ],
@@ -2047,7 +2059,7 @@ obx_int.ModelDefinition getObjectBoxModel() {
             object.associatedMessageEmoji == null
             ? null
             : fbb.writeString(object.associatedMessageEmoji!);
-        fbb.startTable(56);
+        fbb.startTable(58);
         fbb.addInt64(0, object.id ?? 0);
         fbb.addInt64(1, object.originalROWID);
         fbb.addOffset(2, guidOffset);
@@ -2093,6 +2105,8 @@ obx_int.ModelDefinition getObjectBoxModel() {
         fbb.addBool(52, object.hasEffectPlayed);
         fbb.addOffset(53, metadataOffset);
         fbb.addOffset(54, associatedMessageEmojiOffset);
+        fbb.addInt64(55, object.scheduleType);
+        fbb.addInt64(56, object.scheduleState);
         fbb.finish(fbb.endTable());
         return object.id ?? 0;
       },
@@ -2228,6 +2242,16 @@ obx_int.ModelDefinition getObjectBoxModel() {
         final expressiveSendStyleIdParam = const fb.StringReader(
           asciiOptimization: true,
         ).vTableGetNullable(buffer, rootOffset, 62);
+        final scheduleTypeParam = const fb.Int64Reader().vTableGetNullable(
+          buffer,
+          rootOffset,
+          114,
+        );
+        final scheduleStateParam = const fb.Int64Reader().vTableGetNullable(
+          buffer,
+          rootOffset,
+          116,
+        );
         final hasAttachmentsParam = const fb.BoolReader().vTableGet(
           buffer,
           rootOffset,
@@ -2305,6 +2329,8 @@ obx_int.ModelDefinition getObjectBoxModel() {
                 associatedMessageType: associatedMessageTypeParam,
                 associatedMessageEmoji: associatedMessageEmojiParam,
                 expressiveSendStyleId: expressiveSendStyleIdParam,
+                scheduleType: scheduleTypeParam,
+                scheduleState: scheduleStateParam,
                 hasAttachments: hasAttachmentsParam,
                 hasReactions: hasReactionsParam,
                 dateDeleted: dateDeletedParam,
@@ -3307,6 +3333,16 @@ class Message_ {
   /// See [Message.associatedMessageEmoji].
   static final associatedMessageEmoji = obx.QueryStringProperty<Message>(
     _entities[5].properties[44],
+  );
+
+  /// See [Message.scheduleType].
+  static final scheduleType = obx.QueryIntegerProperty<Message>(
+    _entities[5].properties[45],
+  );
+
+  /// See [Message.scheduleState].
+  static final scheduleState = obx.QueryIntegerProperty<Message>(
+    _entities[5].properties[46],
   );
 
   /// see [Message.dbAttachments]
