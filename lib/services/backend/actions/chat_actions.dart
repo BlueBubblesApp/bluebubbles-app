@@ -261,6 +261,11 @@ class ChatActions {
       Message? existing = msgQuery.findFirst();
       msgQuery.close();
 
+      // Saved by another engine meanwhile, and since sent or canceled
+      if (existing != null && existing.scheduleUpdateFrom(inputMessage) == ScheduleUpdate.stale) {
+        return <String, dynamic>{'messageId': existing.id, 'isNewer': false};
+      }
+
       if (existing != null) {
         inputMessage.id = existing.id;
         inputMessage.text ??= existing.text;
@@ -427,7 +432,8 @@ class ChatActions {
 
       // Calculate if message is newer
       bool isNewerInIsolate = false;
-      if ((messageId != null || kIsWeb) && checkForMessageText) {
+      // A Send Later message leaves the chat as it is until it's sent
+      if ((messageId != null || kIsWeb) && checkForMessageText && !inputMessage.isSendLater) {
         isNewerInIsolate = inputMessage.dateCreated!.isAfter(inputLatest.dateCreated!) ||
             (inputMessage.guid != inputLatest.guid && inputMessage.dateCreated == inputLatest.dateCreated);
       }
@@ -483,7 +489,7 @@ class ChatActions {
 
       for (int chatId in chatIds) {
         // Fetch latest message for the chat
-        final latestMsgQuery = (messageBox.query(Message_.dateCreated.notNull())
+        final latestMsgQuery = (messageBox.query(Message_.dateCreated.notNull().and(Message.notSendLaterCondition))
               ..link(Message_.chat, Chat_.id.equals(chatId))
               ..order(Message_.dateCreated, flags: Order.descending))
             .build();

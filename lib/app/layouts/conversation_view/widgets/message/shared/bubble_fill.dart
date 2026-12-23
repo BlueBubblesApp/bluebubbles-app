@@ -51,6 +51,12 @@ class BubbleFill {
   static BubbleFill _forMessage(BuildContext context, MessageState state, {required bool selected}) {
     final scheme = context.theme.colorScheme;
     if (selected) return BubbleFill([scheme.tertiaryContainer], foreground: scheme.onTertiaryContainer);
+    final scheduled = scheduledOutline(context, state);
+    if (scheduled != null) {
+      // Opaque, so it reads on a wallpaper
+      return BubbleFill([Color.alphaBlend(scheduled.withValues(alpha: 0.12), scheme.surface)],
+          foreground: scheme.onSurface);
+    }
     if (state.isFromMe.value) {
       return BubbleFill([
         sentColor(context, iMessage: state.message.chat.target?.isIMessage ?? true, sending: state.isSending.value),
@@ -59,6 +65,14 @@ class BubbleFill {
     final sender = senderColors(state);
     if (sender != null) return BubbleFill(sender, foreground: sender.first.oppositeLightenOrDarken(90));
     return BubbleFill([receivedColor(context)]);
+  }
+
+  /// The edge colour of a Send Later message's bubble (see `ScheduledBubbleOutline`): the sent colour while it waits,
+  /// the error colour once refused, null for every other message.
+  static Color? scheduledOutline(BuildContext context, MessageState state) {
+    if (state.isRefusedSendLater) return context.theme.colorScheme.error;
+    if (!state.isPendingSendLater) return null;
+    return sentColor(context, iMessage: state.message.chat.target?.isIMessage ?? true);
   }
 
   /// A sent bubble's colour: the chat's iMessage / SMS colour, darker while [sending].

@@ -86,7 +86,10 @@ class _BubbleEffectsState extends State<BubbleEffects> with SingleTickerProvider
         _fadeController.value = 1.0;
         rxControl.value = Control.play;
       });
-    } else if (effect.isBubble && !widget.messageState.hasEffectPlayed.value && isEffectRecent(message)) {
+    } else if (effect.isBubble &&
+        !message.isSendLater &&
+        !widget.messageState.hasEffectPlayed.value &&
+        isEffectRecent(message)) {
       // Bubble effects animate their own bubble, so every unplayed one plays on
       // its own as it appears — unlike screen effects, which take over the whole
       // conversation and so are limited to the newest one by

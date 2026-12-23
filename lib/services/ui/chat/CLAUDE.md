@@ -48,6 +48,8 @@ GetX controller, one instance per open chat. Accessed via `cvc(chat)` helper or 
 **Key properties:**
 - `isAlive` — `RxBool`; false when the view is popped. Check this before posting to the controller.
 - `sendFunc` — callback registered by `SendAnimation`; call `controller.send(...)` to trigger it
+- `scrollToBottom()` / `scrollToNewest()` — the very end of the list, or the newest message sent or received with any
+  Send Later messages out of view below it (what a send uses, via `scrollForSend()`)
 
 **Lifecycle:** Created when a conversation opens, closed when it pops. A conversation can remain "alive" in the background when in tablet mode.
 

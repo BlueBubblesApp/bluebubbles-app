@@ -37,3 +37,5 @@ Reactive so edit timestamps update in real time.
 ## Delivered Indicator
 
 `DeliveredIndicator` only renders for the last sent message in a run of consecutive sent messages. Uses `MessageState.isDelivered`, `isRead`, and `isSending` to choose the icon/label.
+
+An unsent Send Later message always shows its own label instead ("Scheduled for Wed 2:53 PM", or "Not sent" if refused): the server already reports it as sent. `MessagesService` leaves these out when picking which message shows a receipt.

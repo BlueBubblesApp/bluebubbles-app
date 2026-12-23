@@ -79,6 +79,7 @@ Relations:
 | `handle` | `Handle?` | Legacy embedded object; being migrated off in favor of `handleRelation` |
 | `hasAttachments` / `hasReactions` | `bool` | -- |
 | `dateDeleted` | `DateTime?` | -- |
+| `scheduleType` / `scheduleState` | `int?` | Apple's Send Later: type 2; state 1 or 2 waiting, 3 going out, 4 refused. Null on ordinary and sent messages. While set, `dateCreated` is when it's due. Read through `isPendingSendLater` / `isRefusedSendLater` / `isSendLater` |
 | `metadata` / `dbMetadata` | `Map<String, dynamic>?` / `String?` | JSON-backed pair |
 | `threadOriginatorGuid` / `threadOriginatorPart` | `String?` | Reply-thread linkage |
 | `bigEmoji` | `bool?` | -- |

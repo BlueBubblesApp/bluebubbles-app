@@ -9,6 +9,7 @@ import 'package:bluebubbles/helpers/ui/async_task.dart';
 import 'package:bluebubbles/helpers/ui/ui_helpers.dart';
 import 'package:bluebubbles/services/backend/interfaces/contact_v2_interface.dart';
 import 'package:bluebubbles/services/backend/interfaces/sync_interface.dart';
+import 'package:bluebubbles/services/backend/sync/send_later_reconciler.dart';
 import 'package:bluebubbles/services/isolates/global_isolate.dart';
 import 'package:bluebubbles/services/isolates/incremental_sync_isolate.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
@@ -214,6 +215,9 @@ class SyncService {
     // (permissions, unsupported server) and shouldn't defeat the throttle.
     if (chatSyncFailed) {
       _lastIncrementalSyncTimestamp = null;
+    } else {
+      // Once the sync is in, as it may have brought some of these up to date
+      unawaited(SendLaterReconciler.run());
     }
 
     var contactSyncResult = true;

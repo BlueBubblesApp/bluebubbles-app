@@ -29,6 +29,7 @@ class MethodChannelHandlers {
       MethodChannelInboundMethods.newServerUrl: _handleNewServerUrl,
       MethodChannelInboundMethods.newMessage: _handleNewMessage,
       MethodChannelInboundMethods.updatedMessage: _handleUpdatedMessage,
+      MethodChannelInboundMethods.messageSendError: _handleUpdatedMessage,
       MethodChannelInboundMethods.groupNameChange: _handleGroupUpdate,
       MethodChannelInboundMethods.participantRemoved: _handleGroupUpdate,
       MethodChannelInboundMethods.participantAdded: _handleGroupUpdate,
@@ -97,9 +98,9 @@ class MethodChannelHandlers {
     return _ok();
   }
 
-  Future<bool> _handleUpdatedMessage(MethodCall _, Map<String, dynamic>? arguments) async {
+  Future<bool> _handleUpdatedMessage(MethodCall call, Map<String, dynamic>? arguments) async {
     await Database.waitForInit();
-    Logger.info('Received updated message from MethodChannel');
+    Logger.info('Received ${call.method} from MethodChannel');
 
     if (!GetIt.I.isRegistered<IncomingMessageHandler>()) {
       Logger.warn('IncomingMessageHandler not registered yet, requesting method channel retry');
@@ -110,6 +111,11 @@ class MethodChannelHandlers {
       final Map<String, dynamic>? data = arguments;
       if (!isNullOrEmpty(data)) {
         final payload = ServerPayload.fromJson(data!);
+        // As for the socket's: only a refused Send Later message is taken from a failure
+        if (call.method == MethodChannelInboundMethods.messageSendError &&
+            payload.data['scheduleType'] != Message.sendLaterType) {
+          return await _ok();
+        }
         await _handlePushedMessage(MessageEventType.updatedMessage, payload.data);
       }
     } catch (e, s) {
@@ -130,6 +136,8 @@ class MethodChannelHandlers {
       // Update pushes carry no chats, so the stored message gives one
       final chat = Message.findOne(guid: data['guid'])?.chat.target;
       if (chat == null) {
+        // Canceled before this device knew of it
+        if (data['dateDeleted'] != null) return;
         // Its new-message was lost too. A catch-up sync brings the message back as it is now.
         Logger.info('No stored message for ${type.name} ${data['guid']}, asking for a catch-up sync');
         IncomingMsgHandler.requestCatchUp();

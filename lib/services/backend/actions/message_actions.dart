@@ -97,6 +97,10 @@ class MessageActions {
         throw Exception("Cannot replace on a null existing message!!");
       }
 
+      final scheduleUpdate = existing.scheduleUpdateFrom(inputNewMessage);
+      // From before the stored message was sent or canceled
+      if (scheduleUpdate == ScheduleUpdate.stale) return existing.id!;
+
       // We just need to update the timestamps & error
       if (existing.guid != inputNewMessage.guid) {
         existing.guid = inputNewMessage.guid;
@@ -125,6 +129,8 @@ class MessageActions {
         existing.associatedMessageGuid = inputNewMessage.associatedMessageGuid ?? existing.associatedMessageGuid;
       }
       existing.associatedMessageType = type;
+      // Only here do the date and deletion change: an ordinary message keeps those it was saved with
+      if (scheduleUpdate == ScheduleUpdate.apply) existing.takeScheduleFrom(inputNewMessage);
 
       try {
         messageBox.put(existing, mode: PutMode.update);

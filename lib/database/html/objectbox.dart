@@ -252,6 +252,12 @@ class Message_ {
   /// see [Message.expressiveSendStyleId]
   static final expressiveSendStyleId = Temp();
 
+  /// see [Message.scheduleType]
+  static final scheduleType = Temp();
+
+  /// see [Message.scheduleState]
+  static final scheduleState = Temp();
+
   /// see [Message.hasAttachments]
   static final hasAttachments = Temp();
 

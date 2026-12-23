@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:audio_waveforms/audio_waveforms.dart';
 import 'package:bluebubbles/app/components/custom_text_editing_controllers.dart';
@@ -54,6 +55,16 @@ class ConversationViewController extends StatefulController with GetSingleTicker
   final RxBool showScrollDown = false.obs;
   /// How far the iOS timestamp drawer is pulled open (see [TimestampDrawer]); owned and driven by [MessagesView].
   Animation<double>? timestampDrawer;
+
+  /// The height of the Send Later messages at the bottom of the list, below the newest message; set by [MessagesView].
+  double Function()? scheduledRowsHeight;
+
+  /// Whether any of the Send Later messages below the newest message are on screen.
+  bool get scheduledInView {
+    final height = scheduledRowsHeight?.call() ?? 0;
+    final position = scrollController.positions.firstOrNull;
+    return height > 0 && position != null && position.pixels < height - 1;
+  }
   final RxBool inSelectMode = false.obs;
   final RxList<Message> selected = <Message>[].obs;
   final RxList<MessageEditEntry> editing = <MessageEditEntry>[].obs;
@@ -298,15 +309,41 @@ class ConversationViewController extends StatefulController with GetSingleTicker
     return released;
   }
 
-  Future<void> scrollToBottom() async {
-    if (scrollController.positions.isNotEmpty && scrollController.positions.first.extentBefore > 0) {
-      await scrollController.animateTo(
-        0.0,
-        curve: Curves.easeOut,
-        duration: const Duration(milliseconds: 300),
-      );
-    }
+  /// Scrolls so the newest message sent or received is at the bottom, with any Send Later messages out of view below
+  /// it. That's where native Messages rests, and scrolls to for a send. A chat too short for it scrolls as far as it
+  /// can.
+  Future<void> scrollToNewest() async {
+    await _animateTo(scheduledRowsHeight?.call() ?? 0);
+    // From further up the Send Later rows weren't laid out, so their height wasn't known
+    if (scheduledInView) await _animateTo(scheduledRowsHeight?.call() ?? 0);
+  }
 
+  Future<void> _animateTo(double offset) async {
+    final position = scrollController.positions.firstOrNull;
+    if (position == null) return;
+    final target = min(offset, position.maxScrollExtent);
+    if ((max(position.pixels, 0.0) - target).abs() < 0.5) return;
+    // Not the user scrolling away, which may hide the keyboard
+    _keyboardOffset = max(_keyboardOffset, target);
+    await scrollController.animateTo(
+      target,
+      curve: Curves.easeOut,
+      duration: const Duration(milliseconds: 300),
+    );
+  }
+
+  Future<void> scrollToBottom() async {
+    await _animateTo(0);
+    _focusAfterScroll();
+  }
+
+  /// [scrollToNewest], before a send.
+  Future<void> scrollForSend() async {
+    await scrollToNewest();
+    _focusAfterScroll();
+  }
+
+  void _focusAfterScroll() {
     if (SettingsSvc.settings.openKeyboardOnSTB.value) {
       focusNode.requestFocus();
     }

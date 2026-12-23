@@ -62,6 +62,8 @@ class MessageState extends StatefulController {
   final RxBool didNotifyRecipient;
   final RxBool wasDeliveredQuietly;
   final RxBool isBookmarked;
+  final RxnInt scheduleType; // see [Message.isSendLater]
+  final RxnInt scheduleState;
   final RxnString threadOriginatorGuid;
   final RxInt threadReplyCount;
   final RxnString associatedMessageGuid; // For reactions: parent message GUID
@@ -285,6 +287,8 @@ class MessageState extends StatefulController {
         didNotifyRecipient = message.didNotifyRecipient.obs,
         wasDeliveredQuietly = message.wasDeliveredQuietly.obs,
         isBookmarked = message.isBookmarked.obs,
+        scheduleType = RxnInt(message.scheduleType),
+        scheduleState = RxnInt(message.scheduleState),
         threadOriginatorGuid = RxnString(message.threadOriginatorGuid),
         threadReplyCount = 0.obs,
         associatedMessageGuid = RxnString(message.associatedMessageGuid),
@@ -486,6 +490,14 @@ class MessageState extends StatefulController {
       dateCreated.value = value;
       message.dateCreated = value;
     }
+  }
+
+  /// Update the Send Later schedule. Null for both once the message is sent.
+  void updateScheduleInternal(int? type, int? state) {
+    message.scheduleType = type;
+    message.scheduleState = state;
+    if (scheduleType.value != type) scheduleType.value = type;
+    if (scheduleState.value != state) scheduleState.value = state;
   }
 
   /// Update delivery timestamp
@@ -742,6 +754,7 @@ class MessageState extends StatefulController {
       dateCreated.value = updatedMessage.dateCreated;
       message.dateCreated = updatedMessage.dateCreated;
     }
+    updateScheduleInternal(updatedMessage.scheduleType, updatedMessage.scheduleState);
 
     // Update associated message info if this is a reaction
     if (updatedMessage.associatedMessageGuid != null) {
@@ -772,6 +785,19 @@ class MessageState extends StatefulController {
 
     // Keep AttachmentState as the UI source of truth, synchronized from dbAttachments.
     _syncAttachmentStates(updatedMessage.dbAttachments);
+  }
+
+  /// Whether this is a Send Later message still waiting to go out ([Message.isPendingSendLater]). Reactive.
+  bool get isPendingSendLater {
+    // Both read whatever the first says, so an Obx follows each
+    final (_, _) = (scheduleType.value, scheduleState.value);
+    return message.isPendingSendLater;
+  }
+
+  /// Whether this is a Send Later message Apple refused ([Message.isRefusedSendLater]). Reactive.
+  bool get isRefusedSendLater {
+    final (_, _) = (scheduleType.value, scheduleState.value);
+    return message.isRefusedSendLater;
   }
 
   /// Convenience getter: Is this message in an error state?
@@ -979,7 +1005,7 @@ class MessageState extends StatefulController {
   /// Merges the updated message, rebuilds parts — without re-entering
   /// [MessagesService.updateMessage].
   void notifyGuidSwap(Message updated) {
-    message = Message.merge(updated, message);
+    message = Message.mergeOnto(updated, message);
     _partsCached = false;
     buildMessageParts(force: true);
   }
@@ -992,7 +1018,7 @@ class MessageState extends StatefulController {
     final oldGuid = message.guid;
 
     if (newItem.guid != oldGuid && oldGuid!.contains("temp")) {
-      message = Message.merge(newItem, message);
+      message = Message.mergeOnto(newItem, message);
       MessagesSvc(chat).updateMessage(message, oldGuid: oldGuid);
       _partsCached = false;
       buildMessageParts(force: true);
@@ -1004,7 +1030,7 @@ class MessageState extends StatefulController {
     final hasEdited = newItem.dateEdited != message.dateEdited;
 
     if (hasDeliveryChanged || hasReadChanged) {
-      message = Message.merge(newItem, message);
+      message = Message.mergeOnto(newItem, message);
       MessagesSvc(chat).updateMessage(message);
       if (hasEdited) {
         _partsCached = false;
@@ -1014,14 +1040,14 @@ class MessageState extends StatefulController {
     }
 
     if (hasEdited) {
-      message = Message.merge(newItem, message);
+      message = Message.mergeOnto(newItem, message);
       _partsCached = false;
       buildMessageParts(force: true);
       MessagesSvc(chat).updateMessage(message);
       return;
     }
 
-    message = Message.merge(newItem, message);
+    message = Message.mergeOnto(newItem, message);
     MessagesSvc(chat).updateMessage(message);
   }
 

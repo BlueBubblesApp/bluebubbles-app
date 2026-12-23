@@ -543,6 +543,17 @@ class IncomingMessageHandler {
       return;
     }
 
+    // 3a. A Send Later copy from before the stored message was sent or canceled. Applying any of it would make it
+    //     pending again.
+    final scheduleUpdate = existing.scheduleUpdateFrom(m);
+    if (scheduleUpdate == ScheduleUpdate.stale) {
+      Logger.debug('[updated-message] ${m.guid} is an outdated Send Later copy — keeping the stored row', tag: _tag);
+      return;
+    }
+
+    // Deleted here while it waited: being sent doesn't bring it back
+    if (scheduleUpdate == ScheduleUpdate.apply) m.dateDeleted ??= existing.dateDeleted;
+
     // A push copy never carries datePlayed, which isNewerThan counts: without it, a pushed edit or unsend of a played
     // message would look older than the stored one.
     if (payload.source == MessageSource.methodChannel) m.datePlayed ??= existing.datePlayed;
@@ -570,6 +581,9 @@ class IncomingMessageHandler {
       _notePersisted(m.guid!, payload.source);
     }
 
+    // 5b. A Send Later message only counts as its chat's latest once it's sent, and stops counting if it's canceled.
+    final newLatest = scheduleUpdate == ScheduleUpdate.apply ? await c.settleLatestMessage(m.guid!) : null;
+
     // 6. Persist attachment GUID swaps (e.g. temp attachment → real GUID).
     await _replaceAttachments(c, existingGuid, existing, m, replacementAttachments);
 
@@ -592,7 +606,10 @@ class IncomingMessageHandler {
         }
       }
       final chatState = ChatsSvc.getChatState(c.guid);
-      if (chatState != null && chatState.latestMessage.value?.guid == m.guid) {
+      if (scheduleUpdate == ScheduleUpdate.apply) {
+        // May be older than the one showing, when that was a Send Later message
+        if (newLatest != null) ChatsSvc.updateChatLatestMessage(c.guid, newLatest, allowOlder: true);
+      } else if (chatState != null && chatState.latestMessage.value?.guid == m.guid) {
         ChatsSvc.updateChatLatestMessage(c.guid, m);
       }
     }
@@ -654,14 +671,18 @@ class IncomingMessageHandler {
       // Only overwrite if the incoming payload is newer, or re-links the message: an iMessage app turn becomes type 3
       // when a newer turn replaces it, which changes none of the dates isNewerThan compares. A stale copy that would
       // take a replaced turn back to type 2 doesn't count.
+      final scheduleUpdate = alreadyPresent.scheduleUpdateFrom(replacement);
       final relinkedType = AppSessionTypes.mergedType(alreadyPresent.balloonBundleId,
           alreadyPresent.associatedMessageType, replacement.associatedMessageType);
       // An equally recent copy replaces it too when it has fields the stored one lacks (a push copy saved first).
-      if ((!alreadyPresent.isNewerThan(replacement) && replacement.fillsGapsIn(alreadyPresent)) ||
-          replacement.isNewerThan(alreadyPresent) ||
-          relinkedType != alreadyPresent.associatedMessageType ||
-          (relinkedType == replacement.associatedMessageType &&
-              replacement.associatedMessageGuid != alreadyPresent.associatedMessageGuid)) {
+      // A Send Later message is moved, canceled or sent without any date getting later, so its schedule decides alone.
+      if (scheduleUpdate != ScheduleUpdate.stale &&
+          (scheduleUpdate == ScheduleUpdate.apply ||
+              (!alreadyPresent.isNewerThan(replacement) && replacement.fillsGapsIn(alreadyPresent)) ||
+              replacement.isNewerThan(alreadyPresent) ||
+              relinkedType != alreadyPresent.associatedMessageType ||
+              (relinkedType == replacement.associatedMessageType &&
+                  replacement.associatedMessageGuid != alreadyPresent.associatedMessageGuid))) {
         await Message.replaceMessage(replacement.guid, replacement);
         written = true;
       }
@@ -948,7 +969,8 @@ class IncomingMessageHandler {
           'without a matching new-message, asking for a catch-up sync',
           tag: _tag,
         );
-        requestCatchUp();
+        // Nothing to bring back for a message that was canceled
+        if (expired.payload.message.dateDeleted == null) requestCatchUp();
       }
     });
     _pendingUpdates[guid] = pending;

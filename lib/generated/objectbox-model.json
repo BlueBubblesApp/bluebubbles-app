@@ -436,7 +436,7 @@
     },
     {
       "id": "13:4148278195232901830",
-      "lastPropertyId": "55:4673117792989945365",
+      "lastPropertyId": "57:8073788783514481244",
       "name": "Message",
       "properties": [
         {
@@ -676,6 +676,16 @@
           "id": "55:4673117792989945365",
           "name": "associatedMessageEmoji",
           "type": 9
+        },
+        {
+          "id": "56:7495848742453231999",
+          "name": "scheduleType",
+          "type": 6
+        },
+        {
+          "id": "57:8073788783514481244",
+          "name": "scheduleState",
+          "type": 6
         }
       ],
       "relations": []

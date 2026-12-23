@@ -17,6 +17,18 @@ import 'package:get/get.dart' hide Condition;
 // ignore: unnecessary_import
 import 'package:objectbox/objectbox.dart';
 
+/// What an incoming copy of a stored message does to its Send Later schedule ([Message.scheduleUpdateFrom]).
+enum ScheduleUpdate {
+  /// Neither copy is a Send Later message: the rules for ordinary messages decide.
+  none,
+
+  /// The message was moved, changed, sent, refused or canceled: the incoming copy wins.
+  apply,
+
+  /// The incoming copy is from before the stored message was sent or canceled: it is ignored.
+  stale,
+}
+
 @Entity()
 class Message {
   int? id;
@@ -53,6 +65,13 @@ class Message {
   @Property(uid: 4673117792989945365)
   String? associatedMessageEmoji;
   String? expressiveSendStyleId;
+  /// chat.db's `schedule_type`: [sendLaterType] while a Send Later message hasn't been sent, null once it has and on
+  /// every other message. See [isSendLater].
+  @Property(uid: 7495848742453231999)
+  int? scheduleType;
+  /// chat.db's `schedule_state` of a Send Later message: 1 accepted, 2 waiting, 3 going out, 4 refused by Apple.
+  @Property(uid: 8073788783514481244)
+  int? scheduleState;
   Handle? handle;
   bool hasAttachments;
   bool hasReactions;
@@ -133,6 +152,27 @@ class Message {
   @Transient()
   bool get isSending => isFromMe == true && guid != null && guid!.startsWith("temp");
 
+  /// The [scheduleType] of a message scheduled with Apple's Send Later.
+  static const int sendLaterType = 2;
+
+  /// A Send Later message that hasn't been sent: waiting ([isPendingSendLater]), refused ([isRefusedSendLater]) or
+  /// canceled ([dateDeleted] set). Its [dateCreated] is when it is due. It never counts as its chat's latest message.
+  @Transient()
+  bool get isSendLater => scheduleType == sendLaterType;
+
+  /// A Send Later message still waiting to go out. The server reports these as sent, so nothing else tells them apart.
+  @Transient()
+  bool get isPendingSendLater =>
+      isSendLater && dateDeleted == null && const {1, 2, 3}.contains(scheduleState);
+
+  /// A Send Later message Apple refused, which won't go out.
+  @Transient()
+  bool get isRefusedSendLater => isSendLater && dateDeleted == null && scheduleState == 4;
+
+  /// Matches messages that aren't [isSendLater] in a query.
+  static Condition<Message> get notSendLaterCondition =>
+      Message_.scheduleType.isNull() | Message_.scheduleType.notEquals(sendLaterType);
+
   @Transient()
   bool get isSticker => associatedMessageType == "sticker" && associatedMessageGuid != null;
 
@@ -202,6 +242,8 @@ class Message {
     this.associatedMessageType,
     this.associatedMessageEmoji,
     this.expressiveSendStyleId,
+    this.scheduleType,
+    this.scheduleState,
     this.handle,
     this.hasAttachments = false,
     this.hasReactions = false,
@@ -318,6 +360,8 @@ class Message {
       associatedMessageType: json["associatedMessageType"],
       associatedMessageEmoji: json["associatedMessageEmoji"],
       expressiveSendStyleId: json["expressiveSendStyleId"],
+      scheduleType: json["scheduleType"] as int?,
+      scheduleState: json["scheduleState"] as int?,
       handle: json['handle'] != null ? Handle.fromMap(json['handle']!.cast<String, dynamic>()) : null,
       hasAttachments: (json['attachments'] as List? ?? []).isNotEmpty || json['hasAttachments'] == true,
       hasReactions: json['hasReactions'] == true,
@@ -709,7 +753,7 @@ class Message {
       .toList();
 
   MessageStatusIndicator get indicatorToShow {
-    if (!isFromMe!) return MessageStatusIndicator.NONE;
+    if (!isFromMe! || isSendLater) return MessageStatusIndicator.NONE;
     if (dateRead != null) return MessageStatusIndicator.READ;
     if (isDelivered) return MessageStatusIndicator.DELIVERED;
     if (dateDelivered != null) return MessageStatusIndicator.DELIVERED;
@@ -742,7 +786,7 @@ class Message {
   }
 
   Message mergeWith(Message otherMessage) {
-    return Message.merge(this, otherMessage);
+    return Message.mergeOnto(this, otherMessage);
   }
 
   int get normalizedThreadPart => threadOriginatorPart == null ? 0 : int.parse(threadOriginatorPart![0]);
@@ -816,7 +860,63 @@ class Message {
     return size;
   }
 
+  /// What [incoming], a full or push copy of this stored message from the server, does to its schedule. A copy without
+  /// schedule fields is an ordinary message, so on a Send Later message it means it was sent.
+  ///
+  /// Every place an incoming copy meets a stored one asks this, as copies arrive out of order.
+  ScheduleUpdate scheduleUpdateFrom(Message incoming) {
+    if (!isSendLater && !incoming.isSendLater) return ScheduleUpdate.none;
+    if (!incoming.isSendLater) return ScheduleUpdate.apply;
+    // Canceled or deleted here: only a sent copy says anything new
+    if (dateDeleted != null) return ScheduleUpdate.stale;
+    if (isSendLater || guid != incoming.guid) return ScheduleUpdate.apply;
+    // Stored as an ordinary message, so it was sent and this copy (pending, or canceled) is late. One dated ahead
+    // can't have been: an app version without these fields stored it. The minute allows for this device's clock running
+    // behind the server's.
+    final storedDate = dateCreated;
+    return storedDate != null && storedDate.isAfter(DateTime.now().add(const Duration(minutes: 1)))
+        ? ScheduleUpdate.apply
+        : ScheduleUpdate.stale;
+  }
+
+  /// Takes what [incoming] says about a Send Later message, for [ScheduleUpdate.apply]. Its date can move back, which
+  /// an ordinary message's never does: it may be moved or sent earlier than it was due. Its text can change without an
+  /// edit date.
+  void takeScheduleFrom(Message incoming) {
+    takeOmittableFieldsFrom(incoming);
+    text = incoming.text ?? text;
+    dateCreated = incoming.dateCreated ?? dateCreated;
+    dateDeleted ??= incoming.dateDeleted;
+    scheduleType = incoming.scheduleType;
+    scheduleState = incoming.scheduleState;
+  }
+
+  /// Merges [newMessage], the newer copy, into [existing], the stored one.
   static Message merge(Message existing, Message newMessage) {
+    final update = existing.scheduleUpdateFrom(newMessage);
+    if (update == ScheduleUpdate.stale) return existing;
+    _mergeFields(existing, newMessage);
+    if (update == ScheduleUpdate.apply) existing.takeScheduleFrom(newMessage);
+    return existing;
+  }
+
+  /// [merge] the other way around: fills in [newer] with what only [older], the stored copy, has.
+  static Message mergeOnto(Message newer, Message older) {
+    final update = older.scheduleUpdateFrom(newer);
+    if (update == ScheduleUpdate.stale) return older;
+    // Taken first: merging puts the later date, and an edited or missing text, of the two into newer
+    final (:date, :text, :body) = (date: newer.dateCreated, text: newer.text, body: newer.attributedBody);
+    _mergeFields(newer, older);
+    if (update == ScheduleUpdate.apply) {
+      newer.dateCreated = date ?? newer.dateCreated;
+      newer.text = text ?? older.text;
+      // The older copy's formatting only fits the older text
+      newer.attributedBody = body.isNotEmpty || newer.text != older.text ? body : older.attributedBody;
+    }
+    return newer;
+  }
+
+  static Message _mergeFields(Message existing, Message newMessage) {
     existing.id ??= newMessage.id;
     existing.guid ??= newMessage.guid;
 
@@ -1076,6 +1176,8 @@ class Message {
       "associatedMessageType": associatedMessageType,
       "associatedMessageEmoji": associatedMessageEmoji,
       "expressiveSendStyleId": expressiveSendStyleId,
+      "scheduleType": scheduleType,
+      "scheduleState": scheduleState,
       "handle": getHandle()?.toMap(),
       "hasAttachments": hasAttachments,
       "attachments": dbAttachments.map((a) => a.toMap()).toList(),

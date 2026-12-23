@@ -117,10 +117,14 @@ class ActionHandler extends GetxService {
               front: !useQueue);
         }
         return;
+      // A failed row. Only a refused Send Later message is taken from it: a failed send is already marked by the
+      // send itself.
+      case "message-send-error":
       case "updated-message":
         if (!isNullOrEmpty(data)) {
           final payload = ServerPayload.fromJson(data);
           final updatedMessage = Message.fromMap(payload.data);
+          if (event == "message-send-error" && !updatedMessage.isSendLater) return;
           if (updatedMessage.error > 0) updatedMessage.errorMessage = serverErrorMessage(updatedMessage.error);
           await IncomingMsgHandler.handle(
               IncomingPayload(

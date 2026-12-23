@@ -70,7 +70,7 @@ class MessagesService extends GetxController {
   StreamSubscription? _webMessageSub;
   final ChatMessages struct = ChatMessages();
   late Function(Message) newFunc;
-  late Function(Message, {String? oldGuid}) updateFunc;
+  late Function(Message, {String? oldGuid, bool moved}) updateFunc;
   late Function(Message) removeFunc;
   late Function(String) jumpToMessage;
   late List<Message> messagesRef;
@@ -117,7 +117,8 @@ class MessagesService extends GetxController {
 
   // ========== End Delivered Indicator Tracking ==========
 
-  Message? get mostRecentSent => (struct.messages.where((e) => e.isFromMe!).toList()..sort(Message.sort)).firstOrNull;
+  Message? get mostRecentSent =>
+      (struct.messages.where((e) => e.isFromMe! && !e.isSendLater).toList()..sort(Message.sort)).firstOrNull;
 
   Message? get mostRecent => (struct.messages.toList()..sort(Message.sort)).firstOrNull;
 
@@ -725,7 +726,11 @@ class MessagesService extends GetxController {
 
   // ========== End Attachment Download Orchestration ==========
 
-  void init(Chat c, Function(Message) onNewMessage, Function(Message, {String? oldGuid}) onUpdatedMessage,
+  /// [onUpdatedMessage]'s `moved`: the message's date changed, so it may belong elsewhere in the list.
+  void init(
+      Chat c,
+      Function(Message) onNewMessage,
+      Function(Message, {String? oldGuid, bool moved}) onUpdatedMessage,
       Function(Message) onDeletedMessage, Function(String) jumpToMessageFunc, List<Message> messagesRef) {
     chat = c;
     Get.put<String>(tag, tag: 'lastReloadedChat');
@@ -843,7 +848,7 @@ class MessagesService extends GetxController {
 
   /// Dates of the loaded messages, leaving out ones being sent: those carry this device's clock, not the server's.
   Iterable<DateTime> get _loadedDates =>
-      struct.messages.where((m) => !m.isSending).map((m) => m.dateCreated).whereType<DateTime>();
+      struct.messages.where((m) => !m.isSending && !m.isSendLater).map((m) => m.dateCreated).whereType<DateTime>();
 
   /// Adds [message], which an update arrived for while this chat isn't showing it, if it falls within the loaded
   /// range: another engine may have saved it first, leaving this one only the update, which [updateMessage] skips.
@@ -956,6 +961,16 @@ class MessagesService extends GetxController {
   }
 
   void updateMessage(Message updated, {String? oldGuid}) {
+    final showing = (oldGuid == null ? null : struct.getMessage(oldGuid)) ?? struct.getMessage(updated.guid!);
+    final scheduleUpdate = showing?.scheduleUpdateFrom(updated) ?? ScheduleUpdate.none;
+    // A Send Later copy from before this message was sent
+    if (scheduleUpdate == ScheduleUpdate.stale) return;
+    if (scheduleUpdate == ScheduleUpdate.apply && updated.dateDeleted != null) {
+      // Canceled. The delete is already stored.
+      unawaited(_removeDeletedMessage(showing!));
+      return;
+    }
+
     if (updated.isReaction && updated.associatedMessageGuid != null) {
       messageStates[updated.associatedMessageGuid!]?.updateAssociatedMessageInternal(updated, tempGuid: oldGuid);
     }
@@ -976,6 +991,7 @@ class MessagesService extends GetxController {
     // buildMessageParts guard would never fire. See the guard below.
     final previousDateEdited = toUpdate.dateEdited;
     final previousDateDeleted = toUpdate.dateDeleted;
+    final previousDateCreated = toUpdate.dateCreated;
 
     // Preserve authoritative fields before merging — Message.merge is written for
     // existing(older).merge(newMessage(newer)), but here we call it inverted:
@@ -1017,7 +1033,10 @@ class MessagesService extends GetxController {
       // This mirrors the `hasEdited` check in MessageState.updateMessage (web path).
       // Compare against previousDateEdited (snapshotted above) rather than
       // toUpdate.dateEdited — updateFromMessage() just mutated toUpdate in place.
-      if (updated.dateEdited != previousDateEdited || updated.dateDeleted != previousDateDeleted) {
+      // A Send Later message's text changes without an edit date.
+      if (updated.dateEdited != previousDateEdited ||
+          updated.dateDeleted != previousDateDeleted ||
+          scheduleUpdate == ScheduleUpdate.apply) {
         messageState.buildMessageParts(force: true);
       }
 
@@ -1050,7 +1069,11 @@ class MessagesService extends GetxController {
     // Incrementally update indicator ownership; dates or GUID may have changed.
     _updateIndicatorsForMessage(updated);
 
-    updateFunc.call(updated, oldGuid: oldGuid);
+    updateFunc.call(
+      updated,
+      oldGuid: oldGuid,
+      moved: scheduleUpdate == ScheduleUpdate.apply && updated.dateCreated != previousDateCreated,
+    );
   }
 
   void removeMessage(Message toRemove) {
@@ -1114,7 +1137,7 @@ class MessagesService extends GetxController {
   ///
   /// Only outgoing (isFromMe == true) messages participate in any indicator tier.
   void _updateIndicatorsForMessage(Message message) {
-    if (message.isFromMe != true || message.guid == null) return;
+    if (message.isFromMe != true || message.guid == null || message.isSendLater) return;
 
     final guid = message.guid!;
 
@@ -1164,7 +1187,7 @@ class MessagesService extends GetxController {
   void _recomputeDeliveredIndicator() {
     Message? best;
     DateTime? bestDate;
-    for (final m in struct.messages.where((e) => e.isFromMe == true)) {
+    for (final m in struct.messages.where((e) => e.isFromMe == true && !e.isSendLater)) {
       if ((m.dateDelivered == null && !m.isDelivered) || m.dateRead != null) continue;
       final effectiveDate = m.dateDelivered ?? m.dateCreated;
       if (best == null || (effectiveDate != null && (bestDate == null || effectiveDate.isAfter(bestDate)))) {
@@ -1204,7 +1227,7 @@ class MessagesService extends GetxController {
   /// when the removed message may have been an indicator owner.  Prefer
   /// [_updateIndicatorsForMessage] for add/update events.
   void _recomputeDeliveredIndicators() {
-    final outgoing = struct.messages.where((e) => e.isFromMe == true).toList()..sort(Message.sort);
+    final outgoing = struct.messages.where((e) => e.isFromMe == true && !e.isSendLater).toList()..sort(Message.sort);
 
     // ---- Read tier: find message with newest dateRead ----
     Message? newLastRead;
@@ -1432,6 +1455,13 @@ class MessagesService extends GetxController {
   Future<void> softDeleteMessage(Message message) async {
     final deletedGuid = message.guid!;
     await Message.softDelete(deletedGuid);
+    await _removeDeletedMessage(message);
+  }
+
+  /// Takes [message], already deleted in the database, out of the chat. If it was the chat's latest, the one before
+  /// it takes its place.
+  Future<void> _removeDeletedMessage(Message message) async {
+    final deletedGuid = message.guid!;
     removeMessage(message);
     await _updateLatestMessageAfterDeletion(deletedGuid);
   }
@@ -1444,11 +1474,11 @@ class MessagesService extends GetxController {
     if (chatState == null || chatState.latestMessage.value?.guid != deletedGuid) return;
     final chat = ChatsSvc.findChatByGuid(tag);
     if (chat == null) return;
-    final latest = Chat.getMessages(chat, limit: 1);
-    if (latest.isNotEmpty) {
+    final latest = chat.findLatestMessage();
+    if (latest != null) {
       // The newest message was just deleted, so the surviving latest is older
       // than the current pointer — allow the downgrade here specifically.
-      ChatsSvc.updateChatLatestMessage(tag, latest.first, allowOlder: true);
+      ChatsSvc.updateChatLatestMessage(tag, latest, allowOlder: true);
     }
   }
 

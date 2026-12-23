@@ -32,7 +32,9 @@ class TimestampSeparator extends StatelessWidget {
     } else if (SettingsSvc.settings.skin.value != Skins.Samsung && withinTimeThreshold(message, olderMessage)) {
       final time = message.dateCreated!;
       if (SettingsSvc.settings.skin.value == Skins.iOS) {
-        return _TimestampParts(date: time.isToday() ? "Today" : buildDate(time), time: buildTime(time));
+        // buildDate names the weekday of any future date, however far off
+        final date = message.isSendLater ? scheduledDay(time, weekday: "EEEE") : buildDate(time);
+        return _TimestampParts(date: time.isToday() ? "Today" : date, time: buildTime(time));
       } else {
         return _TimestampParts(
             date: time.isToday() ? "Today" : buildSeparatorDateMaterial(time), time: buildTime(time));

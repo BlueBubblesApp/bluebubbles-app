@@ -35,7 +35,8 @@ ObjectBox entities are heavy (lazy-loaded relations, DB context required). Re-qu
 | `isCovered` | `RxBool` | Settings, Find My or an opaque page over the open conversation (`ChatsSvc.setChatCovered`); `isChatActive` is false while it's true |
 
 ## MessageState Observable Fields
-Key observables: `guid`, `text`, `dateDelivered`, `dateRead`, `dateEdited`, `error`, `hasReactions`, `associatedMessages`, `isSending`, `isSent`, `hasError`, `isReaction`.
+Key observables: `guid`, `text`, `dateDelivered`, `dateRead`, `dateEdited`, `error`, `hasReactions`, `associatedMessages`, `isSending`, `isSent`, `hasError`, `isReaction`, `scheduleType`, `scheduleState` (read these two through
+`isPendingSendLater` / `isRefusedSendLater`; `isSent` is already true while a Send Later message waits).
 
 Send effects are driven through three of them — `playEffectPart` (bubble animation, per part),
 `playScreenEffect` (full-screen animation), and `hasEffectPlayed` (persisted "already seen" flag,

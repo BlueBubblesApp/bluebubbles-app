@@ -25,11 +25,18 @@ class TailPainter extends CustomPainter {
     required this.style,
     required this.color,
     this.width,
+    this.dashed = false,
   });
 
   final BubbleStyle style;
   final Color color;
   final double? width;
+
+  /// Whether the outline is broken into dashes.
+  final bool dashed;
+
+  static const double _dash = 6;
+  static const double _gap = 4;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -37,10 +44,22 @@ class TailPainter extends CustomPainter {
       ..color = color
       ..style = PaintingStyle.stroke
       ..strokeWidth = width ?? 3;
-    canvas.drawPath(style.outline(size), paint);
+    final outline = style.outline(size);
+    if (!dashed) {
+      canvas.drawPath(outline, paint);
+      return;
+    }
+    for (final contour in outline.computeMetrics()) {
+      for (double from = 0; from < contour.length; from += _dash + _gap) {
+        canvas.drawPath(contour.extractPath(from, from + _dash), paint);
+      }
+    }
   }
 
   @override
   bool shouldRepaint(covariant TailPainter oldDelegate) =>
-      style != oldDelegate.style || color != oldDelegate.color || width != oldDelegate.width;
+      style != oldDelegate.style ||
+      color != oldDelegate.color ||
+      width != oldDelegate.width ||
+      dashed != oldDelegate.dashed;
 }

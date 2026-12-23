@@ -193,7 +193,7 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
       controller.updatePillRowLayout(visible: false, height: 0);
     }
     if (SettingsSvc.settings.scrollToBottomOnSend.value) {
-      await controller.scrollToBottom();
+      await controller.scrollForSend();
     }
     if (SettingsSvc.settings.sendSoundPath.value != null &&
         !(isNullOrEmptyString(text) && isNullOrEmptyString(data.subject) && controller.pickedAttachments.isEmpty)) {
@@ -291,7 +291,11 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
       // The outgoing message this animation lands on is queued *after* the hold
       // but bypasses the gate in MessagesView.handleNewMessage, so the send is
       // never delayed by its own hold.
-      controller.messageListGate.hold();
+      //
+      // With Send Later messages still in view (the chat is too short to scroll them away), the message goes in above
+      // them. The bubble would have to fly over them, so its row animates in on its own instead.
+      final flies = !controller.scheduledInView;
+      if (flies) controller.messageListGate.hold();
       OutgoingMsgHandler.queue(
         (_message.attributedBody.isNotEmpty)
             ? OutgoingMultipartMessage(
@@ -303,19 +307,21 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
                 message: _message,
               ),
       );
-      setState(() {
-        // Freeze the landing target for the whole flight. Computed here rather
-        // than in build() so it reflects the layout at the moment of the send —
-        // notably after updatePillRowLayout() above has already zeroed a pill
-        // row that won't survive the send.
-        _frozenBottomOffset = _liveBottomOffset;
-        tween = Tween<double>(
-          begin: 0.9,
-          end: 0,
-        );
-        control = Control.play;
-        message = _message;
-      });
+      if (flies) {
+        setState(() {
+          // Freeze the landing target for the whole flight. Computed here rather
+          // than in build() so it reflects the layout at the moment of the send —
+          // notably after updatePillRowLayout() above has already zeroed a pill
+          // row that won't survive the send.
+          _frozenBottomOffset = _liveBottomOffset;
+          tween = Tween<double>(
+            begin: 0.9,
+            end: 0,
+          );
+          control = Control.play;
+          message = _message;
+        });
+      }
     }
     super.updateWidget(data);
   }

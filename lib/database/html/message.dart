@@ -35,6 +35,8 @@ class Message {
   String? associatedMessageType;
   String? associatedMessageEmoji;
   String? expressiveSendStyleId;
+  int? scheduleType;
+  int? scheduleState;
   Handle? handle;
   bool hasAttachments;
   bool hasReactions;
@@ -97,6 +99,8 @@ class Message {
     this.associatedMessageType,
     this.associatedMessageEmoji,
     this.expressiveSendStyleId,
+    this.scheduleType,
+    this.scheduleState,
     this.handle,
     this.hasAttachments = false,
     this.hasReactions = false,
@@ -191,6 +195,8 @@ class Message {
       associatedMessageType: json["associatedMessageType"],
       associatedMessageEmoji: json["associatedMessageEmoji"],
       expressiveSendStyleId: json["expressiveSendStyleId"],
+      scheduleType: json["scheduleType"] as int?,
+      scheduleState: json["scheduleState"] as int?,
       handle: json['handle'] != null ? Handle.fromMap(json['handle']) : null,
       hasAttachments: attachments.isNotEmpty || json['hasAttachments'] == true,
       attachments: (json['attachments'] as List? ?? []).map((a) => Attachment.fromMap(a)).toList(),
@@ -385,8 +391,15 @@ class Message {
       .where((item) => ReactionTypes.toList().contains(item.associatedMessageType?.replaceAll("-", "")))
       .toList();
 
+  bool get isSendLater => scheduleType == 2;
+
+  bool get isPendingSendLater =>
+      isSendLater && dateDeleted == null && const {1, 2, 3}.contains(scheduleState);
+
+  bool get isRefusedSendLater => isSendLater && dateDeleted == null && scheduleState == 4;
+
   MessageStatusIndicator get indicatorToShow {
-    if (!isFromMe!) return MessageStatusIndicator.NONE;
+    if (!isFromMe! || isSendLater) return MessageStatusIndicator.NONE;
     if (dateRead != null) return MessageStatusIndicator.READ;
     if (dateDelivered != null) return MessageStatusIndicator.DELIVERED;
     if (dateCreated != null) return MessageStatusIndicator.SENT;
@@ -438,6 +451,16 @@ class Message {
   static Message merge(Message existing, Message newMessage) {
     existing.id ??= newMessage.id;
     existing.guid ??= newMessage.guid;
+
+    // A Send Later message can be moved or sent earlier than it was due. A late copy of one already sent or canceled
+    // changes nothing.
+    if (newMessage.isSendLater && (!existing.isSendLater || existing.dateDeleted != null)) return existing;
+    if (existing.isSendLater) {
+      existing.dateCreated = newMessage.dateCreated ?? existing.dateCreated;
+      existing.text = newMessage.text ?? existing.text;
+      existing.scheduleType = newMessage.scheduleType;
+      existing.scheduleState = newMessage.scheduleState;
+    }
 
     // Update date created
     if ((existing.dateCreated == null && newMessage.dateCreated != null) ||
@@ -576,6 +599,8 @@ class Message {
       "associatedMessageType": associatedMessageType,
       "associatedMessageEmoji": associatedMessageEmoji,
       "expressiveSendStyleId": expressiveSendStyleId,
+      "scheduleType": scheduleType,
+      "scheduleState": scheduleState,
       "handle": handle?.toMap(),
       "hasAttachments": hasAttachments,
       "hasReactions": hasReactions,

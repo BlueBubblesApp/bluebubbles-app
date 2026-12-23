@@ -163,7 +163,7 @@ List<Message> syncMessages(Chat c, List<Message> messages) {
       if (newMessage == null) continue;
 
       // We put newMessage first because we want the new info to take precedence
-      existingMessages[i] = Message.merge(newMessage, existingMessages[i]);
+      existingMessages[i] = Message.mergeOnto(newMessage, existingMessages[i]);
       mods += 1;
     }
 
@@ -182,7 +182,7 @@ List<Message> syncMessages(Chat c, List<Message> messages) {
       Message? synced = syncedMessages.firstWhereOrNull((e) => e.guid == messages[i].guid);
       if (synced == null) continue;
 
-      messages[i] = Message.merge(messages[i], synced);
+      messages[i] = Message.mergeOnto(messages[i], synced);
       messages[i].chat.target = c;
     }
 
