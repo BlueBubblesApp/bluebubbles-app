@@ -3,7 +3,10 @@ import 'dart:convert';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/isolates/global_isolate.dart';
 import 'package:bluebubbles/services/services.dart';
+import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:universal_io/io.dart';
+
+import 'video_upload_compat.dart';
 
 /// Isolate-dispatchable actions for sending messages via HTTP.
 ///
@@ -96,23 +99,25 @@ class SendMessageActions {
     for (final (index, file) in files.indexed) {
       final attachmentGuid = file['guid'] as String;
       final name = file['name'] as String;
-      final upload = await HttpSvc.attachment.upload(
-        file['path'] as String,
-        name,
-        onSendProgress: (count, total) {
-          if (total <= 0) return;
-          IsolateEventEmitter.emit(
-            IsolateEvent.attachmentUploadProgress,
-            {
+      final prepared = await _prepareVideoForUpload(file['path'] as String);
+      try {
+        final upload = await HttpSvc.attachment.upload(
+          prepared.path,
+          name,
+          onSendProgress: (count, total) {
+            if (total <= 0) return;
+            IsolateEventEmitter.emit(IsolateEvent.attachmentUploadProgress, {
               'chatGuid': chatGuid,
               'messageGuid': tempGuid,
               'attachmentGuid': attachmentGuid,
               'progress': count / total,
-            },
-          );
-        },
-      );
-      parts.add({'partIndex': index, 'attachment': upload.data['data']['path'], 'name': name});
+            });
+          },
+        );
+        parts.add({'partIndex': index, 'attachment': upload.data['data']['path'], 'name': name});
+      } finally {
+        await prepared.dispose();
+      }
     }
 
     final response = await HttpSvc.message.sendMultipart(
@@ -166,32 +171,40 @@ class SendMessageActions {
     final isAudioMessage = map['isAudioMessage'] as bool? ?? false;
     final chunked = map['chunked'] as bool? ?? false;
 
-    final response = await (chunked ? HttpSvc.message.sendAttachmentChunked : HttpSvc.message.sendAttachment)(
-      chatGuid,
-      tempGuid,
-      PlatformFile(
-        name: fileName,
-        path: filePath,
-        size: fileSize,
-      ),
-      method: method,
-      effectId: effectId,
-      subject: subject,
-      selectedMessageGuid: selectedMessageGuid,
-      partIndex: partIndex,
-      isAudioMessage: isAudioMessage,
-      onSendProgress: (count, total) {
-        if (total <= 0) return;
-        IsolateEventEmitter.emit(
-          IsolateEvent.attachmentUploadProgress,
-          {
+    final prepared = await _prepareVideoForUpload(filePath);
+    try {
+      final uploadSize = prepared.path == filePath ? fileSize : await File(prepared.path).length();
+      final response = await (chunked ? HttpSvc.message.sendAttachmentChunked : HttpSvc.message.sendAttachment)(
+        chatGuid,
+        tempGuid,
+        PlatformFile(name: fileName, path: prepared.path, size: uploadSize),
+        method: method,
+        effectId: effectId,
+        subject: subject,
+        selectedMessageGuid: selectedMessageGuid,
+        partIndex: partIndex,
+        isAudioMessage: isAudioMessage,
+        onSendProgress: (count, total) {
+          if (total <= 0) return;
+          IsolateEventEmitter.emit(IsolateEvent.attachmentUploadProgress, {
             'chatGuid': chatGuid,
             'messageGuid': tempGuid,
             'progress': count / total,
-          },
-        );
-      },
-    );
-    return response.data as Map<String, dynamic>;
+          });
+        },
+      );
+      return response.data as Map<String, dynamic>;
+    } finally {
+      await prepared.dispose();
+    }
+  }
+
+  static Future<PreparedVideoUpload> _prepareVideoForUpload(String path) async {
+    final details = SettingsSvc.serverDetails;
+    return SettingsSvc.settings.catalinaVideoCompatibility.value &&
+            details.macOSVersion == 10 &&
+            details.macOSMinorVersion == 15
+        ? await prepareVideoUpload(path, onLog: (message) => Logger.debug(message, tag: 'VideoUploadCompat'))
+        : PreparedVideoUpload(path);
   }
 }

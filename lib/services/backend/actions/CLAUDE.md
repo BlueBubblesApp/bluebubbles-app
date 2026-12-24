@@ -14,7 +14,8 @@ Actions are pure functions that run **inside** the background isolate. They perf
 | `log_actions.dart` | Log write/export actions |
 | `message_actions.dart` | Save / find / delete messages, bulk operations |
 | `prefs_actions.dart` | Settings sync, reply state persistence |
-| `send_message_actions.dart` | Outgoing message send pipeline actions |
+| `send_message_actions.dart` | Outgoing message send pipeline actions, including temporary video preparation before single, chunked and multi-attachment uploads |
+| `video_upload_compat.dart` | Windows-to-Catalina H.264 color-tag compatibility; opt-in `catalinaVideoCompatibility` setting (off by default), external FFmpeg/FFprobe with an actionable error when enabled but missing, stream-copy temporary uploads, source preserved |
 | `server_actions.dart` | Server version check, server details |
 | `storage_actions.dart` | Attachment storage analysis (filesystem walk + DB join), deletion |
 | `sync_actions.dart` | Incremental sync, contact upload |

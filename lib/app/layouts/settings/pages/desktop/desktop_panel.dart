@@ -1,6 +1,8 @@
 import 'dart:io';
 import 'dart:math';
 
+import 'widgets/catalina_video_compatibility_tile.dart';
+
 import 'package:animated_size_and_fade/animated_size_and_fade.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/app/layouts/settings/widgets/settings_widgets.dart';
@@ -233,6 +235,22 @@ class _DesktopPanelState extends State<DesktopPanel> with ThemeHelpers, WindowLi
                       )),
                 ],
               ),
+              if (Platform.isWindows) ...[
+                SettingsHeader(iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Video Compatibility"),
+                SettingsSection(
+                  backgroundColor: tileColor,
+                  children: [
+                    Obx(() => CatalinaVideoCompatibilityTile(
+                          value: SettingsSvc.settings.catalinaVideoCompatibility.value,
+                          onChanged: (value) async {
+                            SettingsSvc.settings.catalinaVideoCompatibility.value = value;
+                            await SettingsSvc.settings.saveOneAsync('catalinaVideoCompatibility');
+                          },
+                          backgroundColor: tileColor,
+                        )),
+                  ],
+                ),
+              ],
               SettingsHeader(iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Notifications"),
               SettingsSection(
                 backgroundColor: tileColor,

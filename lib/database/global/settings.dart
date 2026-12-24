@@ -218,6 +218,7 @@ class Settings {
   final RxBool launchAtStartupMinimized = false.obs;
   final RxBool minimizeToTray = false.obs;
   final RxBool closeToTray = true.obs;
+  final RxBool catalinaVideoCompatibility = false.obs;
   final RxBool spellcheck = true.obs;
   final RxString spellcheckLanguage = "auto".obs;
   final Rx<WindowEffect> windowEffect = WindowEffect.disabled.obs;
@@ -418,6 +419,7 @@ class Settings {
       'launchAtStartup': launchAtStartup.value,
       'launchAtStartupMinimized': launchAtStartupMinimized.value,
       'closeToTray': closeToTray.value,
+      'catalinaVideoCompatibility': catalinaVideoCompatibility.value,
       'spellcheck': spellcheck.value,
       'spellcheckLanguage': spellcheckLanguage.value,
       'minimizeToTray': minimizeToTray.value,
@@ -630,6 +632,8 @@ class Settings {
     SettingsSvc.settings.launchAtStartupMinimized.value =
         map['launchAtStartupMinimized'] ?? SettingsSvc.settings.launchAtStartupMinimized.value;
     SettingsSvc.settings.closeToTray.value = map['closeToTray'] ?? SettingsSvc.settings.closeToTray.value;
+    SettingsSvc.settings.catalinaVideoCompatibility.value =
+        map['catalinaVideoCompatibility'] ?? SettingsSvc.settings.catalinaVideoCompatibility.value;
     SettingsSvc.settings.spellcheck.value = map['spellcheck'] ?? SettingsSvc.settings.spellcheck.value;
     SettingsSvc.settings.spellcheckLanguage.value =
         map['spellcheckLanguage'] ?? SettingsSvc.settings.spellcheckLanguage.value;
@@ -875,6 +879,7 @@ class Settings {
     s.launchAtStartup.value = map['launchAtStartup'] ?? false;
     s.launchAtStartupMinimized.value = map['launchAtStartupMinimized'] ?? false;
     s.closeToTray.value = map['closeToTray'] ?? true;
+    s.catalinaVideoCompatibility.value = map['catalinaVideoCompatibility'] ?? false;
     s.spellcheck.value = map['spellcheck'] ?? true;
     s.spellcheckLanguage.value = map['spellcheckLanguage'] ?? 'auto';
     s.minimizeToTray.value = map['minimizeToTray'] ?? false;
