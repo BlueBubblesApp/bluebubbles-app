@@ -13,7 +13,10 @@ and preparation runs only for Windows clients connected to macOS 10.15 servers.
 Install `ffmpeg.exe` and `ffprobe.exe` on Windows PATH, or place both in
 `video-tools/` beside the application executable. No executables are downloaded
 or added to the application bundle by this change. If either tool is absent,
-the existing upload path is retained and the compatibility skip is logged.
+the opted-in upload stops with an actionable dependency error. Turning the
+preference off retains the normal upload path. Executables are never downloaded
+automatically. The tested tools are Gyan FFmpeg/FFprobe 9.0.2; an FFmpeg build
+with the `h264_metadata` bitstream filter is required.
 
 The preparation checks MP4, M4V and MOV files for the observed combination:
 
@@ -39,17 +42,27 @@ limits, connectivity failures or unrelated attachment errors.
 
 ## Validation
 
-- `flutter test test/services/video_upload_compat_test.dart` covers source
-  preservation, targeted matching, untouched formats, partial-output cleanup,
-  output verification and concurrent temporary files. These tests inject a
-  runner and do not need FFmpeg or private attachments.
-- `flutter test test/services/video_upload_compat_settings_test.dart` checks
-  default-off and serialization behavior.
+- Pure helper tests cover matching, source preservation, untouched formats,
+  timeout/failure cleanup, output verification, concurrency, missing tools and
+  discovery precedence (packaged tools, then quoted Windows PATH entries).
+- Settings tests check default-off and serialization behavior. Widget tests cover
+  the Material, iOS and Samsung settings skins at narrow and wide sizes.
+- The opt-in Windows integration test runs real FFmpeg/FFprobe through the real
+  send actions and Dio multipart serialization for single, chunked and
+  multi-attachment uploads. A local adapter captures requests without sending
+  messages or opening a network connection. It verifies the received metadata,
+  filename, chunk order, staged multipart reference and unchanged source bytes.
+  Run it with `BB_VIDEO_TEST_INPUT` pointing to an affected local H.264 MP4:
+  `flutter test test/services/video_upload_compat_http_test.dart`.
+  This test skips when the environment variable is absent or the OS is not Windows.
 - The original private clip passed full-length native Catalina export after the
   metadata correction. The reporter confirmed successful delivery through the
-  working Windows prototype. The upstream opt-in/chunked integration is separate
-  from that installed prototype and still needs target-platform review.
+  working Windows prototype. That prototype is separate from this upstream
+  implementation; these checks do not replace end-to-end release testing.
 
-Whether to use the project's existing native media tooling or move preparation
-to the server remains a maintainer design decision. No Messages database,
-iMessage registration, Apple account, VM identity or macOS settings are changed.
+The external media tools are an explicit optional dependency. This change does
+not add a Dart package, redistribute executables or download them automatically.
+Linux and Android retain their existing upload behavior; upstream platform build
+checks still require a maintainer's approval for this fork's workflow.
+No Messages database, iMessage registration, Apple account, VM identity or macOS
+settings are changed.

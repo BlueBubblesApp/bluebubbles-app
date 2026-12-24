@@ -57,19 +57,22 @@ Future<PreparedVideoUpload> prepareVideoUpload(
   String? ffprobePath,
   bool? supportedPlatform,
   MediaToolRunner? runTool,
+  Future<String?> Function(String)? findTool,
 }) async {
   final original = PreparedVideoUpload(path);
   if (!(supportedPlatform ?? Platform.isWindows) || !RegExp(r'\.(mp4|m4v|mov)$', caseSensitive: false).hasMatch(path)) {
     return original;
   }
 
-  final probe = ffprobePath ?? await _findMediaTool('ffprobe.exe');
-  final converter = ffmpegPath ?? await _findMediaTool('ffmpeg.exe');
+  final locate = findTool ?? findVideoUploadTool;
+  final probe = ffprobePath ?? await locate('ffprobe.exe');
+  final converter = ffmpegPath ?? await locate('ffmpeg.exe');
   if (probe == null || converter == null) {
-    // Keep ordinary uploads working when these optional tools are unavailable.
-    // Never download an executable implicitly.
-    onLog?.call('Video color compatibility skipped: ffmpeg/ffprobe are unavailable.');
-    return original;
+    throw StateError(
+      'Catalina video compatibility requires FFmpeg and FFprobe. '
+      'Install both on Windows PATH or turn off Video Color Compatibility. '
+      'The original file was not changed and no message was sent.',
+    );
   }
   final execute = runTool ?? _runMediaTool;
   final probeArgs = [
@@ -160,14 +163,14 @@ Future<PreparedVideoUpload> prepareVideoUpload(
 }
 
 /// Prefer a packaged tool if present, otherwise use the configured Windows PATH.
-Future<String?> _findMediaTool(String name) async {
+Future<String?> findVideoUploadTool(String name, {String? executableDirectory, String? searchPath}) async {
   final bundled = File(
-    '${File(Platform.resolvedExecutable).parent.path}'
+    '${executableDirectory ?? File(Platform.resolvedExecutable).parent.path}'
     '${Platform.pathSeparator}video-tools${Platform.pathSeparator}$name',
   );
   if (await bundled.exists()) return bundled.path;
-  final searchPath = Platform.environment['PATH'] ?? Platform.environment['Path'] ?? '';
-  for (final entry in searchPath.split(';')) {
+  final directories = searchPath ?? Platform.environment['PATH'] ?? Platform.environment['Path'] ?? '';
+  for (final entry in directories.split(';')) {
     final directory = entry.trim().replaceAll(RegExp(r'^"|"$'), '');
     if (directory.isEmpty) continue;
     final candidate = File('$directory${Platform.pathSeparator}$name');

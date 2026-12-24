@@ -99,23 +99,25 @@ class SendMessageActions {
     for (final (index, file) in files.indexed) {
       final attachmentGuid = file['guid'] as String;
       final name = file['name'] as String;
-      final upload = await HttpSvc.attachment.upload(
-        file['path'] as String,
-        name,
-        onSendProgress: (count, total) {
-          if (total <= 0) return;
-          IsolateEventEmitter.emit(
-            IsolateEvent.attachmentUploadProgress,
-            {
+      final prepared = await _prepareVideoForUpload(file['path'] as String);
+      try {
+        final upload = await HttpSvc.attachment.upload(
+          prepared.path,
+          name,
+          onSendProgress: (count, total) {
+            if (total <= 0) return;
+            IsolateEventEmitter.emit(IsolateEvent.attachmentUploadProgress, {
               'chatGuid': chatGuid,
               'messageGuid': tempGuid,
               'attachmentGuid': attachmentGuid,
               'progress': count / total,
-            },
-          );
-        },
-      );
-      parts.add({'partIndex': index, 'attachment': upload.data['data']['path'], 'name': name});
+            });
+          },
+        );
+        parts.add({'partIndex': index, 'attachment': upload.data['data']['path'], 'name': name});
+      } finally {
+        await prepared.dispose();
+      }
     }
 
     final response = await HttpSvc.message.sendMultipart(
@@ -169,15 +171,7 @@ class SendMessageActions {
     final isAudioMessage = map['isAudioMessage'] as bool? ?? false;
     final chunked = map['chunked'] as bool? ?? false;
 
-    // Preparing in the send isolate covers single and chunked uploads alike.
-    // Restrict this compatibility workaround to the OS on which it was reproduced.
-    final details = SettingsSvc.serverDetails;
-    final prepared =
-        SettingsSvc.settings.catalinaVideoCompatibility.value &&
-            details.macOSVersion == 10 &&
-            details.macOSMinorVersion == 15
-        ? await prepareVideoUpload(filePath, onLog: (message) => Logger.debug(message, tag: 'VideoUploadCompat'))
-        : PreparedVideoUpload(filePath);
+    final prepared = await _prepareVideoForUpload(filePath);
     try {
       final uploadSize = prepared.path == filePath ? fileSize : await File(prepared.path).length();
       final response = await (chunked ? HttpSvc.message.sendAttachmentChunked : HttpSvc.message.sendAttachment)(
@@ -203,5 +197,14 @@ class SendMessageActions {
     } finally {
       await prepared.dispose();
     }
+  }
+
+  static Future<PreparedVideoUpload> _prepareVideoForUpload(String path) async {
+    final details = SettingsSvc.serverDetails;
+    return SettingsSvc.settings.catalinaVideoCompatibility.value &&
+            details.macOSVersion == 10 &&
+            details.macOSMinorVersion == 15
+        ? await prepareVideoUpload(path, onLog: (message) => Logger.debug(message, tag: 'VideoUploadCompat'))
+        : PreparedVideoUpload(path);
   }
 }

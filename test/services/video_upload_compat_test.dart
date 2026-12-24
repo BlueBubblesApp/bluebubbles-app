@@ -135,4 +135,33 @@ void main() {
     expect(await File(results[1].path).exists(), isTrue);
     await results[1].dispose();
   });
+
+  test('opted-in upload fails clearly when tools are absent', () async {
+    await expectLater(
+      prepareVideoUpload(source.path, supportedPlatform: true, findTool: (_) async => null),
+      throwsA(isA<StateError>().having((error) => error.message, 'message', contains('requires FFmpeg and FFprobe'))),
+    );
+    expect(await source.readAsBytes(), [9, 8, 7, 6]);
+  });
+
+  test('finds packaged tools before PATH and supports quoted paths with spaces', () async {
+    final app = await Directory('${root.path}/app').create();
+    final packaged = await Directory('${app.path}/video-tools').create();
+    final pathDirectory = await Directory('${root.path}/tools with spaces').create();
+    final executable = await File('${pathDirectory.path}/ffprobe.exe').create();
+    final onPath = await findVideoUploadTool(
+      'ffprobe.exe',
+      executableDirectory: app.path,
+      searchPath: ';"${pathDirectory.path}";',
+    );
+    expect(await File(onPath!).resolveSymbolicLinks(), await executable.resolveSymbolicLinks());
+    final preferred = await File('${packaged.path}/ffprobe.exe').create();
+    final bundled = await findVideoUploadTool(
+      'ffprobe.exe',
+      executableDirectory: app.path,
+      searchPath: pathDirectory.path,
+    );
+    expect(await File(bundled!).resolveSymbolicLinks(), await preferred.resolveSymbolicLinks());
+    expect(await findVideoUploadTool('missing.exe', executableDirectory: app.path, searchPath: ''), isNull);
+  });
 }

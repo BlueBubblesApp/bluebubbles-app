@@ -1,6 +1,8 @@
 import 'dart:io';
 import 'dart:math';
 
+import 'widgets/catalina_video_compatibility_tile.dart';
+
 import 'package:animated_size_and_fade/animated_size_and_fade.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/app/layouts/settings/widgets/settings_widgets.dart';
@@ -238,26 +240,14 @@ class _DesktopPanelState extends State<DesktopPanel> with ThemeHelpers, WindowLi
                 SettingsSection(
                   backgroundColor: tileColor,
                   children: [
-                    Obx(
-                      () => SettingsSwitch(
-                        onChanged: (bool value) async {
-                          SettingsSvc.settings.catalinaVideoCompatibility.value = value;
-                          await SettingsSvc.settings.saveOneAsync('catalinaVideoCompatibility');
-                        },
-                        initialVal: SettingsSvc.settings.catalinaVideoCompatibility.value,
-                        title: "Catalina Video Color Compatibility",
-                        subtitle:
-                            "For videos that fail to send through a Catalina server. "
-                            "Normalizes a known H.264 color-tag combination without re-encoding. "
-                            "Requires FFmpeg and FFprobe on PATH; original files are unchanged.",
-                        backgroundColor: tileColor,
-                        leading: const SettingsLeadingIcon(
-                          iosIcon: CupertinoIcons.film,
-                          materialIcon: Icons.video_file_outlined,
-                          containerColor: Colors.deepPurple,
-                        ),
-                      ),
-                    ),
+                    Obx(() => CatalinaVideoCompatibilityTile(
+                          value: SettingsSvc.settings.catalinaVideoCompatibility.value,
+                          onChanged: (value) async {
+                            SettingsSvc.settings.catalinaVideoCompatibility.value = value;
+                            await SettingsSvc.settings.saveOneAsync('catalinaVideoCompatibility');
+                          },
+                          backgroundColor: tileColor,
+                        )),
                   ],
                 ),
               ],
