@@ -3,7 +3,10 @@ import 'dart:convert';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/isolates/global_isolate.dart';
 import 'package:bluebubbles/services/services.dart';
+import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:universal_io/io.dart';
+
+import 'video_upload_compat.dart';
 
 /// Isolate-dispatchable actions for sending messages via HTTP.
 ///
@@ -166,32 +169,39 @@ class SendMessageActions {
     final isAudioMessage = map['isAudioMessage'] as bool? ?? false;
     final chunked = map['chunked'] as bool? ?? false;
 
-    final response = await (chunked ? HttpSvc.message.sendAttachmentChunked : HttpSvc.message.sendAttachment)(
-      chatGuid,
-      tempGuid,
-      PlatformFile(
-        name: fileName,
-        path: filePath,
-        size: fileSize,
-      ),
-      method: method,
-      effectId: effectId,
-      subject: subject,
-      selectedMessageGuid: selectedMessageGuid,
-      partIndex: partIndex,
-      isAudioMessage: isAudioMessage,
-      onSendProgress: (count, total) {
-        if (total <= 0) return;
-        IsolateEventEmitter.emit(
-          IsolateEvent.attachmentUploadProgress,
-          {
+    // Preparing in the send isolate covers single and chunked uploads alike.
+    // Restrict this compatibility workaround to the OS on which it was reproduced.
+    final details = SettingsSvc.serverDetails;
+    final prepared =
+        SettingsSvc.settings.catalinaVideoCompatibility.value &&
+            details.macOSVersion == 10 &&
+            details.macOSMinorVersion == 15
+        ? await prepareVideoUpload(filePath, onLog: (message) => Logger.debug(message, tag: 'VideoUploadCompat'))
+        : PreparedVideoUpload(filePath);
+    try {
+      final uploadSize = prepared.path == filePath ? fileSize : await File(prepared.path).length();
+      final response = await (chunked ? HttpSvc.message.sendAttachmentChunked : HttpSvc.message.sendAttachment)(
+        chatGuid,
+        tempGuid,
+        PlatformFile(name: fileName, path: prepared.path, size: uploadSize),
+        method: method,
+        effectId: effectId,
+        subject: subject,
+        selectedMessageGuid: selectedMessageGuid,
+        partIndex: partIndex,
+        isAudioMessage: isAudioMessage,
+        onSendProgress: (count, total) {
+          if (total <= 0) return;
+          IsolateEventEmitter.emit(IsolateEvent.attachmentUploadProgress, {
             'chatGuid': chatGuid,
             'messageGuid': tempGuid,
             'progress': count / total,
-          },
-        );
-      },
-    );
-    return response.data as Map<String, dynamic>;
+          });
+        },
+      );
+      return response.data as Map<String, dynamic>;
+    } finally {
+      await prepared.dispose();
+    }
   }
 }
