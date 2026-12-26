@@ -130,7 +130,7 @@ class _FullscreenImageState extends State<FullscreenImage>
     // No orientation handling here: the decoder applies EXIF orientation
     // itself, so the provider's reported size is already display-space and
     // PhotoViewComputedScale.contained reads it correctly.
-    return PhotoView(
+    final photo = PhotoView(
       gaplessPlayback: true,
       minScale: PhotoViewComputedScale.contained,
       maxScale: PhotoViewComputedScale.contained * 10,
@@ -154,6 +154,13 @@ class _FullscreenImageState extends State<FullscreenImage>
           Center(child: Text("Failed to display image", style: context.theme.textTheme.bodyLarge)),
       filterQuality: FilterQuality.high,
     );
+
+    // A horizontal drag can win before scaleStateChangedCallback locks paging.
+    // Let PhotoView claim two-finger moves as soon as they start in the gallery.
+    if (Scrollable.maybeOf(context, axis: Axis.horizontal) != null) {
+      return PhotoViewGestureDetectorScope(axis: Axis.horizontal, child: photo);
+    }
+    return photo;
   }
 
   @override
