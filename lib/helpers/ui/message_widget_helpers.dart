@@ -231,7 +231,6 @@ Future<void> _onMessageEntityTap(TextEntityMatch entity, String text) async {
   final type = entity.type;
   final data = entity.metadata;
   if (type == 'mention') {
-    if (kIsDesktop || kIsWeb) return;
     final handle = ChatsSvc.activeChat?.chat.handles.firstWhereOrNull((e) => e.address == data?.firstOrNull);
     if (handle?.contactsV2.isNotEmpty == true && handle!.contactsV2.first.isNative) {
       try {

@@ -1,5 +1,7 @@
 import 'package:bluebubbles/database/global/attributed_body.dart';
+import 'package:bluebubbles/helpers/helpers.dart' show kIsDesktop;
 import 'package:bluebubbles/models/text_entity_match.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
@@ -56,7 +58,9 @@ List<InlineSpan> buildMessageRunSpans({
       decoration: decorations.isEmpty ? null : TextDecoration.combine(decorations),
     );
     final match = entity;
-    final recognizer = match == null || onTap == null
+    // Tapping a mention opens the phone's contact form. Elsewhere it does nothing, so don't show a click cursor.
+    final deadMention = match?.type == 'mention' && (kIsDesktop || kIsWeb);
+    final recognizer = match == null || onTap == null || deadMention
         ? null
         : recognizers.putIfAbsent(
             match,
