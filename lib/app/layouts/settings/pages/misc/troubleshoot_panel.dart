@@ -314,11 +314,21 @@ class _TroubleshootPanelState extends State<TroubleshootPanel> with ThemeHelpers
                       ),
                       title: "Clear Logs",
                       subtitle: "Deletes all stored log files.",
-                      onTap: () async {
-                        Logger.clearLogs();
-                        showSnackbar("Logs Cleared", "All logs have been deleted.", type: SnackbarType.success);
-                        _refreshLogStats();
-                      }),
+                      onTap: () => showAreYouSure(
+                            context,
+                            title: "Clear Logs?",
+                            content: const Text("This permanently deletes all stored log files and crash dumps."),
+                            yesText: "Clear",
+                            yesColor: context.theme.colorScheme.error,
+                            yesIsDestructive: true,
+                            onNo: () => Navigator.of(context, rootNavigator: true).pop(),
+                            onYes: () {
+                              Navigator.of(context, rootNavigator: true).pop();
+                              Logger.clearLogs();
+                              showSnackbar("Logs Cleared", "All logs have been deleted.", type: SnackbarType.success);
+                              _refreshLogStats();
+                            },
+                          )),
                   if (kIsDesktop) const SettingsDivider(),
                   if (kIsDesktop)
                     SettingsTile(
