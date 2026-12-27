@@ -58,7 +58,7 @@ List<InlineSpan> buildMessageRunSpans({
       decoration: decorations.isEmpty ? null : TextDecoration.combine(decorations),
     );
     final match = entity;
-    // Tapping a mention opens the phone's contact form. Elsewhere it does nothing, so don't show a click cursor.
+    // Only Android opens a mention
     final deadMention = match?.type == 'mention' && (kIsDesktop || kIsWeb);
     final recognizer = match == null || onTap == null || deadMention
         ? null
