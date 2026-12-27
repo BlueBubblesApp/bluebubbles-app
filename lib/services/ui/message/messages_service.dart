@@ -10,6 +10,7 @@ import 'package:bluebubbles/helpers/types/helpers/message_helper.dart';
 import 'package:bluebubbles/helpers/types/helpers/string_helpers.dart';
 import 'package:bluebubbles/helpers/ui/message_effect_helpers.dart';
 import 'package:bluebubbles/helpers/ui/reaction_helpers.dart';
+import 'package:bluebubbles/database/database.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/services/backend/interfaces/chat_interface.dart';
@@ -22,6 +23,7 @@ import 'package:bluebubbles/models/models.dart' show AttachmentUploadProgress, M
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart' hide Response;
+import 'package:rxdart/rxdart.dart' show ThrottleExtensions;
 
 MessagesService? maybeFindMessagesSvc(String chatGuid) =>
     Get.isRegistered<MessagesService>(tag: chatGuid) ? Get.find<MessagesService>(tag: chatGuid) : null;
@@ -68,6 +70,7 @@ class MessagesService extends GetxController {
   static final Map<String, Size> cachedBubbleSizes = {};
   late Chat chat;
   StreamSubscription? _webMessageSub;
+  StreamSubscription? _savedMessagesSub;
   final ChatMessages struct = ChatMessages();
   late Function(Message) newFunc;
   late Function(Message, {String? oldGuid, bool moved}) updateFunc;
@@ -741,7 +744,7 @@ class MessagesService extends GetxController {
     jumpToMessage = jumpToMessageFunc;
     this.messagesRef = messagesRef;
 
-    // watch for new messages (web only; native platforms use explicit addNewMessage calls)
+    // watch for new messages (web and bubbles only; the rest use explicit addNewMessage calls)
     if (!_init) {
       if (kIsWeb) {
         _webMessageSub = WebListeners.newMessage.listen((tuple) {
@@ -749,6 +752,12 @@ class MessagesService extends GetxController {
             _handleNewMessage(tuple.message);
           }
         });
+      } else if (LifecycleSvc.isBubble) {
+        // Pushes only go to the main or worker engine, so nothing else tells a bubble what they save
+        _savedMessagesSub = Database.store
+            .watch<Message>()
+            .throttleTime(const Duration(milliseconds: 100), leading: false, trailing: true)
+            .listen((_) => unawaited(refreshFromDb()));
       }
     }
     _init = true;
@@ -799,6 +808,7 @@ class MessagesService extends GetxController {
     _scheduledEffectState = null;
     if (_init) {
       _webMessageSub?.cancel();
+      _savedMessagesSub?.cancel();
       _redactedModeListener?.cancel();
       _hideMessageContentListener?.cancel();
       _hideAttachmentsListener?.cancel();
@@ -860,20 +870,34 @@ class MessagesService extends GetxController {
     await addNewMessage(message);
   }
 
-  /// Shows messages another engine saved while this one was away, from the newest one showing onwards. A bubble
-  /// misses everything pushed while it was collapsed: its socket is disconnected and nothing tells it about them.
-  Future<void> addMissedFromDb() async {
+  /// Takes in what another engine saved since the oldest message showing: new messages (which can be older than some
+  /// already showing), changes to the ones showing, and deletions.
+  Future<void> refreshFromDb() async {
     if (chat.id == null) return;
-    final newest = _loadedDates.fold<DateTime?>(null, (n, d) => n == null || d.isAfter(n) ? d : n);
-    if (newest == null) return;
-    final missed = await ChatInterface.getMessagesAsync(
+    final oldest = _loadedDates.fold<DateTime?>(null, (o, d) => o == null || d.isBefore(o) ? d : o);
+    if (oldest == null) return;
+    final ids = await ChatInterface.getMessageIds(
       chatId: chat.id!,
       chatGuid: chat.guid,
       participantsData: chat.handles.map((e) => e.toMap()).toList(),
-      since: newest.millisecondsSinceEpoch,
+      since: oldest.millisecondsSinceEpoch,
     );
-    for (final message in missed.reversed) {
-      await addNewMessage(message);
+    for (final batch in ids.reversed.slices(25)) {
+      final showing = {for (final m in struct.messages.followedBy(struct.reactions)) ?m.id: m};
+      for (final saved in Database.messages.getMany(batch).whereType<Message>()) {
+        final shown = showing[saved.id];
+        if (shown == null) {
+          await addNewMessage(saved);
+        } else if (shown.guid == saved.guid && (saved.isNewerThan(shown) || saved.error != shown.error)) {
+          updateMessage(saved);
+        }
+      }
+      // Lets frames run between batches
+      await Future<void>.delayed(Duration.zero);
+    }
+    final found = ids.toSet();
+    for (final shown in struct.messages.where((m) => m.id != null && !m.isSending && !found.contains(m.id))) {
+      if (Database.messages.get(shown.id!)?.dateDeleted != null) await _removeDeletedMessage(shown);
     }
   }
 
