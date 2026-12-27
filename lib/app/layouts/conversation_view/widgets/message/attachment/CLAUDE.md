@@ -12,6 +12,7 @@ Multi-attachment **collections** live in `collections/` → [CLAUDE.md](collecti
 | `image_viewer.dart` | Images with tap-to-fullscreen gesture |
 | `video_player.dart` | Video playback with custom controls |
 | `audio_player.dart` | Audio playback with progress bar |
+| `save_media_button.dart` | iOS skin: the save button beside a single received photo or video; gone once it's saved (`AttachmentsService.markSavedToDevice`, kept in the attachment's metadata). Placed by `message_part_row.dart` |
 | `contact_card.dart` | Contact / vCard display |
 | `sticker_holder.dart` | Sticker rendering (full-size emoji-like overlays) |
 | `other_file.dart` | Generic file display for docs, archives, APKs, etc. |

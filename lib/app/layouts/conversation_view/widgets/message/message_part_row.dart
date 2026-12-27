@@ -1,5 +1,6 @@
 import 'package:bluebubbles/app/state/message_state.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/scheduled_bubble_outline.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/attachment/save_media_button.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/attachment/sticker_drop_target.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/chat_event/chat_event.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/message_holder.dart';
@@ -377,6 +378,9 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
+                                // First, as a received message's row is reversed
+                                if (SaveMediaButton.isFor(message, e))
+                                  SaveMediaButton(messageState: controller, part: e),
                                 // show group event
                                 if (message.isGroupEvent || e.isUnsent) ChatEvent(part: e),
                                 if (samsung) SamsungTimestampObserver(part: e, cvController: widget.cvController),

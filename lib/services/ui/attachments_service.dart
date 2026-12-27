@@ -447,7 +447,28 @@ class AttachmentsService extends GetxService {
     return savePath;
   }
 
-  Future<void> saveToDisk(PlatformFile file, {bool isAutoDownload = false, bool isDocument = false}) async {
+  /// Attachments saved to the device this session. See [isSavedToDevice].
+  final RxSet<String> _savedToDevice = <String>{}.obs;
+
+  static const String _savedToDeviceKey = '_saved_to_device';
+
+  /// Whether [attachment] has been saved to the device from this app, now or in an earlier session. Reads an
+  /// observable, so an `Obx` around it follows a save.
+  bool isSavedToDevice(Attachment attachment) =>
+      _savedToDevice.contains(attachment.guid) || attachment.metadata?[_savedToDeviceKey] == true;
+
+  /// Records that [attachment] was saved, which puts away the save button beside it.
+  Future<void> markSavedToDevice(Attachment attachment) async {
+    final guid = attachment.guid;
+    if (guid == null || isSavedToDevice(attachment)) return;
+    _savedToDevice.add(guid);
+    attachment.metadata = {...?attachment.metadata, _savedToDeviceKey: true};
+    await attachment.saveAsync(null);
+  }
+
+  /// Saves [file] where this platform saves things, asking for a place if it is set to. Whether it was saved: false
+  /// when the user backed out or, on desktop, when it failed.
+  Future<bool> saveToDisk(PlatformFile file, {bool isAutoDownload = false, bool isDocument = false}) async {
     if (kIsWeb) {
       final content = base64.encode(file.bytes!);
       // create a fake download element and "click" it
@@ -456,7 +477,8 @@ class AttachmentsService extends GetxService {
         ..click();
     } else if (kIsDesktop) {
       if (file.path == null && file.bytes == null) {
-        return showSnackbar('Error', 'That attachment has no data to save!', type: SnackbarType.error);
+        showSnackbar('Error', 'That attachment has no data to save!', type: SnackbarType.error);
+        return false;
       }
 
       final String? picked;
@@ -469,10 +491,11 @@ class AttachmentsService extends GetxService {
         );
       } catch (ex, stack) {
         Logger.error('Failed to save attachment!', error: ex, trace: stack);
-        return showSnackbar('Error', 'Failed to save attachment!', type: SnackbarType.error);
+        showSnackbar('Error', 'Failed to save attachment!', type: SnackbarType.error);
+        return false;
       }
 
-      if (picked == null) return;
+      if (picked == null) return false;
       // Non-nullable copy: the null check above doesn't promote inside the
       // snackbar's callback.
       final String savePath = picked;
@@ -494,12 +517,12 @@ class AttachmentsService extends GetxService {
           windowsOptions: const WindowsOptions(lockParentWindow: true),
           linuxOptions: const LinuxOptions(lockParentWindow: true),
         );
-        if (directory == null) return;
+        if (directory == null) return false;
       }
 
       final folder = await _writeOnMobile(file, directory: directory, isDocument: isDocument);
       // Auto-download saves every incoming attachment, so only confirm saves the user asked for.
-      if (isAutoDownload) return;
+      if (isAutoDownload) return true;
       if (folder == null) {
         showSnackbar('Success', 'Saved attachment to gallery!', type: SnackbarType.success);
       } else {
@@ -507,6 +530,7 @@ class AttachmentsService extends GetxService {
             type: SnackbarType.success);
       }
     }
+    return true;
   }
 
   /// Whether auto-download is allowed by settings (and optional storage permission).
