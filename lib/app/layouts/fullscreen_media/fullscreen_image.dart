@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/attachment/live_photo_mixin.dart';
 import 'package:bluebubbles/app/layouts/fullscreen_media/dialogs/metadata_dialog.dart';
+import 'package:bluebubbles/app/layouts/fullscreen_media/gallery_photo_controller.dart';
 import 'package:bluebubbles/utils/share.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/app/wrappers/theme_switcher.dart';
@@ -41,7 +42,7 @@ class FullscreenImage extends StatefulWidget {
 
 class _FullscreenImageState extends State<FullscreenImage>
     with AutomaticKeepAliveClientMixin, LivePhotoMixin, ThemeHelpers {
-  final PhotoViewController controller = PhotoViewController();
+  final controller = GalleryPhotoController();
   bool showOverlay = true;
   bool hasError = false;
   Uint8List? bytes;
@@ -135,6 +136,7 @@ class _FullscreenImageState extends State<FullscreenImage>
       minScale: PhotoViewComputedScale.contained,
       maxScale: PhotoViewComputedScale.contained * 10,
       controller: controller,
+      scaleStateCycle: controller.nextScale,
       imageProvider: bytes != null
           ? MemoryImage(bytes!) as ImageProvider
           : FileImage(File(compatiblePath ?? file.path!)),
@@ -182,7 +184,10 @@ class _FullscreenImageState extends State<FullscreenImage>
         },
         child: Stack(
           children: [
-            _buildPhotoView(context),
+            controller.trackTouches(
+              _buildPhotoView(context),
+              filterDrift: Scrollable.maybeOf(context, axis: Axis.horizontal) != null,
+            ),
             // Live photo video overlay
             if (attachment.hasLivePhoto) buildLivePhotoOverlay(),
             if (!iOS)
