@@ -76,20 +76,24 @@ class SliverSettingsActionOrder extends StatelessWidget {
     itemBuilder: _row,
   );
 
+  /// Whether a row drags from anywhere at once. Touch has to hold it or use the handle, as dragging scrolls.
+  static bool get _dragsAtOnce => kIsDesktop;
+
   Widget _row(BuildContext context, int index) {
     final action = actions[index];
     final isLast = index == actions.length - 1;
-    final tile = SettingsTile(
+    final handle = Icon(Icons.drag_handle, color: context.theme.colorScheme.outline);
+    final row = SettingsTile(
       leading: Icon(
         CurrentSkin.iOS ? action.iosIcon : action.nonIosIcon,
         color: context.theme.colorScheme.onSurfaceVariant,
       ),
       title: titles[action] ?? action.text,
-      trailing: ReorderableDragStartListener(
-        index: index,
-        child: Icon(Icons.drag_handle, color: context.theme.colorScheme.outline),
-      ),
+      trailing: _dragsAtOnce ? handle : ReorderableDragStartListener(index: index, child: handle),
     );
+    final tile = _dragsAtOnce
+        ? ReorderableDragStartListener(index: index, child: row)
+        : ReorderableDelayedDragStartListener(index: index, child: row);
     if (CurrentSkin.iOS) {
       return Column(key: ValueKey(action), children: [tile, if (!isLast) const SettingsDivider()]);
     }
