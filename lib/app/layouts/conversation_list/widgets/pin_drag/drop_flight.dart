@@ -63,9 +63,7 @@ class DropFlight extends StatefulWidget {
     final slot = slotBox();
     final hasSlot = slot != null && slot.attached && slot.hasSize;
     final boundary = toPin ? null : (rowKey ?? drag.unpinRowBoundary).currentContext?.findRenderObject();
-    final row = boundary is RenderRepaintBoundary && boundary.hasSize && !boundary.size.isEmpty
-        ? boundary.toImage(pixelRatio: View.of(context).devicePixelRatio)
-        : null;
+    final row = _picture(boundary, View.of(context).devicePixelRatio);
     final landed = Completer<void>();
     drag.startFlight(guid, landed.future);
     late final OverlayEntry entry;
@@ -90,6 +88,17 @@ class DropFlight extends StatefulWidget {
       ),
     );
     overlay.insert(entry);
+  }
+
+  /// [boundary] as it looks, or null if it can't be drawn: a row built just off screen has never been painted, and
+  /// throws. Uncaught, that would leave the drag's own preview on screen for good.
+  static Future<ui.Image>? _picture(RenderObject? boundary, double pixelRatio) {
+    if (boundary is! RenderRepaintBoundary || !boundary.hasSize || boundary.size.isEmpty) return null;
+    try {
+      return boundary.toImage(pixelRatio: pixelRatio);
+    } on Error {
+      return null;
+    }
   }
 
   @override
