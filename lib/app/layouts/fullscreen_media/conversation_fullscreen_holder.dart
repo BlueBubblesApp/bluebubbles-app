@@ -110,6 +110,16 @@ class ConversationFullscreenHolderState extends State<ConversationFullscreenHold
       }
       controller = PageController(initialPage: currentIndex);
     }
+    controller.addListener(_allowZoomDuringSwipe);
+  }
+
+  void _allowZoomDuringSwipe() {
+    if (attachments.isEmpty) return;
+    // Let the first touch stop a fling and reach the photo for a pinch or double tap.
+    final position = controller.position;
+    if (position.isScrollingNotifier.value && attachments[controller.page!.round()].mimeStart == "image") {
+      position.context.setIgnorePointer(false);
+    }
   }
 
   @override
@@ -275,6 +285,10 @@ class ConversationFullscreenHolderState extends State<ConversationFullscreenHold
                         showInteractions: widget.showInteractions,
                         onOpenCollectionGallery: _hasCollectionGallery ? _openCollectionGallery : null,
                         updatePhysics: (ScrollPhysics p) {
+                          // Finish centering the touched photo before locking the pager.
+                          if (p is NeverScrollableScrollPhysics && controller.page != index) {
+                            controller.jumpToPage(index);
+                          }
                           if (physics != p) {
                             setState(() {
                               physics = p;
