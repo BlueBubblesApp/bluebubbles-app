@@ -13,7 +13,6 @@ import 'package:faker/faker.dart';
 import 'package:get/get.dart';
 
 extension EnterKeyHelper on LogicalKeyboardKey {
-  /// The main Enter key or the number pad's, which Flutter reports as a different key
   bool get isEnter => this == LogicalKeyboardKey.enter || this == LogicalKeyboardKey.numpadEnter;
 }
 

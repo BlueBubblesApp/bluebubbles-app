@@ -274,7 +274,7 @@ class _EditModeTextField extends StatelessWidget {
                 }
                 return KeyEventResult.ignored;
               }
-              if (ev.logicalKey.isEnter && !HardwareKeyboard.instance.isShiftPressed) {
+              if (ev.logicalKey == LogicalKeyboardKey.enter && !HardwareKeyboard.instance.isShiftPressed) {
                 onComplete(editStuff.controller.text);
                 return KeyEventResult.handled;
               }

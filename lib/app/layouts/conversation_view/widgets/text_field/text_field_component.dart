@@ -728,8 +728,7 @@ class TextFieldComponentState extends State<TextFieldComponent> {
     KeyEventResult shortcutResult = keyboardHandler?.handleKeyEvent(ev) ?? KeyEventResult.ignored;
     if (shortcutResult == KeyEventResult.handled) return KeyEventResult.handled;
 
-    // A brand-new chat has no controller, so no shortcut handler either, but Enter should still send.
-    // widget.sendMessage, not the copy from initState: the chat creator swaps it out while a send is in progress.
+    // A new chat has no shortcut handler yet. Not initState's sendMessage: the chat creator swaps it out mid-send
     if (controller == null &&
         (kIsDesktop || kIsWeb) &&
         ev.logicalKey.isEnter &&
