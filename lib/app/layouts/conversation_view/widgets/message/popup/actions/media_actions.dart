@@ -29,11 +29,10 @@ Future<void> downloadAttachment(MessagePopupActionContext ctx) async {
 
     if (content is PlatformFile) {
       ctx.popDetails();
-      final saved = await AttachmentsSvc.saveToDisk(
+      await AttachmentsSvc.saveToDisk(
         content,
         isDocument: ctx.part.attachments.first.mimeStart != "image" && ctx.part.attachments.first.mimeStart != "video",
       );
-      if (saved && !ctx.isEmbeddedMedia) await AttachmentsSvc.markSavedToDevice(ctx.part.attachments.first);
     }
   } catch (ex, trace) {
     Logger.error("Error downloading attachment: ${ex.toString()}", error: ex, trace: trace);

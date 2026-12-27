@@ -4,13 +4,11 @@ import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:get/get.dart';
 
-/// Circular download control for incoming iOS media collections and, with [onTap], single photos and videos.
+/// Circular download control for incoming iOS media collections.
 class CollectionDownloadButton extends StatelessWidget {
   const CollectionDownloadButton({
     super.key,
     required this.attachments,
-    this.onTap,
-    this.semanticLabel,
   });
 
   static const double size = 34.0;
@@ -51,10 +49,6 @@ class CollectionDownloadButton extends StatelessWidget {
 
   final List<Attachment> attachments;
 
-  /// Runs in place of [download].
-  final VoidCallback? onTap;
-  final String? semanticLabel;
-
   /// Saves [attachments] to the device via [AttachmentsService.saveAllToDisk], confirming first when there's more
   /// than one, so a stray tap can't start a mass download.
   ///
@@ -85,7 +79,7 @@ class CollectionDownloadButton extends StatelessWidget {
     final primary = context.theme.colorScheme.primary;
     final outline = context.theme.colorScheme.outline.withValues(alpha: 0.25);
     return GestureDetector(
-      onTap: onTap ?? () => download(context, attachments),
+      onTap: () => download(context, attachments),
       child: Container(
         width: size,
         height: size,
@@ -101,7 +95,6 @@ class CollectionDownloadButton extends StatelessWidget {
             CupertinoIcons.square_arrow_down,
             size: 17,
             color: primary,
-            semanticLabel: semanticLabel,
           ),
         ),
       ),

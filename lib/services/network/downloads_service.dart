@@ -477,8 +477,7 @@ class AttachmentDownloadController extends GetxController {
         !(attachment.isOutgoing ?? false) &&
         !(attachment.message.target?.isInteractive ?? false)) {
       if (attachment.mimeType?.startsWith("image") ?? false) {
-        final saved = await AttachmentsSvc.saveToDisk(file.value!, isAutoDownload: true);
-        if (saved) await AttachmentsSvc.markSavedToDevice(attachment);
+        await AttachmentsSvc.saveToDisk(file.value!, isAutoDownload: true);
       } else if (file.value?.bytes != null) {
         await File(join(await FilesystemSvc.downloadsDirectory, file.value!.name)).writeAsBytes(file.value!.bytes!);
       }
