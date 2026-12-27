@@ -71,11 +71,12 @@ enum DetailsMenuAction {
   }
 }
 
-/// The actions the desktop hover bar offers, in their default order: ones that act at once, on any message. Edit isn't
-/// here, as it comes with Reply. See `Settings.hoverActions`.
+/// The actions the desktop hover bar offers, in their default order: ones that act at once. Edit isn't here, as it
+/// comes with Reply. See `Settings.hoverActions`.
 final hoverActionChoices = [
   DetailsMenuAction.Reply,
   DetailsMenuAction.CopyText,
+  DetailsMenuAction.Save,
   DetailsMenuAction.Forward,
   DetailsMenuAction.Bookmark,
   DetailsMenuAction.RemindLater,

@@ -155,7 +155,11 @@ class _HoverActionsPanelState extends State<HoverActionsPanel> with ThemeHelpers
     List<Widget>? bar({required bool isFromMe}) {
       final offered = HoverBarFit.offered(
         SettingsSvc.settings.hoverActions,
-        (e) => canEverDo(e) && (isFromMe || (e != DetailsMenuAction.Edit && e != DetailsMenuAction.UndoSend)),
+        (e) =>
+            canEverDo(e) &&
+            // The previews are of texts
+            e != DetailsMenuAction.Save &&
+            (isFromMe || (e != DetailsMenuAction.Edit && e != DetailsMenuAction.UndoSend)),
       );
       final actions = HoverBarFit.withoutShift(offered);
       final split = HoverBarFit.split(limit, canTapback: canTapback, actions: actions.length);

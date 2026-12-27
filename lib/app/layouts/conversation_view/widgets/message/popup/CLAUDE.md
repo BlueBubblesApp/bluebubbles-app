@@ -9,7 +9,7 @@ Handles the action sheet / context menu shown when the user long-presses (or rig
 | `message_popup_holder.dart` | `GestureDetector` wrapper inside message bubbles; triggers popup presentation |
 | `message_popup.dart` | Core popup composition and action availability rules |
 | `message_hover_bar.dart` | `MessageHoverBar`: desktop bar of quick actions beside a message while the mouse is on its bubble (after Discord's). Runs `actions/*.dart` with a `popDetails` that does nothing. Hidden while scrolling; `Settings.hoverActions` is the order: the first 3 show (6 without quick tapbacks; Edit in Reply's place), Shift shows the rest; `Settings.hoverBar` turns it off |
-| `message_action_rules.dart` | When a message offers tapbacks, reply and edit, shared by the popup and the hover bar |
+| `message_action_rules.dart` | When a message offers tapbacks, reply, save and edit, shared by the popup and the hover bar |
 | `popup_layout.dart` | `IosPopupLayout` — places the iOS popup's pieces in one layout pass; `splitMenuActions` — which actions a menu shows and which go behind "More..." |
 | `message_popup_action_context.dart` | Shared typed context passed to extracted action functions |
 | `details_menu_action.dart` | Individual menu action row widget |

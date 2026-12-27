@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:bluebubbles/app/layouts/conversation_view/pages/messages_view.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/actions/media_actions.dart'
+    as media_actions;
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/actions/message_actions.dart'
     as message_actions;
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/actions/navigation_actions.dart'
@@ -345,6 +347,8 @@ class _MessageHoverBarState extends State<MessageHoverBar> with ThemeHelpers {
     DetailsMenuAction.Reply when _state.canReply(_chat) => navigation_actions.reply,
     DetailsMenuAction.Forward when !_message.isInteractive => navigation_actions.forward,
     DetailsMenuAction.CopyText when !isNullOrEmptyString(widget.part.fullText) => text_actions.copyText,
+    DetailsMenuAction.Save when !_message.isInteractive && _state.canSave(widget.part) =>
+      media_actions.downloadAttachment,
     DetailsMenuAction.Bookmark => message_actions.toggleBookmark,
     DetailsMenuAction.RemindLater => message_actions.remindLater,
     DetailsMenuAction.SelectMultiple => (ctx) {
