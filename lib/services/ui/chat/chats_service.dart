@@ -1283,8 +1283,7 @@ class ChatsService {
       return chat;
     }
 
-    // An open chat is always written. [privateMark] stays as the caller asked: the server reports every read back to
-    // us, so answering that report with another read request would never end.
+    // Keep the caller's privateMark: the server echoes every read back, so marking again here would loop.
     await chat.toggleHasUnreadAsync(hasUnread,
         force: force || isActive,
         clearLocalNotifications: clearLocalNotifications,
