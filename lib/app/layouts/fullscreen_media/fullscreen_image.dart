@@ -155,8 +155,7 @@ class _FullscreenImageState extends State<FullscreenImage>
       filterQuality: FilterQuality.high,
     );
 
-    // A horizontal drag can win before scaleStateChangedCallback locks paging.
-    // Let PhotoView claim two-finger moves as soon as they start in the gallery.
+    // Lets a pinch zoom before the gallery takes it for a swipe
     if (Scrollable.maybeOf(context, axis: Axis.horizontal) != null) {
       return PhotoViewGestureDetectorScope(axis: Axis.horizontal, child: photo);
     }
