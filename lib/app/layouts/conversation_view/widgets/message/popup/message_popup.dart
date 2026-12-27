@@ -137,20 +137,7 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
 
   Message get message => widget.controller.message;
 
-  bool get isSent {
-    final isSending = widget.controller.isSending.value;
-    final hasError = widget.controller.hasError.value;
-    // Send Later messages aren't sent yet, whatever the server says: there's nothing to reply or react to
-    return !isSending && !hasError && !message.isSendLater;
-  }
-
-  // A Genmoji part is a text bubble, so attachment actions don't apply to it
-  bool get showDownload =>
-      (isSent &&
-          part.attachments.isNotEmpty &&
-          !part.hasInlineAttachments &&
-          part.attachments.where((element) => AttachmentsSvc.hasLocalFile(element)).isNotEmpty) ||
-      isEmbeddedMedia;
+  bool get showDownload => widget.controller.canSave(part) || isEmbeddedMedia;
 
   /// Whether the preview's text can be selected in place: only iOS draws a preview, and only text bubbles allow it.
   bool get _selectsInPreview =>

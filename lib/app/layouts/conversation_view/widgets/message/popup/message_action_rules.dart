@@ -29,6 +29,10 @@ extension MessageActionRules on MessageState {
 
   bool canReply(Chat chat) => canEverDo(DetailsMenuAction.Reply) && _isSent && chat.isIMessage;
 
+  /// Whether [part] has an attachment on this device to save. A Genmoji part is a text bubble, so it doesn't count.
+  bool canSave(MessagePart part) =>
+      _isSent && !part.hasInlineAttachments && part.attachments.any((e) => AttachmentsSvc.hasLocalFile(e));
+
   /// Whether [part] is one of your texts that can be edited, though it may be too old by now ([isRecentEnoughToEdit]).
   bool isEditable(MessagePart part) => isUnsendable && (part.text?.isNotEmpty ?? false) && part.canEditAsPlainText;
 
