@@ -108,7 +108,7 @@ class HandleSelectorViewState extends State<HandleSelectorView> with ThemeHelper
         titleText: "Select an Address",
         leading: buildBackButton(context),
         backgroundColor: Colors.transparent,
-        toolbarHeight: kIsDesktop ? 90 : 50,
+        toolbarHeight: Capabilities.hasWindowControls ? 90 : 50,
       ),
       body: FocusScope(
         child: Column(

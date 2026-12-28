@@ -8,7 +8,6 @@ import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart' hide Response;
 import 'package:path/path.dart';
@@ -25,8 +24,8 @@ class _ConversationPanelState extends State<ConversationPanel> with ThemeHelpers
   final RxnBool gettingIcons = RxnBool(null);
   final RxBool playingSendSound = false.obs;
   final RxBool playingReceiveSound = false.obs;
-  late final dynamic sendPlayer;
-  late final dynamic receivePlayer;
+  dynamic sendPlayer;
+  dynamic receivePlayer;
 
   bool sendPrepared = false;
   bool receivePrepared = false;
@@ -35,12 +34,12 @@ class _ConversationPanelState extends State<ConversationPanel> with ThemeHelpers
   void initState() {
     super.initState();
 
-    if (kIsDesktop) {
+    if (Capabilities.isDesktopOs) {
       sendPlayer = Player();
       receivePlayer = Player();
       (sendPlayer as Player).stream.playing.listen((value) => playingSendSound.value = value);
       (receivePlayer as Player).stream.playing.listen((value) => playingReceiveSound.value = value);
-    } else {
+    } else if (Capabilities.isMobileOs) {
       sendPlayer = aw.PlayerController();
       receivePlayer = aw.PlayerController();
       (sendPlayer as aw.PlayerController).onPlayerStateChanged.listen(
@@ -106,8 +105,8 @@ class _ConversationPanelState extends State<ConversationPanel> with ThemeHelpers
                     isThreeLine: true,
                   ),
                 ),
-                if (!kIsWeb && !kIsDesktop) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
-                if (!kIsWeb && !kIsDesktop)
+                if (Capabilities.isMobileOs) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
+                if (Capabilities.isMobileOs)
                   Obx(
                     () => SettingsSwitch(
                       onChanged: (bool val) async {
@@ -190,19 +189,18 @@ class _ConversationPanelState extends State<ConversationPanel> with ThemeHelpers
                     ),
                   ],
                 ),
-                if (!kIsWeb) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
-                if (!kIsWeb)
-                  SettingsTile(
-                    title: "Message Options Order",
-                    subtitle:
-                        "Set the order for the options when ${SettingsSvc.settings.doubleTapForDetails.value ? "double-tapping" : "pressing and holding"} a message",
-                    onTap: () {
-                      NavigationSvc.pushSettings(context, const MessageOptionsOrderPanel());
-                    },
-                    trailing: const NextButton(),
-                  ),
-                if (!kIsWeb) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
-                if (!kIsWeb)
+                const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
+                SettingsTile(
+                  title: "Message Options Order",
+                  subtitle:
+                      "Set the order for the options when ${SettingsSvc.settings.doubleTapForDetails.value ? "double-tapping" : "pressing and holding"} a message",
+                  onTap: () {
+                    NavigationSvc.pushSettings(context, const MessageOptionsOrderPanel());
+                  },
+                  trailing: const NextButton(),
+                ),
+                if (Capabilities.hasLocalFileSystem) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
+                if (Capabilities.hasLocalFileSystem)
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -233,22 +231,21 @@ class _ConversationPanelState extends State<ConversationPanel> with ThemeHelpers
                       const SettingsSubtitle(subtitle: "Note: Overrides any custom avatars set for group chats."),
                     ],
                   ),
-                if (!kIsWeb) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
-                if (!kIsWeb)
-                  Obx(
-                    () => SettingsSwitch(
-                      onChanged: (bool val) async {
-                        SettingsSvc.settings.scrollToLastUnread.value = val;
-                        await SettingsSvc.settings.saveOneAsync('scrollToLastUnread');
-                      },
-                      initialVal: SettingsSvc.settings.scrollToLastUnread.value,
-                      title: "Store Last Read Message",
-                      subtitle:
-                          "Remembers the last opened message and allows automatically scrolling back to it if out of view",
-                      backgroundColor: tileColor,
-                      isThreeLine: true,
-                    ),
+                const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
+                Obx(
+                  () => SettingsSwitch(
+                    onChanged: (bool val) async {
+                      SettingsSvc.settings.scrollToLastUnread.value = val;
+                      await SettingsSvc.settings.saveOneAsync('scrollToLastUnread');
+                    },
+                    initialVal: SettingsSvc.settings.scrollToLastUnread.value,
+                    title: "Store Last Read Message",
+                    subtitle:
+                        "Remembers the last opened message and allows automatically scrolling back to it if out of view",
+                    backgroundColor: tileColor,
+                    isThreeLine: true,
                   ),
+                ),
                 Obx(
                   () => SettingsSwitch(
                     onChanged: (bool val) {
@@ -263,8 +260,9 @@ class _ConversationPanelState extends State<ConversationPanel> with ThemeHelpers
                 ),
               ],
             ),
-            if (!kIsWeb) SettingsHeader(iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Sounds"),
-            if (!kIsWeb)
+            if (Capabilities.hasLocalFileSystem)
+              SettingsHeader(iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Sounds"),
+            if (Capabilities.hasLocalFileSystem)
               Obx(
                 () => SettingsSection(
                   backgroundColor: tileColor,
@@ -453,7 +451,7 @@ class _ConversationPanelState extends State<ConversationPanel> with ThemeHelpers
             SettingsSection(
               backgroundColor: tileColor,
               children: [
-                if (!kIsWeb && !kIsDesktop)
+                if (Capabilities.isMobileOs)
                   Obx(
                     () => SettingsSwitch(
                       onChanged: (bool val) async {
@@ -466,8 +464,8 @@ class _ConversationPanelState extends State<ConversationPanel> with ThemeHelpers
                       backgroundColor: tileColor,
                     ),
                   ),
-                if (!kIsWeb && !kIsDesktop) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
-                if (!kIsWeb && !kIsDesktop)
+                if (Capabilities.isMobileOs) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
+                if (Capabilities.isMobileOs)
                   Obx(
                     () => SettingsSwitch(
                       onChanged: (bool val) async {
@@ -480,8 +478,8 @@ class _ConversationPanelState extends State<ConversationPanel> with ThemeHelpers
                       backgroundColor: tileColor,
                     ),
                   ),
-                if (!kIsWeb && !kIsDesktop) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
-                if (!kIsWeb && !kIsDesktop)
+                if (Capabilities.isMobileOs) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
+                if (Capabilities.isMobileOs)
                   Obx(
                     () => SettingsSwitch(
                       onChanged: (bool val) async {
@@ -494,8 +492,8 @@ class _ConversationPanelState extends State<ConversationPanel> with ThemeHelpers
                       backgroundColor: tileColor,
                     ),
                   ),
-                if (!kIsWeb && !kIsDesktop) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
-                if (!kIsWeb && !kIsDesktop)
+                if (Capabilities.isMobileOs) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
+                if (Capabilities.isMobileOs)
                   Obx(
                     () => SettingsSwitch(
                       onChanged: (bool val) async {
@@ -507,8 +505,8 @@ class _ConversationPanelState extends State<ConversationPanel> with ThemeHelpers
                       backgroundColor: tileColor,
                     ),
                   ),
-                if (!kIsWeb && !kIsDesktop) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
-                if (!kIsWeb && !kIsDesktop)
+                if (Capabilities.isMobileOs) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
+                if (Capabilities.isMobileOs)
                   Obx(
                     () => SettingsSwitch(
                       onChanged: (bool val) async {
@@ -520,7 +518,7 @@ class _ConversationPanelState extends State<ConversationPanel> with ThemeHelpers
                       backgroundColor: tileColor,
                     ),
                   ),
-                if (!kIsWeb && !kIsDesktop) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
+                if (Capabilities.isMobileOs) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
                 Obx(
                   () => SettingsSwitch(
                     onChanged: (bool val) async {
@@ -533,15 +531,15 @@ class _ConversationPanelState extends State<ConversationPanel> with ThemeHelpers
                       }
                     },
                     initialVal: SettingsSvc.settings.doubleTapForDetails.value,
-                    title: "Double-${kIsWeb || kIsDesktop ? "Click" : "Tap"} Message for Details",
+                    title: "Double-${Capabilities.prefersDesktopInteractions ? "Click" : "Tap"} Message for Details",
                     subtitle:
-                        "Opens the message details popup when double ${kIsWeb || kIsDesktop ? "click" : "tapp"}ing a message",
+                        "Opens the message details popup when double ${Capabilities.prefersDesktopInteractions ? "click" : "tapp"}ing a message",
                     backgroundColor: tileColor,
                     isThreeLine: true,
                   ),
                 ),
-                if (!kIsDesktop && !kIsWeb) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
-                if (!kIsDesktop && !kIsWeb)
+                if (Capabilities.isMobileOs) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
+                if (Capabilities.isMobileOs)
                   Obx(
                     () => SettingsSwitch(
                       onChanged: (bool val) async {
@@ -576,10 +574,10 @@ class _ConversationPanelState extends State<ConversationPanel> with ThemeHelpers
 
   @override
   void dispose() {
-    if (kIsDesktop) {
+    if (sendPlayer is Player) {
       (sendPlayer as Player).dispose();
       (receivePlayer as Player).dispose();
-    } else {
+    } else if (sendPlayer is aw.PlayerController) {
       (sendPlayer as aw.PlayerController).dispose();
       (receivePlayer as aw.PlayerController).dispose();
     }

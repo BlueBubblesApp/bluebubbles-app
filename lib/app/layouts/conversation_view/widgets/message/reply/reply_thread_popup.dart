@@ -10,7 +10,6 @@ import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:collection/collection.dart';
 import 'package:defer_pointer/defer_pointer.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:flutter_acrylic/flutter_acrylic.dart';
@@ -93,7 +92,9 @@ void _buildThreadView(
                     Navigator.of(context).pop();
                   },
                   child: BBScaffold(
-                    backgroundColor: kIsDesktop && SettingsSvc.settings.windowEffect.value != WindowEffect.disabled
+                    backgroundColor:
+                        Capabilities.hasDesktopAcrylic &&
+                            SettingsSvc.settings.windowEffect.value != WindowEffect.disabled
                         ? capturedTheme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.9)
                         : Colors.transparent,
                     safeAreaLeft: false,
@@ -103,10 +104,14 @@ void _buildThreadView(
                       children: [
                         BackdropFilter(
                           filter: ImageFilter.blur(
-                            sigmaX: kIsDesktop && SettingsSvc.settings.windowEffect.value != WindowEffect.disabled
+                            sigmaX:
+                                Capabilities.hasDesktopAcrylic &&
+                                    SettingsSvc.settings.windowEffect.value != WindowEffect.disabled
                                 ? 0
                                 : 30,
-                            sigmaY: kIsDesktop && SettingsSvc.settings.windowEffect.value != WindowEffect.disabled
+                            sigmaY:
+                                Capabilities.hasDesktopAcrylic &&
+                                    SettingsSvc.settings.windowEffect.value != WindowEffect.disabled
                                 ? 0
                                 : 30,
                           ),
@@ -177,7 +182,7 @@ void _buildThreadView(
       opaque: false,
     ),
   ).then((_) {
-    if (kIsDesktop || kIsWeb) {
+    if (Capabilities.prefersDesktopInteractions) {
       cvController.focusNode.requestFocus();
     }
   });

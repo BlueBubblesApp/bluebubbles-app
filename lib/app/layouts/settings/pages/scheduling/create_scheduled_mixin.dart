@@ -13,8 +13,9 @@ mixin CreateScheduledMixin<T extends StatefulWidget> on State<T> {
 
   late final TextEditingController messageController = TextEditingController(text: existingMessage?.payload.message);
   final FocusNode messageNode = FocusNode();
-  late final TextEditingController numberController =
-      TextEditingController(text: existingMessage?.schedule.interval?.toString() ?? '1');
+  late final TextEditingController numberController = TextEditingController(
+    text: existingMessage?.schedule.interval?.toString() ?? '1',
+  );
 
   late final RxString selectedChat = (existingMessage?.payload.chatGuid ?? '').obs;
   late final RxString schedule = (existingMessage?.schedule.type ?? "once").obs;
@@ -73,10 +74,7 @@ mixin CreateScheduledMixin<T extends StatefulWidget> on State<T> {
       builder: (BuildContext context) {
         return AlertDialog(
           backgroundColor: context.theme.colorScheme.surfaceContainerHighest,
-          title: Text(
-            "Scheduling message...",
-            style: context.theme.textTheme.titleLarge,
-          ),
+          title: Text("Scheduling message...", style: context.theme.textTheme.titleLarge),
           content: SizedBox(
             height: 70,
             child: Center(
@@ -112,7 +110,7 @@ mixin CreateScheduledMixin<T extends StatefulWidget> on State<T> {
       );
     }
 
-    if (kIsDesktop) {
+    if (Capabilities.prefersDesktopInteractions) {
       Get.close(1);
     } else {
       Navigator.of(context).pop();
@@ -167,8 +165,9 @@ mixin CreateScheduledMixin<T extends StatefulWidget> on State<T> {
       keyboardType: TextInputType.multiline,
       maxLines: 14,
       minLines: 1,
-      selectionControls:
-          SettingsSvc.settings.skin.value == Skins.iOS ? cupertinoTextSelectionControls : materialTextSelectionControls,
+      selectionControls: SettingsSvc.settings.skin.value == Skins.iOS
+          ? cupertinoTextSelectionControls
+          : materialTextSelectionControls,
       enableIMEPersonalizedLearning: !SettingsSvc.settings.incognitoKeyboard.value,
       textInputAction: TextInputAction.newline,
       cursorColor: context.theme.colorScheme.primary,

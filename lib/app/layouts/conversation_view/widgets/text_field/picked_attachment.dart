@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:animations/animations.dart';
 import 'package:bluebubbles/app/layouts/fullscreen_media/single_attachment_fullscreen_viewer.dart';
@@ -6,7 +7,6 @@ import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:mime_type/mime_type.dart';
@@ -45,7 +45,7 @@ class _PickedAttachmentState extends State<PickedAttachment> with AutomaticKeepA
   Future<void> load() async {
     final file = widget.data;
     final mimeType = mime(widget.data.name) ?? "";
-    if (mimeType.startsWith("video/") && !kIsWeb && !kIsDesktop) {
+    if (mimeType.startsWith("video/") && !Capabilities.prefersDesktopInteractions) {
       try {
         imagePath = await AttachmentsSvc.getVideoThumbnail(file.path!, useCachedFile: false);
         if (imagePath == null) thumbnailFailed = true;

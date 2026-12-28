@@ -1,6 +1,5 @@
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:universal_html/html.dart' as html;
@@ -37,8 +36,10 @@ class SettingsTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (activePage == null) return _build(context, false);
-    return Obx(() => _build(
-        context, NavigationSvc.isTabletMode(context) && NavigationSvc.activeSettingsPage.value == activePage));
+    return Obx(
+      () =>
+          _build(context, NavigationSvc.isTabletMode(context) && NavigationSvc.activeSettingsPage.value == activePage),
+    );
   }
 
   Widget _build(BuildContext context, bool active) {
@@ -51,7 +52,7 @@ class SettingsTile extends StatelessWidget {
         splashFactory: context.theme.splashFactory,
         child: GestureDetector(
           onSecondaryTapUp: (details) async {
-            if (kIsWeb) {
+            if (Capabilities.isWeb) {
               (await html.document.onContextMenu.first).preventDefault();
             }
             onLongPress?.call();
@@ -95,8 +96,7 @@ class SettingsTile extends StatelessWidget {
                             // they read — alpha survives, hue doesn't
                             if (active)
                               ColorFiltered(
-                                colorFilter:
-                                    ColorFilter.mode(context.theme.colorScheme.onPrimary, BlendMode.srcATop),
+                                colorFilter: ColorFilter.mode(context.theme.colorScheme.onPrimary, BlendMode.srcATop),
                                 child: trailing!,
                               )
                             else
@@ -109,15 +109,17 @@ class SettingsTile extends StatelessWidget {
                   ? Text(
                       subtitle!,
                       style: context.theme.textTheme.bodySmall!.copyWith(
-                          color: (active
-                                  ? context.theme.colorScheme.onPrimary
-                                  : context.theme.colorScheme.onSurfaceVariant)
-                              .withValues(alpha: 0.75),
-                          height: 1.5),
+                        color:
+                            (active ? context.theme.colorScheme.onPrimary : context.theme.colorScheme.onSurfaceVariant)
+                                .withValues(alpha: 0.75),
+                        height: 1.5,
+                      ),
                     )
                   : null,
               contentPadding: EdgeInsets.symmetric(
-                  horizontal: 16.0, vertical: SettingsSvc.settings.skin.value == Skins.iOS ? 0.0 : 4.0),
+                horizontal: 16.0,
+                vertical: SettingsSvc.settings.skin.value == Skins.iOS ? 0.0 : 4.0,
+              ),
             ),
           ),
         ),

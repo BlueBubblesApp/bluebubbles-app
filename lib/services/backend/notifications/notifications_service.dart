@@ -11,7 +11,6 @@ import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/backend/interfaces/chat_interface.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:collection/collection.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart' hide Message;
 import 'package:get/get.dart';
@@ -110,8 +109,8 @@ class NotificationsService {
 
   Future<void> init({bool headless = false}) async {
     this.headless = headless;
-    if (!kIsWeb && !headless) {
-      if (kIsDesktop) {
+    if (Capabilities.hasLocalNotifications && !headless) {
+      if (Capabilities.isDesktopOs) {
         DesktopNotifications.registerMessageInteractionHandler(_handleDesktopMessageInteraction);
       }
       await flnp.initialize(
@@ -134,7 +133,7 @@ class NotificationsService {
         ),
         onDidReceiveNotificationResponse: (NotificationResponse? response) {
           if (response == null) return;
-          if (kIsDesktop) {
+          if (Capabilities.isDesktopOs) {
             DesktopNotifications.handleResponse(response);
           } else if (response.payload != null) {
             if (GetIt.I.isRegistered<IntentsService>()) {
@@ -147,7 +146,7 @@ class NotificationsService {
           }
         },
       );
-      if (kIsDesktop) {
+      if (Capabilities.isDesktopOs) {
         DesktopNotifications.registerPlugin(flnp);
         return;
       }
@@ -179,11 +178,12 @@ class NotificationsService {
     String? chatTitle,
     String? messageText,
   }) async {
+    if (!Capabilities.hasLocalNotifications) return false;
     final int id = Random().nextInt(_reminderIdRange) + _reminderIdBase;
     final String title = chatTitle ?? 'Reminder: ${chat!.getTitle()}';
     final String body = messageText ?? (hideContent ? "iMessage" : message!.getNotificationText());
     final TZDateTime scheduledDate = TZDateTime.from(time, local);
-    if (kIsDesktop) {
+    if (Capabilities.isDesktopOs) {
       return DesktopNotifications.scheduleReminder(
         id: id,
         title: title,
@@ -237,7 +237,7 @@ class NotificationsService {
     final text = hideContent ? "iMessage" : message.getNotificationText();
     final isReaction = message.isReaction;
 
-    if (kIsWeb && Notification.permission == "granted") {
+    if (Capabilities.hasWebNotifications && Notification.permission == "granted") {
       final chatIcon = await avatarAsBytes(chat: chat, quality: 256);
       final notif = Notification(
         title,
@@ -248,12 +248,12 @@ class NotificationsService {
       notif.onClick.listen((event) async {
         await IntentsSvc.openChat(guid, isInitialIntent: false);
       });
-    } else if (kIsDesktop) {
+    } else if (Capabilities.isDesktopOs) {
       // Avatar loading is deferred to _buildAndShowToast — don't load it here.
       _lock.synchronized(
         () => showDesktopNotif(text, chat, title, contactName, message, isReaction, message.isGroupEvent),
       );
-    } else {
+    } else if (Capabilities.hasLocalNotifications) {
       if (message.guid != null && message.dateCreated != null) {
         if (!GetIt.I.isRegistered<MethodChannelService>()) {
           Logger.warn('MethodChannelService not registered; skipping incoming message notification');
@@ -324,7 +324,7 @@ class NotificationsService {
     if (!headless && LifecycleSvc.isAlive) {
       if (ChatsSvc.isChatActive(chat.guid)) return;
       // Desktop always notifies for inactive chats; this chat-list suppression is mobile-only.
-      if (!kIsDesktop &&
+      if (Capabilities.isMobileOs &&
           ChatsSvc.activeChat == null &&
           NavigationSvc.onChatList &&
           !SettingsSvc.settings.notifyOnChatList.value) {
@@ -346,7 +346,7 @@ class NotificationsService {
     String text = "${callUuid == null ? "Incoming" : "Answer"} FaceTime ${isAudio ? 'Audio' : 'Video'} Call";
     chatIcon ??= (await rootBundle.load("assets/images/person64.png")).buffer.asUint8List();
 
-    if (kIsWeb && Notification.permission == "granted") {
+    if (Capabilities.hasWebNotifications && Notification.permission == "granted") {
       final notif = Notification(
         title,
         body: text,
@@ -358,9 +358,9 @@ class NotificationsService {
           await IntentsSvc.answerFaceTime(callUuid);
         });
       }
-    } else if (kIsDesktop) {
+    } else if (Capabilities.isDesktopOs) {
       _lock.synchronized(() async => await showPersistentDesktopFaceTimeNotif(callUuid, caller, chatIcon, isAudio));
-    } else {
+    } else if (Capabilities.hasLocalNotifications) {
       final numeric = callUuid?.numericOnly();
       await MethodChannelSvc.actions.createIncomingFaceTimeNotification(
         channelId: FACETIME_CHANNEL,
@@ -377,9 +377,9 @@ class NotificationsService {
   }
 
   Future<void> clearFaceTimeNotification(String callUuid) async {
-    if (kIsDesktop) {
+    if (Capabilities.isDesktopOs) {
       await clearDesktopFaceTimeNotif(callUuid);
-    } else if (!kIsWeb) {
+    } else if (Capabilities.hasLocalNotifications) {
       final numeric = callUuid.numericOnly();
       MethodChannelSvc.actions.deleteNotification(
         notificationId: int.parse(numeric.substring(0, min(8, numeric.length))),
@@ -458,7 +458,7 @@ class NotificationsService {
     bool isReaction,
     bool isGroupEvent,
   ) {
-    if (kIsDesktop && !SettingsSvc.settings.desktopNotifications.value) return;
+    if (Capabilities.isDesktopOs && !SettingsSvc.settings.desktopNotifications.value) return;
 
     final String guid = chat.guid;
 
@@ -550,7 +550,7 @@ class NotificationsService {
     final List<String> toastActions = multipleMessages && showMarkRead ? const ['mark-read'] : actionValues;
     // Tapbacks as images, so they look as they do in the app; Mark Read stays text
     List<String?> actionImages = const [];
-    if (Platform.isWindows) {
+    if (Capabilities.isWindows) {
       actionImages = await Future.wait(
         toastActions.map((action) async => action == 'mark-read' ? null : await ToastButtonImages.forAction(action)),
       );
@@ -736,7 +736,7 @@ class NotificationsService {
         ? "${aliases[0]} has been deregistered!"
         : "The following aliases have been deregistered:\n${aliases.join("\n")}";
 
-    if (kIsDesktop) {
+    if (Capabilities.isDesktopOs) {
       if (aliasesToastText == text) {
         return;
       }
@@ -755,7 +755,7 @@ class NotificationsService {
           await showAndFocusWindow();
         },
       );
-    } else {
+    } else if (Capabilities.hasLocalNotifications) {
       final notifs = await flnp.getActiveNotifications();
 
       //Already have this notification
@@ -787,7 +787,7 @@ class NotificationsService {
   Future<void> createFailedToSend(Chat chat, {bool scheduled = false}) async {
     final title = 'Failed to send${scheduled ? " scheduled" : ""} message';
     final subtitle = scheduled ? 'Tap to open scheduled messages list' : 'Tap to see more details or retry';
-    if (kIsDesktop) {
+    if (Capabilities.isDesktopOs) {
       failedToast = await DesktopNotifications.showText(
         title: title,
         body: subtitle,
@@ -808,6 +808,7 @@ class NotificationsService {
       );
       return;
     }
+    if (!Capabilities.hasLocalNotifications) return;
     await flnp.show(
       id: (chat.id! + 75000) * (scheduled ? -1 : 1),
       title: title,
@@ -827,12 +828,13 @@ class NotificationsService {
   }
 
   Future<void> clearFailedToSend(int id) async {
-    if (kIsDesktop) {
+    if (Capabilities.isDesktopOs) {
       final int? toastId = failedToast;
       failedToast = null;
       if (toastId != null) await DesktopNotifications.cancel(toastId);
       return;
     }
+    if (!Capabilities.hasLocalNotifications) return;
     await flnp.cancel(id: id);
   }
 

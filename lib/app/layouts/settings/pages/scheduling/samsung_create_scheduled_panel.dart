@@ -7,7 +7,6 @@ import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
@@ -149,19 +148,12 @@ class _SamsungCreateScheduledMessageState extends State<SamsungCreateScheduledMe
                       );
                     },
                   ),
-                  Padding(
-                    padding: const EdgeInsets.all(15.0),
-                    child: buildMessageTextField(context, borderRadius: 25),
-                  ),
+                  Padding(padding: const EdgeInsets.all(15.0), child: buildMessageTextField(context, borderRadius: 25)),
                 ],
               ),
 
               // Schedule section
-              SettingsHeader(
-                iosSubtitle: iosSubtitle,
-                materialSubtitle: materialSubtitle,
-                text: "Schedule",
-              ),
+              SettingsHeader(iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Schedule"),
               SettingsSection(
                 backgroundColor: tileColor,
                 children: [
@@ -189,20 +181,18 @@ class _SamsungCreateScheduledMessageState extends State<SamsungCreateScheduledMe
                           child: Row(
                             children: [
                               Text("Repeat every:", style: context.theme.textTheme.bodyLarge),
-                              if (kIsWeb || kIsDesktop) const Spacer(),
+                              if (Capabilities.prefersDesktopInteractions) const Spacer(),
                               Expanded(
                                 child: Padding(
                                   padding: const EdgeInsets.only(left: 8),
-                                  child: kIsWeb || kIsDesktop
+                                  child: Capabilities.prefersDesktopInteractions
                                       ? Padding(
                                           padding: const EdgeInsets.symmetric(vertical: 5),
                                           child: TextField(
                                             controller: numberController,
                                             decoration: InputDecoration(
                                               labelText: "1-100",
-                                              border: OutlineInputBorder(
-                                                borderRadius: BorderRadius.circular(25),
-                                              ),
+                                              border: OutlineInputBorder(borderRadius: BorderRadius.circular(25)),
                                             ),
                                             keyboardType: TextInputType.number,
                                             inputFormatters: [
@@ -221,8 +211,9 @@ class _SamsungCreateScheduledMessageState extends State<SamsungCreateScheduledMe
                                           haptics: true,
                                           axis: Axis.horizontal,
                                           textStyle: context.theme.textTheme.bodyLarge!,
-                                          selectedTextStyle: context.theme.textTheme.headlineMedium!
-                                              .copyWith(color: context.theme.colorScheme.primary),
+                                          selectedTextStyle: context.theme.textTheme.headlineMedium!.copyWith(
+                                            color: context.theme.colorScheme.primary,
+                                          ),
                                           onChanged: (value) => repeatInterval.value = value,
                                         ),
                                 ),
@@ -264,30 +255,28 @@ class _SamsungCreateScheduledMessageState extends State<SamsungCreateScheduledMe
               ),
 
               // Summary section
-              SettingsHeader(
-                iosSubtitle: iosSubtitle,
-                materialSubtitle: materialSubtitle,
-                text: "Summary",
-              ),
+              SettingsHeader(iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Summary"),
               SettingsSection(
                 backgroundColor: tileColor,
                 children: [
-                  Obx(() => Padding(
-                        padding: const EdgeInsets.all(15),
-                        child: ValueListenableBuilder(
-                          valueListenable: messageController,
-                          builder: (context, _, _) {
-                            if (error != null) return Text(error, style: const TextStyle(color: Colors.red));
-                            final chat = ChatsSvc.findChatByGuid(selectedChat.value);
-                            return Text(
-                              "Scheduling \"${messageController.text}\" to ${chat?.getTitle() ?? selectedChat.value}.\n"
-                              "Sending ${schedule.value == "recurring" ? "every ${repeatInterval.value} ${frequencyToText[frequency.value]}(s) starting" : "once"} on "
-                              "${buildSeparatorDateSamsung(date.value)} at ${buildTime(date.value)}.",
-                              style: context.theme.textTheme.bodyMedium,
-                            );
-                          },
-                        ),
-                      )),
+                  Obx(
+                    () => Padding(
+                      padding: const EdgeInsets.all(15),
+                      child: ValueListenableBuilder(
+                        valueListenable: messageController,
+                        builder: (context, _, _) {
+                          if (error != null) return Text(error, style: const TextStyle(color: Colors.red));
+                          final chat = ChatsSvc.findChatByGuid(selectedChat.value);
+                          return Text(
+                            "Scheduling \"${messageController.text}\" to ${chat?.getTitle() ?? selectedChat.value}.\n"
+                            "Sending ${schedule.value == "recurring" ? "every ${repeatInterval.value} ${frequencyToText[frequency.value]}(s) starting" : "once"} on "
+                            "${buildSeparatorDateSamsung(date.value)} at ${buildTime(date.value)}.",
+                            style: context.theme.textTheme.bodyMedium,
+                          );
+                        },
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ]),

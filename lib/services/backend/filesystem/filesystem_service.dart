@@ -2,15 +2,13 @@ import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/helpers/backend/startup_tasks.dart';
 import 'package:bluebubbles/database/database.dart';
 import 'package:bluebubbles/services/backend/java_dart_interop/method_channel_service.dart';
+import 'package:bluebubbles/services/media/media_store.dart';
 import 'package:characters/characters.dart';
 import 'package:crypto/crypto.dart';
 import 'package:collection/collection.dart';
 import 'package:device_info_plus/device_info_plus.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
-import 'package:idb_shim/idb.dart' as idb;
-import 'package:idb_shim/idb_browser.dart' hide Database;
 import 'package:io/io.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path/path.dart';
@@ -30,17 +28,16 @@ class FilesystemService {
   late final PackageInfo packageInfo;
   late Directory _sysTemp;
   AndroidDeviceInfo? androidInfo;
-  late final idb.Database webDb;
   late final Uint8List unplayableVideoIcon;
   final RxBool fontExistsOnDisk = false.obs;
 
   /// The platform downloads directory. On Android returns [androidDownloadsPath];
   /// on desktop resolves via path_provider.
   Future<String> get downloadsDirectory async {
-    if (kIsWeb) throw "Cannot get downloads directory on web!";
+    if (!Capabilities.hasDownloadFolder) throw "Cannot get downloads directory on this platform!";
 
     String filePath = androidDownloadsPath;
-    if (kIsDesktop) {
+    if (Capabilities.isDesktopOs) {
       filePath = (await getDownloadsDirectory())!.path;
     }
 
@@ -92,7 +89,7 @@ class FilesystemService {
   /// are far larger) already work. Existing MD5-named files stay valid; they
   /// are simply content the messages referencing them still point at.
   Future<String> saveUrlPreviewImage(Uint8List bytes) async {
-    if (kIsWeb) throw 'saveUrlPreviewImage is not supported on web';
+    if (!Capabilities.hasLocalFileSystem) throw 'saveUrlPreviewImage is not supported without a local filesystem';
     final hash = sha256.convert(bytes).toString();
     final dir = Directory(urlPreviewsPath);
     await dir.create(recursive: true);
@@ -118,7 +115,7 @@ class FilesystemService {
   /// Resolves an existing custom background for a chat using the same folder
   /// layout as the background cropper.
   String? getExistingChatBackgroundPath(String chatGuid) {
-    if (kIsWeb) return null;
+    if (!Capabilities.hasLocalFileSystem) return null;
 
     final sanitizedGuid = sanitizeGuid(chatGuid);
     final directory = Directory(join(customBackgroundsPath, sanitizedGuid));
@@ -134,16 +131,18 @@ class FilesystemService {
   /// Strips the Android internal storage prefix from [path] for display.
   /// Returns [path] unchanged on non-Android platforms.
   String toDisplayPath(String path) {
-    if (!kIsWeb && Platform.isAndroid) {
+    if (Capabilities.isAndroid) {
       return path.replaceAll('/storage/emulated/0/', '');
     }
     return path;
   }
 
   Future<void> init({bool headless = false}) async {
-    if (!kIsWeb) {
+    if (Capabilities.hasLocalFileSystem) {
       //ignore: unnecessary_cast, we need this as a workaround
-      appDocDir = (kIsDesktop ? await getApplicationSupportDirectory() : await getApplicationDocumentsDirectory());
+      appDocDir = (Capabilities.isDesktopOs
+          ? await getApplicationSupportDirectory()
+          : await getApplicationDocumentsDirectory());
       if (isMsix) {
         final String appDataRoot = joinAll(split(appDocDir.absolute.path).slice(0, 4));
         // Family name (Name_PublisherHash) from the install dir; hash varies per variant.
@@ -177,56 +176,32 @@ class FilesystemService {
       _sysTemp = await getTemporaryDirectory();
     }
     packageInfo = await PackageInfo.fromPlatform();
-    if (!headless && Platform.isAndroid) {
+    if (!headless && Capabilities.isAndroid) {
       androidInfo = await DeviceInfoPlugin().androidInfo;
     }
   }
 
   void checkFont() async {
-    if (!kIsWeb) {
+    Uint8List? bytes;
+    if (Capabilities.hasLocalFileSystem) {
       final file = File(join(fontPath, 'apple.ttf'));
-      final exists = await file.exists();
-      if (exists) {
-        final bytes = await file.readAsBytes();
-        fontExistsOnDisk.value = true;
-        final fontLoader = FontLoader("Apple Color Emoji");
-        final cachedFontBytes = ByteData.view(bytes.buffer);
-        fontLoader.addFont(Future<ByteData>.value(cachedFontBytes));
-        await fontLoader.load();
+      if (await file.exists()) {
+        bytes = await file.readAsBytes();
       }
     } else {
-      final idbFactory = idbFactoryBrowser;
-      idbFactory
-          .open(
-            "BlueBubbles.db",
-            version: 1,
-            onUpgradeNeeded: (idb.VersionChangeEvent e) {
-              final db = (e.target as idb.OpenDBRequest).result;
-              if (!db.objectStoreNames.contains("BBStore")) {
-                db.createObjectStore("BBStore");
-              }
-            },
-          )
-          .then((_db) async {
-            webDb = _db;
-            final txn = webDb.transaction("BBStore", idb.idbModeReadOnly);
-            final store = txn.objectStore("BBStore");
-            Uint8List? bytes = await store.getObject("iosFont") as Uint8List?;
-            await txn.completed;
+      bytes = await MediaStoreSvc.readCachedAsset('fonts', 'apple.ttf');
+    }
 
-            if (!isNullOrEmpty(bytes)) {
-              fontExistsOnDisk.value = true;
-              final fontLoader = FontLoader("Apple Color Emoji");
-              final cachedFontBytes = ByteData.view(bytes!.buffer);
-              fontLoader.addFont(Future<ByteData>.value(cachedFontBytes));
-              await fontLoader.load();
-            }
-          });
+    if (!isNullOrEmpty(bytes)) {
+      fontExistsOnDisk.value = true;
+      final fontLoader = FontLoader("Apple Color Emoji");
+      final cachedFontBytes = ByteData.view(bytes!.buffer);
+      fontLoader.addFont(Future<ByteData>.value(cachedFontBytes));
+      await fontLoader.load();
     }
   }
 
   void deleteDB() {
-    if (kIsWeb) return;
     Database.reset();
     // Contacts are now managed by ContactServiceV2 and don't need manual clearing
   }
@@ -236,7 +211,7 @@ class FilesystemService {
   /// directories, cached URL preview images, cached contact avatars, and the sticker and
   /// Genmoji library mirrors (whose in-memory copies `clearRemoteLibraryCaches` drops).
   Future<void> deleteCacheDirectories() async {
-    if (kIsWeb) return;
+    if (!Capabilities.hasLocalFileSystem) return;
     final paths = [
       attachmentsPath,
       avatarsPath,
@@ -280,11 +255,11 @@ class FilesystemService {
   }
 
   Future<String> saveToDownloads(File file, {String mimeType = 'application/octet-stream'}) async {
-    if (kIsWeb) throw "Cannot save file on web!";
+    if (!Capabilities.hasDownloadFolder) throw "Cannot save file to downloads folder on this platform!";
 
     final String filename = basename(file.path);
 
-    if (kIsDesktop) {
+    if (Capabilities.isDesktopOs) {
       // On desktop, path_provider resolves the real OS Downloads folder.
       final String downloadsDir = await downloadsDirectory;
       final String newPath = join(downloadsDir, filename);

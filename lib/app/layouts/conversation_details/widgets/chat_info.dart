@@ -9,7 +9,6 @@ import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:defer_pointer/defer_pointer.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -30,8 +29,7 @@ class _ChatInfoState extends State<ChatInfo> with ThemeHelpers {
     final chatState = ChatsSvc.getChatState(chat.guid);
 
     bool canCall =
-        !kIsWeb &&
-        !kIsDesktop &&
+        Capabilities.isMobileOs &&
         !chat.chatIdentifier!.startsWith("urn:biz") &&
         (chat.handles.isNotEmpty &&
             ((chat.handles.first.contacts.firstOrNull?.phoneNumbers.isNotEmpty ?? false) ||
@@ -168,7 +166,9 @@ class _ChatInfoState extends State<ChatInfo> with ThemeHelpers {
             Padding(
               padding: const EdgeInsets.only(left: 18.0, right: 18, top: 20),
               child: Row(
-                mainAxisAlignment: kIsWeb || kIsDesktop ? MainAxisAlignment.center : MainAxisAlignment.spaceBetween,
+                mainAxisAlignment: AppLayout.usesDesktopUi(context)
+                    ? MainAxisAlignment.center
+                    : MainAxisAlignment.spaceBetween,
                 children: intersperse(const SizedBox(width: 5), [
                   if (canCall) CallButton(tileColor: tileColor, chat: chat, iOS: iOS),
                   VideoCallButton(tileColor: tileColor, chat: chat, iOS: iOS),
@@ -177,7 +177,7 @@ class _ChatInfoState extends State<ChatInfo> with ThemeHelpers {
                       ((chat.handles.first.contacts.firstOrNull?.emailAddresses.isNotEmpty ?? false) ||
                           chat.handles.first.address.contains("@")))
                     MailButton(tileColor: tileColor, chat: chat, iOS: iOS),
-                  if (!kIsWeb && !kIsDesktop) InfoButton(tileColor: tileColor, chat: chat, iOS: iOS),
+                  if (Capabilities.hasNativeContacts) InfoButton(tileColor: tileColor, chat: chat, iOS: iOS),
                 ]).toList(),
               ),
             ),

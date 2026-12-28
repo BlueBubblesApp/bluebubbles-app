@@ -19,14 +19,12 @@ import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:bluebubbles/utils/share.dart';
 import 'package:firebase_dart/firebase_dart.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:path/path.dart';
 
 import 'package:qr_flutter/qr_flutter.dart';
-import 'package:universal_html/html.dart' as html;
 import 'package:universal_io/io.dart';
 
 class StatusItemConfig {
@@ -226,7 +224,8 @@ mixin ConnectionPanelHelpersMixin {
         return getIndicatorColor(enabled == true ? SocketState.connected : SocketState.disconnected);
       case 'helperBundle':
         return getIndicatorColor(
-            controller.helperBundleStatus.value ? SocketState.connected : SocketState.disconnected);
+          controller.helperBundleStatus.value ? SocketState.connected : SocketState.disconnected,
+        );
       case 'timeSync':
         final t = controller.timeSync.value;
         if (t == null) return getIndicatorColor(SocketState.disconnected);
@@ -277,21 +276,12 @@ mixin ConnectionPanelHelpersMixin {
           ),
         ),
       ),
-      actions: [
-        BBDialogAction(
-          text: "Dismiss",
-          onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
-        ),
-      ],
+      actions: [BBDialogAction(text: "Dismiss", onPressed: () => Navigator.of(context, rootNavigator: true).pop())],
     );
   }
 
   /// The "View Stats" tile — always shows something regardless of connection/load state.
-  Widget buildViewStatsSection(
-    BuildContext context,
-    ServerManagementPanelController controller,
-    Color tileColor,
-  ) {
+  Widget buildViewStatsSection(BuildContext context, ServerManagementPanelController controller, Color tileColor) {
     return SettingsTile(
       title: "iMessage Statistics",
       subtitle: "Get an overview of your iMessage usage and statistics",
@@ -301,16 +291,15 @@ mixin ConnectionPanelHelpersMixin {
         materialIcon: Icons.stacked_bar_chart,
         containerColor: Colors.green,
       ),
-      trailing: Obx(() => Icon(
-            SettingsSvc.settings.skin.value != Skins.Material ? CupertinoIcons.chevron_right : Icons.chevron_right,
-            color: context.theme.colorScheme.outline.withValues(alpha: 0.5),
-            size: 18,
-          )),
+      trailing: Obx(
+        () => Icon(
+          SettingsSvc.settings.skin.value != Skins.Material ? CupertinoIcons.chevron_right : Icons.chevron_right,
+          color: context.theme.colorScheme.outline.withValues(alpha: 0.5),
+          size: 18,
+        ),
+      ),
       onTap: () {
-        NavigationSvc.pushSettings(
-          context,
-          IMessageStatsPage(parentController: controller),
-        );
+        NavigationSvc.pushSettings(context, IMessageStatsPage(parentController: controller));
       },
     );
   }
@@ -330,70 +319,71 @@ mixin ConnectionPanelHelpersMixin {
       mainAxisSize: MainAxisSize.min,
       children: [
         SettingsHeader(iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Connection & Sync"),
-        Obx(() => SettingsSection(
-          backgroundColor: tileColor,
-          children: [
-            SettingsTile(
-              title: "Re-configure with BlueBubbles Server",
-              subtitle:
-                  kIsWeb || kIsDesktop ? "Click for manual entry" : "Tap to scan QR code\nLong press for manual entry",
-              isThreeLine: kIsWeb || kIsDesktop ? false : true,
-              leading: const SettingsLeadingIcon(
-                iosIcon: CupertinoIcons.gear,
-                materialIcon: Icons.room_preferences,
-                containerColor: Colors.blueAccent,
-              ),
-              onLongPress: kIsWeb || kIsDesktop
-                  ? null
-                  : () {
-                      showDialog(
-                        context: context,
-                        builder: (connectContext) => ManualEntryDialog(
-                          onConnect: () => Navigator.of(context, rootNavigator: true).pop(),
-                          onClose: () => Navigator.of(context, rootNavigator: true).pop(),
-                        ),
-                      );
-                    },
-              onTap: kIsWeb || kIsDesktop
-                  ? () async {
-                      await showDialog(
-                        context: context,
-                        builder: (connectContext) => ManualEntryDialog(
-                          onConnect: () => Navigator.of(context, rootNavigator: true).pop(),
-                          onClose: () => Navigator.of(context, rootNavigator: true).pop(),
-                        ),
-                      );
-                    }
-                  : () async {
-                      List<dynamic>? fcmData;
-                      try {
-                        fcmData = jsonDecode(
-                          await Navigator.of(context).push(
-                            CupertinoPageRoute(
-                              builder: (BuildContext context) => const QRCodeScanner(),
-                            ),
+        Obx(
+          () => SettingsSection(
+            backgroundColor: tileColor,
+            children: [
+              SettingsTile(
+                title: "Re-configure with BlueBubbles Server",
+                subtitle: !Capabilities.hasNativeCameraScanner
+                    ? "Click for manual entry"
+                    : "Tap to scan QR code\nLong press for manual entry",
+                isThreeLine: Capabilities.hasNativeCameraScanner,
+                leading: const SettingsLeadingIcon(
+                  iosIcon: CupertinoIcons.gear,
+                  materialIcon: Icons.room_preferences,
+                  containerColor: Colors.blueAccent,
+                ),
+                onLongPress: !Capabilities.hasNativeCameraScanner
+                    ? null
+                    : () {
+                        showDialog(
+                          context: context,
+                          builder: (connectContext) => ManualEntryDialog(
+                            onConnect: () => Navigator.of(context, rootNavigator: true).pop(),
+                            onClose: () => Navigator.of(context, rootNavigator: true).pop(),
                           ),
                         );
-                      } catch (e) {
-                        return;
-                      }
-                      if (fcmData != null && fcmData[0] != null && sanitizeServerAddress(address: fcmData[1]) != null) {
-                        final data = FCMData(
-                          projectID: fcmData[2],
-                          storageBucket: fcmData[3],
-                          apiKey: fcmData[4],
-                          firebaseURL: fcmData[5],
-                          clientID: fcmData[6],
-                          applicationID: fcmData[7],
+                      },
+                onTap: !Capabilities.hasNativeCameraScanner
+                    ? () async {
+                        await showDialog(
+                          context: context,
+                          builder: (connectContext) => ManualEntryDialog(
+                            onConnect: () => Navigator.of(context, rootNavigator: true).pop(),
+                            onClose: () => Navigator.of(context, rootNavigator: true).pop(),
+                          ),
                         );
-                        SettingsSvc.settings.guidAuthKey.value = fcmData[0];
-                        await saveNewServerUrl(fcmData[1]);
-                        await SettingsSvc.saveFCMData(data);
                       }
-                    },
-            ),
-            if (!kIsWeb) const SettingsDivider(),
-            if (!kIsWeb)
+                    : () async {
+                        List<dynamic>? fcmData;
+                        try {
+                          fcmData = jsonDecode(
+                            await Navigator.of(
+                              context,
+                            ).push(CupertinoPageRoute(builder: (BuildContext context) => const QRCodeScanner())),
+                          );
+                        } catch (e) {
+                          return;
+                        }
+                        if (fcmData != null &&
+                            fcmData[0] != null &&
+                            sanitizeServerAddress(address: fcmData[1]) != null) {
+                          final data = FCMData(
+                            projectID: fcmData[2],
+                            storageBucket: fcmData[3],
+                            apiKey: fcmData[4],
+                            firebaseURL: fcmData[5],
+                            clientID: fcmData[6],
+                            applicationID: fcmData[7],
+                          );
+                          SettingsSvc.settings.guidAuthKey.value = fcmData[0];
+                          await saveNewServerUrl(fcmData[1]);
+                          await SettingsSvc.saveFCMData(data);
+                        }
+                      },
+              ),
+              const SettingsDivider(),
               Obx(
                 () => SettingsTile(
                   title: "Manually Sync Messages",
@@ -436,27 +426,28 @@ mixin ConnectionPanelHelpersMixin {
                   },
                 ),
               ),
-            if (!kIsWeb) const SettingsDivider(),
-            SettingsTile(
-              leading: const SettingsLeadingIcon(
-                iosIcon: CupertinoIcons.pencil,
-                materialIcon: Icons.edit,
-                containerColor: Colors.teal,
+              const SettingsDivider(),
+              SettingsTile(
+                leading: const SettingsLeadingIcon(
+                  iosIcon: CupertinoIcons.pencil,
+                  materialIcon: Icons.edit,
+                  containerColor: Colors.teal,
+                ),
+                title: "Configure Custom Headers",
+                subtitle: "Add or edit custom headers to connect to your server",
+                backgroundColor: tileColor,
+                onTap: () async {
+                  final result = await showCustomHeadersDialog(context);
+                  if (result) SocketSvc.restartSocket();
+                },
               ),
-              title: "Configure Custom Headers",
-              subtitle: "Add or edit custom headers to connect to your server",
-              backgroundColor: tileColor,
-              onTap: () async {
-                final result = await showCustomHeadersDialog(context);
-                if (result) SocketSvc.restartSocket();
-              },
-            ),
-            const SettingsDivider(),
-            SettingsTile(
-              leading: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Obx(() => Material(
+              const SettingsDivider(),
+              SettingsTile(
+                leading: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Obx(
+                      () => Material(
                         shape: SettingsSvc.settings.skin.value == Skins.Samsung
                             ? SquircleBorder(
                                 side: BorderSide(
@@ -486,48 +477,46 @@ mixin ConnectionPanelHelpersMixin {
                               ),
                               child: ClipRRect(
                                 borderRadius: BorderRadius.circular(6),
-                                child: Image.asset(
-                                  "assets/images/google-sign-in.png",
-                                  width: 33,
-                                  fit: BoxFit.contain,
-                                ),
+                                child: Image.asset("assets/images/google-sign-in.png", width: 33, fit: BoxFit.contain),
                               ),
                             ),
                           ),
                         ),
-                      )),
-                ],
+                      ),
+                    ),
+                  ],
+                ),
+                title: "Sign in with Google",
+                subtitle: "Fetch Firebase Config by Signing in with Google",
+                backgroundColor: tileColor,
+                onTap: () => NavigationSvc.pushSettings(context, const OauthPanel()),
+                trailing: const ThemeSwitcher(
+                  iOSSkin: Icon(CupertinoIcons.chevron_forward),
+                  materialSkin: Icon(Icons.chevron_right),
+                ),
               ),
-              title: "Sign in with Google",
-              subtitle: "Fetch Firebase Config by Signing in with Google",
-              backgroundColor: tileColor,
-              onTap: () => NavigationSvc.pushSettings(context, const OauthPanel()),
-              trailing: const ThemeSwitcher(
-                iOSSkin: Icon(CupertinoIcons.chevron_forward),
-                materialSkin: Icon(Icons.chevron_right),
+              const SettingsDivider(),
+              SettingsTile(
+                leading: const SettingsLeadingIcon(
+                  iosIcon: CupertinoIcons.refresh,
+                  materialIcon: Icons.refresh,
+                  containerColor: Colors.blueAccent,
+                ),
+                title: "Fetch Latest URL",
+                subtitle: "Forcefully fetch latest URL from Firebase",
+                backgroundColor: tileColor,
+                onTap: () async {
+                  await fdb.fetchFirebaseConfig();
+                  String? newUrl = await fdb.fetchNewUrl(restartSocket: false);
+                  if (newUrl != null) NetworkTasks.setOriginOverride(null);
+                  showSnackbar("Notice", "Fetched URL: $newUrl");
+                  SocketSvc.restartSocket();
+                },
               ),
-            ),
-            const SettingsDivider(),
-            SettingsTile(
-              leading: const SettingsLeadingIcon(
-                iosIcon: CupertinoIcons.refresh,
-                materialIcon: Icons.refresh,
-                containerColor: Colors.blueAccent,
-              ),
-              title: "Fetch Latest URL",
-              subtitle: "Forcefully fetch latest URL from Firebase",
-              backgroundColor: tileColor,
-              onTap: () async {
-                await fdb.fetchFirebaseConfig();
-                String? newUrl = await fdb.fetchNewUrl(restartSocket: false);
-                if (newUrl != null) NetworkTasks.setOriginOverride(null);
-                showSnackbar("Notice", "Fetched URL: $newUrl");
-                SocketSvc.restartSocket();
-              },
-            ),
-            if (!kIsWeb) const SettingsDivider(),
-            if (!kIsWeb)
-              Obx(() => SettingsSwitch(
+              if (Capabilities.hasLocalNetworkScan) const SettingsDivider(),
+              if (Capabilities.hasLocalNetworkScan)
+                Obx(
+                  () => SettingsSwitch(
                     initialVal: SettingsSvc.settings.localhostPort.value != null,
                     title: "Detect Localhost Address",
                     subtitle: SettingsSvc.settings.localhostPort.value != null
@@ -547,10 +536,7 @@ mixin ConnectionPanelHelpersMixin {
                           title: "Enter Server Port",
                           content: TextField(
                             controller: portController,
-                            decoration: const InputDecoration(
-                              labelText: "Port Number",
-                              border: OutlineInputBorder(),
-                            ),
+                            decoration: const InputDecoration(labelText: "Port Number", border: OutlineInputBorder()),
                             keyboardType: TextInputType.number,
                           ),
                           actions: [
@@ -583,27 +569,30 @@ mixin ConnectionPanelHelpersMixin {
                         NetworkTasks.detectLocalhost(createSnackbar: true);
                       }
                     },
-                  )),
-            if (!kIsWeb && SettingsSvc.settings.localhostPort.value != null) const SettingsDivider(),
-            if (!kIsWeb && SettingsSvc.settings.localhostPort.value != null)
-              SettingsSwitch(
-                initialVal: SettingsSvc.settings.useLocalIpv6.value,
-                title: "Use IPv6",
-                subtitle: "Do not enable this unless your environment supports IPv6",
-                isThreeLine: true,
-                onChanged: (bool val) async {
-                  SettingsSvc.settings.useLocalIpv6.value = val;
-                  await SettingsSvc.settings.saveOneAsync('useLocalIpv6');
-                  NetworkTasks.detectLocalhost(createSnackbar: true);
-                },
-                leading: const SettingsLeadingIcon(
-                  iosIcon: CupertinoIcons.globe,
-                  materialIcon: Icons.network_check_outlined,
-                  containerColor: Colors.blue,
+                  ),
                 ),
-              ),
-          ],
-        )),
+              if (Capabilities.hasLocalNetworkScan && SettingsSvc.settings.localhostPort.value != null)
+                const SettingsDivider(),
+              if (Capabilities.hasLocalNetworkScan && SettingsSvc.settings.localhostPort.value != null)
+                SettingsSwitch(
+                  initialVal: SettingsSvc.settings.useLocalIpv6.value,
+                  title: "Use IPv6",
+                  subtitle: "Do not enable this unless your environment supports IPv6",
+                  isThreeLine: true,
+                  onChanged: (bool val) async {
+                    SettingsSvc.settings.useLocalIpv6.value = val;
+                    await SettingsSvc.settings.saveOneAsync('useLocalIpv6');
+                    NetworkTasks.detectLocalhost(createSnackbar: true);
+                  },
+                  leading: const SettingsLeadingIcon(
+                    iosIcon: CupertinoIcons.globe,
+                    materialIcon: Icons.network_check_outlined,
+                    containerColor: Colors.blue,
+                  ),
+                ),
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -624,221 +613,249 @@ mixin ConnectionPanelHelpersMixin {
         SettingsSection(
           backgroundColor: tileColor,
           children: [
-            Obx(() => SettingsTile(
-                  title: "Fetch${kIsWeb || kIsDesktop ? "" : " & Share"} Server Logs",
-                  subtitle: controller.fetchStatus.value ??
-                      (SocketSvc.state.value == SocketState.connected
-                          ? "Tap to fetch logs"
-                          : "Disconnected, cannot fetch logs"),
-                  backgroundColor: tileColor,
-                  leading: const SettingsLeadingIcon(
-                    iosIcon: CupertinoIcons.doc_plaintext,
-                    materialIcon: Icons.article,
-                    containerColor: Colors.lightBlue,
-                  ),
-                  onTap: () {
-                    if (SocketSvc.state.value != SocketState.connected) return;
-                    controller.fetchStatus.value = "Fetching logs, please wait...";
-                    HttpSvc.server.getLogs().then((response) async {
-                      if (kIsDesktop) {
-                        final downloadsPath = await FilesystemSvc.downloadsDirectory;
-                        await File(join(downloadsPath, "main.log")).writeAsString(response.data['data']);
-                        controller.fetchStatus.value = null;
-                        return showSnackbar('Success', 'Saved logs to $downloadsPath!', type: SnackbarType.success);
-                      }
-                      if (kIsWeb) {
-                        final bytes = utf8.encode(response.data['data']);
-                        final content = base64.encode(bytes);
-                        html.AnchorElement(href: "data:application/octet-stream;charset=utf-16le;base64,$content")
-                          ..setAttribute("download", "main.log")
-                          ..click();
-                        controller.fetchStatus.value = null;
-                        return;
-                      }
-                      File logFile = File(join(FilesystemSvc.attachmentsPath, 'main.log'));
-                      if (await logFile.exists()) await logFile.delete();
-                      await logFile.writeAsString(response.data['data']);
-                      try {
-                        Share.files([logFile.absolute.path]);
-                        controller.fetchStatus.value = null;
-                      } catch (ex) {
-                        controller.fetchStatus.value = "Failed to share file! ${ex.toString()}";
-                      }
-                    }).catchError((_) {
-                      controller.fetchStatus.value = "Failed to fetch logs!";
-                    });
-                  },
-                )),
-            const SettingsDivider(),
-            Obx(() => SettingsTile(
-                  title: "Restart iMessage",
-                  subtitle: controller.isRestartingMessages.value && SocketSvc.state.value == SocketState.connected
-                      ? "Restart in progress..."
-                      : SocketSvc.state.value == SocketState.connected
-                          ? "Restart the iMessage app"
-                          : "Disconnected, cannot restart",
-                  backgroundColor: tileColor,
-                  leading: const SettingsLeadingIcon(
-                    iosIcon: CupertinoIcons.chat_bubble,
-                    materialIcon: Icons.sms,
-                    containerColor: Colors.blueAccent,
-                  ),
-                  onTap: () async {
-                    if (SocketSvc.state.value != SocketState.connected || controller.isRestartingMessages.value) {
-                      return;
-                    }
-                    controller.isRestartingMessages.value = true;
-                    int now = DateTime.now().toUtc().millisecondsSinceEpoch;
-                    if (controller.lastRestartMessages != null && now - controller.lastRestartMessages! < 1000 * 30) {
-                      return;
-                    }
-                    controller.lastRestartMessages = now;
-                    HttpSvc.server.restartImessage().then((_) {
-                      controller.isRestartingMessages.value = false;
-                    }).catchError((_) {
-                      controller.isRestartingMessages.value = false;
-                    });
-                  },
-                  trailing: Obx(() => (!controller.isRestartingMessages.value)
-                      ? Icon(Icons.refresh, color: context.theme.colorScheme.outline)
-                      : Container(
-                          constraints: const BoxConstraints(maxHeight: 20, maxWidth: 20),
-                          child: CircularProgressIndicator(
-                            strokeWidth: 3,
-                            valueColor: AlwaysStoppedAnimation<Color>(context.theme.colorScheme.primary),
-                          ))),
-                )),
-            const SettingsDivider(),
-            Obx(() => AnimatedSizeAndFade.showHide(
-                  show: SettingsSvc.settings.enablePrivateAPI.value &&
-                      controller.serverDetails.value.supportsRestartPrivateApi,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      SettingsTile(
-                        title: "Restart Private API & Services",
-                        subtitle:
-                            controller.isRestartingPrivateAPI.value && SocketSvc.state.value == SocketState.connected
-                                ? "Restart in progress..."
-                                : SocketSvc.state.value == SocketState.connected
-                                    ? "Restart the Private API"
-                                    : "Disconnected, cannot restart",
-                        backgroundColor: tileColor,
-                        leading: const SettingsLeadingIcon(
-                          iosIcon: CupertinoIcons.exclamationmark_shield,
-                          materialIcon: Icons.gpp_maybe,
-                          containerColor: Colors.orange,
-                        ),
-                        onTap: () async {
-                          if (SocketSvc.state.value != SocketState.connected ||
-                              controller.isRestartingPrivateAPI.value) {
-                            return;
-                          }
-                          controller.isRestartingPrivateAPI.value = true;
-                          int now = DateTime.now().toUtc().millisecondsSinceEpoch;
-                          if (controller.lastRestartPrivateAPI != null &&
-                              now - controller.lastRestartPrivateAPI! < 1000 * 30) {
-                            return;
-                          }
-                          controller.lastRestartPrivateAPI = now;
-                          HttpSvc.server.softRestart().then((_) {
-                            controller.isRestartingPrivateAPI.value = false;
-                          }).catchError((_) {
-                            controller.isRestartingPrivateAPI.value = false;
-                          });
-                        },
-                        trailing: (!controller.isRestartingPrivateAPI.value)
-                            ? Icon(Icons.refresh, color: context.theme.colorScheme.outline)
-                            : Container(
-                                constraints: const BoxConstraints(maxHeight: 20, maxWidth: 20),
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 3,
-                                  valueColor: AlwaysStoppedAnimation<Color>(context.theme.colorScheme.primary),
-                                )),
-                      ),
-                      Container(
-                        color: tileColor,
-                        child: Padding(
-                          padding: const EdgeInsets.only(left: 62.0),
-                          child: SettingsDivider(color: context.theme.colorScheme.surfaceVariant),
-                        ),
-                      ),
-                    ],
-                  ),
-                )),
-            Obx(() => SettingsTile(
-                  title: "Restart BlueBubbles Server",
-                  subtitle:
-                      controller.isRestarting.value ? "Restart in progress..." : "This will briefly disconnect you",
-                  leading: const SettingsLeadingIcon(
-                    iosIcon: CupertinoIcons.desktopcomputer,
-                    materialIcon: Icons.dvr,
-                    containerColor: Colors.redAccent,
-                  ),
-                  onTap: () async {
-                    if (controller.isRestarting.value) return;
-                    controller.isRestarting.value = true;
-                    int now = DateTime.now().toUtc().millisecondsSinceEpoch;
-                    if (controller.lastRestart != null && now - controller.lastRestart! < 1000 * 30) return;
-                    controller.lastRestart = now;
-                    try {
-                      if (Platform.isAndroid) {
-                        try {
-                          await MethodChannelSvc.actions.setNextRestart(
-                            value: DateTime.now().toUtc().millisecondsSinceEpoch,
+            Obx(
+              () => SettingsTile(
+                title: "Fetch${Capabilities.hasNativeShare ? " & Share" : ""} Server Logs",
+                subtitle:
+                    controller.fetchStatus.value ??
+                    (SocketSvc.state.value == SocketState.connected
+                        ? "Tap to fetch logs"
+                        : "Disconnected, cannot fetch logs"),
+                backgroundColor: tileColor,
+                leading: const SettingsLeadingIcon(
+                  iosIcon: CupertinoIcons.doc_plaintext,
+                  materialIcon: Icons.article,
+                  containerColor: Colors.lightBlue,
+                ),
+                onTap: () {
+                  if (SocketSvc.state.value != SocketState.connected) return;
+                  controller.fetchStatus.value = "Fetching logs, please wait...";
+                  HttpSvc.server
+                      .getLogs()
+                      .then((response) async {
+                        if (Capabilities.isDesktopOs) {
+                          final downloadsPath = await FilesystemSvc.downloadsDirectory;
+                          await File(join(downloadsPath, "main.log")).writeAsString(response.data['data']);
+                          controller.fetchStatus.value = null;
+                          return showSnackbar('Success', 'Saved logs to $downloadsPath!', type: SnackbarType.success);
+                        }
+                        if (!Capabilities.hasDownloadFolder) {
+                          final bytes = Uint8List.fromList(utf8.encode(response.data['data']));
+                          await MediaStoreSvc.saveOrDownloadFile(
+                            fileName: "main.log",
+                            bytes: bytes,
+                            mimeType: "text/plain",
                           );
-                        } catch (e, s) {
-                          Logger.error("Failed to update Firebase Database!", error: e, trace: s);
-                          showSnackbar("Error", "Something went wrong when updating Firebase Database!",
-                              type: SnackbarType.error);
+                          controller.fetchStatus.value = null;
+                          return;
                         }
-                      } else {
-                        if (!isNullOrEmpty(SettingsSvc.fcmData.firebaseURL)) {
-                          var db = FirebaseDatabase(databaseURL: SettingsSvc.fcmData.firebaseURL);
-                          var ref = db.reference().child('config').child('nextRestart');
-                          await ref.set(DateTime.now().toUtc().millisecondsSinceEpoch);
-                        } else {
-                          await HttpSvc.firebase.setRestartDateCF(SettingsSvc.fcmData.projectID!);
+                        File logFile = File(join(FilesystemSvc.attachmentsPath, 'main.log'));
+                        if (await logFile.exists()) await logFile.delete();
+                        await logFile.writeAsString(response.data['data']);
+                        try {
+                          Share.files([logFile.absolute.path]);
+                          controller.fetchStatus.value = null;
+                        } catch (ex) {
+                          controller.fetchStatus.value = "Failed to share file! ${ex.toString()}";
                         }
-                      }
-                    } finally {
-                      controller.isRestarting.value = false;
-                    }
-                  },
-                  trailing: (!controller.isRestarting.value)
+                      })
+                      .catchError((_) {
+                        controller.fetchStatus.value = "Failed to fetch logs!";
+                      });
+                },
+              ),
+            ),
+            const SettingsDivider(),
+            Obx(
+              () => SettingsTile(
+                title: "Restart iMessage",
+                subtitle: controller.isRestartingMessages.value && SocketSvc.state.value == SocketState.connected
+                    ? "Restart in progress..."
+                    : SocketSvc.state.value == SocketState.connected
+                    ? "Restart the iMessage app"
+                    : "Disconnected, cannot restart",
+                backgroundColor: tileColor,
+                leading: const SettingsLeadingIcon(
+                  iosIcon: CupertinoIcons.chat_bubble,
+                  materialIcon: Icons.sms,
+                  containerColor: Colors.blueAccent,
+                ),
+                onTap: () async {
+                  if (SocketSvc.state.value != SocketState.connected || controller.isRestartingMessages.value) {
+                    return;
+                  }
+                  controller.isRestartingMessages.value = true;
+                  int now = DateTime.now().toUtc().millisecondsSinceEpoch;
+                  if (controller.lastRestartMessages != null && now - controller.lastRestartMessages! < 1000 * 30) {
+                    return;
+                  }
+                  controller.lastRestartMessages = now;
+                  HttpSvc.server
+                      .restartImessage()
+                      .then((_) {
+                        controller.isRestartingMessages.value = false;
+                      })
+                      .catchError((_) {
+                        controller.isRestartingMessages.value = false;
+                      });
+                },
+                trailing: Obx(
+                  () => (!controller.isRestartingMessages.value)
                       ? Icon(Icons.refresh, color: context.theme.colorScheme.outline)
                       : Container(
                           constraints: const BoxConstraints(maxHeight: 20, maxWidth: 20),
                           child: CircularProgressIndicator(
                             strokeWidth: 3,
                             valueColor: AlwaysStoppedAnimation<Color>(context.theme.colorScheme.primary),
-                          )),
-                )),
-            Obx(() => AnimatedSizeAndFade.showHide(
-                  show: controller.serverDetails.value.supportsPrivateApiStatus,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const SettingsDivider(),
-                      SettingsTile(
-                        title: "Check for Server Updates",
-                        subtitle: SocketSvc.state.value == SocketState.connected
-                            ? "Check for new BlueBubbles Server updates"
-                            : "Disconnected, cannot check for updates",
-                        backgroundColor: tileColor,
-                        leading: const SettingsLeadingIcon(
-                          iosIcon: CupertinoIcons.desktopcomputer,
-                          materialIcon: Icons.dvr,
-                          containerColor: Colors.green,
+                          ),
                         ),
-                        onTap: () async {
-                          if (SocketSvc.state.value != SocketState.connected) return;
-                          await SettingsSvc.checkServerUpdate();
-                        },
+                ),
+              ),
+            ),
+            const SettingsDivider(),
+            Obx(
+              () => AnimatedSizeAndFade.showHide(
+                show:
+                    SettingsSvc.settings.enablePrivateAPI.value &&
+                    controller.serverDetails.value.supportsRestartPrivateApi,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SettingsTile(
+                      title: "Restart Private API & Services",
+                      subtitle:
+                          controller.isRestartingPrivateAPI.value && SocketSvc.state.value == SocketState.connected
+                          ? "Restart in progress..."
+                          : SocketSvc.state.value == SocketState.connected
+                          ? "Restart the Private API"
+                          : "Disconnected, cannot restart",
+                      backgroundColor: tileColor,
+                      leading: const SettingsLeadingIcon(
+                        iosIcon: CupertinoIcons.exclamationmark_shield,
+                        materialIcon: Icons.gpp_maybe,
+                        containerColor: Colors.orange,
                       ),
-                    ],
-                  ),
-                )),
+                      onTap: () async {
+                        if (SocketSvc.state.value != SocketState.connected || controller.isRestartingPrivateAPI.value) {
+                          return;
+                        }
+                        controller.isRestartingPrivateAPI.value = true;
+                        int now = DateTime.now().toUtc().millisecondsSinceEpoch;
+                        if (controller.lastRestartPrivateAPI != null &&
+                            now - controller.lastRestartPrivateAPI! < 1000 * 30) {
+                          return;
+                        }
+                        controller.lastRestartPrivateAPI = now;
+                        HttpSvc.server
+                            .softRestart()
+                            .then((_) {
+                              controller.isRestartingPrivateAPI.value = false;
+                            })
+                            .catchError((_) {
+                              controller.isRestartingPrivateAPI.value = false;
+                            });
+                      },
+                      trailing: (!controller.isRestartingPrivateAPI.value)
+                          ? Icon(Icons.refresh, color: context.theme.colorScheme.outline)
+                          : Container(
+                              constraints: const BoxConstraints(maxHeight: 20, maxWidth: 20),
+                              child: CircularProgressIndicator(
+                                strokeWidth: 3,
+                                valueColor: AlwaysStoppedAnimation<Color>(context.theme.colorScheme.primary),
+                              ),
+                            ),
+                    ),
+                    Container(
+                      color: tileColor,
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 62.0),
+                        child: SettingsDivider(color: context.theme.colorScheme.surfaceVariant),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Obx(
+              () => SettingsTile(
+                title: "Restart BlueBubbles Server",
+                subtitle: controller.isRestarting.value ? "Restart in progress..." : "This will briefly disconnect you",
+                leading: const SettingsLeadingIcon(
+                  iosIcon: CupertinoIcons.desktopcomputer,
+                  materialIcon: Icons.dvr,
+                  containerColor: Colors.redAccent,
+                ),
+                onTap: () async {
+                  if (controller.isRestarting.value) return;
+                  controller.isRestarting.value = true;
+                  int now = DateTime.now().toUtc().millisecondsSinceEpoch;
+                  if (controller.lastRestart != null && now - controller.lastRestart! < 1000 * 30) return;
+                  controller.lastRestart = now;
+                  try {
+                    if (Capabilities.isAndroid) {
+                      try {
+                        await MethodChannelSvc.actions.setNextRestart(
+                          value: DateTime.now().toUtc().millisecondsSinceEpoch,
+                        );
+                      } catch (e, s) {
+                        Logger.error("Failed to update Firebase Database!", error: e, trace: s);
+                        showSnackbar(
+                          "Error",
+                          "Something went wrong when updating Firebase Database!",
+                          type: SnackbarType.error,
+                        );
+                      }
+                    } else {
+                      if (!isNullOrEmpty(SettingsSvc.fcmData.firebaseURL)) {
+                        var db = FirebaseDatabase(databaseURL: SettingsSvc.fcmData.firebaseURL);
+                        var ref = db.reference().child('config').child('nextRestart');
+                        await ref.set(DateTime.now().toUtc().millisecondsSinceEpoch);
+                      } else {
+                        await HttpSvc.firebase.setRestartDateCF(SettingsSvc.fcmData.projectID!);
+                      }
+                    }
+                  } finally {
+                    controller.isRestarting.value = false;
+                  }
+                },
+                trailing: (!controller.isRestarting.value)
+                    ? Icon(Icons.refresh, color: context.theme.colorScheme.outline)
+                    : Container(
+                        constraints: const BoxConstraints(maxHeight: 20, maxWidth: 20),
+                        child: CircularProgressIndicator(
+                          strokeWidth: 3,
+                          valueColor: AlwaysStoppedAnimation<Color>(context.theme.colorScheme.primary),
+                        ),
+                      ),
+              ),
+            ),
+            Obx(
+              () => AnimatedSizeAndFade.showHide(
+                show: controller.serverDetails.value.supportsPrivateApiStatus,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const SettingsDivider(),
+                    SettingsTile(
+                      title: "Check for Server Updates",
+                      subtitle: SocketSvc.state.value == SocketState.connected
+                          ? "Check for new BlueBubbles Server updates"
+                          : "Disconnected, cannot check for updates",
+                      backgroundColor: tileColor,
+                      leading: const SettingsLeadingIcon(
+                        iosIcon: CupertinoIcons.desktopcomputer,
+                        materialIcon: Icons.dvr,
+                        containerColor: Colors.green,
+                      ),
+                      onTap: () async {
+                        if (SocketSvc.state.value != SocketState.connected) return;
+                        await SettingsSvc.checkServerUpdate();
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ],
         ),
       ],

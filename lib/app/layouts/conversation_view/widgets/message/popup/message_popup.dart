@@ -101,7 +101,7 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
   static const int _appBarActions = 5;
 
   /// The shortest a menu row is; rows grow with the text size ([_menuRowHeight]).
-  static double get _minMenuRowHeight => kIsDesktop || kIsWeb ? 56 : 48;
+  static double get _minMenuRowHeight => Capabilities.prefersDesktopInteractions ? 56 : 48;
 
   /// Tapbacks on this part.
   List<Message> reactions = [];
@@ -532,7 +532,8 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
           // positions are screen-anchored and don't ride the inset animation down.
           resizeToAvoidBottomInset: false,
           safeAreaMaintainBottomViewPadding: true,
-          backgroundColor: kIsDesktop && iOS && SettingsSvc.settings.windowEffect.value != WindowEffect.disabled
+          backgroundColor:
+              Capabilities.hasDesktopAcrylic && iOS && SettingsSvc.settings.windowEffect.value != WindowEffect.disabled
               ? context.theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.6)
               : Colors.transparent,
           appBar: iOS
@@ -541,9 +542,9 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
                   backgroundColor: context.theme.colorScheme.surface.oppositeLightenOrDarken(5),
                   automaticallyImplyLeading: false,
                   leadingWidth: 40,
-                  toolbarHeight: kIsDesktop ? 80 : 50,
+                  toolbarHeight: Capabilities.hasWindowControls ? 80 : 50,
                   leading: Padding(
-                    padding: EdgeInsets.only(top: kIsDesktop ? 20 : 0, left: 10.0),
+                    padding: EdgeInsets.only(top: Capabilities.hasWindowControls ? 20 : 0, left: 10.0),
                     child: BackButton(
                       color: context.theme.colorScheme.onSurface,
                       onPressed: () {
@@ -582,7 +583,9 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
     if (SettingsSvc.settings.highPerfMode.value) {
       return Container(color: context.theme.colorScheme.surface.withValues(alpha: 0.5));
     }
-    final sigma = kIsDesktop && SettingsSvc.settings.windowEffect.value != WindowEffect.disabled ? 10.0 : 30.0;
+    final sigma = Capabilities.hasDesktopAcrylic && SettingsSvc.settings.windowEffect.value != WindowEffect.disabled
+        ? 10.0
+        : 30.0;
     return BackdropFilter(
       filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
       child: Container(color: Colors.transparent.withValues(alpha: 0.1)),
@@ -1033,7 +1036,7 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
   /// Material / Samsung: the first actions as app bar icons, the rest in an overflow menu.
   List<Widget> buildMaterialDetailsMenu(BuildContext context) {
     final (:shown, :more) = splitMenuActions(_allActions, _appBarActions);
-    final topPadding = EdgeInsets.only(top: kIsDesktop ? 20 : 0);
+    final topPadding = EdgeInsets.only(top: Capabilities.hasWindowControls ? 20 : 0);
     return [
       for (final action in shown)
         Padding(

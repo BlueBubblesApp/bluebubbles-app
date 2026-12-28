@@ -5,7 +5,6 @@ import 'package:bluebubbles/app/wrappers/theme_switcher.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 class SoftDeletedChatsPanel extends StatefulWidget {
@@ -26,10 +25,6 @@ class _SoftDeletedChatsPanelState extends State<SoftDeletedChatsPanel> with Them
   }
 
   Future<void> _loadDeletedChats() async {
-    if (kIsWeb) {
-      if (mounted) setState(() => _loaded = true);
-      return;
-    }
     final results = await ChatRepo.getDeletedChats();
     if (mounted) {
       setState(() {
@@ -58,7 +53,7 @@ class _SoftDeletedChatsPanelState extends State<SoftDeletedChatsPanel> with Them
         titleText: "Soft-Deleted Chats",
         leading: buildBackButton(context),
         backgroundColor: Colors.transparent,
-        toolbarHeight: kIsDesktop ? 90 : 50,
+        toolbarHeight: Capabilities.hasWindowControls ? 90 : 50,
       ),
       body: !_loaded
           ? Center(child: buildProgressIndicator(context))

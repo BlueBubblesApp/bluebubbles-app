@@ -2,7 +2,6 @@ import 'package:bluebubbles/app/components/custom_text_editing_controllers.dart'
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:collection/collection.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -33,7 +32,7 @@ class KeyboardShortcutHandler {
 
     // Chat creator: Enter sends message
     if (isChatCreator) {
-      if ((kIsDesktop || kIsWeb) &&
+      if (Capabilities.prefersDesktopInteractions &&
           ev.logicalKey == LogicalKeyboardKey.enter &&
           !HardwareKeyboard.instance.isShiftPressed) {
         sendMessage();
@@ -58,12 +57,14 @@ class KeyboardShortcutHandler {
             final parts = messageController.parts;
             final part = parts.where((p) => p.text?.isNotEmpty ?? false).lastOrNull;
             if (part != null && part.canEditAsPlainText) {
-              final FocusNode? node = kIsDesktop || kIsWeb ? FocusNode() : null;
-              controller.editing.add(MessageEditEntry(
-                message: message,
-                part: part,
-                controller: SpellCheckTextEditingController(text: part.text!, focusNode: node),
-              ));
+              final FocusNode? node = Capabilities.prefersDesktopInteractions ? FocusNode() : null;
+              controller.editing.add(
+                MessageEditEntry(
+                  message: message,
+                  part: part,
+                  controller: SpellCheckTextEditingController(text: part.text!, focusNode: node),
+                ),
+              );
               node?.requestFocus();
               return KeyEventResult.handled;
             }
@@ -85,7 +86,7 @@ class KeyboardShortcutHandler {
     }
 
     // Desktop/Web: Enter (without modifier) sends message
-    if ((kIsDesktop || kIsWeb) &&
+    if (Capabilities.prefersDesktopInteractions &&
         ev.logicalKey == LogicalKeyboardKey.enter &&
         !HardwareKeyboard.instance.isShiftPressed) {
       sendMessage();
@@ -94,7 +95,7 @@ class KeyboardShortcutHandler {
     }
 
     // Mobile: Physical Enter key with sendWithReturn setting
-    if (kIsDesktop || kIsWeb) return KeyEventResult.ignored;
+    if (Capabilities.prefersDesktopInteractions) return KeyEventResult.ignored;
     if (ev.physicalKey == PhysicalKeyboardKey.enter && SettingsSvc.settings.sendWithReturn.value) {
       if (!isNullOrEmpty(messageTextController.text) || !isNullOrEmpty(controller.subjectTextController.text)) {
         sendMessage();

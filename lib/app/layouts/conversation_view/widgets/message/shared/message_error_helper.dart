@@ -3,7 +3,6 @@ import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/models/sticker_placement.dart';
 import 'package:bluebubbles/services/services.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:universal_io/io.dart';
@@ -108,8 +107,10 @@ class MessageErrorDialog extends StatelessWidget {
 Future<void> retryReaction({required Message reaction, required Chat chat, required Message selected}) async {
   // A sticker is re-sent with its image, read before the failed one (and its file) goes
   final sticker = ReactionTypes.sendsSticker(reaction.associatedMessageType) ? reaction.attachments.firstOrNull : null;
-  final stickerFile = sticker == null || kIsWeb ? null : File(sticker.path);
-  final stickerBytes = stickerFile != null && await stickerFile.exists() ? await stickerFile.readAsBytes() : null;
+  final stickerFile = sticker == null || !Capabilities.hasLocalFileSystem ? null : File(sticker.path);
+  final stickerBytes = stickerFile != null && await stickerFile.exists()
+      ? await stickerFile.readAsBytes()
+      : sticker?.bytes;
 
   // Remove the original message and notification
   await MessagesSvc(chat.guid).deleteMessage(reaction);

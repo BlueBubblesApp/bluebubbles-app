@@ -1,5 +1,6 @@
-import 'dart:math';
 import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:bluebubbles/app/components/image_blur_canvas.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/attachment/live_photo_mixin.dart';
@@ -8,7 +9,6 @@ import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:gif_view/gif_view.dart';
@@ -61,7 +61,9 @@ class _ImageViewerState extends State<ImageViewer> with AutomaticKeepAliveClient
     // Migration path for attachments processed before orientation tracking
     // was added: opportunistically reprocess once, only for attachments
     // actually scrolled into view (never a bulk startup scan).
-    if (!kIsWeb && file.path != null && attachment.metadata?['_orientation_processed'] != true) {
+    if (Capabilities.hasLocalFileSystem &&
+        file.path != null &&
+        attachment.metadata?['_orientation_processed'] != true) {
       AttachmentsSvc.loadImageProperties(attachment, actualPath: file.path).then((_) {
         if (mounted) setState(() {});
       });
@@ -109,7 +111,7 @@ class _ImageViewerState extends State<ImageViewer> with AutomaticKeepAliveClient
     // the actual image content.
     // Skip when fill — collection cards are never in-reply and must expand into the frame.
     if (!widget.fill && widget.isInReply) {
-      final String? imagePath = (!kIsWeb && file.path != null) ? file.path : null;
+      final String? imagePath = (Capabilities.hasLocalFileSystem && file.path != null) ? file.path : null;
       final imageBytes = file.bytes;
       if (imagePath != null || imageBytes != null) {
         const double maxReplySize = 100;
@@ -162,7 +164,7 @@ class _ImageViewerState extends State<ImageViewer> with AutomaticKeepAliveClient
     // animate while hovered. GifView decodes every frame up front, so the native
     // (streaming) Image path stays the default — routing all GIFs through GifView
     // stalls the UI on large/many GIFs. Only opt in when Reduce Motion is on.
-    if (_isGif && kIsDesktop) {
+    if (_isGif && Capabilities.prefersDesktopInteractions) {
       return Obx(() {
         if (!SettingsSvc.settings.reduceMotion.value) return _buildStandardImage(context);
         return FutureBuilder<Uint8List?>(
@@ -203,10 +205,7 @@ class _ImageViewerState extends State<ImageViewer> with AutomaticKeepAliveClient
               ),
             );
             if (widget.fill) return _wrapForFill(gifStack);
-            return ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 40, minWidth: 100),
-              child: gifStack,
-            );
+            return ConstrainedBox(constraints: const BoxConstraints(minHeight: 40, minWidth: 100), child: gifStack);
           },
         );
       });
@@ -248,20 +247,27 @@ class _ImageViewerState extends State<ImageViewer> with AutomaticKeepAliveClient
   Widget _buildStandardImage(BuildContext context) {
     // Build the appropriate image widget based on platform and file availability
     Widget imageWidget;
-    if (kIsWeb || file.path == null) {
-      // Web or no path - use memory image
+    if (!Capabilities.hasLocalFileSystem || file.path == null) {
+      // Web or no local path - use memory bytes or MediaStore ImageProvider
       final size = _displaySize(context);
       final displayWidth = size.width;
       final displayHeight = size.height;
-      if (file.bytes == null) {
+      final qualityFactor = SettingsSvc.settings.previewImageQuality.value;
+      final calculatedWidth = (displayWidth * Get.pixelRatio * qualityFactor).round().abs().nonZero;
+      final ImageProvider? resolvedProvider = file.bytes != null
+          ? MemoryImage(file.bytes!)
+          : MediaStoreSvc.resolveImageProvider(attachment);
+
+      if (resolvedProvider == null) {
         imageWidget = widget.fill
             ? const ColoredBox(color: Colors.transparent)
             : SizedBox(width: displayWidth, height: displayHeight);
       } else {
-        final qualityFactor = SettingsSvc.settings.previewImageQuality.value;
-        final calculatedWidth = (displayWidth * Get.pixelRatio * qualityFactor).round().abs().nonZero;
-        imageWidget = Image.memory(
-          file.bytes!,
+        final effectiveProvider = calculatedWidth != null
+            ? ResizeImage(resolvedProvider, width: calculatedWidth)
+            : resolvedProvider;
+        imageWidget = Image(
+          image: effectiveProvider,
           gaplessPlayback: true,
           filterQuality: FilterQuality.high,
           width: widget.fill ? null : displayWidth,
@@ -272,7 +278,6 @@ class _ImageViewerState extends State<ImageViewer> with AutomaticKeepAliveClient
           // Passing height as well would make ResizeImagePolicy.exact behave
           // like BoxFit.fill and stretch the bitmap; width alone preserves the
           // aspect ratio.
-          cacheWidth: calculatedWidth,
           fit: _fit,
           frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
             if (wasSynchronouslyLoaded) return child;
@@ -486,10 +491,7 @@ class _ImageViewerState extends State<ImageViewer> with AutomaticKeepAliveClient
 
     if (widget.fill) return _wrapForFill(stack);
 
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 40, minWidth: 100),
-      child: stack,
-    );
+    return ConstrainedBox(constraints: const BoxConstraints(minHeight: 40, minWidth: 100), child: stack);
   }
 
   Widget _buildImageError(BuildContext context, double width, double height, Object error, StackTrace? stacktrace) {

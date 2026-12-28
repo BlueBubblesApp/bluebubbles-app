@@ -556,7 +556,7 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
                     ),
                   ),
                   StickerObserver(part: e, cvController: widget.cvController, placed: true),
-                  if (!kIsWeb && SettingsSvc.getServerDetails().supportsStickers)
+                  if (Capabilities.hasLocalFileSystem && SettingsSvc.getServerDetails().supportsStickers)
                     Positioned.fill(
                       child: StickerDropTarget(
                         message: message,

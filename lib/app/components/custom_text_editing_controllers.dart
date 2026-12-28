@@ -27,7 +27,7 @@ class Mentionable {
     // For handles with a real contact, show first name only. For phone numbers
     // without a contact, show the full formatted address — splitting "+1 (555) 123-4567"
     // by space would yield just "+1" (the country code).
-    if (!kIsWeb && handle.contacts.isNotEmpty) {
+    if (handle.contacts.isNotEmpty) {
       return handle.displayName.split(" ").first;
     }
     return handle.displayName;
@@ -48,7 +48,7 @@ class Mentionable {
 
 class SpellCheckTextEditingController extends TextEditingController {
   SpellCheckTextEditingController({super.text, this.focusNode}) {
-    assert(focusNode != null || !(kIsDesktop || kIsWeb));
+    assert(focusNode != null || !Capabilities.prefersDesktopInteractions);
     _languageCheckService = DebounceLanguageCheckService(
       LanguageToolService(LanguageToolClient(language: SettingsSvc.settings.spellcheckLanguage.value)),
       const Duration(milliseconds: 1000),
@@ -89,7 +89,7 @@ class SpellCheckTextEditingController extends TextEditingController {
     // OPTIMIZATION: Skip processing if only selection changed (cursor moved, no text change)
     if (origText == text && origOffset != selection.start) {
       // Only selection changed, skip all text processing
-      if (kIsDesktop || kIsWeb) {
+      if (Capabilities.prefersDesktopInteractions) {
         _handleSelectionChange(newValue.selection);
         // Only remove tooltip when selection changes
         _mistakeTooltip?.remove();
@@ -133,7 +133,7 @@ class SpellCheckTextEditingController extends TextEditingController {
       );
     }
 
-    if (kIsDesktop || kIsWeb) {
+    if (Capabilities.prefersDesktopInteractions) {
       // Only process text change if text actually changed
       if (newValue.text != text) {
         _handleTextChange(newValue.text);
@@ -145,7 +145,7 @@ class SpellCheckTextEditingController extends TextEditingController {
 
   @override
   set selection(TextSelection newSelection) {
-    if (kIsDesktop || kIsWeb) {
+    if (Capabilities.prefersDesktopInteractions) {
       _handleSelectionChange(newSelection);
     }
     super.selection = newSelection;
@@ -355,7 +355,7 @@ class SpellCheckTextEditingController extends TextEditingController {
     TextStyle? style,
   }) {
     // Only spellcheck on desktop/web
-    if (kIsDesktop || kIsWeb) {
+    if (Capabilities.prefersDesktopInteractions) {
       // Check if there are mistakes in this chunk
       int endOffset = offset + chunk.length;
       final mistakes = _mistakes.where((e) => e.offset >= offset && e.endOffset <= endOffset).toList();
@@ -705,7 +705,7 @@ class MentionTextEditingController extends SpellCheckTextEditingController {
     final clipText = richClipboard?.text;
     final pasted =
         _pasting ??
-        (!kIsDesktop &&
+        (!Capabilities.isDesktopOs &&
                 clipText != null &&
                 clipText.length > 1 &&
                 selection.start >= 0 &&

@@ -3,7 +3,6 @@ import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:universal_io/io.dart';
@@ -84,7 +83,7 @@ class AttachmentPreview extends StatefulWidget {
   /// Whether [attachment] can render a compact preview without downloading.
   /// Videos need an on-disk `.thumbnail` unless [generateVideoThumbnail] is true.
   static bool canShow(Attachment attachment, {required bool generateVideoThumbnail}) {
-    if (kIsWeb) return false;
+    if (!Capabilities.hasLocalFileSystem) return false;
     if (_hidePreview()) return false;
     final mimeStart = attachment.mimeStart;
     if (mimeStart != 'image' && mimeStart != 'video') return false;
@@ -148,7 +147,7 @@ class _AttachmentPreviewState extends State<AttachmentPreview> with ThemeHelpers
     _processing = false;
     _isVideo = widget.attachment.mimeStart == 'video';
 
-    if (kIsWeb || !AttachmentsSvc.hasLocalFile(widget.attachment)) {
+    if (!Capabilities.hasLocalFileSystem || !AttachmentsSvc.hasLocalFile(widget.attachment)) {
       if (rebuild && mounted) setState(() {});
       return;
     }

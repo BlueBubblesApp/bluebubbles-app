@@ -20,7 +20,6 @@ import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/services/ui/chat/send_data.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
@@ -31,10 +30,7 @@ import 'package:universal_io/io.dart';
 export 'text_field_component.dart' show TextFieldComponent, TextFieldComponentState;
 
 class ConversationTextField extends CustomStateful<ConversationViewController> {
-  const ConversationTextField({
-    super.key,
-    required super.parentController,
-  });
+  const ConversationTextField({super.key, required super.parentController});
 
   static ConversationTextFieldState? of(BuildContext context) {
     return context.findAncestorStateOfType<ConversationTextFieldState>();
@@ -46,7 +42,7 @@ class ConversationTextField extends CustomStateful<ConversationViewController> {
 
 class ConversationTextFieldState extends CustomState<ConversationTextField, void, ConversationViewController>
     with TickerProviderStateMixin {
-  final recorderController = kIsWeb ? null : RecorderController();
+  final recorderController = Capabilities.hasLocalFileSystem ? RecorderController() : null;
   final localController = ConversationTextFieldLocalController();
 
   Chat get chat => controller.chat;
@@ -86,7 +82,8 @@ class ConversationTextFieldState extends CustomState<ConversationTextField, void
   void _matchDraft() {
     final text = controller.textController;
     if (text.text.contains(":")) TextFieldMatchHelper.processEmojiMatches(controller, text, false);
-    if (SettingsSvc.settings.enablePrivateAPI.value) TextFieldMatchHelper.processMentionMatches(controller, text, false);
+    if (SettingsSvc.settings.enablePrivateAPI.value)
+      TextFieldMatchHelper.processMentionMatches(controller, text, false);
   }
 
   void getDrafts() async {
@@ -141,12 +138,9 @@ class ConversationTextFieldState extends CustomState<ConversationTextField, void
       final file = File(s);
       if (!currentPicked.contains(s) && await file.exists()) {
         final bytes = await file.readAsBytes();
-        controller.pickedAttachments.add(PlatformFile(
-          name: basename(file.path),
-          bytes: bytes,
-          size: bytes.length,
-          path: s,
-        ));
+        controller.pickedAttachments.add(
+          PlatformFile(name: basename(file.path), bytes: bytes, size: bytes.length, path: s),
+        );
       }
     }
   }
@@ -174,8 +168,9 @@ class ConversationTextFieldState extends CustomState<ConversationTextField, void
     if (!subject) {
       localController.debounceDraftSave?.cancel();
       localController.debounceDraftSave = Timer(const Duration(milliseconds: 500), () {
-        unawaited(ChatsSvc.setChatTextFieldText(chat, controller.textController.text,
-            runs: controller.textController.runs));
+        unawaited(
+          ChatsSvc.setChatTextFieldText(chat, controller.textController.text, runs: controller.textController.runs),
+        );
       });
     }
 
@@ -315,10 +310,7 @@ class ConversationTextFieldState extends CustomState<ConversationTextField, void
         builder: (BuildContext context) {
           return AlertDialog(
             backgroundColor: context.theme.colorScheme.surfaceContainerHighest,
-            title: Text(
-              "Scheduling message...",
-              style: context.theme.textTheme.titleLarge,
-            ),
+            title: Text("Scheduling message...", style: context.theme.textTheme.titleLarge),
             content: SizedBox(
               height: 70,
               child: Center(
@@ -345,11 +337,17 @@ class ConversationTextFieldState extends CustomState<ConversationTextField, void
           controller.subjectTextController.text.isEmpty &&
           !SettingsSvc.settings.privateAPIAttachmentSend.value) {
         if (controller.replyToMessage != null) {
-          return showSnackbar("Error", "Turn on Private API Attachment Send to send replies with media!",
-              type: SnackbarType.error);
+          return showSnackbar(
+            "Error",
+            "Turn on Private API Attachment Send to send replies with media!",
+            type: SnackbarType.error,
+          );
         } else if (effect != null) {
-          return showSnackbar("Error", "Turn on Private API Attachment Send to send effects with media!",
-              type: SnackbarType.error);
+          return showSnackbar(
+            "Error",
+            "Turn on Private API Attachment Send to send effects with media!",
+            type: SnackbarType.error,
+          );
         }
       }
       if (effect == null && SettingsSvc.settings.enablePrivateAPI.value) {
@@ -376,15 +374,17 @@ class ConversationTextFieldState extends CustomState<ConversationTextField, void
       }
       // Kept in the composer if the user backs out
       if (!await confirmLargeAttachments(context, controller.pickedAttachments)) return;
-      await controller.send(SendData(
-        attachments: controller.pickedAttachments,
-        text: text,
-        runs: controller.textController.sendableRuns,
-        subject: controller.subjectTextController.text,
-        replyGuid: controller.replyToMessage?.message.threadOriginatorGuid ?? controller.replyToMessage?.message.guid,
-        replyPart: controller.replyToMessage?.partIndex,
-        effectId: effect,
-      ));
+      await controller.send(
+        SendData(
+          attachments: controller.pickedAttachments,
+          text: text,
+          runs: controller.textController.sendableRuns,
+          subject: controller.subjectTextController.text,
+          replyGuid: controller.replyToMessage?.message.threadOriginatorGuid ?? controller.replyToMessage?.message.guid,
+          replyPart: controller.replyToMessage?.partIndex,
+          effectId: effect,
+        ),
+      );
     }
     // The composer's picker records what's picked in it; typed and pasted emoji only get here
     unawaited(RecentEmojis.addFromText("${controller.subjectTextController.text} $text"));
@@ -422,26 +422,28 @@ class ConversationTextFieldState extends CustomState<ConversationTextField, void
     }
 
     if (file != null) {
-      controller.pickedAttachments.add(PlatformFile(
-        path: file.path,
-        name: file.path.split('/').last,
-        size: await file.length(),
-        bytes: await file.readAsBytes(),
-      ));
+      controller.pickedAttachments.add(
+        PlatformFile(
+          path: file.path,
+          name: file.path.split('/').last,
+          size: await file.length(),
+          bytes: await file.readAsBytes(),
+        ),
+      );
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Obx(() => Padding(
-          padding: EdgeInsets.only(
-            bottom: showAttachmentPicker ? 0 : 10.0,
-            top: 10.0,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+    return Obx(
+      () => Padding(
+        padding: EdgeInsets.only(bottom: showAttachmentPicker ? 0 : 10.0, top: 10.0),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
                 TextFieldIconBar(controller: controller, localController: localController),
                 Expanded(
                   child: Stack(
@@ -456,7 +458,7 @@ class ConversationTextFieldState extends CustomState<ConversationTextField, void
                         recorderController: recorderController,
                         sendMessage: sendMessage,
                       ),
-                      if (!kIsWeb)
+                      if (Capabilities.hasLocalFileSystem)
                         Positioned(
                           top: 0,
                           bottom: 0,
@@ -481,38 +483,42 @@ class ConversationTextFieldState extends CustomState<ConversationTextField, void
                       sendMessage: sendMessage,
                     ),
                   ),
-              ]),
-              Builder(builder: (context) {
+              ],
+            ),
+            Builder(
+              builder: (context) {
                 // Capture width outside the Obx lambda so the reactive builder does not
                 // register a MediaQuery.of dependency and rebuild on keyboard animation frames.
                 // sizeOf only notifies on actual display-size changes (rotation / resize).
                 final pickerWidth = MediaQuery.sizeOf(context).width;
-                return Obx(() => AnimatedSize(
-                      duration: const Duration(milliseconds: 250),
-                      curve: Curves.easeIn,
-                      alignment: Alignment.bottomCenter,
-                      child: controller.showGamePicker.value
-                          ? OpenPigeonKeyboard(controller: controller)
-                          : controller.showTextFormattingPanel.value
-                          ? TextFormattingPanel(
-                              controller: controller.textController,
-                              height: controller.textFormattingPanelHeight,
-                            )
-                          : !showAttachmentPicker
-                              ? SizedBox(width: pickerWidth)
-                              : Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const SizedBox(height: 8),
-                                    AttachmentPicker(
-                                      controller: controller,
-                                    ),
-                                  ],
-                                ),
-                    ));
-              }),
-            ],
-          ),
-        ));
+                return Obx(
+                  () => AnimatedSize(
+                    duration: const Duration(milliseconds: 250),
+                    curve: Curves.easeIn,
+                    alignment: Alignment.bottomCenter,
+                    child: controller.showGamePicker.value
+                        ? OpenPigeonKeyboard(controller: controller)
+                        : controller.showTextFormattingPanel.value
+                        ? TextFormattingPanel(
+                            controller: controller.textController,
+                            height: controller.textFormattingPanelHeight,
+                          )
+                        : !showAttachmentPicker
+                        ? SizedBox(width: pickerWidth)
+                        : Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const SizedBox(height: 8),
+                              AttachmentPicker(controller: controller),
+                            ],
+                          ),
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

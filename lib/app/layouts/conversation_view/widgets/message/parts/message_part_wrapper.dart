@@ -14,7 +14,6 @@ import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
@@ -133,28 +132,11 @@ class MessagePartWrapper extends StatelessWidget {
             top: 0,
             left: message.isFromMe! ? null : 0,
             right: message.isFromMe! ? 0 : null,
-            child: StickerHolder(
-              stickerMessages: stickers,
-              controller: cvController,
-            ),
+            child: StickerHolder(stickerMessages: stickers, controller: cvController),
           ),
         // show reactions on top
-        if (message.isFromMe!)
-          Positioned(
-            top: -14,
-            left: -20,
-            child: ReactionHolder(
-              reactions: reactions,
-            ),
-          ),
-        if (!message.isFromMe!)
-          Positioned(
-            top: -14,
-            right: -20,
-            child: ReactionHolder(
-              reactions: reactions,
-            ),
-          ),
+        if (message.isFromMe!) Positioned(top: -14, left: -20, child: ReactionHolder(reactions: reactions)),
+        if (!message.isFromMe!) Positioned(top: -14, right: -20, child: ReactionHolder(reactions: reactions)),
       ],
     );
   }
@@ -190,22 +172,17 @@ class _MessageContentBubble extends StatelessWidget {
         alignment: Alignment.centerRight,
         children: [
           message.hasApplePayloadData || message.isLegacyUrlPreview || message.isInteractive
-              ? InteractiveHolder(
-                  message: part,
-                )
+              ? InteractiveHolder(message: part)
               : (part.attachments.isEmpty || part.hasInlineAttachments) && (part.text != null || part.subject != null)
-                  ? TextBubble(
-                      message: part,
-                    )
-                  : part.attachments.isNotEmpty
-                      ? AttachmentHolder(
-                          message: part,
-                        )
-                      : const SizedBox.shrink(),
+              ? TextBubble(message: part)
+              : part.attachments.isNotEmpty
+              ? AttachmentHolder(message: part)
+              : const SizedBox.shrink(),
           if (message.isFromMe!)
             Obx(() {
-              final editStuff = cvController.editing
-                  .firstWhereOrNull((e2) => e2.message.guid == message.guid! && e2.part.part == part.part);
+              final editStuff = cvController.editing.firstWhereOrNull(
+                (e2) => e2.message.guid == message.guid! && e2.part.part == part.part,
+              );
               return AnimatedSize(
                 duration: const Duration(milliseconds: 250),
                 alignment: Alignment.centerRight,
@@ -260,10 +237,7 @@ class _EditModeTextField extends StatelessWidget {
                 ? context.theme.colorScheme.primary.darkenAmount(isTempMessage ? 0.2 : 0)
                 : context.theme.colorScheme.surface,
           ),
-          constraints: BoxConstraints(
-            maxWidth: TranscriptMetrics.current.maxBubbleWidth(context) - 40,
-            minHeight: 40,
-          ),
+          constraints: BoxConstraints(maxWidth: TranscriptMetrics.current.maxBubbleWidth(context) - 40, minHeight: 40),
           padding: const EdgeInsets.only(right: 10).add(const EdgeInsets.all(5)),
           child: Focus(
             focusNode: FocusNode(),
@@ -298,14 +272,14 @@ class _EditModeTextField extends StatelessWidget {
               controller: editStuff.controller,
               scrollPhysics: const CustomBouncingScrollPhysics(),
               style: context.theme.extension<BubbleText>()!.bubbleText.apply(
-                    fontSizeFactor: message.isBigEmoji ? 3 : 1,
-                  ),
+                fontSizeFactor: message.isBigEmoji ? 3 : 1,
+              ),
               keyboardType: TextInputType.multiline,
               maxLines: 14,
               minLines: 1,
-              autofocus: !(kIsDesktop || kIsWeb),
+              autofocus: !Capabilities.prefersDesktopInteractions,
               enableIMEPersonalizedLearning: !SettingsSvc.settings.incognitoKeyboard.value,
-              textInputAction: SettingsSvc.settings.sendWithReturn.value && !kIsWeb && !kIsDesktop
+              textInputAction: SettingsSvc.settings.sendWithReturn.value && !Capabilities.prefersDesktopInteractions
                   ? TextInputAction.send
                   : TextInputAction.newline,
               cursorColor: context.theme.extension<BubbleText>()!.bubbleText.color,
@@ -329,23 +303,19 @@ class _EditModeTextField extends StatelessWidget {
                   borderRadius: BorderRadius.circular(20),
                 ),
                 fillColor: Colors.transparent,
-                hintStyle: context.theme
-                    .extension<BubbleText>()!
-                    .bubbleText
-                    .copyWith(color: context.theme.colorScheme.outline),
+                hintStyle: context.theme.extension<BubbleText>()!.bubbleText.copyWith(
+                  color: context.theme.colorScheme.outline,
+                ),
                 prefixIconConstraints: const BoxConstraints(minHeight: 0, minWidth: 40),
                 prefixIcon: IconButton(
                   constraints: const BoxConstraints(maxWidth: 27),
                   padding: const EdgeInsets.only(left: 5),
                   visualDensity: VisualDensity.compact,
-                  icon: Icon(
-                    CupertinoIcons.xmark_circle_fill,
-                    color: context.theme.colorScheme.outline,
-                    size: 22,
-                  ),
+                  icon: Icon(CupertinoIcons.xmark_circle_fill, color: context.theme.colorScheme.outline, size: 22),
                   onPressed: () {
-                    cvController.editing
-                        .removeWhere((e2) => e2.message.guid == message.guid! && e2.part.part == part.part);
+                    cvController.editing.removeWhere(
+                      (e2) => e2.message.guid == message.guid! && e2.part.part == part.part,
+                    );
                     cvController.lastFocusedNode.requestFocus();
                   },
                   iconSize: 22,
@@ -377,8 +347,8 @@ class _EditModeTextField extends StatelessWidget {
                             color: SettingsSvc.settings.skin.value != Skins.iOS
                                 ? null
                                 : editStuff.controller.text.isNotEmpty
-                                    ? Colors.white
-                                    : context.theme.colorScheme.outline,
+                                ? Colors.white
+                                : context.theme.colorScheme.outline,
                           ),
                           alignment: Alignment.center,
                           child: Icon(

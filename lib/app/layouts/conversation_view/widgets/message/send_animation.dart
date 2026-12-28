@@ -160,17 +160,17 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
   }
 
   Attachment _outgoingAttachment(PlatformFile file) => Attachment(
-        isOutgoing: true,
-        mimeType: mime(file.path) ?? mime(file.name),
-        uti: "public.jpg",
-        transferName: file.name,
-        totalBytes: file.size,
-        // Store the original source path in metadata so prepAttachments can copy it.
-        // For bytes-only files (clipboard/GIF keyboard), store bytes in the transient field
-        // so prepAttachments can write them to disk.
-        metadata: file.path != null ? {'source_path': file.path} : null,
-        bytes: file.path == null ? file.bytes : null,
-      );
+    isOutgoing: true,
+    mimeType: mime(file.path) ?? mime(file.name),
+    uti: "public.jpg",
+    transferName: file.name,
+    totalBytes: file.size,
+    // Store the original source path in metadata so prepAttachments can copy it.
+    // For bytes-only files (clipboard/GIF keyboard), store bytes in the transient field
+    // so prepAttachments can write them to disk.
+    metadata: file.path != null ? {'source_path': file.path} : null,
+    bytes: file.path == null ? file.bytes : null,
+  );
 
   Future<void> send(SendData data) async {
     // do not add anything above this line, the attachments must be extracted first
@@ -197,24 +197,27 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
     }
     if (SettingsSvc.settings.sendSoundPath.value != null &&
         !(isNullOrEmptyString(text) && isNullOrEmptyString(data.subject) && controller.pickedAttachments.isEmpty)) {
-      if (kIsDesktop) {
+      if (Capabilities.isDesktopOs) {
         Player player = Player();
         await player.setVolume(SettingsSvc.settings.soundVolume.value.toDouble());
         await player.open(Media(SettingsSvc.settings.sendSoundPath.value!));
         player.stream.completed
             .firstWhere((completed) => completed)
             .then((_) async => Future.delayed(const Duration(milliseconds: 450), () async => await player.dispose()));
-      } else {
+      } else if (Capabilities.hasLocalFileSystem) {
         PlayerController controller = PlayerController();
         controller
             .preparePlayer(
-                path: SettingsSvc.settings.sendSoundPath.value!, volume: SettingsSvc.settings.soundVolume.value / 100)
+              path: SettingsSvc.settings.sendSoundPath.value!,
+              volume: SettingsSvc.settings.soundVolume.value / 100,
+            )
             .then((_) => controller.startPlayer());
       }
     }
 
     // Several files go as one message, as in Messages, when the server can
-    final sendTogether = attachments.length > 1 &&
+    final sendTogether =
+        attachments.length > 1 &&
         !data.isAudioMessage &&
         attachments.every((f) => f.balloonBundleId == null) &&
         SettingsSvc.canSendAttachmentsTogether;
@@ -298,14 +301,8 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
       if (flies) controller.messageListGate.hold();
       OutgoingMsgHandler.queue(
         (_message.attributedBody.isNotEmpty)
-            ? OutgoingMultipartMessage(
-                chat: controller.chat,
-                message: _message,
-              )
-            : OutgoingMessage(
-                chat: controller.chat,
-                message: _message,
-              ),
+            ? OutgoingMultipartMessage(chat: controller.chat, message: _message)
+            : OutgoingMessage(chat: controller.chat, message: _message),
       );
       if (flies) {
         setState(() {
@@ -314,10 +311,7 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
           // notably after updatePillRowLayout() above has already zeroed a pill
           // row that won't survive the send.
           _frozenBottomOffset = _liveBottomOffset;
-          tween = Tween<double>(
-            begin: 0.9,
-            end: 0,
-          );
+          tween = Tween<double>(begin: 0.9, end: 0);
           control = Control.play;
           message = _message;
         });
@@ -374,33 +368,43 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
                 child: BackdropFilter(
                   filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
                   child: Container(
-                      constraints: BoxConstraints(
-                        maxWidth: max(messageBoxSize * exp, typicalWidth),
-                        minWidth: messageBoxSize * exp,
-                        minHeight: 36,
+                    constraints: BoxConstraints(
+                      maxWidth: max(messageBoxSize * exp, typicalWidth),
+                      minWidth: messageBoxSize * exp,
+                      minHeight: 36,
+                    ),
+                    color: !message!.isBigEmoji ? context.theme.colorScheme.primary.darkenAmount(0.2) : null,
+                    padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 15).add(
+                      EdgeInsets.only(
+                        left: message!.isFromMe! || message!.isBigEmoji ? 0 : 10,
+                        right: message!.isFromMe! && !message!.isBigEmoji ? 10 : 0,
                       ),
-                      color: !message!.isBigEmoji ? context.theme.colorScheme.primary.darkenAmount(0.2) : null,
-                      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 15).add(EdgeInsets.only(
-                          left: message!.isFromMe! || message!.isBigEmoji ? 0 : 10,
-                          right: message!.isFromMe! && !message!.isBigEmoji ? 10 : 0)),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        widthFactor: 1,
-                        child: Padding(
-                          padding: message!.fullText.length == 1
-                              ? const EdgeInsets.only(left: 3, right: 3)
-                              : EdgeInsets.zero,
-                          child: RichText(
-                            textWidthBasis: TextWidthBasis.longestLine,
-                            text: TextSpan(
-                              children: buildMessageSpans(context,
-                                  MessagePart(part: 0, text: message!.text, subject: message!.subject), message!,
-                                  colorOverride: Color.lerp(context.theme.colorScheme.onSurfaceVariant,
-                                      context.theme.colorScheme.onPrimary, 1 - value)),
+                    ),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      widthFactor: 1,
+                      child: Padding(
+                        padding: message!.fullText.length == 1
+                            ? const EdgeInsets.only(left: 3, right: 3)
+                            : EdgeInsets.zero,
+                        child: RichText(
+                          textWidthBasis: TextWidthBasis.longestLine,
+                          text: TextSpan(
+                            children: buildMessageSpans(
+                              context,
+                              MessagePart(part: 0, text: message!.text, subject: message!.subject),
+                              message!,
+                              colorOverride: Color.lerp(
+                                context.theme.colorScheme.onSurfaceVariant,
+                                context.theme.colorScheme.onPrimary,
+                                1 - value,
+                              ),
                             ),
                           ),
                         ),
-                      )),
+                      ),
+                    ),
+                  ),
                 ),
               ),
             );

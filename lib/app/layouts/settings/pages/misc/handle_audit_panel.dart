@@ -8,7 +8,6 @@ import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show Variable;
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart' hide Response;
 
@@ -60,11 +59,6 @@ class _HandleAuditPanelState extends State<HandleAuditPanel> with ThemeHelpers {
   }
 
   Future<void> _runAudit() async {
-    if (kIsWeb) {
-      if (mounted) setState(() => _loading = false);
-      return;
-    }
-
     if (mounted) setState(() => _loading = true);
 
     final total = await HandleRepo.count();
@@ -298,7 +292,7 @@ class _HandleAuditPanelState extends State<HandleAuditPanel> with ThemeHelpers {
         titleText: "Handle Audit",
         leading: buildBackButton(context),
         backgroundColor: Colors.transparent,
-        toolbarHeight: kIsDesktop ? 90 : 50,
+        toolbarHeight: Capabilities.hasWindowControls ? 90 : 50,
         actions: [
           if (!_loading && _results.isNotEmpty)
             Padding(
@@ -400,7 +394,7 @@ class _HandleAuditPanelState extends State<HandleAuditPanel> with ThemeHelpers {
                       );
                     }, childCount: _results.length),
                   ),
-                if (kIsDesktop) const SliverToBoxAdapter(child: SizedBox(height: 100)),
+                if (Capabilities.isDesktopOs) const SliverToBoxAdapter(child: SizedBox(height: 100)),
               ],
             ),
     );

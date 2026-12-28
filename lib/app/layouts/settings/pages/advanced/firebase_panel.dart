@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:bluebubbles/app/layouts/settings/pages/server/oauth_panel.dart';
 import 'package:bluebubbles/app/layouts/settings/widgets/content/next_button.dart';
 import 'package:bluebubbles/app/layouts/settings/widgets/settings_widgets.dart';
@@ -7,9 +5,9 @@ import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:universal_io/io.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class FirebasePanel extends StatefulWidget {
@@ -41,7 +39,7 @@ class _FirebasePanelState extends State<FirebasePanel> with ThemeHelpers {
                     text: TextSpan(
                       children: [
                         TextSpan(
-                          text: kIsDesktop
+                          text: !Capabilities.hasFcmPush
                               ? "BlueBubbles uses Google Firebase to find your server when its URL changes. "
                               : "BlueBubbles' main notification provider is Google Firebase, "
                                     "utilizing Firebase Cloud Messaging (FCM). ",
@@ -60,7 +58,7 @@ class _FirebasePanelState extends State<FirebasePanel> with ThemeHelpers {
                   backgroundColor: tileColor,
                   title: "Open Firebase Console",
                   subtitle:
-                      "${kIsDesktop || kIsWeb ? 'Click' : 'Tap'} to open the Firebase Console. Login to view your Firebase Project.",
+                      "${Capabilities.prefersDesktopInteractions ? 'Click' : 'Tap'} to open the Firebase Console. Login to view your Firebase Project.",
                   isThreeLine: true,
                   onTap: () async {
                     await launchUrl(
@@ -79,11 +77,12 @@ class _FirebasePanelState extends State<FirebasePanel> with ThemeHelpers {
             SettingsHeader(
               iosSubtitle: iosSubtitle,
               materialSubtitle: materialSubtitle,
-              text: kIsDesktop ? "Configuration" : "Firebase Cloud Messaging",
+              text: !Capabilities.hasFcmPush ? "Configuration" : "Firebase Cloud Messaging",
             ),
             Obx(() {
               final statusOk =
-                  (kIsDesktop || SettingsSvc.settings.firstFcmRegisterDate.value != 0) && !SettingsSvc.fcmData.isNull;
+                  (!Capabilities.hasFcmPush || SettingsSvc.settings.firstFcmRegisterDate.value != 0) &&
+                  !SettingsSvc.fcmData.isNull;
               final socketReady =
                   SettingsSvc.settings.firstFcmRegisterDate.value != 0 &&
                   !SettingsSvc.fcmData.isNull &&
@@ -91,12 +90,12 @@ class _FirebasePanelState extends State<FirebasePanel> with ThemeHelpers {
               final fcmRegistered = SettingsSvc.settings.firstFcmRegisterDate.value != 0 && !SettingsSvc.fcmData.isNull;
               // On mobile, hide the (re-)register actions when FCM is turned off — they call
               // registerDevice(), which early-returns, and would report a misleading success.
-              final fcmEnabled = kIsDesktop || kIsWeb || SettingsSvc.settings.enableFcm.value;
+              final fcmEnabled = !Capabilities.hasFcmPush || SettingsSvc.settings.enableFcm.value;
 
               return SettingsSection(
                 backgroundColor: tileColor,
                 children: [
-                  if (!kIsDesktop && !kIsWeb)
+                  if (Capabilities.hasFcmPush)
                     Obx(
                       () => SettingsSwitch(
                         onChanged: (bool val) async {
@@ -116,7 +115,7 @@ class _FirebasePanelState extends State<FirebasePanel> with ThemeHelpers {
                         ),
                       ),
                     ),
-                  if (!kIsDesktop && !kIsWeb) const SettingsDivider(),
+                  if (Capabilities.hasFcmPush) const SettingsDivider(),
                   SettingsTile(
                     backgroundColor: tileColor,
                     title: "Firebase Status",
@@ -292,8 +291,8 @@ class _FirebasePanelState extends State<FirebasePanel> with ThemeHelpers {
                       },
                       trailing: const NextButton(),
                     ),
-                  if (fcmEnabled && !kIsDesktop && !kIsWeb && fcmRegistered) const SettingsDivider(),
-                  if (fcmEnabled && !kIsDesktop && !kIsWeb && fcmRegistered)
+                  if (fcmEnabled && Capabilities.hasFcmPush && fcmRegistered) const SettingsDivider(),
+                  if (fcmEnabled && Capabilities.hasFcmPush && fcmRegistered)
                     SettingsTile(
                       backgroundColor: tileColor,
                       title: "Re-register Device with Server",
@@ -441,7 +440,7 @@ class _FirebasePanelState extends State<FirebasePanel> with ThemeHelpers {
                               // Without the flush, exit(0) can beat deleteFcmData()'s preference writes to
                               // disk, and the stale FCM config reloads on next launch.
                               await PrefsSvc.admin.flushToDisk();
-                              exit(0);
+                              if (!Capabilities.isWeb) exit(0);
                             },
                           ),
                         ],

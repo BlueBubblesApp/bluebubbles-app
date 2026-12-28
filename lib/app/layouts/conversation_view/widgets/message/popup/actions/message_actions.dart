@@ -5,15 +5,13 @@ import 'package:bluebubbles/app/layouts/conversation_details/dialogs/timeframe_p
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/message_popup_action_context.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:permission_handler/permission_handler.dart';
-import 'package:universal_io/io.dart';
 
 Future<void> remindLater(MessagePopupActionContext ctx) async {
-  if (Platform.isAndroid) {
+  if (Capabilities.isAndroid) {
     final bool denied = await Permission.scheduleExactAlarm.isDenied;
     final bool permanentlyDenied = await Permission.scheduleExactAlarm.isPermanentlyDenied;
     if (denied && !permanentlyDenied) {
@@ -66,7 +64,7 @@ Future<void> unsend(MessagePopupActionContext ctx) async {
 
 void edit(MessagePopupActionContext ctx) {
   ctx.popDetails();
-  final FocusNode? node = kIsDesktop || kIsWeb ? FocusNode() : null;
+  final FocusNode? node = Capabilities.prefersDesktopInteractions ? FocusNode() : null;
   ctx.cvController.editing.add(
     MessageEditEntry(
       message: ctx.message,

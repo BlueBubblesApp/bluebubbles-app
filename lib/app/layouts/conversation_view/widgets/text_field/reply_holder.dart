@@ -3,7 +3,6 @@ import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -120,9 +119,10 @@ class _CloseButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final desktopUi = AppLayout.usesDesktopUi(context);
     return IconButton(
-      constraints: kIsWeb || kIsDesktop ? null : const BoxConstraints(maxWidth: 30),
-      padding: EdgeInsets.symmetric(horizontal: kIsWeb || kIsDesktop ? 12 : 8, vertical: kIsWeb || kIsDesktop ? 20 : 5),
+      constraints: desktopUi ? null : const BoxConstraints(maxWidth: 30),
+      padding: EdgeInsets.symmetric(horizontal: desktopUi ? 12 : 8, vertical: desktopUi ? 20 : 5),
       icon: Icon(icon, color: context.theme.colorScheme.onSurfaceVariant, size: 17),
       onPressed: onPressed,
       iconSize: iconSize,

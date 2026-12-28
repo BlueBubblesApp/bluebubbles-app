@@ -12,13 +12,11 @@ import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_acrylic/flutter_acrylic.dart';
 import 'package:flutter_displaymode/flutter_displaymode.dart';
 import 'package:get/get.dart' hide Response;
-import 'package:idb_shim/idb.dart';
 import 'package:path/path.dart';
 import 'package:universal_io/io.dart';
 
@@ -30,7 +28,7 @@ class ThemingPanelController extends StatefulController {
   @override
   void onReady() async {
     super.onReady();
-    if (!kIsWeb && !kIsDesktop) {
+    if (Capabilities.isAndroid) {
       () async {
         modes.value = await FlutterDisplayMode.supported;
         refreshRates.value = modes.map((e) => e.refreshRate.round()).toSet().toList();
@@ -78,18 +76,17 @@ class _ThemingPanelState extends CustomState<ThemingPanel, void, ThemingPanelCon
                     secondaryColor: headerColor,
                     useModernMenu: true,
                   ),
-                  if (!kIsWeb) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
-                  if (!kIsWeb)
-                    SettingsTile(
-                      title: "Theme Studio",
-                      subtitle:
-                          "Customize app colors and font sizes with custom themes\n${ThemeSvc.getLightTheme().name}   |   ${ThemeSvc.getDarkTheme().name}",
-                      trailing: const NextButton(),
-                      isThreeLine: true,
-                      onTap: () async {
-                        Navigator.of(context).push(CupertinoPageRoute(builder: (context) => ThemeStudioPanel()));
-                      },
-                    ),
+                  const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
+                  SettingsTile(
+                    title: "Theme Studio",
+                    subtitle:
+                        "Customize app colors and font sizes with custom themes\n${ThemeSvc.getLightTheme().name}   |   ${ThemeSvc.getDarkTheme().name}",
+                    trailing: const NextButton(),
+                    isThreeLine: true,
+                    onTap: () async {
+                      Navigator.of(context).push(CupertinoPageRoute(builder: (context) => ThemeStudioPanel()));
+                    },
+                  ),
                   const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -121,7 +118,7 @@ class _ThemingPanelState extends CustomState<ThemingPanel, void, ThemingPanelCon
               SettingsHeader(
                 iosSubtitle: iosSubtitle,
                 materialSubtitle: materialSubtitle,
-                text: "Skin${kIsDesktop ? "" : " and Layout"}",
+                text: "Skin${Capabilities.isDesktopOs ? "" : " and Layout"}",
               ),
               SettingsSection(
                 backgroundColor: tileColor,
@@ -145,8 +142,8 @@ class _ThemingPanelState extends CustomState<ThemingPanel, void, ThemingPanelCon
                       useModernMenu: true,
                     ),
                   ),
-                  if (!kIsDesktop) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
-                  if (!kIsDesktop)
+                  if (!Capabilities.isDesktopOs) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
+                  if (!Capabilities.isDesktopOs)
                     Obx(
                       () => SettingsSwitch(
                         onChanged: (bool val) async {
@@ -162,8 +159,8 @@ class _ThemingPanelState extends CustomState<ThemingPanel, void, ThemingPanelCon
                         isThreeLine: true,
                       ),
                     ),
-                  if (!kIsWeb && !kIsDesktop) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
-                  if (!kIsWeb && !kIsDesktop)
+                  if (Capabilities.isAndroid) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
+                  if (Capabilities.isAndroid)
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -198,9 +195,9 @@ class _ThemingPanelState extends CustomState<ThemingPanel, void, ThemingPanelCon
                     ),
                 ],
               ),
-              if (kIsDesktop && Platform.isWindows)
+              if (Capabilities.hasDesktopAcrylic)
                 SettingsHeader(iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Window Effect"),
-              if (kIsDesktop && Platform.isWindows)
+              if (Capabilities.hasDesktopAcrylic)
                 SettingsSection(
                   backgroundColor: tileColor,
                   children: [
@@ -334,21 +331,21 @@ class _ThemingPanelState extends CustomState<ThemingPanel, void, ThemingPanelCon
               SettingsSection(
                 backgroundColor: tileColor,
                 children: [
-                  if (kIsDesktop)
+                  if (Capabilities.isDesktopOs)
                     Obx(
                       () => SettingsSwitch(
                         initialVal: SettingsSvc.settings.useDesktopAccent.value,
                         backgroundColor: tileColor,
                         title:
-                            "Use ${Platform.isWindows
+                            "Use ${Capabilities.isWindows
                                 ? "Windows"
-                                : Platform.isLinux
+                                : Capabilities.isLinux
                                 ? "Linux"
                                 : "MacOS"} Accent Color",
                         subtitle:
-                            "Apply the ${Platform.isWindows
+                            "Apply the ${Capabilities.isWindows
                                 ? "Windows"
-                                : Platform.isLinux
+                                : Capabilities.isLinux
                                 ? "Linux"
                                 : "MacOS"} accent color to your theme",
                         onChanged: (value) async {
@@ -358,8 +355,8 @@ class _ThemingPanelState extends CustomState<ThemingPanel, void, ThemingPanelCon
                         },
                       ),
                     ),
-                  if (kIsDesktop) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
-                  if (!kIsWeb && !kIsDesktop && ThemeSvc.monetPalette != null)
+                  if (Capabilities.isDesktopOs) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
+                  if (Capabilities.isAndroid && ThemeSvc.monetPalette != null)
                     GestureDetector(
                       onTap: () {
                         showMonetDialog(context);
@@ -396,9 +393,9 @@ class _ThemingPanelState extends CustomState<ThemingPanel, void, ThemingPanelCon
                         ),
                       ),
                     ),
-                  if (!kIsWeb && !kIsDesktop && ThemeSvc.monetPalette != null)
+                  if (Capabilities.isAndroid && ThemeSvc.monetPalette != null)
                     const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
-                  if (!kIsWeb && !kIsDesktop)
+                  if (Capabilities.isAndroid)
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -461,7 +458,7 @@ class _ThemingPanelState extends CustomState<ThemingPanel, void, ThemingPanelCon
                         ),
                       ],
                     ),
-                  if (!kIsWeb && !kIsDesktop) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
+                  if (Capabilities.isAndroid) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
                   Obx(() {
                     if (SettingsSvc.settings.skin.value != Skins.iOS) return const SizedBox.shrink();
                     return Column(
@@ -492,18 +489,17 @@ class _ThemingPanelState extends CustomState<ThemingPanel, void, ThemingPanelCon
                       subtitle: "Gives received message bubbles a splash of color",
                     ),
                   ),
-                  if (!kIsWeb) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
-                  if (!kIsWeb)
-                    SettingsTile(
-                      title: "Custom Avatar Colors",
-                      trailing: const NextButton(),
-                      onTap: () async {
-                        NavigationSvc.pushSettings(context, CustomAvatarColorPanel());
-                      },
-                      subtitle: "Customize the color for different avatars",
-                    ),
-                  if (!kIsWeb) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
-                  if (!kIsWeb)
+                  const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
+                  SettingsTile(
+                    title: "Custom Avatar Colors",
+                    trailing: const NextButton(),
+                    onTap: () async {
+                      NavigationSvc.pushSettings(context, CustomAvatarColorPanel());
+                    },
+                    subtitle: "Customize the color for different avatars",
+                  ),
+                  if (Capabilities.hasLocalFileSystem) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
+                  if (Capabilities.hasLocalFileSystem)
                     SettingsTile(
                       title: "Custom Avatars",
                       trailing: const NextButton(),
@@ -514,7 +510,7 @@ class _ThemingPanelState extends CustomState<ThemingPanel, void, ThemingPanelCon
                     ),
                 ],
               ),
-              if (!kIsWeb && !kIsDesktop)
+              if (Capabilities.isAndroid)
                 Obx(() {
                   if (controller.refreshRates.length > 2) {
                     return SettingsHeader(
@@ -526,7 +522,7 @@ class _ThemingPanelState extends CustomState<ThemingPanel, void, ThemingPanelCon
                     return const SizedBox.shrink();
                   }
                 }),
-              if (!kIsWeb && !kIsDesktop)
+              if (Capabilities.isAndroid)
                 Obx(() {
                   if (controller.refreshRates.length > 2) {
                     return SettingsSection(
@@ -563,16 +559,13 @@ class _ThemingPanelState extends CustomState<ThemingPanel, void, ThemingPanelCon
                     if (!FilesystemSvc.fontExistsOnDisk.value)
                       SettingsTile(
                         onTap: () async {
-                          if (kIsWeb) {
+                          if (!Capabilities.hasLocalFileSystem) {
                             try {
                               final res = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: ["ttf"]);
                               if (res == null) return;
                               final bytes = await res.readAsBytes();
 
-                              final txn = FilesystemSvc.webDb.transaction("BBStore", idbModeReadWrite);
-                              final store = txn.objectStore("BBStore");
-                              await store.put(bytes, "iosFont");
-                              await txn.completed;
+                              await MediaStoreSvc.writeCachedAsset('fonts', 'apple.ttf', bytes);
 
                               final fontLoader = FontLoader("Apple Color Emoji");
                               final cachedFontBytes = ByteData.view(bytes.buffer);
@@ -661,19 +654,18 @@ class _ThemingPanelState extends CustomState<ThemingPanel, void, ThemingPanelCon
                             Navigator.of(context, rootNavigator: true).pop();
                           }
                         },
-                        title: kIsWeb
+                        title: !Capabilities.hasLocalFileSystem
                             ? "Upload Font File"
                             : "Download${HttpSvc.downloadingFont.value ? "ing" : ""} iOS Emoji Font${HttpSvc.downloadingFont.value ? " (${HttpSvc.fontDownloadProgress.value != null && HttpSvc.fontDownloadTotalSize.value != null ? (HttpSvc.fontDownloadProgress.value! * HttpSvc.fontDownloadTotalSize.value!).getFriendlySize(withSuffix: false) : ""} / ${(HttpSvc.fontDownloadTotalSize.value ?? 0).toDouble().getFriendlySize()}) (${((HttpSvc.fontDownloadProgress.value ?? 0) * 100).floor()}%)" : ""}",
-                        subtitle: kIsWeb ? "Upload your ttf emoji file into BlueBubbles" : null,
+                        subtitle: !Capabilities.hasLocalFileSystem
+                            ? "Upload your ttf emoji file into BlueBubbles"
+                            : null,
                       ),
                     if (FilesystemSvc.fontExistsOnDisk.value)
                       SettingsTile(
                         onTap: () async {
-                          if (kIsWeb) {
-                            final txn = FilesystemSvc.webDb.transaction("BBStore", idbModeReadWrite);
-                            final store = txn.objectStore("BBStore");
-                            await store.delete("iosFont");
-                            await txn.completed;
+                          if (!Capabilities.hasLocalFileSystem) {
+                            await MediaStoreSvc.deleteCachedAsset('fonts', 'apple.ttf');
                           } else {
                             final file = File(join(FilesystemSvc.fontPath, 'apple.ttf'));
                             await file.delete();
@@ -681,7 +673,7 @@ class _ThemingPanelState extends CustomState<ThemingPanel, void, ThemingPanelCon
                           FilesystemSvc.fontExistsOnDisk.value = false;
                           showSnackbar("Notice", "Font removed, restart the app for changes to take effect");
                         },
-                        title: "Delete ${kIsWeb ? "" : "iOS "}Emoji Font",
+                        title: "Delete ${Capabilities.hasLocalFileSystem ? "iOS " : ""}Emoji Font",
                       ),
                   ],
                 ),

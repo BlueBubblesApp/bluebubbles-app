@@ -1,5 +1,4 @@
 import 'dart:collection';
-import 'dart:io';
 
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:flutter/gestures.dart';
@@ -32,7 +31,7 @@ class _TrackpadBugWrapperState extends State<TrackpadBugWrapper> {
 
   @override
   Widget build(BuildContext context) {
-    if (!kIsDesktop || !Platform.isWindows) {
+    if (!Capabilities.isWindows) {
       return widget.builder(context, false);
     }
     return Listener(

@@ -1,6 +1,5 @@
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 /// Widget that handles loading attachments asynchronously with loading state
@@ -20,11 +19,7 @@ class _AttachmentsLoaderState extends State<AttachmentsLoader> {
   @override
   void initState() {
     super.initState();
-    if (!kIsWeb) {
-      _fetchAttachments();
-    } else {
-      isLoading = false;
-    }
+    _fetchAttachments();
   }
 
   Future<void> _fetchAttachments() async {

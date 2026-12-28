@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:collection';
-import 'dart:convert';
 
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/backend/interfaces/image_interface.dart';
@@ -22,7 +21,6 @@ import 'package:bluebubbles/models/models.dart' show AttachmentUploadProgress;
 import 'package:bluebubbles/utils/file_utils.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:saver_gallery/saver_gallery.dart';
-import 'package:universal_html/html.dart' as html;
 import 'package:universal_io/io.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:vcf_dart/vcf_dart.dart';
@@ -56,7 +54,7 @@ class AttachmentsService extends GetxService {
   /// (defaults to `attachment.path`). Read-only -- unlike [getContent], this never
   /// starts a download, so it's safe to call from a `build()`-time visibility check.
   bool hasLocalFile(Attachment attachment, {String? path}) {
-    if (kIsWeb) return attachment.bytes != null;
+    if (!Capabilities.hasLocalFileSystem) return attachment.bytes != null;
     final pathName = path ?? attachment.path;
     return File(pathName).existsSync() || _existingConvertedPath(attachment, pathName) != null;
   }
@@ -66,7 +64,7 @@ class AttachmentsService extends GetxService {
       final sendProgress = OutgoingMsgHandler.attachmentProgress.firstWhereOrNull((e) => e.guid == attachment.guid);
       if (sendProgress != null) {
         // Check if we can also get the file to display behind the progress
-        if (!kIsWeb) {
+        if (Capabilities.hasLocalFileSystem) {
           final pathName = path ?? attachment.path;
           if (File(pathName).existsSync()) {
             final file = PlatformFile(name: attachment.transferName!, path: pathName, size: attachment.totalBytes ?? 0);
@@ -79,7 +77,7 @@ class AttachmentsService extends GetxService {
       } else {
         // Check if the temp attachment file was saved locally before send
         // This handles the case where an attachment is being prepared for send
-        if (!kIsWeb) {
+        if (Capabilities.hasLocalFileSystem) {
           final pathName = path ?? attachment.path;
           if (File(pathName).existsSync()) {
             // File exists at the temp path, return it
@@ -145,7 +143,7 @@ class AttachmentsService extends GetxService {
       );
     }
 
-    if (kIsWeb || attachment.guid == null) {
+    if (!Capabilities.hasLocalFileSystem || attachment.guid == null) {
       if (attachment.bytes == null && (autoDownload ?? SettingsSvc.settings.autoDownload.value)) {
         // Only start a download when there is actually a GUID to request from the server.
         // Pre-picked / ephemeral attachments (guid == null) cannot be downloaded; returning
@@ -254,8 +252,8 @@ class AttachmentsService extends GetxService {
     final list = attachments.toList();
     if (list.isEmpty) return;
 
-    if (list.length == 1 || kIsWeb) {
-      // Web (deprecated) can only hand the browser one download per file.
+    if (list.length == 1 || !Capabilities.hasDownloadFolder) {
+      // Platforms without a local Downloads folder (e.g. Web) trigger one browser download per file.
       for (final attachment in list) {
         final file = await _resolveForSave(attachment);
         if (file != null) await saveToDisk(file, isDocument: _isDocument(attachment));
@@ -264,7 +262,7 @@ class AttachmentsService extends GetxService {
     }
 
     String? directory;
-    if (kIsDesktop) {
+    if (Capabilities.isDesktopOs) {
       directory = await _pickSaveDirectory(initialDirectory: await FilesystemSvc.downloadsDirectory);
       if (directory == null) return;
     } else if (batchSaveAsksForFolder) {
@@ -290,7 +288,7 @@ class AttachmentsService extends GetxService {
       final file = files[i];
       if (file == null) continue;
       try {
-        if (kIsDesktop) {
+        if (Capabilities.isDesktopOs) {
           await _copyIntoDirectory(file, directory!);
           savedToFolder = directory;
         } else {
@@ -322,15 +320,16 @@ class AttachmentsService extends GetxService {
       'Success',
       'Saved ${_attachmentCount(saved)}$where!$failedNote',
       durationMs: 3000,
-      actionLabel: kIsDesktop && folder != null ? 'OPEN FOLDER' : null,
-      onAction: kIsDesktop && folder != null ? () => launchUrl(Uri.directory(folder)) : null,
+      actionLabel: Capabilities.isDesktopOs && folder != null ? 'OPEN FOLDER' : null,
+      onAction: Capabilities.isDesktopOs && folder != null ? () => launchUrl(Uri.directory(folder)) : null,
     );
   }
 
   /// Whether [saveAllToDisk] (for more than one attachment) starts by asking for a destination folder: always on
   /// desktop, and on Android with "Ask where to save". Callers that would otherwise confirm a multi-file save can
   /// skip their own prompt then.
-  bool get batchSaveAsksForFolder => !kIsWeb && (kIsDesktop || SettingsSvc.settings.askWhereToSave.value);
+  bool get batchSaveAsksForFolder =>
+      Capabilities.hasDownloadFolder && (Capabilities.isDesktopOs || SettingsSvc.settings.askWhereToSave.value);
 
   static String _attachmentCount(int n) => n == 1 ? '1 attachment' : '$n attachments';
 
@@ -454,13 +453,9 @@ class AttachmentsService extends GetxService {
   }
 
   Future<void> saveToDisk(PlatformFile file, {bool isAutoDownload = false, bool isDocument = false}) async {
-    if (kIsWeb) {
-      final content = base64.encode(file.bytes!);
-      // create a fake download element and "click" it
-      html.AnchorElement(href: "data:application/octet-stream;charset=utf-16le;base64,$content")
-        ..setAttribute("download", file.name)
-        ..click();
-    } else if (kIsDesktop) {
+    if (!Capabilities.hasDownloadFolder) {
+      await MediaStoreSvc.saveOrDownloadFile(fileName: file.name, bytes: file.bytes);
+    } else if (Capabilities.isDesktopOs) {
       if (file.path == null && file.bytes == null) {
         return showSnackbar('Error', 'That attachment has no data to save!', type: SnackbarType.error);
       }
@@ -523,7 +518,7 @@ class AttachmentsService extends GetxService {
   /// [requestStoragePermission] is for in-conversation downloads. The pin-grid
   /// preview path passes false so a list tile never pops a permission dialog.
   Future<bool> canAutoDownload({bool requestStoragePermission = true}) async {
-    if (requestStoragePermission) {
+    if (requestStoragePermission && Capabilities.hasLocalFileSystem) {
       final canSave = (await Permission.storage.request()).isGranted;
       if (!canSave) return false;
     }
@@ -559,7 +554,7 @@ class AttachmentsService extends GetxService {
       Get.find<ConversationViewController>(tag: chatGuid).invalidateVideoPlayer(attachment.guid!);
     }
 
-    if (!kIsWeb) {
+    if (Capabilities.hasLocalFileSystem) {
       // Both conversion paths, since a file converted by an older build still
       // sits at the legacy `.png` location.
       final derived = {
@@ -637,6 +632,7 @@ class AttachmentsService extends GetxService {
   /// A plain existence check -- disk is the only source of truth, so there's no cache to
   /// invalidate when a video gets redownloaded/replaced.
   String? getCachedVideoThumbnailSync(String filePath) {
+    if (!Capabilities.hasLocalFileSystem) return null;
     final cachedPath = "$filePath.thumbnail";
     return File(cachedPath).existsSync() ? cachedPath : null;
   }
@@ -655,7 +651,7 @@ class AttachmentsService extends GetxService {
   static const _thumbnailFilter =
       'thumbnail,scale=iw*sar:ih,setsar=1,scale=512:512:force_original_aspect_ratio=decrease';
 
-  static final _useSystemFfmpeg = Platform.isLinux && Platform.version.contains('linux_arm64');
+  static final _useSystemFfmpeg = Capabilities.isLinux && Platform.version.contains('linux_arm64');
 
   // FFmpegKit keeps only the last 10 sessions it created, running or not, and getReturnCode on an
   // evicted one throws SESSION_NOT_FOUND. A run waits while starting would evict an in-flight one.
@@ -693,6 +689,7 @@ class AttachmentsService extends GetxService {
   /// instead, since the source file may live in a location that isn't safe/writable to cache
   /// alongside (e.g. the photo library).
   Future<String?> getVideoThumbnail(String filePath, {bool useCachedFile = true}) async {
+    if (!Capabilities.hasFfmpeg || !Capabilities.hasLocalFileSystem) return null;
     final cachedPath = "$filePath.thumbnail";
     if (useCachedFile) {
       final cachedExists = await File(cachedPath).exists();
@@ -796,7 +793,7 @@ class AttachmentsService extends GetxService {
   /// Also extracts image dimensions and metadata lazily.
   /// Returns the path to use (converted or original), or null if conversion failed.
   Future<String?> ensureImageCompatibility(Attachment attachment, {String? actualPath}) async {
-    if (kIsWeb || attachment.mimeType == null || attachment.mimeStart != "image") {
+    if (!Capabilities.hasLocalFileSystem || attachment.mimeType == null || attachment.mimeStart != "image") {
       return actualPath ?? attachment.path;
     }
 
@@ -804,7 +801,7 @@ class AttachmentsService extends GetxService {
     File originalFile = File(filePath);
 
     // Create parent directory if needed (desktop)
-    if (kIsDesktop && !await originalFile.parent.exists()) {
+    if (Capabilities.isDesktopOs && !await originalFile.parent.exists()) {
       await originalFile.parent.create(recursive: true);
     }
 
@@ -846,7 +843,7 @@ class AttachmentsService extends GetxService {
       final convertedPath = "$filePath.${attachment.convertedExtension}";
 
       // iOS/macOS: Native HEIC support, use original
-      if (!kIsWeb && (Platform.isIOS || Platform.isMacOS)) {
+      if (Capabilities.isMacOS || (Capabilities.isMobileOs && !Capabilities.isAndroid)) {
         return filePath;
       }
 
@@ -910,7 +907,7 @@ class AttachmentsService extends GetxService {
   final Map<String, Future<String?>> _propertyJobs = {};
 
   Future<String?> loadImageProperties(Attachment attachment, {String? actualPath}) async {
-    if (kIsWeb || attachment.mimeType == null || attachment.mimeStart != "image") {
+    if (!Capabilities.hasLocalFileSystem || attachment.mimeType == null || attachment.mimeStart != "image") {
       return null;
     }
 
@@ -1098,7 +1095,7 @@ class AttachmentsService extends GetxService {
   /// generation fails or isn't applicable (e.g. GIFs, which play natively
   /// and don't get a static preview).
   Future<String?> getOrCreateImagePreview(Attachment attachment, {String? actualPath}) async {
-    if (kIsWeb || attachment.mimeType == null || attachment.mimeStart != "image") return null;
+    if (!Capabilities.hasLocalFileSystem || attachment.mimeType == null || attachment.mimeStart != "image") return null;
     if (attachment.mimeType == "image/gif") return null;
 
     final filePath = actualPath ?? attachment.path;

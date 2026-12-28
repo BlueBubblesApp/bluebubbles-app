@@ -12,8 +12,6 @@ import 'package:geolocator/geolocator.dart';
 import 'package:get/get.dart' hide Response;
 import 'package:latlong2/latlong.dart';
 import 'package:sliding_up_panel2/sliding_up_panel2.dart';
-import 'package:universal_io/io.dart';
-import 'package:flutter/foundation.dart';
 import 'package:bluebubbles/app/components/avatars/contact_avatar_widget.dart';
 import 'package:bluebubbles/app/layouts/findmy/findmy_location_clipper.dart';
 import 'package:bluebubbles/app/layouts/findmy/findmy_pin_clipper.dart';
@@ -109,10 +107,10 @@ class FindMyController extends GetxController {
   }
 
   LatLng markerPointForFriend(FindMyFriend friend) => resolveFindMyMarkerPoint(
-        stableKey: friend.stableId ?? friend.title ?? 'friend',
-        latitude: friend.latitude!,
-        longitude: friend.longitude!,
-      );
+    stableKey: friend.stableId ?? friend.title ?? 'friend',
+    latitude: friend.latitude!,
+    longitude: friend.longitude!,
+  );
 
   String _addressKeyForFriend(FindMyFriend friend) =>
       friend.stableId ?? friend.title ?? '${friend.latitude},${friend.longitude}';
@@ -120,9 +118,7 @@ class FindMyController extends GetxController {
   /// The friend's display address: the payload's own address when present, otherwise
   /// a reverse-geocoded one once [resolveFriendAddress] has populated it.
   String? addressForFriend(FindMyFriend friend, {bool preferLong = false}) {
-    final own = preferLong
-        ? friend.longAddress ?? friend.shortAddress
-        : friend.shortAddress ?? friend.longAddress;
+    final own = preferLong ? friend.longAddress ?? friend.shortAddress : friend.shortAddress ?? friend.longAddress;
     return own ?? friendAddresses[_addressKeyForFriend(friend)];
   }
 
@@ -135,7 +131,7 @@ class FindMyController extends GetxController {
     final lng = friend.longitude;
     if (lat == null || lng == null || (lat == 0 && lng == 0)) return;
     // The geocoding plugin implements Android/iOS/macOS only.
-    if (kIsWeb || !(Platform.isAndroid || Platform.isIOS || Platform.isMacOS)) return;
+    if (!Capabilities.isMobileOs && !Capabilities.isMacOS) return;
 
     final key = _addressKeyForFriend(friend);
     if (friendAddresses.containsKey(key)) return;
@@ -154,10 +150,10 @@ class FindMyController extends GetxController {
   }
 
   LatLng markerPointForDevice(FindMyDevice device) => resolveFindMyMarkerPoint(
-        stableKey: device.id ?? device.name ?? 'device',
-        latitude: device.location!.latitude!,
-        longitude: device.location!.longitude!,
-      );
+    stableKey: device.id ?? device.name ?? 'device',
+    latitude: device.location!.latitude!,
+    longitude: device.location!.longitude!,
+  );
 
   void _handleNewFindMyLocation(dynamic data) {
     if (!_isAlive) return;
@@ -169,7 +165,8 @@ class FindMyController extends GetxController {
       final existingFriendIndex = friends.indexWhere((e) => e.stableId != null && e.stableId == friend.stableId);
       final existingFriend = existingFriendIndex == -1 ? null : friends[existingFriendIndex];
 
-      final shouldUpdate = existingFriend == null ||
+      final shouldUpdate =
+          existingFriend == null ||
           existingFriend.status == null ||
           friend.locatingInProgress ||
           LocationStatus.values.indexOf(existingFriend.status!) <=
@@ -183,10 +180,12 @@ class FindMyController extends GetxController {
           friends[existingFriendIndex] = friend;
         }
 
-        friendsWithLocation.value =
-            friends.where((item) => (item.latitude ?? 0) != 0 && (item.longitude ?? 0) != 0).toList();
-        friendsWithoutLocation.value =
-            friends.where((item) => (item.latitude ?? 0) == 0 && (item.longitude ?? 0) == 0).toList();
+        friendsWithLocation.value = friends
+            .where((item) => (item.latitude ?? 0) != 0 && (item.longitude ?? 0) != 0)
+            .toList();
+        friendsWithoutLocation.value = friends
+            .where((item) => (item.latitude ?? 0) == 0 && (item.longitude ?? 0) == 0)
+            .toList();
 
         buildFriendMarker(friend);
         unawaited(resolveFriendAddress(friend));
@@ -205,7 +204,7 @@ class FindMyController extends GetxController {
   Future<void> getLocations({bool refreshFriends = true, bool refreshDevices = false}) async {
     if (!_isAlive) return;
 
-    if (!(Platform.isLinux && !kIsWeb)) {
+    if (!Capabilities.isLinux) {
       LocationPermission granted = await Geolocator.checkPermission();
       if (!_isAlive) return;
       if (granted == LocationPermission.denied) {
@@ -218,7 +217,7 @@ class FindMyController extends GetxController {
           if (!_isAlive) return;
           location.value = loc;
           buildLocationMarker(location.value!);
-          if (!kIsDesktop) {
+          if (!Capabilities.isDesktopOs) {
             locationSub = Geolocator.getPositionStream().listen((event) {
               if (!_isAlive) return;
               buildLocationMarker(event);
@@ -250,13 +249,17 @@ class FindMyController extends GetxController {
 
     if (response2.statusCode == 200 && response2.data['data'] != null) {
       try {
-        friends.value =
-            (response2.data['data'] as List).map((e) => FindMyFriend.fromJson(e)).toList().cast<FindMyFriend>();
+        friends.value = (response2.data['data'] as List)
+            .map((e) => FindMyFriend.fromJson(e))
+            .toList()
+            .cast<FindMyFriend>();
 
-        friendsWithLocation.value =
-            friends.where((item) => (item.latitude ?? 0) != 0 && (item.longitude ?? 0) != 0).toList();
-        friendsWithoutLocation.value =
-            friends.where((item) => (item.latitude ?? 0) == 0 && (item.longitude ?? 0) == 0).toList();
+        friendsWithLocation.value = friends
+            .where((item) => (item.latitude ?? 0) != 0 && (item.longitude ?? 0) != 0)
+            .toList();
+        friendsWithoutLocation.value = friends
+            .where((item) => (item.latitude ?? 0) == 0 && (item.longitude ?? 0) == 0)
+            .toList();
 
         for (FindMyFriend e in friendsWithLocation) {
           buildFriendMarker(e);
@@ -292,8 +295,10 @@ class FindMyController extends GetxController {
 
     if (response.statusCode == 200 && response.data['data'] != null) {
       try {
-        devices.value =
-            (response.data['data'] as List).map((e) => FindMyDevice.fromJson(e)).toList().cast<FindMyDevice>();
+        devices.value = (response.data['data'] as List)
+            .map((e) => FindMyDevice.fromJson(e))
+            .toList()
+            .cast<FindMyDevice>();
 
         // Apply safe location name as the display label once, here rather than during build.
         for (final device in devices) {
@@ -335,24 +340,23 @@ class FindMyController extends GetxController {
       height: 35,
       child: ClipShadowPath(
         clipper: const FindMyPinClipper(),
-        shadow: const BoxShadow(
-          color: Colors.black,
-          blurRadius: 2,
-        ),
+        shadow: const BoxShadow(color: Colors.black, blurRadius: 2),
         child: Container(
           color: Colors.white,
           child: Center(
             child: Padding(
               padding: const EdgeInsets.only(bottom: 5.0),
               child: e.role?['emoji'] != null
-                  ? Text(e.role!['emoji'],
-                      style: Get.context!.theme.textTheme.bodyLarge!.copyWith(fontFamily: 'Apple Color Emoji'))
+                  ? Text(
+                      e.role!['emoji'],
+                      style: Get.context!.theme.textTheme.bodyLarge!.copyWith(fontFamily: 'Apple Color Emoji'),
+                    )
                   : Icon(
                       (e.isMac ?? false)
                           ? Icons.computer
                           : e.isConsideredAccessory
-                              ? Icons.headphones
-                              : Icons.phone_iphone,
+                          ? Icons.headphones
+                          : Icons.phone_iphone,
                       color: Colors.black,
                       size: 20,
                     ),
@@ -377,7 +381,9 @@ class FindMyController extends GetxController {
           child: Padding(
             padding: const EdgeInsets.all(3),
             child: ContactAvatarWidget(
-                editable: false, handle: friend.handle ?? Handle(address: friend.title ?? "Unknown")),
+              editable: false,
+              handle: friend.handle ?? Handle(address: friend.title ?? "Unknown"),
+            ),
           ),
         ),
       ),
@@ -408,7 +414,7 @@ class FindMyController extends GetxController {
                       end: Alignment.topCenter,
                       colors: [
                         Get.context!.theme.colorScheme.primary,
-                        Get.context!.theme.colorScheme.primary.withAlpha(50)
+                        Get.context!.theme.colorScheme.primary.withAlpha(50),
                       ],
                     ),
                   ),
@@ -418,16 +424,10 @@ class FindMyController extends GetxController {
           Container(
             width: 25,
             height: 25,
-            decoration: const BoxDecoration(
-              shape: BoxShape.circle,
-              color: Colors.white,
-            ),
+            decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.white),
             padding: const EdgeInsets.all(5),
             child: Container(
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: Get.context!.theme.colorScheme.primary,
-              ),
+              decoration: BoxDecoration(shape: BoxShape.circle, color: Get.context!.theme.colorScheme.primary),
             ),
           ),
         ],

@@ -1,6 +1,5 @@
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
-import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'package:google_mlkit_smart_reply/google_mlkit_smart_reply.dart' hide Message;
 
@@ -74,7 +73,7 @@ class SmartRepliesManager {
 
   /// Clean up resources (close ML Kit processor).
   void dispose() {
-    if (!kIsWeb && !kIsDesktop) {
+    if (Capabilities.isMobileOs) {
       smartReply.close();
     }
   }

@@ -326,8 +326,6 @@ class ChatsService {
     return null;
   }
 
-  final List<Handle> webCachedHandles = [];
-
   void initDbWatchers() {
     if (headless) return;
     countSub?.cancel();
@@ -381,11 +379,6 @@ class ChatsService {
     final batches = (currentCount / batchSize).ceil();
     for (int i = 0; i < batches; i++) {
       final chatBatch = await ChatRepo.getActiveChats(limit: batchSize, offset: i * batchSize);
-      if (kIsWeb) {
-        webCachedHandles.addAll(chatBatch.map((e) => e.handles).flattened.toList());
-        final ids = webCachedHandles.map((e) => e.address).toSet();
-        webCachedHandles.retainWhere((element) => ids.remove(element.address));
-      }
 
       // Insert each chat at the correct position using binary search
       // This maintains proper ordering including pinIndex which DB queries cannot handle
@@ -417,7 +410,7 @@ class ChatsService {
     // seed the badge with the correct value before any message is received.
     _recalculateUnreadCount();
 
-    if (kIsDesktop) {
+    if (Capabilities.isDesktopOs) {
       unawaited(
         DesktopNotifications.cancelStale(
           keepGroups: chatStates.values.where((s) => s.hasUnreadMessage.value).map((s) => s.chat.guid).toList(),
@@ -442,7 +435,7 @@ class ChatsService {
     _customGroupsListener?.cancel();
     _customGroupsListener = CustomGroupsSvc.groups.listen((_) => _scheduleListVersionUpdate());
 
-    if (kIsDesktop && Platform.isWindows) {
+    if (Capabilities.isWindows) {
       /* ----- IMESSAGE:// HANDLER ----- */
       final _appLinks = AppLinks();
       _appLinks.stringLinkStream.listen((String string) async {
@@ -864,7 +857,7 @@ class ChatsService {
         final id = state.chat.id;
         if (id != null) {
           chatIds.add(id);
-          if (!kIsDesktop && !kIsWeb) {
+          if (Capabilities.isMobileOs) {
             MethodChannelSvc.actions.deleteNotification(
               notificationId: id,
               tag: NotificationsService.NEW_MESSAGE_TAG,
@@ -892,7 +885,7 @@ class ChatsService {
   }
 
   Future<void> updateShareTargets() async {
-    if (Platform.isAndroid) {
+    if (Capabilities.isAndroid) {
       StartupTasks.waitForUI().then((_) async {
         // Create a snapshot to avoid concurrent modification during iteration
         final chatList = getSortedChats();
@@ -1317,7 +1310,7 @@ class ChatsService {
       actualPrivateMark = true;
     }
 
-    if (kIsDesktop && !hasUnread) {
+    if (Capabilities.isDesktopOs && !hasUnread) {
       unawaited(NotificationsSvc.clearDesktopNotificationsForChat(chat.guid, readBefore: readBefore));
     }
 
@@ -1329,8 +1322,7 @@ class ChatsService {
         if (actualClearNotifications &&
             !hasUnread &&
             chat.id != null &&
-            !kIsDesktop &&
-            !kIsWeb &&
+            Capabilities.isMobileOs &&
             !LifecycleSvc.isBubble) {
           await MethodChannelSvc.actions.deleteNotification(
             notificationId: chat.id!,
@@ -1710,7 +1702,7 @@ class ChatsService {
     // Update state if available
     state?.updateCustomAvatarPathInternal(value);
 
-    if (!kIsWeb && oldPath != null && oldPath != value) {
+    if (Capabilities.hasLocalFileSystem && oldPath != null && oldPath != value) {
       try {
         final file = File(oldPath);
         if (await file.exists()) {
@@ -1956,7 +1948,6 @@ class ChatsService {
     _sortedChats.clear();
     loadedAllChats = Completer();
     loadedFirstChatBatch.value = false;
-    webCachedHandles.clear();
 
     countSub?.cancel();
     if (reinitWatchers) {

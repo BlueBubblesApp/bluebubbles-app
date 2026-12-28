@@ -5,7 +5,6 @@ import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
@@ -59,7 +58,7 @@ class _MessagePopupHolderState extends State<MessagePopupHolder> with ThemeHelpe
       widget.cvController.selected.add(message);
     }
 
-    if (kIsDesktop || kIsWeb) {
+    if (Capabilities.prefersDesktopInteractions) {
       widget.cvController.showingOverlays = true;
     }
     final chatState = ChatStateScope.of(context);
@@ -120,7 +119,7 @@ class _MessagePopupHolderState extends State<MessagePopupHolder> with ThemeHelpe
     if (result != false) {
       widget.cvController.selected.clear();
     }
-    if (kIsDesktop || kIsWeb) {
+    if (Capabilities.prefersDesktopInteractions) {
       widget.cvController.showingOverlays = false;
       if (widget.cvController.editing.isEmpty) {
         widget.cvController.focusNode.requestFocus();
@@ -200,8 +199,8 @@ class _MessagePopupHolderState extends State<MessagePopupHolder> with ThemeHelpe
         onSecondaryTapUp: disabled
             ? null
             : (details) async {
-                if (!kIsWeb && !kIsDesktop) return;
-                if (kIsWeb) {
+                if (!Capabilities.prefersDesktopInteractions) return;
+                if (Capabilities.isWeb) {
                   (await html.document.onContextMenu.first).preventDefault();
                 }
                 openPopup();

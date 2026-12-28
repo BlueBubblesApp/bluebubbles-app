@@ -15,7 +15,6 @@ import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:path/path.dart' as p;
@@ -87,7 +86,7 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
   Widget _buildAppearanceGroup(BuildContext context) {
     final rows = <_OptionRow>[
       _OptionRow(
-        enabled: !kIsWeb,
+        enabled: Capabilities.hasLocalFileSystem,
         build: (context) => SettingsTile(
           title: "Change Chat Avatar",
           subtitle: "Set or reset a custom avatar for this chat",
@@ -137,7 +136,7 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb,
+        enabled: true,
         build: (context) => SettingsTile(
           title: "Wallpaper",
           subtitle: "Set an image or animated wallpaper for this chat",
@@ -151,7 +150,7 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb,
+        enabled: true,
         build: (context) => SettingsTile(
           title: "Set Custom Theme",
           subtitle: "Choose light and dark chat themes in Theme Studio",
@@ -199,7 +198,7 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
 
     final rows = <_OptionRow>[
       _OptionRow(
-        enabled: !kIsWeb && !kIsDesktop && (FilesystemSvc.androidInfo?.version.sdkInt ?? 0) >= 30,
+        enabled: Capabilities.isAndroid && (FilesystemSvc.androidInfo?.version.sdkInt ?? 0) >= 30,
         build: (context) => SettingsTile(
           title: "Notification Settings",
           subtitle: "Customize sounds, importance, and more for this chat",
@@ -251,7 +250,7 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb,
+        enabled: true,
         build: (context) => SettingsSwitch(
           title: "Pin Conversation",
           subtitle: "Keep this chat pinned to the top of your conversation list",
@@ -268,7 +267,7 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb,
+        enabled: true,
         build: (context) => SettingsSwitch(
           title: "Mute Conversation",
           subtitle: "Silence notifications for this chat",
@@ -285,7 +284,7 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb,
+        enabled: true,
         build: (context) => SettingsSwitch(
           title: "Archive Conversation",
           subtitle: "Hide this chat from your main conversation list",
@@ -302,7 +301,7 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb && !chat.isGroup && SettingsSvc.settings.enablePrivateAPI.value,
+        enabled: !chat.isGroup && SettingsSvc.settings.enablePrivateAPI.value,
         build: (context) => SettingsSwitch(
           title: "Send Typing Indicators",
           subtitle: "Overrides the global typing indicator setting",
@@ -320,7 +319,7 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb && !chat.isGroup && SettingsSvc.settings.enablePrivateAPI.value,
+        enabled: !chat.isGroup && SettingsSvc.settings.enablePrivateAPI.value,
         build: (context) => SettingsSwitch(
           title: "Follow Global Setting",
           subtitle:
@@ -340,7 +339,7 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb && !chat.isGroup && SettingsSvc.settings.enablePrivateAPI.value,
+        enabled: !chat.isGroup && SettingsSvc.settings.enablePrivateAPI.value,
         build: (context) => SettingsSwitch(
           title: "${SettingsSvc.settings.privateManualMarkAsRead.value ? "Automatically " : ""}Send Read Receipts",
           subtitle: "Overrides the global read receipt setting",
@@ -357,7 +356,7 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb && !chat.isGroup && SettingsSvc.settings.enablePrivateAPI.value,
+        enabled: !chat.isGroup && SettingsSvc.settings.enablePrivateAPI.value,
         build: (context) => SettingsSwitch(
           title: "Follow Global Setting",
           subtitle:
@@ -384,7 +383,7 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
   Widget _buildContentGroup(BuildContext context) {
     final rows = <_OptionRow>[
       _OptionRow(
-        enabled: !kIsWeb,
+        enabled: true,
         build: (context) => SettingsTile(
           title: "Chat Stats",
           subtitle: "View texting patterns, response times, and activity",
@@ -399,7 +398,7 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb,
+        enabled: Capabilities.hasLocalFileSystem,
         build: (context) => SettingsTile(
           title: "Storage",
           subtitle: "View and free up attachment storage for this chat",
@@ -494,10 +493,10 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb,
+        enabled: Capabilities.hasDownloadFolder,
         build: (context) => SettingsTile(
           title: "Download Chat Transcript",
-          subtitle: kIsDesktop
+          subtitle: Capabilities.prefersDesktopInteractions
               ? "Left click for a plaintext transcript\nRight click for a PDF transcript"
               : "Tap for a plaintext transcript\nTap and hold for a PDF transcript",
           isThreeLine: true,
@@ -684,7 +683,7 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
   Widget _buildDangerZoneGroup(BuildContext context) {
     final rows = <_OptionRow>[
       _OptionRow(
-        enabled: !kIsWeb,
+        enabled: true,
         build: (context) => SettingsTile(
           title: "Clear Transcript",
           subtitle: "Delete all messages for this chat on this device",

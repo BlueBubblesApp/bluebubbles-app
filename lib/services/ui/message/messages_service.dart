@@ -3,12 +3,7 @@ import 'dart:async';
 import 'package:bluebubbles/app/state/attachment_state.dart';
 import 'package:bluebubbles/app/state/message_state.dart';
 import 'package:bluebubbles/app/state/poll_state.dart';
-import 'package:bluebubbles/helpers/types/extensions/extensions.dart';
-import 'package:bluebubbles/helpers/types/constants.dart';
-import 'package:bluebubbles/helpers/types/helpers/message_helper.dart';
-import 'package:bluebubbles/helpers/types/helpers/string_helpers.dart';
-import 'package:bluebubbles/helpers/ui/message_effect_helpers.dart';
-import 'package:bluebubbles/helpers/ui/reaction_helpers.dart';
+import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/services/backend/interfaces/sync_interface.dart';
@@ -17,7 +12,6 @@ import 'package:collection/collection.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' as drift;
 import 'package:bluebubbles/models/models.dart' show AttachmentUploadProgress, MessageReceiptInfo;
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart' hide Response;
 import 'package:universal_io/io.dart';
@@ -54,7 +48,6 @@ String? lastReloadedChat() =>
 class MessagesService extends GetxController {
   static final Map<String, Size> cachedBubbleSizes = {};
   late Chat chat;
-  StreamSubscription? _webMessageSub;
   final ChatMessages struct = ChatMessages();
   late Function(Message) newFunc;
   late Function(Message, {String? oldGuid, bool moved}) updateFunc;
@@ -261,7 +254,6 @@ class MessagesService extends GetxController {
   /// and stale orphaned temp records (upload progress not in tracker) are
   /// left unchanged so existing behavior is undisturbed.
   void _restoreInFlightAttachmentStates(Message message) {
-    if (kIsWeb) return;
     final msgGuid = message.guid;
     if (msgGuid == null) return;
 
@@ -286,7 +278,9 @@ class MessagesService extends GetxController {
 
       // Populate the preview file so UploadProgressContent can render the
       // image behind the progress overlay immediately on re-entry.
-      if (attState.uploadPreviewFile.value == null && attachment.transferName != null) {
+      if (Capabilities.hasLocalFileSystem &&
+          attState.uploadPreviewFile.value == null &&
+          attachment.transferName != null) {
         final pathName = attachment.path;
         if (File(pathName).existsSync()) {
           attState.updateUploadPreviewFileInternal(
@@ -341,7 +335,7 @@ class MessagesService extends GetxController {
     // Populate uploadPreviewFile so the UI can show the image behind the
     // progress overlay while the upload is in flight.  The file was already
     // copied to attachment.path by prepAttachments.
-    if (!kIsWeb && attachment.transferName != null) {
+    if (Capabilities.hasLocalFileSystem && attachment.transferName != null) {
       final path = attachment.path;
       if (path.isNotEmpty && File(path).existsSync()) {
         attachmentState.updateUploadPreviewFileInternal(
@@ -493,7 +487,9 @@ class MessagesService extends GetxController {
     state.updateFromAttachment(resolvedAttachment);
 
     // Populate resolvedFile if we don't have it yet.
-    if (!kIsWeb && state.resolvedFile.value == null && resolvedAttachment.transferName != null) {
+    if (Capabilities.hasLocalFileSystem &&
+        state.resolvedFile.value == null &&
+        resolvedAttachment.transferName != null) {
       final filePath = resolvedAttachment.path;
       if (File(filePath).existsSync()) {
         state.updateResolvedFileInternal(
@@ -724,16 +720,6 @@ class MessagesService extends GetxController {
     jumpToMessage = jumpToMessageFunc;
     this.messagesRef = messagesRef;
 
-    // watch for new messages (web only; native platforms use explicit addNewMessage calls)
-    if (!_init) {
-      if (kIsWeb) {
-        _webMessageSub = WebListeners.newMessage.listen((tuple) {
-          if (tuple.chat?.guid == chat.guid) {
-            _handleNewMessage(tuple.message);
-          }
-        });
-      }
-    }
     _init = true;
     _setupRedactedModeListeners();
   }
@@ -781,7 +767,6 @@ class MessagesService extends GetxController {
     _effectTimer?.cancel();
     _scheduledEffectState = null;
     if (_init) {
-      _webMessageSub?.cancel();
       _redactedModeListener?.cancel();
       _hideMessageContentListener?.cancel();
       _hideAttachmentsListener?.cancel();
@@ -1362,13 +1347,13 @@ class MessagesService extends GetxController {
       // A multi-attachment message gives each attachment its own temp GUID
       final newAttGuid = isMultiAttachment ? OutgoingMultiAttachment.tempGuidFor(message.guid!, i) : message.guid!;
 
-      // Read bytes while the file is still at the old (pre-rename) path.
-      a.bytes = await File(a.path).readAsBytes();
+      if (Capabilities.hasLocalFileSystem) {
+        // Read bytes while the file is still at the old (pre-rename) path.
+        a.bytes = await File(a.path).readAsBytes();
 
-      // Move the attachment directory so the file is immediately accessible
-      // at the new guid-based path.  This lets _restoreInFlightAttachmentStates
-      // populate uploadPreviewFile even before prepAttachments runs.
-      if (!kIsWeb) {
+        // Move the attachment directory so the file is immediately accessible
+        // at the new guid-based path.  This lets _restoreInFlightAttachmentStates
+        // populate uploadPreviewFile even before prepAttachments runs.
         final oldDir = Directory("${FilesystemSvc.attachmentsPath}/$oldAttGuid");
         final newDir = Directory("${FilesystemSvc.attachmentsPath}/$newAttGuid");
         if (oldDir.existsSync() && !newDir.existsSync()) {

@@ -13,7 +13,6 @@ import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:defer_pointer/defer_pointer.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -26,8 +25,7 @@ class ExpressiveChatHeader extends StatelessWidget {
   const ExpressiveChatHeader({super.key, required this.chat});
 
   bool get _canCall =>
-      !kIsWeb &&
-      !kIsDesktop &&
+      Capabilities.isMobileOs &&
       !chat.chatIdentifier!.startsWith("urn:biz") &&
       (chat.handles.isNotEmpty &&
           ((chat.handles.first.contacts.firstOrNull?.phoneNumbers.isNotEmpty ?? false) ||
@@ -233,7 +231,7 @@ class ExpressiveChatHeader extends StatelessWidget {
           onPressed: () => showAddressPicker(contact, chat.handles.first, context),
           onLongPress: () => showAddressPicker(contact, chat.handles.first, context, isLongPressed: true),
         ),
-      if (!kIsWeb && !kIsDesktop)
+      if (Capabilities.isMobileOs)
         M3EButtonGroupItem(
           icon: Icons.video_call_outlined,
           label: "Video",
@@ -252,7 +250,7 @@ class ExpressiveChatHeader extends StatelessWidget {
           label: "Mail",
           onPressed: () => showAddressPicker(contact, chat.handles.first, context, isEmail: true),
         ),
-      if (!kIsWeb && !kIsDesktop)
+      if (Capabilities.hasNativeContacts)
         M3EButtonGroupItem(
           icon: hasContact ? Icons.info_outline : Icons.person_add_outlined,
           label: hasContact ? "Info" : "Add contact",

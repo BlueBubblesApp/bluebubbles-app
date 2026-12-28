@@ -103,7 +103,7 @@ class ConversationViewState extends State<ConversationView> with ThemeHelpers<Co
     return PreferredSize(
       preferredSize: Size(
         double.infinity, // width is ignored by Scaffold
-        (kIsDesktop ? (!iOS ? 25 : 5) : 0) +
+        (Capabilities.hasWindowControls ? (!iOS ? 25 : 5) : 0) +
             90 * (iOS ? SettingsSvc.settings.avatarScale.value : 0) +
             (!iOS ? kToolbarHeight : 0),
       ),

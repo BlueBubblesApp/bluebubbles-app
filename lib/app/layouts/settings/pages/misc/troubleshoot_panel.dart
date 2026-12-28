@@ -21,7 +21,6 @@ import 'package:bluebubbles/services/backend/sync/server_v2_migrations.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/share.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -71,14 +70,14 @@ class _TroubleshootPanelState extends State<TroubleshootPanel> with ThemeHelpers
   }
 
   Future<void> _refreshBatteryOptimizationStatus() async {
-    if (!Platform.isAndroid) return;
+    if (!Capabilities.isAndroid) return;
     final isDisabled = await isBatteryOptimizationDisabled();
     if (!mounted) return;
     optimizationsDisabled.value = isDisabled;
   }
 
   Future<void> _refreshLegacyBackupStatus() async {
-    if (kIsWeb) return;
+    if (!Capabilities.hasLocalFileSystem) return;
     try {
       final String appDocDirPath = FilesystemSvc.appDocDir.path;
       final bool exists = await hasLegacyObjectBoxBackup(appDocDirPath);
@@ -102,7 +101,7 @@ class _TroubleshootPanelState extends State<TroubleshootPanel> with ThemeHelpers
   }
 
   Future<void> _deleteLegacyBackup() async {
-    if (kIsWeb || deletingLegacyBackup.value) return;
+    if (!Capabilities.hasLocalFileSystem || deletingLegacyBackup.value) return;
 
     final String formattedSize = _formatBackupSize(legacyBackupSizeBytes.value);
     final bool? confirmed = await showBBDialog<bool>(
@@ -147,6 +146,7 @@ class _TroubleshootPanelState extends State<TroubleshootPanel> with ThemeHelpers
   }
 
   void _refreshLogStats() {
+    if (!Capabilities.hasLocalFileSystem) return;
     int count = 0;
     int dumps = 0;
     int sizeKb = 0;
@@ -209,10 +209,10 @@ class _TroubleshootPanelState extends State<TroubleshootPanel> with ThemeHelpers
 
   @override
   Widget build(BuildContext context) {
-    bool isWebOrDesktop = kIsWeb || kIsDesktop;
+    final bool showServerContactsDebug = !Capabilities.hasNativeContacts;
     return SettingsScaffold(
       title: "Developer Tools",
-      initialHeader: (isWebOrDesktop) ? "Contacts" : "Logging",
+      initialHeader: showServerContactsDebug ? "Contacts" : "Logging",
       iosSubtitle: iosSubtitle,
       materialSubtitle: materialSubtitle,
       tileColor: tileColor,
@@ -220,7 +220,7 @@ class _TroubleshootPanelState extends State<TroubleshootPanel> with ThemeHelpers
       bodySlivers: [
         SliverList(
           delegate: SliverChildListDelegate(<Widget>[
-            if (isWebOrDesktop)
+            if (showServerContactsDebug)
               SettingsSection(
                 backgroundColor: tileColor,
                 children: [
@@ -278,7 +278,7 @@ class _TroubleshootPanelState extends State<TroubleshootPanel> with ThemeHelpers
                   ),
                 ],
               ),
-            if (isWebOrDesktop)
+            if (showServerContactsDebug)
               SettingsHeader(iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Logging"),
             SettingsSection(
               backgroundColor: tileColor,
@@ -297,8 +297,8 @@ class _TroubleshootPanelState extends State<TroubleshootPanel> with ThemeHelpers
                   },
                   trailing: const NextButton(),
                 ),
-                if (Platform.isAndroid || kIsDesktop) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
-                if (Platform.isAndroid || kIsDesktop)
+                if (Capabilities.hasLocalFileSystem) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
+                if (Capabilities.hasLocalFileSystem)
                   Obx(
                     () => SettingsTile(
                       leading: const SettingsLeadingIcon(
@@ -306,7 +306,7 @@ class _TroubleshootPanelState extends State<TroubleshootPanel> with ThemeHelpers
                         materialIcon: Icons.share,
                         containerColor: Colors.green,
                       ),
-                      title: "Download${kIsDesktop ? '' : ' / Share'} Logs",
+                      title: "Download${Capabilities.hasNativeShare ? ' / Share' : ''} Logs",
                       subtitle:
                           "${logFileCount.value} log file(s)"
                           "${crashDumpCount.value > 0 ? " | ${crashDumpCount.value} crash dump(s)" : ""}"
@@ -327,7 +327,7 @@ class _TroubleshootPanelState extends State<TroubleshootPanel> with ThemeHelpers
 
                           // The save dialog goes through the file chooser portal, so this also works in the
                           // flatpak and snap sandboxes, which can't write to Downloads directly.
-                          if (kIsDesktop) {
+                          if (Capabilities.isDesktopOs) {
                             try {
                               final String? savedPath = await saveFileAs(
                                 fileName: fileName,
@@ -375,8 +375,8 @@ class _TroubleshootPanelState extends State<TroubleshootPanel> with ThemeHelpers
                       },
                     ),
                   ),
-                if (kIsDesktop) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
-                if (kIsDesktop)
+                if (Capabilities.isDesktopOs) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
+                if (Capabilities.isDesktopOs)
                   SettingsTile(
                     leading: const SettingsLeadingIcon(
                       iosIcon: CupertinoIcons.doc,
@@ -408,8 +408,8 @@ class _TroubleshootPanelState extends State<TroubleshootPanel> with ThemeHelpers
                     _refreshLogStats();
                   },
                 ),
-                if (kIsDesktop) const SettingsDivider(),
-                if (kIsDesktop)
+                if (Capabilities.isDesktopOs) const SettingsDivider(),
+                if (Capabilities.isDesktopOs)
                   SettingsTile(
                     leading: const SettingsLeadingIcon(
                       iosIcon: CupertinoIcons.folder,
@@ -422,9 +422,9 @@ class _TroubleshootPanelState extends State<TroubleshootPanel> with ThemeHelpers
                   ),
               ],
             ),
-            if (Platform.isAndroid)
+            if (Capabilities.isAndroid)
               SettingsHeader(iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Optimizations"),
-            if (Platform.isAndroid)
+            if (Capabilities.isAndroid)
               SettingsSection(
                 backgroundColor: tileColor,
                 children: [
@@ -693,7 +693,7 @@ class _TroubleshootPanelState extends State<TroubleshootPanel> with ThemeHelpers
                     containerColor: Colors.teal,
                   ),
                   title: "Cache Tuning",
-                  subtitle: kIsDesktop
+                  subtitle: !Capabilities.isMobileOs
                       ? "Purge caches by hand and watch what each purge frees."
                       : "Choose how much the app releases when it goes to the background, purge caches by hand, "
                             "and watch what each purge frees.",
@@ -701,7 +701,7 @@ class _TroubleshootPanelState extends State<TroubleshootPanel> with ThemeHelpers
                 ),
               ],
             ),
-            if (!kIsWeb)
+            if (Capabilities.hasLocalFileSystem)
               Obx(() {
                 if (!hasLegacyBackup.value) return const SizedBox.shrink();
                 final String sizeLabel = _formatBackupSize(legacyBackupSizeBytes.value);
@@ -757,7 +757,7 @@ class _TroubleshootPanelState extends State<TroubleshootPanel> with ThemeHelpers
                   ],
                 );
               }),
-            if (kIsDesktop) const SizedBox(height: 100),
+            if (Capabilities.isDesktopOs) const SizedBox(height: 100),
           ]),
         ),
       ],

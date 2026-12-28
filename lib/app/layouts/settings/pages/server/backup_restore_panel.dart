@@ -16,13 +16,11 @@ import 'package:bluebubbles/utils/share.dart';
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart' hide Response;
 import 'package:intl/intl.dart';
 import 'package:path/path.dart' hide context;
-import 'package:universal_html/html.dart' as html;
 import 'package:universal_io/io.dart';
 
 class BackupRestorePanel extends StatefulWidget {
@@ -438,18 +436,19 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
           showSnackbar("Success", "Settings exported successfully to server", type: SnackbarType.success);
         }
       } else {
-        if (kIsWeb) {
-          final bytes = utf8.encode(jsonEncode(json));
-          final content = base64.encode(bytes);
-          html.AnchorElement(href: "data:application/octet-stream;charset=utf-16le;base64,$content")
-            ..setAttribute("download", "BB-Settings-$name.json")
-            ..click();
+        if (!Capabilities.hasDownloadFolder) {
+          final bytes = Uint8List.fromList(utf8.encode(jsonEncode(json)));
+          await MediaStoreSvc.saveOrDownloadFile(
+            fileName: "BB-Settings-$name.json",
+            bytes: bytes,
+            mimeType: "application/json",
+          );
           return;
         }
         final downloadsDir = await FilesystemSvc.downloadsDirectory;
         String filePath = join(downloadsDir, "BB-Settings-$name.json");
         final String jsonString = jsonEncode(json);
-        if (kIsDesktop) {
+        if (Capabilities.isDesktopOs) {
           String? _filePath = await saveFileAs(
             fileName: "BB-Settings-$name.json",
             initialDirectory: downloadsDir,
@@ -464,10 +463,10 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
         }
         showSnackbar(
           "Success",
-          "Settings exported successfully to ${kIsDesktop ? filePath : "downloads folder"}",
-          durationMs: kIsDesktop ? 4000 : 2000,
-          actionLabel: kIsDesktop ? "OPEN FOLDER" : "SHARE",
-          onAction: () => kIsDesktop ? revealInFileManager(filePath) : Share.files([filePath]),
+          "Settings exported successfully to ${Capabilities.isDesktopOs ? filePath : "downloads folder"}",
+          durationMs: Capabilities.isDesktopOs ? 4000 : 2000,
+          actionLabel: Capabilities.isDesktopOs ? "OPEN FOLDER" : "SHARE",
+          onAction: () => Capabilities.isDesktopOs ? revealInFileManager(filePath) : Share.files([filePath]),
           type: SnackbarType.success,
         );
       }
@@ -671,18 +670,15 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
       DateTime now = DateTime.now().toLocal();
       final themeFilename =
           "BlueBubbles-theming-${now.year}${now.month}${now.day}_${now.hour}${now.minute}${now.second}.json";
-      if (kIsWeb) {
-        final bytes = utf8.encode(jsonStr);
-        final content = base64.encode(bytes);
-        html.AnchorElement(href: "data:application/octet-stream;charset=utf-16le;base64,$content")
-          ..setAttribute("download", themeFilename)
-          ..click();
+      if (!Capabilities.hasDownloadFolder) {
+        final bytes = Uint8List.fromList(utf8.encode(jsonStr));
+        await MediaStoreSvc.saveOrDownloadFile(fileName: themeFilename, bytes: bytes, mimeType: "application/json");
         refresh();
         return;
       }
       final downloadsDir = await FilesystemSvc.downloadsDirectory;
       String filePath = join(downloadsDir, themeFilename);
-      if (kIsDesktop) {
+      if (Capabilities.isDesktopOs) {
         String? _filePath = await saveFileAs(
           fileName: themeFilename,
           initialDirectory: downloadsDir,
@@ -697,10 +693,10 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
       }
       showSnackbar(
         "Success",
-        "Theming exported successfully to ${kIsDesktop ? filePath : "downloads folder"}",
-        durationMs: kIsDesktop ? 4000 : 2000,
-        actionLabel: kIsDesktop ? "OPEN FOLDER" : "SHARE",
-        onAction: () => kIsDesktop ? revealInFileManager(filePath) : Share.files([filePath]),
+        "Theming exported successfully to ${Capabilities.isDesktopOs ? filePath : "downloads folder"}",
+        durationMs: Capabilities.isDesktopOs ? 4000 : 2000,
+        actionLabel: Capabilities.isDesktopOs ? "OPEN FOLDER" : "SHARE",
+        onAction: () => Capabilities.isDesktopOs ? revealInFileManager(filePath) : Share.files([filePath]),
         type: SnackbarType.success,
       );
     }

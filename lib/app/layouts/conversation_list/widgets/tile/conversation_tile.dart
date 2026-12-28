@@ -15,7 +15,6 @@ import 'package:bluebubbles/app/wrappers/theme_switcher.dart';
 import 'package:bluebubbles/app/wrappers/stateful_boilerplate.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
@@ -46,7 +45,7 @@ class ConversationTileController extends StatefulController {
   void onTap(BuildContext context) {
     if (inSelectMode || listController.selectedChats.isNotEmpty) {
       onLongPress();
-    } else if ((!kIsDesktop && !kIsWeb) || ChatsSvc.activeChat?.chat.guid != chat.guid) {
+    } else if (!AppLayout.usesDesktopUi(context) || ChatsSvc.activeChat?.chat.guid != chat.guid) {
       NavigationSvc.pushAndRemoveUntil(context, ConversationView(chat: chat), (route) => route.isFirst);
     } else if (NavigationSvc.isTabletMode(context) && ChatsSvc.activeChat?.isCovered.value == true) {
       // Pops chat details
@@ -57,7 +56,7 @@ class ConversationTileController extends StatefulController {
   }
 
   Future<void> onSecondaryTap(BuildContext context, TapUpDetails details) async {
-    if (kIsWeb) {
+    if (Capabilities.isWeb) {
       (await html.document.onContextMenu.first).preventDefault();
     }
     shouldPartialHighlight.value = true;
@@ -118,7 +117,7 @@ class ConversationTile extends CustomStateful<ConversationTileController> {
                    subtitle: subtitle,
                  ),
                  tag: inSelectMode ? randomString(8) : chat.guid,
-                 permanent: kIsDesktop || kIsWeb,
+                 permanent: Capabilities.prefersDesktopInteractions,
                ),
        );
 

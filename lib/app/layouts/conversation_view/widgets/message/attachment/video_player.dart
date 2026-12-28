@@ -11,7 +11,6 @@ import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:image_size_getter/file_input.dart';
@@ -55,13 +54,14 @@ class VideoPlayer extends StatefulWidget {
   /// Cover-expand into a parent-fixed frame (collection cards).
   final bool fill;
 
-  const VideoPlayer(
-      {super.key,
-      required this.file,
-      required this.attachment,
-      required this.controller,
-      required this.isFromMe,
-      this.fill = false});
+  const VideoPlayer({
+    super.key,
+    required this.file,
+    required this.attachment,
+    required this.controller,
+    required this.isFromMe,
+    this.fill = false,
+  });
 
   final ConversationViewController? controller;
 
@@ -76,13 +76,19 @@ class PlayPauseButton extends StatelessWidget {
     required this.controller,
     this.customOnTap,
     this.hover,
+    this.isPlayingOverride,
+    this.onPauseOverride,
   });
 
   final RxBool showPlayPauseOverlay;
   final VideoController? controller;
   final Function? customOnTap;
   final RxBool? hover;
+  final RxBool? isPlayingOverride;
+  final Future<void> Function()? onPauseOverride;
   late final RxBool _hover = hover ?? false.obs;
+
+  bool get _isPlaying => isPlayingOverride?.value ?? controller?.player.state.playing ?? false;
 
   @override
   Widget build(BuildContext context) {
@@ -96,16 +102,20 @@ class PlayPauseButton extends StatelessWidget {
             opacity: _hover.value
                 ? 1
                 : showPlayPauseOverlay.value && ReplyScope.maybeOf(context) == null
-                    ? 0.5
-                    : 0,
+                ? 0.5
+                : 0,
             duration: const Duration(milliseconds: 100),
             child: Material(
               color: Colors.transparent,
               child: InkWell(
                 borderRadius: BorderRadius.circular(40),
                 onTap: () async {
-                  if (controller?.player.state.playing ?? false) {
-                    await controller!.player.pause();
+                  if (_isPlaying) {
+                    if (onPauseOverride != null) {
+                      await onPauseOverride!.call();
+                    } else {
+                      await controller!.player.pause();
+                    }
 
                     Future.delayed(const Duration(milliseconds: 500), () {
                       showPlayPauseOverlay.value = true;
@@ -131,15 +141,13 @@ class PlayPauseButton extends StatelessWidget {
                   clipBehavior: Clip.antiAlias,
                   child: Padding(
                     padding: EdgeInsets.only(
-                      left: SettingsSvc.settings.skin.value == Skins.iOS && !(controller?.player.state.playing ?? false)
-                          ? 17
-                          : 10,
+                      left: SettingsSvc.settings.skin.value == Skins.iOS && !_isPlaying ? 17 : 10,
                       top: SettingsSvc.settings.skin.value == Skins.iOS ? 13 : 10,
                       right: 10,
                       bottom: 10,
                     ),
                     child: Obx(
-                      () => controller?.player.state.playing ?? false
+                      () => _isPlaying
                           ? Icon(
                               SettingsSvc.settings.skin.value == Skins.iOS ? CupertinoIcons.pause : Icons.pause,
                               color: context.iconColor,
@@ -163,61 +171,70 @@ class PlayPauseButton extends StatelessWidget {
 }
 
 class MuteButton extends StatelessWidget {
-  const MuteButton(
-      {super.key,
-      required this.showPlayPauseOverlay,
-      required this.muted,
-      required this.controller,
-      required this.isFromMe});
+  const MuteButton({
+    super.key,
+    required this.showPlayPauseOverlay,
+    required this.muted,
+    required this.controller,
+    required this.isFromMe,
+    this.onMuteToggled,
+  });
 
   final RxBool showPlayPauseOverlay;
   final RxBool muted;
   final VideoController? controller;
   final bool isFromMe;
+  final Future<void> Function(bool muted)? onMuteToggled;
 
   @override
   Widget build(BuildContext context) {
     return Positioned(
-        bottom: 8,
-        right: (isFromMe) ? 15 : 8,
-        child: Obx(() {
-          return AnimatedOpacity(
-              opacity: showPlayPauseOverlay.value && ReplyScope.maybeOf(context) == null ? 1 : 0,
-              duration: const Duration(milliseconds: 250),
-              child: AbsorbPointer(
-                absorbing: !showPlayPauseOverlay.value,
-                child: Material(
-                  color: Colors.transparent,
-                  child: InkWell(
+      bottom: 8,
+      right: (isFromMe) ? 15 : 8,
+      child: Obx(() {
+        return AnimatedOpacity(
+          opacity: showPlayPauseOverlay.value && ReplyScope.maybeOf(context) == null ? 1 : 0,
+          duration: const Duration(milliseconds: 250),
+          child: AbsorbPointer(
+            absorbing: !showPlayPauseOverlay.value,
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(40),
+                onTap: () async {
+                  muted.value = !muted.value;
+                  if (onMuteToggled != null) {
+                    await onMuteToggled!.call(muted.value);
+                  } else {
+                    await controller?.player.setVolume(muted.value ? 0.0 : 100.0);
+                  }
+                },
+                child: Container(
+                  height: 30,
+                  width: 30,
+                  decoration: BoxDecoration(
+                    color: context.theme.colorScheme.surface.withValues(alpha: 0.5),
                     borderRadius: BorderRadius.circular(40),
-                    onTap: () async {
-                      muted.value = !muted.value;
-                      await controller?.player.setVolume(muted.value ? 0.0 : 100.0);
-                    },
-                    child: Container(
-                      height: 30,
-                      width: 30,
-                      decoration: BoxDecoration(
-                        color: context.theme.colorScheme.surface.withValues(alpha: 0.5),
-                        borderRadius: BorderRadius.circular(40),
-                      ),
-                      padding: const EdgeInsets.all(5),
-                      child: Icon(
-                        muted.value
-                            ? SettingsSvc.settings.skin.value == Skins.iOS
-                                ? CupertinoIcons.volume_mute
-                                : Icons.volume_mute
-                            : SettingsSvc.settings.skin.value == Skins.iOS
-                                ? CupertinoIcons.volume_up
-                                : Icons.volume_up,
-                        color: Colors.white,
-                        size: 15,
-                      ),
-                    ),
+                  ),
+                  padding: const EdgeInsets.all(5),
+                  child: Icon(
+                    muted.value
+                        ? SettingsSvc.settings.skin.value == Skins.iOS
+                              ? CupertinoIcons.volume_mute
+                              : Icons.volume_mute
+                        : SettingsSvc.settings.skin.value == Skins.iOS
+                        ? CupertinoIcons.volume_up
+                        : Icons.volume_up,
+                    color: Colors.white,
+                    size: 15,
                   ),
                 ),
-              ));
-        }));
+              ),
+            ),
+          ),
+        );
+      }),
+    );
   }
 }
 
@@ -232,6 +249,11 @@ class _VideoPlayerState extends State<VideoPlayer> with AutomaticKeepAliveClient
 
   bool hasListener = false;
   VideoController? videoController;
+  MediaPlayerAdapter? _webPlayerAdapter;
+  StreamSubscription<bool>? _webPlayingSub;
+  String? _webObjectUrl;
+  final RxBool _webIsPlaying = false.obs;
+  bool _disposed = false;
 
   final RxBool showPlayPauseOverlay = true.obs;
   final RxBool muted = SettingsSvc.settings.startVideosMuted.value.obs;
@@ -246,10 +268,7 @@ class _VideoPlayerState extends State<VideoPlayer> with AutomaticKeepAliveClient
   /// Expand into a parent-fixed gallery frame, or size to aspect ratio for bubble videos.
   Widget _sizeMedia(Widget child) {
     if (widget.fill) return SizedBox.expand(child: child);
-    return Obx(() => _boundedAspectRatio(
-          ratio: aspectRatio.value,
-          child: child,
-        ));
+    return Obx(() => _boundedAspectRatio(ratio: aspectRatio.value, child: child));
   }
 
   @override
@@ -280,13 +299,13 @@ class _VideoPlayerState extends State<VideoPlayer> with AutomaticKeepAliveClient
       // for an already-rendered cached controller that future is already complete, so
       // it resolves on the next microtask rather than staying false.
       createListener(cachedController);
-    } else if (kIsDesktop || kIsWeb) {
+    } else if (Capabilities.prefersDesktopInteractions) {
       // Desktop/web: eager init (no thumbnail support there)
       initializeController();
     }
     // Mobile with no cached controller: stay lazy, the thumbnail renders until the user taps play
 
-    if (!kIsDesktop && !kIsWeb) {
+    if (!Capabilities.prefersDesktopInteractions) {
       if (file.path != null) {
         thumbnailPath = AttachmentsSvc.getCachedVideoThumbnailSync(file.path!);
       }
@@ -300,7 +319,14 @@ class _VideoPlayerState extends State<VideoPlayer> with AutomaticKeepAliveClient
 
   @override
   void dispose() {
+    _disposed = true;
     _evictionSubscription?.cancel();
+    _webPlayingSub?.cancel();
+    _webPlayerAdapter?.dispose();
+    if (_webObjectUrl != null) {
+      html.Url.revokeObjectUrl(_webObjectUrl!);
+      _webObjectUrl = null;
+    }
     super.dispose();
   }
 
@@ -315,11 +341,17 @@ class _VideoPlayerState extends State<VideoPlayer> with AutomaticKeepAliveClient
     showPlayPauseOverlay.value = true;
     if (!mounted) return;
     setState(() {});
-    if (kIsDesktop || kIsWeb) initializeController();
+    if (Capabilities.prefersDesktopInteractions) initializeController();
   }
 
   Future<void> _playInline() async {
     await initializeController();
+    if (!Capabilities.hasNativeMediaKit) {
+      await _webPlayerAdapter?.setVolume(muted.value ? 0.0 : 1.0);
+      await _webPlayerAdapter?.play();
+      showPlayPauseOverlay.value = false;
+      return;
+    }
     await videoController?.player.setVolume(muted.value ? 0.0 : 100.0);
     await videoController?.player.play();
     showPlayPauseOverlay.value = false;
@@ -343,7 +375,53 @@ class _VideoPlayerState extends State<VideoPlayer> with AutomaticKeepAliveClient
     } catch (_) {}
   }
 
+  String? _resolveWebSourceUrl() {
+    final source = MediaStoreSvc.resolveAttachmentSource(attachment);
+    if (source is RemoteStreamAttachmentSource) {
+      return source.url.toString();
+    }
+    final bytes = source is MemoryBytesAttachmentSource ? source.bytes : widget.file.bytes;
+    if (bytes != null) {
+      if (_webObjectUrl != null) {
+        html.Url.revokeObjectUrl(_webObjectUrl!);
+      }
+      final blob = html.Blob([bytes]);
+      _webObjectUrl = html.Url.createObjectUrlFromBlob(blob);
+      return _webObjectUrl;
+    }
+    return widget.file.path;
+  }
+
   Future<void> initializeController() async {
+    if (!Capabilities.hasNativeMediaKit) {
+      if (_webPlayerAdapter != null) return;
+      final url = _resolveWebSourceUrl();
+      if (url == null || url.isEmpty) return;
+
+      final adapter = createMediaPlayerAdapter();
+      _webPlayerAdapter = adapter;
+      await adapter.initialize(source: url, isNetwork: true, autoPlay: false, looping: false, muted: muted.value);
+      if (_disposed) {
+        await adapter.dispose();
+        return;
+      }
+
+      if (adapter.aspectRatio > 0 && aspectRatio.value != adapter.aspectRatio) {
+        aspectRatio.value = adapter.aspectRatio;
+      }
+      _webIsPlaying.value = adapter.isPlaying;
+      _webPlayingSub = adapter.playingStream.listen((playing) {
+        if (_disposed) return;
+        _webIsPlaying.value = playing;
+        if (!playing) {
+          showPlayPauseOverlay.value = true;
+        }
+      });
+      firstFrameReady.value = true;
+      if (mounted) setState(() {});
+      return;
+    }
+
     // Don't initialize if we already have a controller
     if (videoController != null) return;
 
@@ -375,7 +453,7 @@ class _VideoPlayerState extends State<VideoPlayer> with AutomaticKeepAliveClient
   }
 
   Future<void> _configureAndroidVideoColorPipeline(Player player) async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    if (!Capabilities.isAndroid) return;
     final platform = player.platform;
     if (platform is! NativePlayer) return;
 
@@ -411,7 +489,7 @@ class _VideoPlayerState extends State<VideoPlayer> with AutomaticKeepAliveClient
     // thumbnail fades. There's no more precise "pixel actually on screen" signal exposed by
     // the package, so add a short grace delay before trusting it.
     controller.waitUntilFirstFrameRendered.then((_) async {
-      if (!kIsWeb) await Future.delayed(const Duration(milliseconds: 400));
+      if (Capabilities.hasNativeMediaKit) await Future.delayed(const Duration(milliseconds: 400));
       if (mounted && !firstFrameReady.value) firstFrameReady.value = true;
     });
 
@@ -441,12 +519,17 @@ class _VideoPlayerState extends State<VideoPlayer> with AutomaticKeepAliveClient
       return Container(color: context.theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.3));
     }
 
-    return Image.file(File(thumbnailPath!),
-        fit: fit, filterQuality: filterQuality, gaplessPlayback: true, frameBuilder: frameBuilder);
+    return Image.file(
+      File(thumbnailPath!),
+      fit: fit,
+      filterQuality: filterQuality,
+      gaplessPlayback: true,
+      frameBuilder: frameBuilder,
+    );
   }
 
   void getThumbnail() async {
-    if (kIsWeb || kIsDesktop) return;
+    if (Capabilities.prefersDesktopInteractions) return;
 
     try {
       // Always retry on mount now; the in-memory `thumbnailFailed`
@@ -467,13 +550,60 @@ class _VideoPlayerState extends State<VideoPlayer> with AutomaticKeepAliveClient
     final currentChat = widget.controller?.chat ?? ChatStateScope.maybeChatOf(context);
     // Inside a collection card, fullscreen pages through the collection and offers its gallery.
     final collection = MediaCollectionScope.maybeOf(context);
+    if (!Capabilities.hasNativeMediaKit && _webPlayerAdapter != null && _webPlayerAdapter!.isInitialized) {
+      return MouseRegion(
+        onEnter: (event) => showPlayPauseOverlay.value = true,
+        onExit: (event) => showPlayPauseOverlay.value = !_webIsPlaying.value,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () async {
+            if (attachment.id == null) return;
+            await NavigationSvc.push(
+              context,
+              ConversationFullscreenHolder(
+                currentChat: currentChat,
+                attachment: attachment,
+                showInteractions: true,
+                mute: muted,
+                galleryAttachments: collection?.media,
+                onOpenCollectionGallery: collection?.openGallery,
+              ),
+            );
+            showPlayPauseOverlay.value = !_webIsPlaying.value;
+          },
+          onDoubleTap: () {},
+          child: Stack(
+            alignment: Alignment.center,
+            children: <Widget>[
+              _sizeMedia(_webPlayerAdapter!.buildVideoWidget(fit: BoxFit.cover)),
+              PlayPauseButton(
+                showPlayPauseOverlay: showPlayPauseOverlay,
+                controller: null,
+                isPlayingOverride: _webIsPlaying,
+                customOnTap: _playInline,
+                onPauseOverride: () async => await _webPlayerAdapter?.pause(),
+              ),
+              MuteButton(
+                showPlayPauseOverlay: showPlayPauseOverlay,
+                muted: muted,
+                controller: null,
+                isFromMe: widget.isFromMe,
+                onMuteToggled: (isMuted) async => await _webPlayerAdapter?.setVolume(isMuted ? 0.0 : 1.0),
+              ),
+              if (Capabilities.prefersDesktopInteractions)
+                FullscreenButton(attachment: attachment, isFromMe: widget.isFromMe, muted: muted),
+            ],
+          ),
+        ),
+      );
+    }
     if (videoController != null) {
       return MouseRegion(
         onEnter: (event) => showPlayPauseOverlay.value = true,
         onExit: (event) => showPlayPauseOverlay.value = !videoController!.player.state.playing,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: !kIsDesktop && !kIsWeb
+          onTap: !Capabilities.prefersDesktopInteractions
               ? () async {
                   if (attachment.id == null) return;
                   if (videoController!.player.state.playing) {
@@ -524,40 +654,41 @@ class _VideoPlayerState extends State<VideoPlayer> with AutomaticKeepAliveClient
                 Stack(
                   fit: StackFit.expand,
                   children: [
-                    Video(
-                      controller: videoController!,
-                      controls: null,
-                      fit: BoxFit.cover,
-                    ),
+                    Video(controller: videoController!, controls: null, fit: BoxFit.cover),
                     // Keep the thumbnail painted over the black surface until the first frame decodes
-                    if (!kIsDesktop && !kIsWeb && thumbnailPath != null)
-                      Obx(() => IgnorePointer(
-                            child: AnimatedOpacity(
-                              opacity: firstFrameReady.value ? 0 : 1,
-                              duration: const Duration(milliseconds: 150),
-                              child: _buildThumbnailImage(context, fit: BoxFit.cover),
-                            ),
-                          )),
+                    if (!Capabilities.prefersDesktopInteractions && thumbnailPath != null)
+                      Obx(
+                        () => IgnorePointer(
+                          child: AnimatedOpacity(
+                            opacity: firstFrameReady.value ? 0 : 1,
+                            duration: const Duration(milliseconds: 150),
+                            child: _buildThumbnailImage(context, fit: BoxFit.cover),
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               ),
               PlayPauseButton(showPlayPauseOverlay: showPlayPauseOverlay, controller: videoController),
               MuteButton(
-                  showPlayPauseOverlay: showPlayPauseOverlay,
-                  muted: muted,
-                  controller: videoController,
-                  isFromMe: widget.isFromMe),
-              if (kIsDesktop)
+                showPlayPauseOverlay: showPlayPauseOverlay,
+                muted: muted,
+                controller: videoController,
+                isFromMe: widget.isFromMe,
+              ),
+              if (Capabilities.prefersDesktopInteractions)
                 FullscreenButton(
                   attachment: attachment,
                   isFromMe: widget.isFromMe,
                   muted: muted,
                   videoController: videoController,
                 ),
-              if (!kIsDesktop && !kIsWeb && thumbnailFailed)
-                Obx(() => firstFrameReady.value
-                    ? const SizedBox.shrink()
-                    : MediaCornerBadge(label: "Preview Unavailable", alignLeft: widget.isFromMe)),
+              if (!Capabilities.prefersDesktopInteractions && thumbnailFailed)
+                Obx(
+                  () => firstFrameReady.value
+                      ? const SizedBox.shrink()
+                      : MediaCornerBadge(label: "Preview Unavailable", alignLeft: widget.isFromMe),
+                ),
             ],
           ),
         ),
@@ -566,106 +697,110 @@ class _VideoPlayerState extends State<VideoPlayer> with AutomaticKeepAliveClient
     final RxBool hover = false.obs;
     return Obx(
       () => InkWell(
-          hoverColor: hover.value ? Colors.transparent : null,
-          focusColor: hover.value ? Colors.transparent : null,
-          onTap: () async {
-            if (attachment.id == null) return;
-            await NavigationSvc.push(
-              context,
-              ConversationFullscreenHolder(
-                currentChat: currentChat,
-                attachment: attachment,
-                showInteractions: true,
-                mute: muted,
-                videoController: videoController,
-                galleryAttachments: collection?.media,
-                onOpenCollectionGallery: collection?.openGallery,
-              ),
-            );
-          },
-          // All mobile states (placeholder → thumbnail → playing) share the same
-          // Obx(AspectRatio(aspectRatio.value)) geometry so state changes never resize the box
-          child: thumbnailPath == null && !thumbnailFailed && !kIsDesktop && !kIsWeb
-              ? _sizeMedia(
-                  Center(
-                    child: PlayPauseButton(
+        hoverColor: hover.value ? Colors.transparent : null,
+        focusColor: hover.value ? Colors.transparent : null,
+        onTap: () async {
+          if (attachment.id == null) return;
+          await NavigationSvc.push(
+            context,
+            ConversationFullscreenHolder(
+              currentChat: currentChat,
+              attachment: attachment,
+              showInteractions: true,
+              mute: muted,
+              videoController: videoController,
+              galleryAttachments: collection?.media,
+              onOpenCollectionGallery: collection?.openGallery,
+            ),
+          );
+        },
+        // All mobile states (placeholder → thumbnail → playing) share the same
+        // Obx(AspectRatio(aspectRatio.value)) geometry so state changes never resize the box
+        child: thumbnailPath == null && !thumbnailFailed && !Capabilities.prefersDesktopInteractions
+            ? _sizeMedia(
+                Center(
+                  child: PlayPauseButton(
+                    showPlayPauseOverlay: showPlayPauseOverlay,
+                    controller: videoController,
+                    customOnTap: _playInline,
+                  ),
+                ),
+              )
+            : thumbnailPath == null && !thumbnailFailed
+            ? Padding(
+                padding: const EdgeInsets.all(15.0),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    PlayPauseButton(
+                      showPlayPauseOverlay: showPlayPauseOverlay,
+                      controller: videoController,
+                      hover: hover,
+                      customOnTap: _playInline,
+                    ),
+                    const SizedBox(width: 10),
+                    Flexible(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            file.name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: context.theme.textTheme.bodyMedium!.apply(fontWeightDelta: 2),
+                          ),
+                          const SizedBox(height: 2.5),
+                          Text(
+                            "${(mime(file.name)?.split("/").lastOrNull ?? mime(file.name) ?? "file").toUpperCase()} • ${file.size.toDouble().getFriendlySize()}",
+                            style: context.theme.textTheme.labelMedium!.copyWith(
+                              fontWeight: FontWeight.normal,
+                              color: context.theme.colorScheme.outline,
+                            ),
+                            overflow: TextOverflow.clip,
+                            maxLines: 1,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            : _sizeMedia(
+                Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Positioned.fill(
+                      child: _buildThumbnailImage(
+                        context,
+                        fit: BoxFit.cover,
+                        filterQuality: FilterQuality.medium,
+                        frameBuilder: (context, child, frame, wasSyncLoaded) => wasSyncLoaded
+                            ? child
+                            : AnimatedOpacity(
+                                opacity: frame == null ? 0 : 1,
+                                duration: const Duration(milliseconds: 150),
+                                child: child,
+                              ),
+                      ),
+                    ),
+                    if (thumbnailFailed) MediaCornerBadge(label: "Preview Unavailable", alignLeft: isFromMe),
+                    PlayPauseButton(
                       showPlayPauseOverlay: showPlayPauseOverlay,
                       controller: videoController,
                       customOnTap: _playInline,
                     ),
-                  ),
-                )
-              : thumbnailPath == null && !thumbnailFailed
-                  ? Padding(
-                      padding: const EdgeInsets.all(15.0),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          PlayPauseButton(
-                            showPlayPauseOverlay: showPlayPauseOverlay,
-                            controller: videoController,
-                            hover: hover,
-                            customOnTap: _playInline,
-                          ),
-                          const SizedBox(width: 10),
-                          Flexible(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  file.name,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: context.theme.textTheme.bodyMedium!.apply(fontWeightDelta: 2),
-                                ),
-                                const SizedBox(height: 2.5),
-                                Text(
-                                  "${(mime(file.name)?.split("/").lastOrNull ?? mime(file.name) ?? "file").toUpperCase()} • ${file.size.toDouble().getFriendlySize()}",
-                                  style: context.theme.textTheme.labelMedium!.copyWith(
-                                      fontWeight: FontWeight.normal, color: context.theme.colorScheme.outline),
-                                  overflow: TextOverflow.clip,
-                                  maxLines: 1,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    )
-                  : _sizeMedia(
-                      Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          Positioned.fill(
-                            child: _buildThumbnailImage(
-                              context,
-                              fit: BoxFit.cover,
-                              filterQuality: FilterQuality.medium,
-                              frameBuilder: (context, child, frame, wasSyncLoaded) => wasSyncLoaded
-                                  ? child
-                                  : AnimatedOpacity(
-                                      opacity: frame == null ? 0 : 1,
-                                      duration: const Duration(milliseconds: 150),
-                                      child: child,
-                                    ),
-                            ),
-                          ),
-                          if (thumbnailFailed) MediaCornerBadge(label: "Preview Unavailable", alignLeft: isFromMe),
-                          PlayPauseButton(
-                            showPlayPauseOverlay: showPlayPauseOverlay,
-                            controller: videoController,
-                            customOnTap: _playInline,
-                          ),
-                          MuteButton(
-                              showPlayPauseOverlay: showPlayPauseOverlay,
-                              muted: muted,
-                              controller: videoController,
-                              isFromMe: isFromMe),
-                        ],
-                      ),
-                    )),
+                    MuteButton(
+                      showPlayPauseOverlay: showPlayPauseOverlay,
+                      muted: muted,
+                      controller: videoController,
+                      isFromMe: isFromMe,
+                    ),
+                  ],
+                ),
+              ),
+      ),
     );
   }
 

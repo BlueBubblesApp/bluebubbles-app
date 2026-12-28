@@ -21,7 +21,6 @@ import 'package:bluebubbles/services/ui/chat/send_data.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:bluebubbles/utils/string_utils.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -268,7 +267,7 @@ class ChatCreatorState extends State<ChatCreator> with ThemeHelpers {
         titleText: "New Conversation",
         leading: buildBackButton(context),
         backgroundColor: Colors.transparent,
-        toolbarHeight: kIsDesktop ? 90 : 50,
+        toolbarHeight: Capabilities.hasWindowControls ? 90 : 50,
         actions: [
           if (!canCreateGroupChats)
             IconButton(
@@ -356,7 +355,7 @@ class ChatCreatorState extends State<ChatCreator> with ThemeHelpers {
                                 style: context.theme.textTheme.bodyMedium,
                                 maxLines: 1,
                                 selectionControls: iOS ? cupertinoTextSelectionControls : materialTextSelectionControls,
-                                autofocus: kIsWeb || kIsDesktop,
+                                autofocus: Capabilities.prefersDesktopInteractions,
                                 enableIMEPersonalizedLearning: !SettingsSvc.settings.incognitoKeyboard.value,
                                 textInputAction: TextInputAction.done,
                                 cursorColor: context.theme.colorScheme.primary,

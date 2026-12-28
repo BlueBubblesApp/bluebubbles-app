@@ -7,7 +7,6 @@ import 'package:bluebubbles/app/wrappers/theme_switcher.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -313,8 +312,8 @@ class _MentionSuggestions extends StatelessWidget {
                             style: context.textTheme.labelLarge!,
                             overflow: TextOverflow.ellipsis,
                           ),
-                          if (!kIsWeb && mention.handle.contacts.isNotEmpty) const SizedBox(width: 8),
-                          if (!kIsWeb && mention.handle.contacts.isNotEmpty)
+                          if (mention.handle.contacts.isNotEmpty) const SizedBox(width: 8),
+                          if (mention.handle.contacts.isNotEmpty)
                             Text(
                               mention.handle.formattedAddress ?? mention.address,
                               style: context.textTheme.labelLarge!.copyWith(fontWeight: FontWeight.bold),

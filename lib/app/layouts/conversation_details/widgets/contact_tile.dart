@@ -7,7 +7,6 @@ import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/backend/interfaces/chat_interface.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:get/get.dart' hide Response;
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
@@ -84,7 +83,7 @@ class ContactTile extends StatelessWidget {
           Clipboard.setData(ClipboardData(text: handle.address));
           showCopiedToast("Address copied to clipboard");
         },
-        onTap: kIsDesktop
+        onTap: !Capabilities.hasNativeContacts
             ? null
             : () async {
                 final contactV2 = handle.contacts.firstOrNull;
@@ -183,7 +182,7 @@ class ContactTile extends StatelessWidget {
         ),
       );
 
-      return canBeRemoved && !kIsDesktop
+      return canBeRemoved && !AppLayout.usesDesktopUi(context)
           ? Slidable(
               endActionPane: ActionPane(
                 motion: const StretchMotion(),
@@ -207,12 +206,12 @@ class ContactTile extends StatelessWidget {
     final bool hasPhones = _hasPhones(contact);
     final bool hasEmails = _hasEmails(contact);
 
-    if (kIsWeb || (kIsDesktop && !isEmail) || (!isEmail && !hasPhones)) {
+    if (Capabilities.isWeb || (Capabilities.isDesktopOs && !isEmail) || (!isEmail && !hasPhones)) {
       return Container(width: 2);
     }
 
     final bool showEmail = (contact == null && isEmail) || hasEmails;
-    final bool showPhone = ((contact == null && !isEmail) || hasPhones) && !kIsWeb && !kIsDesktop;
+    final bool showPhone = ((contact == null && !isEmail) || hasPhones) && Capabilities.isMobileOs;
     final bool showVideo = showPhone;
 
     if (!showEmail && !showPhone && !showVideo) {

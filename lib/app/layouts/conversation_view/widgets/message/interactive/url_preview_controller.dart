@@ -6,7 +6,6 @@ import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:get/get.dart';
 import 'package:path/path.dart' show basename;
@@ -169,7 +168,7 @@ class UrlPreviewController {
   /// own — a plugin payload's attachment already heads the card, and the fetch
   /// that ran alongside it was for the title and summary, not to replace it.
   String? get webImageUrl {
-    if (!kIsWeb) return null;
+    if (Capabilities.hasLocalFileSystem) return null;
     return data.imageMetadata?.url ?? (content.value != null ? null : fetchedMetadata.value?.imageUrl);
   }
 
@@ -181,7 +180,7 @@ class UrlPreviewController {
   /// issued straight from `build`, bypassing [MetadataHelper.shouldAutoFetch],
   /// the disk cache and `UrlSafetyGuard`. A gated or failed icon simply is not
   /// drawn.
-  String? get webIconUrl => kIsWeb ? effectiveData.iconMetadata?.url : null;
+  String? get webIconUrl => !Capabilities.hasLocalFileSystem ? effectiveData.iconMetadata?.url : null;
 
   /// Show the plugin-payload attachment image only when no disk-cached preview
   /// is available.
@@ -503,7 +502,7 @@ class UrlPreviewController {
   /// Apple Maps location widget previews (the vCard attachment path).
   Future<void> _loadLocationPreview() async {
     String? location;
-    if (kIsWeb || file!.path == null) {
+    if (!Capabilities.hasLocalFileSystem || file!.path == null) {
       location = utf8.decode(file!.bytes!);
     } else {
       location = await File(file!.path!).readAsString();
@@ -782,7 +781,7 @@ class UrlPreviewController {
   }) async {
     if (!_disposed) fetchedMetadata.value = metadata;
 
-    if (kIsWeb) {
+    if (!Capabilities.hasLocalFileSystem) {
       if (persist) MessageMetadataStore.write(msg, metadata);
       return;
     }

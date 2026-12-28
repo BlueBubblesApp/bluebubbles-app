@@ -43,6 +43,7 @@ const Map<TextFieldButton, (IconData, Color)> desktopMenuIcons = {
   TextFieldButton.Location: (Icons.location_on_rounded, Color(0xFF32ADE6)),
   TextFieldButton.Gif: (Icons.gif_box_rounded, Color(0xFF34C759)),
   TextFieldButton.Emoji: (Icons.emoji_emotions_rounded, Color(0xFFFFCC00)),
+  TextFieldButton.Poll: (Icons.poll_rounded, Color(0xFF30B0C7)),
 };
 
 /// A menu item as the menu draws it, for a flight landing in the menu when it couldn't snapshot the real one.
@@ -124,19 +125,21 @@ class _DesktopAttachmentMenuState extends State<DesktopAttachmentMenu> {
     _leaveTimer = Timer(const Duration(milliseconds: 250), TextFieldButtonDrag.leaveMenu);
   }
 
-  Widget _target(Widget child) => !widget.arrangeable ? child : DragTarget<TextFieldButton>(
-    onWillAcceptWithDetails: (_) {
-      _enter();
-      return true;
-    },
-    onLeave: (_) => _leave(),
-    onAcceptWithDetails: (details) {
-      _leaveTimer?.cancel();
-      _openedByDrag = false;
-      TextFieldButtonDrag.dropOnMenu(context, details.offset);
-    },
-    builder: (_, _, _) => child,
-  );
+  Widget _target(Widget child) => !widget.arrangeable
+      ? child
+      : DragTarget<TextFieldButton>(
+          onWillAcceptWithDetails: (_) {
+            _enter();
+            return true;
+          },
+          onLeave: (_) => _leave(),
+          onAcceptWithDetails: (details) {
+            _leaveTimer?.cancel();
+            _openedByDrag = false;
+            TextFieldButtonDrag.dropOnMenu(context, details.offset);
+          },
+          builder: (_, _, _) => child,
+        );
 
   @override
   Widget build(BuildContext context) {
@@ -181,12 +184,7 @@ class _DesktopAttachmentMenuState extends State<DesktopAttachmentMenu> {
               key: ValueKey(b),
               snapping: snapping,
               alignment: Alignment.topCenter,
-              _entry(
-                b,
-                dragged: b == dragged,
-                flying: flying,
-                show: shown(b),
-              ),
+              _entry(b, dragged: b == dragged, flying: flying, show: shown(b)),
             ),
           _target(const SizedBox(width: 220, height: 6)),
         ],

@@ -25,7 +25,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:get/get.dart';
-import 'package:universal_io/io.dart';
 import 'package:scroll_to_index/scroll_to_index.dart';
 
 import 'handlers/drop_zone_manager.dart';
@@ -103,7 +102,7 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
 
   Chat get chat => controller.chat;
 
-  bool get smartRepliesEnabled => !kIsWeb && !kIsDesktop && SettingsSvc.settings.smartReply.value;
+  bool get smartRepliesEnabled => Capabilities.isMobileOs && SettingsSvc.settings.smartReply.value;
 
   bool get showSmartReplies => smartRepliesEnabled && smartRepliesManager.shouldShowSmartReplies(_messages.isEmpty);
 
@@ -461,7 +460,7 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
 
   /// Off for reduced motion (the app's setting or the system's), high performance mode, and where native Messages
   /// doesn't have it: other skins, desktop.
-  bool get _dynamicsAllowed => iOS && !kIsDesktop && !kIsWeb && !_reducesMotion;
+  bool get _dynamicsAllowed => iOS && !Capabilities.prefersDesktopInteractions && !_reducesMotion;
 
   bool get _reducesMotion =>
       SettingsSvc.settings.reduceMotion.value ||
@@ -630,14 +629,14 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
     if (isNewest && !message.isFromMe! && SettingsSvc.settings.receiveSoundPath.value != null) {
       // Desktop plays it while the window is unfocused (the chat is then active but not alive), never while covered
       final chatState = ChatsSvc.getChatState(chat.guid);
-      if (kIsDesktop && chatState != null && chatState.isActive.value && !chatState.isCovered.value) {
+      if (Capabilities.isDesktopOs && chatState != null && chatState.isActive.value && !chatState.isCovered.value) {
         Player player = Player();
         player.stream.completed
             .firstWhere((completed) => completed)
             .then((_) async => Future.delayed(const Duration(milliseconds: 500), () async => await player.dispose()));
         await player.setVolume(SettingsSvc.settings.soundVolume.value.toDouble());
         await player.open(Media(SettingsSvc.settings.receiveSoundPath.value!));
-      } else if (ChatsSvc.isChatActive(chat.guid)) {
+      } else if (Capabilities.hasLocalFileSystem && ChatsSvc.isChatActive(chat.guid)) {
         PlayerController controller = PlayerController();
         await controller
             .preparePlayer(
@@ -993,7 +992,7 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
     return DropTarget(
       // desktop_drop 0.7 releases Android's URI permission before Dart can read a drop, so nothing would attach.
       // Upstream 0.9 fixes it but needs cross_file 0.4, which the pickers and share_plus don't support yet.
-      enable: !Platform.isAndroid,
+      enable: Capabilities.hasDragAndDrop,
       onDragEntered: (DropEventDetails details) => dropZoneManager.onDropOver(details),
       onDragUpdated: (DropEventDetails details) => dropZoneManager.onDropOver(details),
       onDragExited: (DropEventDetails details) => dropZoneManager.onDropLeave(details),
@@ -1002,7 +1001,7 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
         behavior: HitTestBehavior.deferToChild,
         onHorizontalDragUpdate: (details) {
           if (controller.isCollectionDragging) return;
-          if (iOS && !kIsWeb && !kIsDesktop) {
+          if (iOS && !Capabilities.prefersDesktopInteractions) {
             // Setting the value stops a snap-back still running
             _timestampDrawer.value = (_timestampDrawer.value - details.delta.dx * 0.3).clamp(
               0.0,
@@ -1138,7 +1137,7 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
                                             animation: animation,
                                           );
                                   }
-                                  if (!iOS || kIsDesktop || kIsWeb) return item;
+                                  if (!iOS || Capabilities.prefersDesktopInteractions) return item;
                                   return TranscriptDynamicsItem(
                                     dynamics: _dynamics,
                                     // A sender's run of bubbles moves together: a message's parts, and the

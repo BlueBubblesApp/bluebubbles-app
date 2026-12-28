@@ -10,7 +10,6 @@ import 'package:bluebubbles/app/layouts/setup/pages/welcome/welcome_page.dart';
 import 'package:bluebubbles/app/wrappers/stateful_boilerplate.dart';
 import 'package:bluebubbles/helpers/backend/settings_helpers.dart';
 import 'package:bluebubbles/services/services.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_acrylic/flutter_acrylic.dart';
 import 'package:get/get.dart';
@@ -29,15 +28,9 @@ class SetupViewController extends StatefulController {
   String error = "";
   bool obscurePass = true;
 
-  int get pageOfNoReturn => resyncOnly ? 1 : (kIsWeb || kIsDesktop ? 3 : 5);
+  int get pageOfNoReturn => resyncOnly ? 1 : (Capabilities.hasSmsAndMobilePermissions ? 5 : 3);
 
-  int get totalPages => resyncOnly
-      ? 2
-      : (kIsWeb
-            ? 4
-            : kIsDesktop
-            ? 5
-            : 7);
+  int get totalPages => resyncOnly ? 2 : (Capabilities.hasSmsAndMobilePermissions ? 7 : 5);
 
   void updatePage(int newPage) {
     currentPage = newPage;
@@ -134,7 +127,7 @@ class SetupHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: EdgeInsets.only(top: kIsDesktop ? 40 : 20, left: 20, right: 20),
+      padding: EdgeInsets.only(top: Capabilities.hasWindowControls ? 40 : 20, left: 20, right: 20),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -215,7 +208,10 @@ class SetupPages extends StatelessWidget {
       child: PageView(
         onPageChanged: (page) {
           // skip pages if the things required are already complete
-          if (!controller.resyncOnly && !kIsWeb && !kIsDesktop && page == 2 && controller.currentPage == 2) {
+          if (!controller.resyncOnly &&
+              Capabilities.hasSmsAndMobilePermissions &&
+              page == 2 &&
+              controller.currentPage == 2) {
             isBatteryOptimizationDisabled().then((isDisabled) {
               if (isDisabled) {
                 controller.pageController.nextPage(
@@ -233,11 +229,11 @@ class SetupPages extends StatelessWidget {
             ? <Widget>[SyncSettings(), const SyncProgress()]
             : <Widget>[
                 const WelcomePage(),
-                if (!kIsWeb && !kIsDesktop) const RequestPermissions(),
-                if (!kIsWeb && !kIsDesktop) const BatteryOptimizationCheck(),
+                if (Capabilities.hasSmsAndMobilePermissions) const RequestPermissions(),
+                if (Capabilities.hasSmsAndMobilePermissions) const BatteryOptimizationCheck(),
                 const MacSetupCheck(),
                 const ServerCredentials(),
-                if (!kIsWeb) SyncSettings(),
+                SyncSettings(),
                 const SyncProgress(),
                 //ThemeSelector(),
               ],

@@ -65,7 +65,7 @@ class PinnedTileTextBubbleState extends CustomState<PinnedTileTextBubble, void, 
   /// Download the latest unread image/video so the pin bubble can show a thumb
   /// without opening the thread.
   void _maybeDownloadPreview() {
-    if (!mounted || kIsWeb) return;
+    if (!mounted || !Capabilities.hasLocalFileSystem) return;
     final chatState = controller.chatState;
     if (!chatState.hasUnreadMessage.value) return;
     final lastMessage = chatState.latestMessage.value;

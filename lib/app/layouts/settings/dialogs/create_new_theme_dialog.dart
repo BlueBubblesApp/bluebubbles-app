@@ -34,7 +34,7 @@ class CreateNewThemeDialog extends StatelessWidget {
             if (ThemeSvc.findByName(controller.text) != null || controller.text.isEmpty) {
               showSnackbar("Error", "Please use a unique name for your new theme", type: SnackbarType.error);
             } else {
-              Navigator.of(kIsDesktop ? context : _context).pop();
+              Navigator.of(Capabilities.prefersDesktopInteractions ? context : _context).pop();
               ThemeData finalData = currentTheme.data;
               final tuple = ThemeSvc.getStructsFromData(finalData, finalData);
               if (isDarkMode) {

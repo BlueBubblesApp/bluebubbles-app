@@ -1,9 +1,6 @@
-import 'dart:io';
-
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/backend/settings/settings_service.dart';
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -60,11 +57,11 @@ enum DetailsMenuAction {
   final String text;
 
   bool get isPlatformSupported {
-    final current = kIsWeb
+    final current = Capabilities.isWeb
         ? PlatformSupport.web
-        : Platform.isAndroid
+        : Capabilities.isAndroid
         ? PlatformSupport.android
-        : Platform.isWindows
+        : Capabilities.isWindows
         ? PlatformSupport.windows
         : PlatformSupport.linux;
     return platformSupport & current != 0;
@@ -112,7 +109,7 @@ class CustomDetailsMenuActionWidget extends StatelessWidget {
         onTap: isDisabled ? null : onTap,
         child: ListTile(
           mouseCursor: MouseCursor.defer,
-          dense: !kIsDesktop && !kIsWeb,
+          dense: !Capabilities.prefersDesktopInteractions,
           title: Text(title, style: context.theme.textTheme.bodyLarge!.copyWith(color: color)),
           trailing: Icon(SettingsSvc.settings.skin.value == Skins.iOS ? iosIcon : nonIosIcon, color: color),
         ),

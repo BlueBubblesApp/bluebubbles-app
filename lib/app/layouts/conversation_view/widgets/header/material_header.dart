@@ -11,7 +11,6 @@ import 'package:flutter/material.dart' hide BackButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_acrylic/flutter_acrylic.dart';
 import 'package:get/get.dart';
-import 'package:universal_io/io.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class MaterialHeader extends StatelessWidget implements PreferredSizeWidget {
@@ -22,12 +21,18 @@ class MaterialHeader extends StatelessWidget implements PreferredSizeWidget {
   @override
   Widget build(BuildContext context) {
     final Rx<Color> _backgroundColor = context.theme.colorScheme.surfaceContainerHighest
-        .withValues(alpha: (kIsDesktop && SettingsSvc.settings.windowEffect.value != WindowEffect.disabled) ? 0.4 : 1)
+        .withValues(
+          alpha: (Capabilities.hasDesktopAcrylic && SettingsSvc.settings.windowEffect.value != WindowEffect.disabled)
+              ? 0.4
+              : 1,
+        )
         .obs;
     final Color _foregroundColor = context.theme.colorScheme.onSurfaceVariant;
 
-    return Stack(children: [
-      Obx(() => AppBar(
+    return Stack(
+      children: [
+        Obx(
+          () => AppBar(
             backgroundColor: _backgroundColor.value,
             surfaceTintColor: Colors.transparent,
             scrolledUnderElevation: 0,
@@ -36,10 +41,10 @@ class MaterialHeader extends StatelessWidget implements PreferredSizeWidget {
               backgroundBrightness: ThemeData.estimateBrightnessForColor(_backgroundColor.value),
             ),
             automaticallyImplyLeading: false,
-            toolbarHeight: (kIsDesktop ? 25 : 0) + kToolbarHeight,
+            toolbarHeight: (Capabilities.hasWindowControls ? 25 : 0) + kToolbarHeight,
             leadingWidth: 30,
             leading: Padding(
-              padding: EdgeInsets.only(left: 5.0, top: kIsDesktop ? 20 : 0),
+              padding: EdgeInsets.only(left: 5.0, top: Capabilities.hasWindowControls ? 20 : 0),
               child: BackButton(
                 color: _foregroundColor,
                 onPressed: () {
@@ -58,16 +63,12 @@ class MaterialHeader extends StatelessWidget implements PreferredSizeWidget {
               ),
             ),
             title: Padding(
-              padding: EdgeInsets.only(top: kIsDesktop ? 20 : 0),
+              padding: EdgeInsets.only(top: Capabilities.hasWindowControls ? 20 : 0),
               child: InkWell(
                 borderRadius: BorderRadius.circular(10),
                 onTap: () {
                   Navigator.of(context).push(
-                    ThemeSwitcher.buildPageRoute(
-                      builder: (context) => ConversationDetails(
-                        chat: controller.chat,
-                      ),
-                    ),
+                    ThemeSwitcher.buildPageRoute(builder: (context) => ConversationDetails(chat: controller.chat)),
                   );
                 },
                 child: Padding(
@@ -78,17 +79,19 @@ class MaterialHeader extends StatelessWidget implements PreferredSizeWidget {
             ),
             actions: [
               Padding(
-                padding: EdgeInsets.only(top: kIsDesktop ? 20 : 0),
+                padding: EdgeInsets.only(top: Capabilities.hasWindowControls ? 20 : 0),
                 child: ManualMark(controller: controller),
               ),
-              if (Platform.isAndroid && !controller.chat.isGroup && controller.chat.handles.first.address.isPhoneNumber)
+              if (Capabilities.isAndroid &&
+                  !controller.chat.isGroup &&
+                  controller.chat.handles.first.address.isPhoneNumber)
                 IconButton(
                   icon: Icon(Icons.call_outlined, color: _foregroundColor),
                   onPressed: () {
                     launchUrl(Uri(scheme: "tel", path: controller.chat.handles.first.address));
                   },
                 ),
-              if (Platform.isAndroid && !controller.chat.isGroup && controller.chat.handles.first.address.isEmail)
+              if (Capabilities.isAndroid && !controller.chat.isGroup && controller.chat.handles.first.address.isEmail)
                 IconButton(
                   icon: Icon(Icons.mail_outlined, color: _foregroundColor),
                   onPressed: () {
@@ -96,24 +99,16 @@ class MaterialHeader extends StatelessWidget implements PreferredSizeWidget {
                   },
                 ),
               Padding(
-                padding: EdgeInsets.only(top: kIsDesktop ? 20 : 0),
+                padding: EdgeInsets.only(top: Capabilities.hasWindowControls ? 20 : 0),
                 child: PopupMenuButton<int>(
                   color: context.theme.colorScheme.surfaceContainerHighest,
                   shape: SettingsSvc.settings.skin.value != Skins.Material
-                      ? const RoundedRectangleBorder(
-                          borderRadius: BorderRadius.all(
-                            Radius.circular(20.0),
-                          ),
-                        )
+                      ? const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(20.0)))
                       : null,
                   onSelected: (int value) {
                     if (value == 0) {
                       Navigator.of(context).push(
-                        ThemeSwitcher.buildPageRoute(
-                          builder: (context) => ConversationDetails(
-                            chat: controller.chat,
-                          ),
-                        ),
+                        ThemeSwitcher.buildPageRoute(builder: (context) => ConversationDetails(chat: controller.chat)),
                       );
                     } else if (value == 1) {
                       ChatsSvc.setChatArchived(controller.chat, !controller.chat.isArchived!);
@@ -169,8 +164,9 @@ class MaterialHeader extends StatelessWidget implements PreferredSizeWidget {
                           value: 1,
                           child: Text(
                             controller.chat.isArchived! ? 'Unarchive' : 'Archive',
-                            style:
-                                context.textTheme.bodyLarge!.apply(color: context.theme.colorScheme.onSurfaceVariant),
+                            style: context.textTheme.bodyLarge!.apply(
+                              color: context.theme.colorScheme.onSurfaceVariant,
+                            ),
                           ),
                         ),
                       if (!LifecycleSvc.isBubble)
@@ -178,8 +174,9 @@ class MaterialHeader extends StatelessWidget implements PreferredSizeWidget {
                           value: 2,
                           child: Text(
                             'Delete',
-                            style:
-                                context.textTheme.bodyLarge!.apply(color: context.theme.colorScheme.onSurfaceVariant),
+                            style: context.textTheme.bodyLarge!.apply(
+                              color: context.theme.colorScheme.onSurfaceVariant,
+                            ),
                           ),
                         ),
                       PopupMenuItem(
@@ -191,25 +188,19 @@ class MaterialHeader extends StatelessWidget implements PreferredSizeWidget {
                       ),
                     ];
                   },
-                  icon: Icon(
-                    Icons.more_vert,
-                    color: _foregroundColor,
-                  ),
+                  icon: Icon(Icons.more_vert, color: _foregroundColor),
                 ),
-              )
+              ),
             ],
-          )),
-      const Positioned(
-        bottom: 0,
-        left: 0,
-        right: 0,
-        child: HeaderProgressIndicator(),
-      ),
-    ]);
+          ),
+        ),
+        const Positioned(bottom: 0, left: 0, right: 0, child: HeaderProgressIndicator()),
+      ],
+    );
   }
 
   @override
-  Size get preferredSize => Size.fromHeight(kIsDesktop ? 90 : kToolbarHeight);
+  Size get preferredSize => Size.fromHeight(Capabilities.hasWindowControls ? 90 : kToolbarHeight);
 }
 
 class _ChatIconAndTitle extends CustomStateful<ConversationViewController> {
@@ -240,9 +231,7 @@ class _ChatIconAndTitleState extends CustomState<_ChatIconAndTitle, void, Conver
           padding: const EdgeInsets.only(right: 12.5),
           child: IgnorePointer(
             ignoring: true,
-            child: ContactAvatarGroupWidget(
-              size: !controller.chat.isGroup ? 35 : 40,
-            ),
+            child: ContactAvatarGroupWidget(size: !controller.chat.isGroup ? 35 : 40),
           ),
         ),
         Expanded(
@@ -256,8 +245,10 @@ class _ChatIconAndTitleState extends CustomState<_ChatIconAndTitle, void, Conver
                     : chatState.title.value ?? controller.chat.getTitle();
                 return Text(
                   _title,
-                  style: context.theme.textTheme.titleLarge!
-                      .apply(color: context.theme.colorScheme.onSurfaceVariant, fontSizeFactor: 0.85),
+                  style: context.theme.textTheme.titleLarge!.apply(
+                    color: context.theme.colorScheme.onSurfaceVariant,
+                    fontSizeFactor: 0.85,
+                  ),
                   maxLines: 1,
                   overflow: TextOverflow.fade,
                 );

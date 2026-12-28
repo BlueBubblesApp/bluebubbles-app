@@ -10,7 +10,6 @@ import 'package:bluebubbles/app/layouts/conversation_list/widgets/tile/conversat
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:smooth_page_indicator/smooth_page_indicator.dart';
@@ -139,17 +138,19 @@ class _PinnedChatsGridState extends State<PinnedChatsGrid> {
           // Observe chatListVersion so pinned section rebuilds when a chat is pinned/unpinned
           ChatsSvc.chatListVersion.value;
           NavigationSvc.listener.value;
-          final pinned = widget.pinned ??
+          final pinned =
+              widget.pinned ??
               ChatsSvc.getFilteredChats(
                 showArchived: controller.showArchivedChats,
                 showUnknown: controller.showUnknownSenders,
                 pinnedOnly: true,
                 filters: ChatsSvc.chatListFilters.value,
               );
-          final int rowCount = context.mediaQuery.orientation == Orientation.portrait || kIsDesktop
+          final int rowCount =
+              context.mediaQuery.orientation == Orientation.portrait || AppLayout.usesDesktopUi(context)
               ? SettingsSvc.settings.pinRowsPortrait.value
               : SettingsSvc.settings.pinRowsLandscape.value;
-          final int colCount = kIsDesktop
+          final int colCount = AppLayout.usesDesktopUi(context)
               ? SettingsSvc.settings.pinColumnsLandscape.value
               : SettingsSvc.settings.pinColumnsPortrait.value;
           // How a drag shows them: its previewed order, without a pin dragged off them.
@@ -169,13 +170,15 @@ class _PinnedChatsGridState extends State<PinnedChatsGrid> {
       if (!drag.showsPlaceholder) return const SizedBox(width: double.infinity);
       return Padding(
         padding: const EdgeInsets.only(top: 6, bottom: 2),
-        child: LayoutBuilder(builder: (context, constraints) {
-          final tile = _tileSize(context, constraints.maxWidth, colCount);
-          return _dropZone(
-            pinned,
-            PinPlaceholder(avatarSize: tile.avatar, avatarTop: _tileAvatarTop, height: tile.height),
-          );
-        }),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final tile = _tileSize(context, constraints.maxWidth, colCount);
+            return _dropZone(
+              pinned,
+              PinPlaceholder(avatarSize: tile.avatar, avatarTop: _tileAvatarTop, height: tile.height),
+            );
+          },
+        ),
       );
     }
 
@@ -184,62 +187,64 @@ class _PinnedChatsGridState extends State<PinnedChatsGrid> {
       // totalHeight below slightly underestimates the tiles' real rendered height on a
       // given device (font metrics can vary enough to make the estimate come in short).
       padding: const EdgeInsets.only(top: 6, bottom: 2),
-      child: LayoutBuilder(builder: (context, constraints) {
-        final tile = _tileSize(context, constraints.maxWidth, colCount);
-        _reportAvatarSize(tile.avatar);
-        if (NavigationSvc.isAvatarOnly(context)) return _buildAvatarOnly(context, chats);
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final tile = _tileSize(context, constraints.maxWidth, colCount);
+          _reportAvatarSize(tile.avatar);
+          if (NavigationSvc.isAvatarOnly(context)) return _buildAvatarOnly(context, chats);
 
-        final int pinCount = chats.length;
-        final int usedRowCount = min((pinCount / colCount).ceil(), rowCount);
-        final int maxOnPage = rowCount * colCount;
-        final int pageCount = (pinCount / maxOnPage).ceil();
-        return _dropZone(
-          pinned,
-          Column(
-            children: <Widget>[
-              SizedBox(
-                height: usedRowCount * tile.height,
-                child: Stack(
-                  children: [
-                    PageView.builder(
-                      clipBehavior: Clip.none,
-                      physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-                      scrollDirection: Axis.horizontal,
-                      controller: _pages,
-                      itemCount: pageCount,
-                      itemBuilder: (context, pageIndex) => _buildPage(
-                        pinned: pinned,
-                        chats: chats,
-                        pageIndex: pageIndex,
-                        maxOnPage: maxOnPage,
-                        colCount: colCount,
-                        singleRow: usedRowCount == 1,
-                        pageWidth: constraints.maxWidth - _pageHPadding,
-                        tile: tile,
-                      ),
-                    ),
-                    if (pageCount > 1)
-                      for (final direction in [-1, 1])
-                        Positioned(
-                          top: 0,
-                          bottom: 0,
-                          width: 24,
-                          left: direction < 0 ? 0 : null,
-                          right: direction > 0 ? 0 : null,
-                          child: DragTarget<String>(
-                            onWillAcceptWithDetails: (_) => false,
-                            onMove: (_) => _flipPage(direction, pageCount),
-                            builder: (context, _, _) => const SizedBox.expand(),
-                          ),
+          final int pinCount = chats.length;
+          final int usedRowCount = min((pinCount / colCount).ceil(), rowCount);
+          final int maxOnPage = rowCount * colCount;
+          final int pageCount = (pinCount / maxOnPage).ceil();
+          return _dropZone(
+            pinned,
+            Column(
+              children: <Widget>[
+                SizedBox(
+                  height: usedRowCount * tile.height,
+                  child: Stack(
+                    children: [
+                      PageView.builder(
+                        clipBehavior: Clip.none,
+                        physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+                        scrollDirection: Axis.horizontal,
+                        controller: _pages,
+                        itemCount: pageCount,
+                        itemBuilder: (context, pageIndex) => _buildPage(
+                          pinned: pinned,
+                          chats: chats,
+                          pageIndex: pageIndex,
+                          maxOnPage: maxOnPage,
+                          colCount: colCount,
+                          singleRow: usedRowCount == 1,
+                          pageWidth: constraints.maxWidth - _pageHPadding,
+                          tile: tile,
                         ),
-                  ],
+                      ),
+                      if (pageCount > 1)
+                        for (final direction in [-1, 1])
+                          Positioned(
+                            top: 0,
+                            bottom: 0,
+                            width: 24,
+                            left: direction < 0 ? 0 : null,
+                            right: direction > 0 ? 0 : null,
+                            child: DragTarget<String>(
+                              onWillAcceptWithDetails: (_) => false,
+                              onMove: (_) => _flipPage(direction, pageCount),
+                              builder: (context, _, _) => const SizedBox.expand(),
+                            ),
+                          ),
+                    ],
+                  ),
                 ),
-              ),
-              if (pageCount > 1) _buildPageIndicator(context, pageCount, tile.avatar),
-            ],
-          ),
-        );
-      }),
+                if (pageCount > 1) _buildPageIndicator(context, pageCount, tile.avatar),
+              ],
+            ),
+          );
+        },
+      ),
     );
   }
 
@@ -310,11 +315,7 @@ class _PinnedChatsGridState extends State<PinnedChatsGrid> {
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: Divider(
-            color: context.theme.colorScheme.outline.withValues(alpha: 0.5),
-            thickness: 2,
-            height: 2,
-          ),
+          child: Divider(color: context.theme.colorScheme.outline.withValues(alpha: 0.5), thickness: 2, height: 2),
         ),
       ],
     );
@@ -329,12 +330,8 @@ class _PinnedChatsGridState extends State<PinnedChatsGrid> {
         child: SmoothPageIndicator(
           count: pageCount,
           controller: _pages,
-          onDotClicked: kIsDesktop || kIsWeb
-              ? (page) => _pages.animateToPage(
-                    page,
-                    curve: Curves.linear,
-                    duration: const Duration(milliseconds: 150),
-                  )
+          onDotClicked: Capabilities.prefersDesktopInteractions
+              ? (page) => _pages.animateToPage(page, curve: Curves.linear, duration: const Duration(milliseconds: 150))
               : null,
           effect: ColorTransitionEffect(
             activeDotColor: context.theme.colorScheme.primary,

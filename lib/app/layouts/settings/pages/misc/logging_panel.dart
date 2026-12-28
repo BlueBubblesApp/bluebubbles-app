@@ -46,10 +46,12 @@ class _LoggingPanel extends State<LoggingPanel> {
   void loadLogs() {
     _isLoading.value = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      LogInterface.getLogs(maxLines: 1000).then((entries) {
-        _allParsedLogs = entries;
-        _applyFilters();
-      }).whenComplete(() => _isLoading.value = false);
+      LogInterface.getLogs(maxLines: 1000)
+          .then((entries) {
+            _allParsedLogs = entries;
+            _applyFilters();
+          })
+          .whenComplete(() => _isLoading.value = false);
     });
   }
 
@@ -154,42 +156,40 @@ class _LoggingPanel extends State<LoggingPanel> {
     return PopupMenuItem<_LogFilterAction>(
       enabled: false,
       padding: EdgeInsets.zero,
-      child: Obx(
-        () {
-          final bool checked = switch (action) {
-            _LogFilterAction.info => showInfo.value,
-            _LogFilterAction.debug => showDebug.value,
-            _LogFilterAction.warn => showWarn.value,
-            _LogFilterAction.error => showError.value,
-            _LogFilterAction.refresh => false,
-          };
+      child: Obx(() {
+        final bool checked = switch (action) {
+          _LogFilterAction.info => showInfo.value,
+          _LogFilterAction.debug => showDebug.value,
+          _LogFilterAction.warn => showWarn.value,
+          _LogFilterAction.error => showError.value,
+          _LogFilterAction.refresh => false,
+        };
 
-          return GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => _handleFilterAction(action),
-            onLongPress: () => _setExclusiveFilter(action),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              child: Row(
-                children: [
-                  Icon(
-                    checked ? Icons.check_box : Icons.check_box_outline_blank,
-                    size: 20,
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => _handleFilterAction(action),
+          onLongPress: () => _setExclusiveFilter(action),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: Row(
+              children: [
+                Icon(
+                  checked ? Icons.check_box : Icons.check_box_outline_blank,
+                  size: 20,
+                  color: checked ? context.theme.colorScheme.primary : context.theme.colorScheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 12),
+                Text(
+                  label,
+                  style: context.theme.textTheme.bodyMedium!.copyWith(
                     color: checked ? context.theme.colorScheme.primary : context.theme.colorScheme.onSurfaceVariant,
                   ),
-                  const SizedBox(width: 12),
-                  Text(
-                    label,
-                    style: context.theme.textTheme.bodyMedium!.copyWith(
-                      color: checked ? context.theme.colorScheme.primary : context.theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
-          );
-        },
-      ),
+          ),
+        );
+      }),
     );
   }
 
@@ -213,7 +213,7 @@ class _LoggingPanel extends State<LoggingPanel> {
                   statusBarColor: context.theme.colorScheme.surface,
                   backgroundBrightness: ThemeData.estimateBrightnessForColor(context.theme.colorScheme.surface),
                 ),
-                toolbarHeight: kIsDesktop ? 80 : 50,
+                toolbarHeight: Capabilities.hasWindowControls ? 80 : 50,
                 elevation: 0,
                 scrolledUnderElevation: 3,
                 surfaceTintColor: context.theme.colorScheme.primary,
@@ -222,35 +222,16 @@ class _LoggingPanel extends State<LoggingPanel> {
                     ? Colors.transparent
                     : context.theme.colorScheme.surface,
                 centerTitle: SettingsSvc.settings.skin.value == Skins.iOS,
-                title: Text(
-                  'Logs',
-                  style: context.theme.textTheme.titleLarge,
-                ),
+                title: Text('Logs', style: context.theme.textTheme.titleLarge),
                 actions: [
                   PopupMenuButton<_LogFilterAction>(
                     icon: const Icon(Icons.more_vert),
                     onSelected: _handleFilterAction,
                     itemBuilder: (context) => [
-                      _buildLevelFilterItem(
-                        context: context,
-                        action: _LogFilterAction.info,
-                        label: 'INFO',
-                      ),
-                      _buildLevelFilterItem(
-                        context: context,
-                        action: _LogFilterAction.debug,
-                        label: 'DEBUG',
-                      ),
-                      _buildLevelFilterItem(
-                        context: context,
-                        action: _LogFilterAction.warn,
-                        label: 'WARN',
-                      ),
-                      _buildLevelFilterItem(
-                        context: context,
-                        action: _LogFilterAction.error,
-                        label: 'ERROR',
-                      ),
+                      _buildLevelFilterItem(context: context, action: _LogFilterAction.info, label: 'INFO'),
+                      _buildLevelFilterItem(context: context, action: _LogFilterAction.debug, label: 'DEBUG'),
+                      _buildLevelFilterItem(context: context, action: _LogFilterAction.warn, label: 'WARN'),
+                      _buildLevelFilterItem(context: context, action: _LogFilterAction.error, label: 'ERROR'),
                       const PopupMenuDivider(),
                       const PopupMenuItem<_LogFilterAction>(
                         value: _LogFilterAction.refresh,
@@ -282,48 +263,40 @@ class _LoggingPanel extends State<LoggingPanel> {
             child: _isLoading.value
                 ? const Center(child: CircularProgressIndicator())
                 : (_logs.isEmpty)
-                    ? const Center(
-                        child: Text(
-                          'No logs to display',
-                          style: TextStyle(fontSize: 16.0),
-                        ),
-                      )
-                    : ListView.separated(
-                        itemCount: _logs.length,
-                        shrinkWrap: true,
+                ? const Center(child: Text('No logs to display', style: TextStyle(fontSize: 16.0)))
+                : ListView.separated(
+                    itemCount: _logs.length,
+                    shrinkWrap: true,
+                    controller: _scrollController,
+                    separatorBuilder: (context, index) =>
+                        Divider(thickness: 0.25, color: context.theme.colorScheme.onSurface),
+                    itemBuilder: (context, index) {
+                      final ParsedLogEntry entry = _logs[index];
+
+                      Color textColor = context.theme.colorScheme.primary;
+                      switch (entry.level) {
+                        case ParsedLogEntry.error:
+                        case ParsedLogEntry.fatal:
+                          textColor = Colors.red;
+                          break;
+                        case ParsedLogEntry.warn:
+                          textColor = Colors.orange;
+                          break;
+                        case ParsedLogEntry.debug:
+                          textColor = context.theme.colorScheme.secondary;
+                          break;
+                        default:
+                          break; // trace, info, unknown use primary
+                      }
+
+                      return AutoScrollTag(
+                        key: ValueKey(index),
                         controller: _scrollController,
-                        separatorBuilder: (context, index) =>
-                            Divider(thickness: 0.25, color: context.theme.colorScheme.onSurface),
-                        itemBuilder: (context, index) {
-                          final ParsedLogEntry entry = _logs[index];
-
-                          Color textColor = context.theme.colorScheme.primary;
-                          switch (entry.level) {
-                            case ParsedLogEntry.error:
-                            case ParsedLogEntry.fatal:
-                              textColor = Colors.red;
-                              break;
-                            case ParsedLogEntry.warn:
-                              textColor = Colors.orange;
-                              break;
-                            case ParsedLogEntry.debug:
-                              textColor = context.theme.colorScheme.secondary;
-                              break;
-                            default:
-                              break; // trace, info, unknown use primary
-                          }
-
-                          return AutoScrollTag(
-                            key: ValueKey(index),
-                            controller: _scrollController,
-                            index: index,
-                            child: Text(
-                              entry.body.trim(),
-                              style: TextStyle(fontSize: 12.0, color: textColor),
-                            ),
-                          );
-                        },
-                      ),
+                        index: index,
+                        child: Text(entry.body.trim(), style: TextStyle(fontSize: 12.0, color: textColor)),
+                      );
+                    },
+                  ),
           ),
         ),
       ),
@@ -331,10 +304,4 @@ class _LoggingPanel extends State<LoggingPanel> {
   }
 }
 
-enum _LogFilterAction {
-  info,
-  debug,
-  warn,
-  error,
-  refresh,
-}
+enum _LogFilterAction { info, debug, warn, error, refresh }

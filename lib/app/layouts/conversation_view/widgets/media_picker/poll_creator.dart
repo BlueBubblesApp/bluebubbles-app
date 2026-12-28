@@ -22,7 +22,7 @@ Future<void> showPollCreator(BuildContext context, ConversationViewController co
   }
 
   final background = context.theme.colorScheme.surfaceContainerHighest;
-  if (kIsDesktop) {
+  if (AppLayout.usesDesktopUi(context)) {
     await showDialog<void>(
       context: context,
       useRootNavigator: true,

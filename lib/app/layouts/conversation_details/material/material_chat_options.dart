@@ -13,7 +13,6 @@ import 'package:bluebubbles/app/wrappers/theme_switcher.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:path/path.dart' as p;
@@ -80,7 +79,7 @@ class ExpressiveChatOptions extends StatelessWidget {
   Widget _buildAppearanceGroup(BuildContext context) {
     final rows = <_OptionRow>[
       _OptionRow(
-        enabled: !kIsWeb,
+        enabled: Capabilities.hasLocalFileSystem,
         build: (context) => M3EListTile(
           icon: Icons.person_outlined,
           title: "Change chat avatar",
@@ -126,7 +125,7 @@ class ExpressiveChatOptions extends StatelessWidget {
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb,
+        enabled: true,
         build: (context) => M3EListTile(
           icon: Icons.wallpaper,
           title: "Wallpaper",
@@ -135,7 +134,7 @@ class ExpressiveChatOptions extends StatelessWidget {
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb,
+        enabled: true,
         build: (context) => M3EListTile(
           icon: Icons.palette_outlined,
           title: "Set custom theme",
@@ -178,7 +177,7 @@ class ExpressiveChatOptions extends StatelessWidget {
 
     final rows = <_OptionRow>[
       _OptionRow(
-        enabled: !kIsWeb && !kIsDesktop && (FilesystemSvc.androidInfo?.version.sdkInt ?? 0) >= 30,
+        enabled: Capabilities.isAndroid && (FilesystemSvc.androidInfo?.version.sdkInt ?? 0) >= 30,
         build: (context) => M3EListTile(
           icon: Icons.notifications_on,
           title: "Notification settings",
@@ -222,7 +221,7 @@ class ExpressiveChatOptions extends StatelessWidget {
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb,
+        enabled: true,
         build: (context) => M3EListTile(
           icon: Icons.push_pin_outlined,
           title: "Pin conversation",
@@ -237,7 +236,7 @@ class ExpressiveChatOptions extends StatelessWidget {
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb,
+        enabled: true,
         build: (context) => M3EListTile(
           icon: (chatState?.muteType.value ?? chat.muteType) == "mute"
               ? Icons.notifications_off_outlined
@@ -254,7 +253,7 @@ class ExpressiveChatOptions extends StatelessWidget {
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb,
+        enabled: true,
         build: (context) => M3EListTile(
           icon: Icons.archive_outlined,
           title: "Archive conversation",
@@ -269,7 +268,7 @@ class ExpressiveChatOptions extends StatelessWidget {
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb && !chat.isGroup && SettingsSvc.settings.enablePrivateAPI.value,
+        enabled: !chat.isGroup && SettingsSvc.settings.enablePrivateAPI.value,
         build: (context) => M3EListTile(
           icon: Icons.keyboard_outlined,
           title: "Send typing indicators",
@@ -284,7 +283,7 @@ class ExpressiveChatOptions extends StatelessWidget {
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb && !chat.isGroup && SettingsSvc.settings.enablePrivateAPI.value && typingOverride != null,
+        enabled: !chat.isGroup && SettingsSvc.settings.enablePrivateAPI.value && typingOverride != null,
         build: (context) => M3EListTile(
           nested: true,
           icon: Icons.sync_outlined,
@@ -304,7 +303,7 @@ class ExpressiveChatOptions extends StatelessWidget {
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb && !chat.isGroup && SettingsSvc.settings.enablePrivateAPI.value,
+        enabled: !chat.isGroup && SettingsSvc.settings.enablePrivateAPI.value,
         build: (context) => M3EListTile(
           icon: Icons.mark_email_read_outlined,
           title: "${SettingsSvc.settings.privateManualMarkAsRead.value ? "Automatically send " : "Send "}read receipts",
@@ -319,7 +318,7 @@ class ExpressiveChatOptions extends StatelessWidget {
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb && !chat.isGroup && SettingsSvc.settings.enablePrivateAPI.value && readReceiptOverride != null,
+        enabled: !chat.isGroup && SettingsSvc.settings.enablePrivateAPI.value && readReceiptOverride != null,
         build: (context) => M3EListTile(
           nested: true,
           icon: Icons.sync_outlined,
@@ -346,7 +345,7 @@ class ExpressiveChatOptions extends StatelessWidget {
   Widget _buildContentGroup(BuildContext context) {
     final rows = <_OptionRow>[
       _OptionRow(
-        enabled: !kIsWeb,
+        enabled: true,
         build: (context) => M3EListTile(
           icon: Icons.insights,
           title: "Chat stats",
@@ -355,7 +354,7 @@ class ExpressiveChatOptions extends StatelessWidget {
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb,
+        enabled: Capabilities.hasLocalFileSystem,
         build: (context) => M3EListTile(
           icon: Icons.pie_chart_outline,
           title: "Storage",
@@ -423,11 +422,13 @@ class ExpressiveChatOptions extends StatelessWidget {
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb,
+        enabled: Capabilities.hasDownloadFolder,
         build: (context) => M3EListTile(
           icon: Icons.note_outlined,
           title: "Download chat transcript",
-          supportingText: kIsDesktop ? "Left click for text, right click for PDF" : "Tap for text, hold for PDF",
+          supportingText: Capabilities.prefersDesktopInteractions
+              ? "Left click for text, right click for PDF"
+              : "Tap for text, hold for PDF",
           onTap: () => _downloadTranscript(context, asPdf: false),
           onLongPress: () => _downloadTranscript(context, asPdf: true),
         ),
@@ -440,7 +441,7 @@ class ExpressiveChatOptions extends StatelessWidget {
   Widget _buildDangerZoneGroup(BuildContext context) {
     final rows = <_OptionRow>[
       _OptionRow(
-        enabled: !kIsWeb,
+        enabled: true,
         build: (context) => M3EListTile(
           destructive: true,
           icon: Icons.delete_outlined,

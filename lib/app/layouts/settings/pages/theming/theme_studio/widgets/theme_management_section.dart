@@ -1,4 +1,4 @@
-import 'dart:io' as dart_io;
+import 'package:universal_io/io.dart' as dart_io;
 
 import 'package:bluebubbles/app/layouts/settings/pages/theming/theme_studio/theme_studio_panel.dart';
 import 'package:bluebubbles/app/layouts/settings/pages/theming/theme_studio/widgets/color_editor_tile.dart';
@@ -211,9 +211,9 @@ class ThemeManagementSection extends StatelessWidget {
     final themeName = controller.activeTheme.name.replaceAll(RegExp(r'[^\w\s]'), '').trim();
     final fileName = 'bb_theme_${themeName.replaceAll(' ', '_').toLowerCase()}.json';
 
-    if (kIsDesktop) {
-      // Desktop: show JSON in a dialog so the user can copy it, since share_plus
-      // does not support file sharing on desktop.
+    if (!Capabilities.hasNativeShare) {
+      // Desktop & Web: show JSON in a dialog so the user can copy it, since share_plus
+      // native file sharing is only available on mobile.
       showDialog(
         context: context,
         builder: (_) => _ExportDialog(json: json, themeName: themeName),

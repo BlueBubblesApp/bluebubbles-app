@@ -11,7 +11,6 @@ import 'package:bluebubbles/app/components/avatars/contact_avatar_widget.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:bluebubbles/models/models.dart' show AttachmentUploadProgress;
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -332,7 +331,7 @@ class _MediaGalleryCardState extends State<MediaGalleryCard> with AutomaticKeepA
             onPressChanged: _setPressed,
           );
           addPadding = false;
-        } else if ((attachment.mimeType?.startsWith("video") ?? false) && !kIsDesktop && !kIsWeb) {
+        } else if ((attachment.mimeType?.startsWith("video") ?? false) && Capabilities.isMobileOs) {
           if (videoPreviewPath != null) {
             child = ImageDisplay(
               attachment: attachment,

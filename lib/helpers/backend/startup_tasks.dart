@@ -115,6 +115,10 @@ class StartupTasks {
     await GetIt.I.isReady<FilesystemService>();
     debugPrint("FilesystemService ready");
 
+    if (!GetIt.I.isRegistered<MediaStore>()) {
+      GetIt.I.registerSingleton<MediaStore>(createPlatformMediaStore());
+    }
+
     debugPrint("Registering SharedPreferencesService...");
     GetIt.I.registerSingletonAsync<SharedPreferencesService>(() async {
       final prefsService = SharedPreferencesService();

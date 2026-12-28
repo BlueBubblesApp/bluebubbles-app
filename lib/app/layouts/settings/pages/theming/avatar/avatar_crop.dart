@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/app/wrappers/bb_app_bar.dart';
 import 'package:bluebubbles/app/wrappers/bb_scaffold.dart';
@@ -5,7 +7,6 @@ import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:crop_your_image/crop_your_image.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
@@ -17,11 +18,7 @@ class AvatarCrop extends StatefulWidget {
   final int? index;
   final Chat? chat;
 
-  const AvatarCrop({
-    super.key,
-    this.index,
-    this.chat,
-  });
+  const AvatarCrop({super.key, this.index, this.chat});
 
   @override
   State<AvatarCrop> createState() => _AvatarCropState();
@@ -33,7 +30,7 @@ class _AvatarCropState extends State<AvatarCrop> with ThemeHelpers {
   bool _isLoading = true;
 
   Future<void> _pickImageFromGallery() async {
-    if (kIsDesktop || kIsWeb) return _pickImageFromFiles();
+    if (Capabilities.prefersDesktopInteractions) return _pickImageFromFiles();
 
     final XFile? file = await ImagePicker().pickImage(source: ImageSource.gallery);
     if (file == null) return;
@@ -56,12 +53,7 @@ class _AvatarCropState extends State<AvatarCrop> with ThemeHelpers {
         context: context,
         builder: (context) => AlertDialog(
           title: Text("Saving avatar...", style: context.theme.textTheme.titleLarge),
-          content: SizedBox(
-            height: 70,
-            child: Center(
-              child: buildProgressIndicator(context),
-            ),
-          ),
+          content: SizedBox(height: 70, child: Center(child: buildProgressIndicator(context))),
           backgroundColor: context.theme.colorScheme.surfaceContainerHighest,
         ),
         barrierDismissible: false,
@@ -103,8 +95,13 @@ class _AvatarCropState extends State<AvatarCrop> with ThemeHelpers {
       Navigator.of(context, rootNavigator: true).pop();
       Navigator.of(context).pop();
     } else if (widget.chat != null) {
-      File file = File(p.join(FilesystemSvc.avatarsPath, FilesystemService.sanitizeGuid(widget.chat!.guid),
-          "avatar-${croppedData.length}.jpg"));
+      File file = File(
+        p.join(
+          FilesystemSvc.avatarsPath,
+          FilesystemService.sanitizeGuid(widget.chat!.guid),
+          "avatar-${croppedData.length}.jpg",
+        ),
+      );
       if (!(await file.exists())) {
         await file.create(recursive: true);
       }
@@ -128,15 +125,19 @@ class _AvatarCropState extends State<AvatarCrop> with ThemeHelpers {
           AbsorbPointer(
             absorbing: _imageData == null || _isLoading,
             child: TextButton(
-                child: Text("SAVE",
-                    style: context.theme.textTheme.bodyLarge!.apply(
-                        color: _imageData == null || _isLoading
-                            ? context.theme.colorScheme.outline
-                            : context.theme.colorScheme.primary)),
-                onPressed: () {
-                  showSavingAvatarDialog();
-                  _cropController.crop();
-                }),
+              child: Text(
+                "SAVE",
+                style: context.theme.textTheme.bodyLarge!.apply(
+                  color: _imageData == null || _isLoading
+                      ? context.theme.colorScheme.outline
+                      : context.theme.colorScheme.primary,
+                ),
+              ),
+              onPressed: () {
+                showSavingAvatarDialog();
+                _cropController.crop();
+              },
+            ),
           ),
         ],
       ),
@@ -171,22 +172,28 @@ class _AvatarCropState extends State<AvatarCrop> with ThemeHelpers {
                 SizedBox(
                   height: context.height / 2,
                   child: Center(
-                    child:
-                        Text("Pick an image to crop it for a custom avatar", style: context.theme.textTheme.bodyLarge),
+                    child: Text(
+                      "Pick an image to crop it for a custom avatar",
+                      style: context.theme.textTheme.bodyLarge,
+                    ),
                   ),
                 ),
               const SizedBox(height: 16),
               ElevatedButton(
                 style: ElevatedButton.styleFrom(
                   shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      side: BorderSide(color: context.theme.colorScheme.onPrimaryContainer)),
+                    borderRadius: BorderRadius.circular(10),
+                    side: BorderSide(color: context.theme.colorScheme.onPrimaryContainer),
+                  ),
                   backgroundColor: context.theme.colorScheme.primaryContainer,
                 ),
                 onPressed: _pickImageFromGallery,
-                child: Text(_imageData != null ? "Pick New Image" : "Pick Image",
-                    style: context.theme.textTheme.bodyLarge!
-                        .copyWith(color: context.theme.colorScheme.onPrimaryContainer)),
+                child: Text(
+                  _imageData != null ? "Pick New Image" : "Pick Image",
+                  style: context.theme.textTheme.bodyLarge!.copyWith(
+                    color: context.theme.colorScheme.onPrimaryContainer,
+                  ),
+                ),
               ),
             ],
           ),
@@ -200,12 +207,7 @@ class _AvatarCropState extends State<AvatarCrop> with ThemeHelpers {
       context: context,
       builder: (context) => AlertDialog(
         title: Text("Saving avatar...", style: context.theme.textTheme.titleLarge),
-        content: SizedBox(
-          height: 70,
-          child: Center(
-            child: buildProgressIndicator(context),
-          ),
-        ),
+        content: SizedBox(height: 70, child: Center(child: buildProgressIndicator(context))),
         backgroundColor: context.theme.colorScheme.surfaceContainerHighest,
       ),
       barrierDismissible: false,

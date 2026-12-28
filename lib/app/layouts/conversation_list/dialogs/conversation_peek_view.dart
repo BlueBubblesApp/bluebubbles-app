@@ -15,7 +15,6 @@ import 'package:bluebubbles/services/backend/interfaces/custom_group_interface.d
 import 'package:bluebubbles/services/services.dart';
 import 'package:defer_pointer/defer_pointer.dart';
 import 'package:flutter/cupertino.dart' as cupertino;
-import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:bluebubbles/database/models.dart';
@@ -130,7 +129,7 @@ class _ConversationPeekViewState extends State<ConversationPeekView>
     with SingleTickerProviderStateMixin, MessagesServiceMixin, ThemeHelpers {
   late final AnimationController controller;
   late final ConversationViewController cvController = cvc(widget.chat);
-  final double itemHeight = kIsDesktop || kIsWeb ? 56 : 48;
+  final double itemHeight = Capabilities.prefersDesktopInteractions ? 56 : 48;
   bool disposed = false;
 
   @override
@@ -336,7 +335,7 @@ class _ConversationPeekViewState extends State<ConversationPeekView>
           },
           child: ListTile(
             mouseCursor: MouseCursor.defer,
-            dense: !kIsDesktop && !kIsWeb,
+            dense: !Capabilities.prefersDesktopInteractions,
             title: Text(
               widget.chat.isPinned! ? "Unpin" : "Pin",
               style: context.theme.textTheme.bodyLarge!.copyWith(color: context.theme.colorScheme.onSurfaceVariant),
@@ -360,7 +359,7 @@ class _ConversationPeekViewState extends State<ConversationPeekView>
           },
           child: ListTile(
             mouseCursor: MouseCursor.defer,
-            dense: !kIsDesktop && !kIsWeb,
+            dense: !Capabilities.prefersDesktopInteractions,
             title: Text(
               widget.chat.muteType == "mute" ? 'Show Alerts' : 'Hide Alerts',
               style: context.theme.textTheme.bodyLarge!.copyWith(color: context.theme.colorScheme.onSurfaceVariant),
@@ -388,7 +387,7 @@ class _ConversationPeekViewState extends State<ConversationPeekView>
           },
           child: ListTile(
             mouseCursor: MouseCursor.defer,
-            dense: !kIsDesktop && !kIsWeb,
+            dense: !Capabilities.prefersDesktopInteractions,
             title: Text(
               widget.chat.hasUnreadMessage! ? 'Mark Read' : 'Mark Unread',
               style: context.theme.textTheme.bodyLarge!.copyWith(color: context.theme.colorScheme.onSurfaceVariant),
@@ -412,7 +411,7 @@ class _ConversationPeekViewState extends State<ConversationPeekView>
           },
           child: ListTile(
             mouseCursor: MouseCursor.defer,
-            dense: !kIsDesktop && !kIsWeb,
+            dense: !Capabilities.prefersDesktopInteractions,
             title: Text(
               widget.chat.isArchived! ? 'Unarchive' : 'Archive',
               style: context.theme.textTheme.bodyLarge!.copyWith(color: context.theme.colorScheme.onSurfaceVariant),
@@ -447,7 +446,7 @@ class _ConversationPeekViewState extends State<ConversationPeekView>
             },
             child: ListTile(
               mouseCursor: MouseCursor.defer,
-              dense: !kIsDesktop && !kIsWeb,
+              dense: !Capabilities.prefersDesktopInteractions,
               title: Text(
                 'Add to Custom Group',
                 style: context.theme.textTheme.bodyLarge!.copyWith(color: context.theme.colorScheme.onSurfaceVariant),
@@ -488,7 +487,7 @@ class _ConversationPeekViewState extends State<ConversationPeekView>
           },
           child: ListTile(
             mouseCursor: MouseCursor.defer,
-            dense: !kIsDesktop && !kIsWeb,
+            dense: !Capabilities.prefersDesktopInteractions,
             title: Text(
               'Delete',
               style: context.theme.textTheme.bodyLarge!.copyWith(color: context.theme.colorScheme.onSurfaceVariant),

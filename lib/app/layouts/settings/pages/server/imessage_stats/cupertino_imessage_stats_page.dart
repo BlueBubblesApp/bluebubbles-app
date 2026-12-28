@@ -2,7 +2,6 @@ import 'package:bluebubbles/app/layouts/settings/pages/server/imessage_stats/ime
 import 'package:bluebubbles/app/layouts/settings/pages/server/server_management_panel.dart';
 import 'package:bluebubbles/app/layouts/settings/widgets/settings_widgets.dart';
 import 'package:bluebubbles/app/wrappers/stateful_boilerplate.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -27,9 +26,7 @@ class _CupertinoIMessageStatsPageState
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 60),
       child: Center(
-        child: CircularProgressIndicator(
-          valueColor: AlwaysStoppedAnimation<Color>(context.theme.colorScheme.primary),
-        ),
+        child: CircularProgressIndicator(valueColor: AlwaysStoppedAnimation<Color>(context.theme.colorScheme.primary)),
       ),
     );
   }
@@ -42,13 +39,7 @@ class _CupertinoIMessageStatsPageState
       decoration: BoxDecoration(
         color: tileColor,
         borderRadius: BorderRadius.circular(14),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.07),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.07), blurRadius: 8, offset: const Offset(0, 2))],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -57,19 +48,11 @@ class _CupertinoIMessageStatsPageState
           Container(
             width: 38,
             height: 38,
-            decoration: BoxDecoration(
-              color: item.containerColor,
-              borderRadius: BorderRadius.circular(9),
-            ),
+            decoration: BoxDecoration(color: item.containerColor, borderRadius: BorderRadius.circular(9)),
             child: Icon(item.iosIcon, color: Colors.white, size: 20),
           ),
           const SizedBox(height: 12),
-          Text(
-            count,
-            style: context.theme.textTheme.headlineSmall!.copyWith(
-              fontWeight: FontWeight.bold,
-            ),
-          ),
+          Text(count, style: context.theme.textTheme.headlineSmall!.copyWith(fontWeight: FontWeight.bold)),
           const SizedBox(height: 2),
           Text(
             item.label,
@@ -145,31 +128,20 @@ class _CupertinoIMessageStatsPageState
                   child: Text(
                     "Local DB",
                     style: TextStyle(
-                      color: kIsWeb
-                          ? context.theme.colorScheme.outline
-                          : controller.selectedStatsSource.value == IMessageStatsSource.local
-                              ? context.theme.colorScheme.onPrimary
-                              : null,
+                      color: controller.selectedStatsSource.value == IMessageStatsSource.local
+                          ? context.theme.colorScheme.onPrimary
+                          : null,
                     ),
                   ),
                 ),
               },
               onValueChanged: (value) {
                 if (value == null) return;
-                if (value == IMessageStatsSource.local && kIsWeb) return;
                 controller.setStatsSource(value);
               },
             ),
           ),
         ),
-        if (kIsWeb)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
-            child: Text(
-              "Local DB stats are unavailable on web builds.",
-              style: context.theme.textTheme.bodySmall,
-            ),
-          ),
         if (error != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
@@ -182,9 +154,7 @@ class _CupertinoIMessageStatsPageState
           padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
           child: Text(
             "Tip: Pull down to refresh these stats.",
-            style: context.theme.textTheme.bodySmall!.copyWith(
-              color: context.theme.colorScheme.outline,
-            ),
+            style: context.theme.textTheme.bodySmall!.copyWith(color: context.theme.colorScheme.outline),
           ),
         ),
         SettingsHeader(iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Totals"),
@@ -197,10 +167,7 @@ class _CupertinoIMessageStatsPageState
                 spacing: 0,
                 runSpacing: 0,
                 children: gridItems.map((item) {
-                  return SizedBox(
-                    width: itemWidth,
-                    child: _buildStatCard(item, activeStats[item.key]),
-                  );
+                  return SizedBox(width: itemWidth, child: _buildStatCard(item, activeStats[item.key]));
                 }).toList(),
               );
             },
@@ -231,9 +198,7 @@ class _CupertinoIMessageStatsPageState
             await controller.refreshSelectedStats();
           },
         ),
-        SliverToBoxAdapter(
-          child: Obx(() => _buildBody()),
-        ),
+        SliverToBoxAdapter(child: Obx(() => _buildBody())),
       ],
     );
   }

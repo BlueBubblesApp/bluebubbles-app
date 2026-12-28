@@ -219,10 +219,10 @@ class _ContactAvatarWidgetState extends State<ContactAvatarWidget> with ThemeHel
         child: InkWell(
           customBorder: const CircleBorder(),
           splashColor: Colors.black,
-          onTap: (!widget.editable || (!kIsDesktop && widget.handle == null && contactV2 == null))
+          onTap: (!widget.editable || (Capabilities.hasNativeContacts && widget.handle == null && contactV2 == null))
               ? null
               : () async {
-                  if (kIsDesktop) {
+                  if (!Capabilities.hasNativeContacts) {
                     onAvatarTap();
                   } else if (contactV2 != null && contactV2!.isNative) {
                     try {
@@ -238,7 +238,9 @@ class _ContactAvatarWidgetState extends State<ContactAvatarWidget> with ThemeHel
                     );
                   }
                 },
-          onLongPress: kIsDesktop || !widget.editable || widget.handle == null ? null : onAvatarTap,
+          onLongPress: !Capabilities.hasNativeContacts || !widget.editable || widget.handle == null
+              ? null
+              : onAvatarTap,
           child: Container(
             key: Key("$keyPrefix-avatar-container"),
             width: size,

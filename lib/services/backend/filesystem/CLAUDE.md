@@ -18,7 +18,7 @@
 ## Platform Paths
 - **Android/iOS**: `getApplicationDocumentsDirectory()` / `getExternalStorageDirectory()`
 - **Desktop**: user-configured download path from `Settings.attachmentsPath`
-- Guard with `if (kIsWeb) return;` — no filesystem on web
+- Guard filesystem-only operations with `Capabilities.hasLocalFileSystem` / `Capabilities.hasDownloadFolder`; use `MediaStoreSvc` for cross-platform small-asset caching (e.g. fonts) and downloads
 
 ## Related
 - Attachment actions: `lib/services/backend/actions/attachment_actions.dart`

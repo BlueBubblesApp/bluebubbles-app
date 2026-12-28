@@ -59,7 +59,7 @@ class AttachmentActions {
           path: file.path,
           name: file.name,
           size: size,
-          bytes: kIsDesktop ? await file.readAsBytes() : null,
+          bytes: Capabilities.prefersDesktopInteractions ? await file.readAsBytes() : null,
         ),
       );
     }
@@ -80,10 +80,10 @@ class AttachmentActions {
       };
 
   static Future<void> pickGif(BuildContext context, ConversationViewController controller) async {
-    if (kIsDesktop || kIsWeb) {
+    if (Capabilities.prefersDesktopInteractions) {
       controller.showingOverlays = true;
     }
-    KlipyClient klipy = KlipyClient(apiKey: kIsWeb ? KLIPY_API_KEY : dotenv.get('KLIPY_API_KEY'));
+    KlipyClient klipy = KlipyClient(apiKey: Capabilities.isWeb ? KLIPY_API_KEY : dotenv.get('KLIPY_API_KEY'));
     TextEditingController klipyController = TextEditingController();
     FocusNode focus = FocusNode();
     Future<KlipyResultObject?> resultFuture = klipy.showAsBottomSheet(
@@ -104,10 +104,7 @@ class AttachmentActions {
               decoration: InputDecoration(
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(8),
-                  borderSide: const BorderSide(
-                    width: 0,
-                    style: BorderStyle.none,
-                  ),
+                  borderSide: const BorderSide(width: 0, style: BorderStyle.none),
                 ),
                 contentPadding: const EdgeInsets.fromLTRB(28, 5, 32, 7),
                 filled: true,
@@ -118,14 +115,7 @@ class AttachmentActions {
               ),
               style: context.theme.textTheme.bodyMedium!,
             ),
-            const Positioned(
-              left: 4,
-              child: Icon(
-                Icons.search,
-                color: Color(0xFF8A8A86),
-                size: 22,
-              ),
-            ),
+            const Positioned(left: 4, child: Icon(Icons.search, color: Color(0xFF8A8A86), size: 22)),
           ],
         ),
       ),
@@ -134,11 +124,10 @@ class AttachmentActions {
         attributionStyle: KlipyAttributionStyle(brightnes: context.theme.brightness),
         tabBarStyle: KlipyTabBarStyle(
           decoration: BoxDecoration(
-              color: context.theme.colorScheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(8)),
-          indicator: BoxDecoration(
-            color: context.theme.colorScheme.primary,
+            color: context.theme.colorScheme.surfaceContainerHighest,
             borderRadius: BorderRadius.circular(8),
           ),
+          indicator: BoxDecoration(color: context.theme.colorScheme.primary, borderRadius: BorderRadius.circular(8)),
           labelColor: context.theme.colorScheme.onSurface,
           unselectedLabelColor: context.theme.colorScheme.onSurface.withValues(alpha: 0.5),
         ),
@@ -146,7 +135,7 @@ class AttachmentActions {
     );
     focus.requestFocus();
     KlipyResultObject? result = await resultFuture;
-    if (kIsDesktop || kIsWeb) {
+    if (Capabilities.prefersDesktopInteractions) {
       controller.showingOverlays = false;
     }
     final selectedGif = result?.media.tinyGif ?? result?.media.tinyGifTransparent;
@@ -155,12 +144,9 @@ class AttachmentActions {
       if (response.statusCode == 200) {
         try {
           final Uint8List data = response.data;
-          controller.pickedAttachments.add(PlatformFile(
-            path: null,
-            name: "${result.id}.gif",
-            size: data.length,
-            bytes: data,
-          ));
+          controller.pickedAttachments.add(
+            PlatformFile(path: null, name: "${result.id}.gif", size: data.length, bytes: data),
+          );
         } catch (e, s) {
           Logger.warn("Failed to attach GIF from picker", error: e, trace: s, tag: 'AttachmentActions');
         }
@@ -169,7 +155,7 @@ class AttachmentActions {
   }
 
   /// Location sharing needs `geolocator`, which has no Linux implementation.
-  static bool get supportsLocation => kIsWeb || !Platform.isLinux;
+  static bool get supportsLocation => !Capabilities.isLinux;
 
   static Future<void> shareLocation(ConversationViewController controller) => Share.location(controller.chat);
 
@@ -192,7 +178,7 @@ class AttachmentActions {
     Color selectedColor = context.theme.colorScheme.bubble(context, controller.chat.isIMessage);
     // A conversation pane on desktop can be a thousand pixels wide; the dialogs are sized for
     // a phone, so cap them there rather than stretching the canvas to fill it.
-    final dialogWidth = kIsDesktop ? 420.0 : NavigationSvc.width(context) - 70;
+    final dialogWidth = AppLayout.usesDesktopUi(context) ? 420.0 : NavigationSvc.width(context) - 70;
 
     final result =
         await ColorPicker(
@@ -231,7 +217,9 @@ class AttachmentActions {
         type: SignatureDrawType.shape,
       ),
     );
-    canvas = kIsDesktop ? SizedBox.square(dimension: 380, child: canvas) : AspectRatio(aspectRatio: 1, child: canvas);
+    canvas = AppLayout.usesDesktopUi(context)
+        ? SizedBox.square(dimension: 380, child: canvas)
+        : AspectRatio(aspectRatio: 1, child: canvas);
 
     await showDialog(
       context: context,
@@ -375,10 +363,7 @@ class AttachmentActions {
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (thumbnail != null) ...[
-            Image.file(thumbnail, width: 88, height: 88),
-            const SizedBox(height: 12),
-          ],
+          if (thumbnail != null) ...[Image.file(thumbnail, width: 88, height: 88), const SizedBox(height: 12)],
           Text(text, textAlign: TextAlign.center),
         ],
       ),
@@ -402,7 +387,8 @@ class AttachmentActions {
     final confirmed = await _confirmLibraryRemoval(
       context,
       title: "Delete Genmoji?",
-      text: "${entry.description.isEmpty ? 'This Genmoji' : '"${entry.description}"'} will be removed from your "
+      text:
+          "${entry.description.isEmpty ? 'This Genmoji' : '"${entry.description}"'} will be removed from your "
           "Mac and every device signed in to its iCloud account.",
       yesText: "Delete",
       thumbnail: GenmojiLibrarySvc.cachedThumbnails.contains(entry.identifier)
@@ -456,8 +442,11 @@ class AttachmentActions {
       await StickerLibrarySvc.delete(sticker);
     } catch (e, s) {
       Logger.warn("Failed to remove a sticker from the library", error: e, trace: s, tag: "StickerLibrary");
-      showSnackbar("Couldn't Remove Sticker", stickerRefusal(e).message ?? "Couldn't reach your server to remove it.",
-          type: SnackbarType.error);
+      showSnackbar(
+        "Couldn't Remove Sticker",
+        stickerRefusal(e).message ?? "Couldn't reach your server to remove it.",
+        type: SnackbarType.error,
+      );
       // The listing may be stale, which can be why it failed
       unawaited(StickerLibrarySvc.sync());
     }

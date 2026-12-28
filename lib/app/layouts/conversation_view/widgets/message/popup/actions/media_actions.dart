@@ -6,7 +6,6 @@ import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:bluebubbles/utils/share.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:open_filex/open_filex.dart';
@@ -64,10 +63,7 @@ Future<void> openInImageViewer(MessagePopupActionContext ctx) async {
       return;
     }
 
-    Logger.warn(
-      "Failed to open image in viewer (${response.type}): ${response.message}",
-      tag: "MessagePopup",
-    );
+    Logger.warn("Failed to open image in viewer (${response.type}): ${response.message}", tag: "MessagePopup");
     ctx.showSnack("Open Error", "Failed to open image: ${response.message}", type: SnackbarType.error);
   } catch (ex, trace) {
     Logger.error("Failed to open image in viewer!", error: ex, trace: trace);
@@ -76,26 +72,31 @@ Future<void> openInImageViewer(MessagePopupActionContext ctx) async {
 }
 
 void copyAttachment(MessagePopupActionContext ctx) {
-  Pasteboard.writeFiles(ctx.part.attachments.map((element) => element.path).toList()).then((_) {
-    ctx.popDetails();
-    showCopiedToast(
-        ctx.part.attachments.length > 1 ? "Attachments copied to clipboard" : "Attachment copied to clipboard");
-  }).catchError((e) {
-    Logger.error("Failed to copy attachment(s)!", error: e);
-    ctx.showSnack("Copy Error", "Failed to copy attachment(s)!", type: SnackbarType.error);
-  });
+  Pasteboard.writeFiles(ctx.part.attachments.map((element) => element.path).toList())
+      .then((_) {
+        ctx.popDetails();
+        showCopiedToast(
+          ctx.part.attachments.length > 1 ? "Attachments copied to clipboard" : "Attachment copied to clipboard",
+        );
+      })
+      .catchError((e) {
+        Logger.error("Failed to copy attachment(s)!", error: e);
+        ctx.showSnack("Copy Error", "Failed to copy attachment(s)!", type: SnackbarType.error);
+      });
 }
 
 Future<void> downloadOriginalAttachments(MessagePopupActionContext ctx) async {
   final RxBool downloadingAttachments = true.obs;
   final RxnDouble progress = RxnDouble();
   final Rxn<Attachment> attachmentObs = Rxn<Attachment>();
-  final toDownload = ctx.part.attachments.where((element) =>
-      (element.uti?.contains("heic") ?? false) ||
-      (element.uti?.contains("heif") ?? false) ||
-      (element.uti?.contains("quicktime") ?? false) ||
-      (element.uti?.contains("coreaudio") ?? false) ||
-      (element.uti?.contains("tiff") ?? false));
+  final toDownload = ctx.part.attachments.where(
+    (element) =>
+        (element.uti?.contains("heic") ?? false) ||
+        (element.uti?.contains("heif") ?? false) ||
+        (element.uti?.contains("quicktime") ?? false) ||
+        (element.uti?.contains("coreaudio") ?? false) ||
+        (element.uti?.contains("tiff") ?? false),
+  );
   final length = toDownload.length;
 
   showBBDialog(
@@ -124,14 +125,16 @@ Future<void> downloadOriginalAttachments(MessagePopupActionContext ctx) async {
           ),
         ),
         const SizedBox(height: 15.0),
-        Obx(() => Text(
-              progress.value == 1
-                  ? "Download Complete!"
-                  : "You can close this dialog. The attachment(s) will continue to download in the background.",
-              maxLines: 2,
-              textAlign: TextAlign.center,
-              style: Theme.of(ctx.context).textTheme.bodyLarge,
-            )),
+        Obx(
+          () => Text(
+            progress.value == 1
+                ? "Download Complete!"
+                : "You can close this dialog. The attachment(s) will continue to download in the background.",
+            maxLines: 2,
+            textAlign: TextAlign.center,
+            style: Theme.of(ctx.context).textTheme.bodyLarge,
+          ),
+        ),
       ],
     ),
     actions: [
@@ -153,14 +156,10 @@ Future<void> downloadOriginalAttachments(MessagePopupActionContext ctx) async {
         element!.guid!,
         original: true,
         onReceiveProgress: (count, total) {
-          progress.value = kIsWeb ? (count / total) : (count / element.totalBytes!);
+          progress.value = Capabilities.isWeb ? (count / total) : (count / element.totalBytes!);
         },
       );
-      final file = PlatformFile(
-        name: element.transferName!,
-        size: response.data.length,
-        bytes: response.data,
-      );
+      final file = PlatformFile(name: element.transferName!, size: response.data.length, bytes: response.data);
 
       await AttachmentsSvc.saveToDisk(file, isDocument: element.mimeStart != "image" && element.mimeStart != "video");
     }
@@ -186,8 +185,12 @@ Future<void> downloadLivePhoto(MessagePopupActionContext ctx) async {
       mainAxisAlignment: MainAxisAlignment.center,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        Obx(() =>
-            Text(progress.value?.toDouble().getFriendlySize() ?? "", style: Theme.of(ctx.context).textTheme.bodyLarge)),
+        Obx(
+          () => Text(
+            progress.value?.toDouble().getFriendlySize() ?? "",
+            style: Theme.of(ctx.context).textTheme.bodyLarge,
+          ),
+        ),
         const SizedBox(height: 10.0),
         Obx(
           () => ClipRRect(
@@ -201,14 +204,16 @@ Future<void> downloadLivePhoto(MessagePopupActionContext ctx) async {
           ),
         ),
         const SizedBox(height: 15.0),
-        Obx(() => Text(
-              !downloadingAttachments.value
-                  ? "Download Complete!"
-                  : "You can close this dialog. The live photo(s) will continue to download in the background.",
-              maxLines: 2,
-              textAlign: TextAlign.center,
-              style: Theme.of(ctx.context).textTheme.bodyLarge,
-            )),
+        Obx(
+          () => Text(
+            !downloadingAttachments.value
+                ? "Download Complete!"
+                : "You can close this dialog. The live photo(s) will continue to download in the background.",
+            maxLines: 2,
+            textAlign: TextAlign.center,
+            style: Theme.of(ctx.context).textTheme.bodyLarge,
+          ),
+        ),
       ],
     ),
     actions: [
@@ -226,8 +231,10 @@ Future<void> downloadLivePhoto(MessagePopupActionContext ctx) async {
   try {
     for (final Attachment? element in toDownload) {
       attachmentObs.value = element;
-      final response = await HttpSvc.attachment
-          .downloadLivePhoto(element!.guid!, onReceiveProgress: (count, total) => progress.value = count);
+      final response = await HttpSvc.attachment.downloadLivePhoto(
+        element!.guid!,
+        onReceiveProgress: (count, total) => progress.value = count,
+      );
       final nameSplit = element.transferName!.split(".");
       final file = PlatformFile(
         name: "${nameSplit.take(nameSplit.length - 1).join(".")}.mov",

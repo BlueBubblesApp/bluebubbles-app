@@ -19,7 +19,6 @@ import 'package:bluebubbles/app/wrappers/stateful_boilerplate.dart';
 import 'package:bluebubbles/app/wrappers/tablet_mode_wrapper.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' hide context;
@@ -169,11 +168,13 @@ class _ConversationListState extends CustomState<ConversationList, void, Convers
         ? "Unknown"
         : "Messages";
 
-    if (!kIsWeb && !controller.showArchivedChats && !controller.showUnknownSenders) {
+    if (!controller.showArchivedChats && !controller.showUnknownSenders) {
       NavigationSvc.chatPaneObserver.reset();
       _tabletModeWorker = ever(SettingsSvc.settings.tabletMode, (_) => _closeChatIfFoldedBehindSection());
       WidgetsBinding.instance.addObserver(this);
-      ChatsSvc.loadedAllChats.future.then((_) => _precacheAvatars());
+      if (Capabilities.hasLocalFileSystem) {
+        ChatsSvc.loadedAllChats.future.then((_) => _precacheAvatars());
+      }
     }
 
     if (!SettingsSvc.settings.reachedConversationList.value) {
@@ -196,16 +197,13 @@ class _ConversationListState extends CustomState<ConversationList, void, Convers
     }
 
     // Extra safety check to make sure Android doesn't open the last chat when opening the app
-    if (kIsDesktop || kIsWeb) {
+    if (Capabilities.prefersDesktopInteractions) {
       final lastOpenedChat = PrefsSvc.messaging.getLastOpenedChat();
       if (lastOpenedChat != null &&
           showAltLayoutContextless &&
           ChatsSvc.activeChat?.chat.guid != lastOpenedChat &&
           !LifecycleSvc.isBubble) {
         WidgetsBinding.instance.addPostFrameCallback((_) async {
-          if (kIsWeb) {
-            await ChatsSvc.loadedAllChats.future;
-          }
           final chat = await ChatRepo.findByGuid(lastOpenedChat);
           if (chat == null || !mounted) return;
           NavigationSvc.pushAndRemoveUntil(context, ConversationView(chat: chat), (route) => route.isFirst);
@@ -226,7 +224,7 @@ class _ConversationListState extends CustomState<ConversationList, void, Convers
   /// file decodes. Uses [ContactAvatarWidget.avatarImage], the same provider the
   /// avatar widgets draw with, so the warmed entries are hit.
   void _precacheAvatars() {
-    if (!mounted) return;
+    if (!mounted || !Capabilities.hasLocalFileSystem) return;
     for (final chat in ChatsSvc.allChats.take(30)) {
       final state = ChatsSvc.getChatState(chat.guid);
       if (state == null) continue;
@@ -298,8 +296,8 @@ class _ConversationListState extends CustomState<ConversationList, void, Convers
       resizeToAvoidBottomInset: false,
       body: TabletModeWrapper(
         initialRatio: 0.4,
-        minWidthLeft: kIsDesktop || kIsWeb ? 150 : null,
-        minRatio: kIsDesktop || kIsWeb ? 0.1 : 0.33,
+        minWidthLeft: AppLayout.usesDesktopUi(context) ? 150 : null,
+        minRatio: AppLayout.usesDesktopUi(context) ? 0.1 : 0.33,
         maxRatio: 0.5,
         allowResize: true,
         rightOpen: NavigationSvc.chatPaneOpen,

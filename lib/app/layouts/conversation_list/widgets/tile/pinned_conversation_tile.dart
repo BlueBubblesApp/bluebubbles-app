@@ -17,7 +17,6 @@ import 'package:bluebubbles/app/components/avatars/contact_avatar_widget.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
@@ -101,7 +100,7 @@ class _PinnedConversationTileState extends CustomState<PinnedConversationTile, v
   /// Material and Samsung select on long press, like their list tiles, so the header actions apply to pins.
   bool get _selectable => !iOS;
 
-  bool get _touch => !kIsDesktop && !kIsWeb;
+  bool get _touch => !Capabilities.prefersDesktopInteractions;
 
   /// A hold on touch: peek on iOS, select on Material and Samsung.
   Future<void> _onHold() async {

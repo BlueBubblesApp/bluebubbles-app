@@ -31,7 +31,7 @@ class FormattingBar extends StatelessWidget {
         }
         // Also up while a style is toggled on or any of the text is formatted
         if (controller.selection.isCollapsed && !controller.hasActiveFormatting) return const SizedBox.shrink();
-        final usePanel = !kIsDesktop;
+        final usePanel = !AppLayout.usesDesktopUi(context);
         // Effects only go on selected text
         final canPickEffect = !controller.selection.isCollapsed;
         final colors = context.theme.colorScheme;
