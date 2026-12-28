@@ -888,7 +888,10 @@ class MessagesService extends GetxController {
         final shown = showing[saved.id];
         if (shown == null) {
           await addNewMessage(saved);
-        } else if (shown.guid == saved.guid && (saved.isNewerThan(shown) || saved.error != shown.error)) {
+        } else if (shown.guid != saved.guid) {
+          // Sent from here, but the main app saved the server's copy first
+          updateMessage(saved, oldGuid: shown.guid);
+        } else if (saved.isNewerThan(shown) || saved.error != shown.error) {
           updateMessage(saved);
         }
       }
