@@ -320,8 +320,7 @@ class CupertinoOverflowMenu extends StatelessWidget {
   final bool extraItems;
   final ConversationListController? controller;
 
-  /// Shows the menu, which only covers its own pane of the split view, and closes it on a click in the other one.
-  /// Not on the root navigator: with the whole window to open in, the menu would go over the other pane.
+  /// Also closes the menu on a click in the other pane. On the root navigator, it would open over that pane.
   Future<void> _showMenu(BuildContext context, Future<void> Function() showMenu) async {
     final navigator = Navigator.of(context);
     void onPointer(PointerEvent event) {

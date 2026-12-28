@@ -112,10 +112,9 @@ class _AnimatedDropdownMenuState extends State<AnimatedDropdownMenu> with Single
       _hideMenu();
       return;
     }
-    // Over the whole window, so a click in the other pane of the split view closes it too
+    // So a click in the other pane closes it too
     final overlay = Overlay.of(context, rootOverlay: true);
     _computeAnchors(overlay);
-    // That's outside the app's theme
     _overlayEntry = _buildOverlayEntry(InheritedTheme.capture(from: context, to: overlay.context));
     overlay.insert(_overlayEntry!);
     _animationController.forward();
