@@ -71,10 +71,12 @@ class NavigatorService {
   /// Returns widthChatListLeft if in tablet mode, and 0 otherwise
   double widthChatListLeft(BuildContext context) => isTabletMode(context) ? _widthChatListLeft ?? 0 : 0;
 
-  bool isTabletMode(BuildContext context) =>
-      (!context.isPhone || context.width / context.height > 0.8) &&
-      SettingsSvc.settings.tabletMode.value &&
-      context.width > 600;
+  bool isTabletMode(BuildContext context) {
+    if (!SettingsSvc.settings.tabletMode.value) return false;
+    final size = MediaQuery.sizeOf(context);
+    final isPhone = size.shortestSide < 600;
+    return (!isPhone || size.width / size.height > 0.8) && size.width > 600;
+  }
 
   bool get _tabletLayout {
     final context = _root?.context ?? Get.context;
@@ -339,13 +341,15 @@ class PaneObserver extends NavigatorObserver {
 
   void _attach(Route route) {
     if (route is! TransitionRoute || _statusListeners.containsKey(route)) return;
+    final animation = route.animation;
+    if (animation == null) return;
     void listener(AnimationStatus status) {
       final isCovered = _anyRouteCovering;
       if (covered.value != isCovered) covered.value = isCovered;
     }
 
     _statusListeners[route] = listener;
-    route.animation?.addStatusListener(listener);
+    animation.addStatusListener(listener);
   }
 
   void _detach(Route route) {
@@ -358,6 +362,9 @@ class PaneObserver extends NavigatorObserver {
 
   // Navigator callbacks run mid-transition, often during a build
   void _update() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    for (final route in routes) {
+      _attach(route);
+    }
     open.value = routes.isNotEmpty;
     covered.value = _anyRouteCovering;
   });

@@ -73,6 +73,7 @@ class _MaterialConversationListState extends State<MaterialConversationList> {
           backgroundColor: SettingsSvc.settings.windowEffect.value == WindowEffect.disabled
               ? context.theme.colorScheme.surfaceContainerHighest
               : Colors.transparent,
+          resizeToAvoidBottomInset: false,
           extendBodyBehindAppBar: false,
           floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
           floatingActionButton: !showArchived && !showUnknown
@@ -173,7 +174,9 @@ class _MaterialConversationListState extends State<MaterialConversationList> {
                                 ),
                               );
                             }),
-                          SliverToBoxAdapter(child: SizedBox(height: MediaQuery.paddingOf(context).bottom)),
+                          SliverToBoxAdapter(
+                            child: Builder(builder: (ctx) => SizedBox(height: MediaQuery.paddingOf(ctx).bottom)),
+                          ),
                         ],
                       ),
                     ),

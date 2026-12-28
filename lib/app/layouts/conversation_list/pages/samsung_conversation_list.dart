@@ -67,6 +67,7 @@ class _SamsungConversationListState extends State<SamsungConversationList> with 
       },
       child: Scaffold(
         backgroundColor: backgroundColor,
+        resizeToAvoidBottomInset: false,
         floatingActionButton: !showArchived && !showUnknown
             ? ConversationListFAB(parentController: controller)
             : const SizedBox.shrink(),

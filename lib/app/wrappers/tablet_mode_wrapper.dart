@@ -100,7 +100,10 @@ class _TabletModeWrapperState extends State<TabletModeWrapper> with ThemeHelpers
                   offstage: hideLeft.value,
                   child: TickerMode(
                     enabled: !hideLeft.value,
-                    child: ExcludeFocus(excluding: hideLeft.value, child: widget.left),
+                    child: ExcludeFocus(
+                      excluding: hideLeft.value,
+                      child: RepaintBoundary(child: widget.left),
+                    ),
                   ),
                 )),
             Obx(() => IgnorePointer(ignoring: !rightOpen.value, child: widget.right)),

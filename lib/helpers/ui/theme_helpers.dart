@@ -171,11 +171,12 @@ mixin ThemeHelpers<T extends StatefulWidget> on State<T> {
           .withAlpha(SettingsSvc.settings.windowEffect.value != WindowEffect.disabled ? 100 : 255);
 
   /// Whether or not to use tablet mode
-  bool get showAltLayout =>
-      SettingsSvc.settings.tabletMode.value &&
-      (!context.isPhone || context.width / context.height > 0.8) &&
-      context.width > 600 &&
-      !LifecycleSvc.isBubble;
+  bool get showAltLayout {
+    if (!SettingsSvc.settings.tabletMode.value || LifecycleSvc.isBubble) return false;
+    final size = MediaQuery.sizeOf(context);
+    final isPhone = size.shortestSide < 600;
+    return (!isPhone || size.width / size.height > 0.8) && size.width > 600;
+  }
 
   bool get showAltLayoutContextless =>
       SettingsSvc.settings.tabletMode.value &&

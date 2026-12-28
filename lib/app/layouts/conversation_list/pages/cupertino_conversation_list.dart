@@ -54,6 +54,7 @@ class CupertinoConversationListState extends State<CupertinoConversationList> wi
       backgroundColor: SettingsSvc.settings.windowEffect.value != WindowEffect.disabled
           ? Colors.transparent
           : context.theme.colorScheme.surface,
+      resizeToAvoidBottomInset: false,
       extendBodyBehindAppBar: !showArchived && !showUnknown,
       floatingActionButton: Obx(
         () => !SettingsSvc.settings.moveChatCreatorToHeader.value && !showArchived && !showUnknown
@@ -192,7 +193,9 @@ class CupertinoConversationListState extends State<CupertinoConversationList> wi
                         );
                       });
                     }),
-                    SliverToBoxAdapter(child: SizedBox(height: MediaQuery.paddingOf(context).bottom)),
+                    SliverToBoxAdapter(
+                      child: Builder(builder: (ctx) => SizedBox(height: MediaQuery.paddingOf(ctx).bottom)),
+                    ),
                   ],
                 ),
               ),
