@@ -55,14 +55,19 @@ class ReactionWidgetState extends State<ReactionWidget> with ThemeHelpers {
   // Observe the reaction from parent message's associatedMessages list
   // This is already an RxList in MessageState, so changes propagate automatically
   Message get reaction {
-    // Resolution order:
-    //  1. widget.chatGuid – explicitly provided (e.g. from a pinned tile)
-    //  2. parent message's chat relation – used in conversation view
-    //  3. ChatsSvc.activeChat – last-resort fallback
-    final chatGuid = widget.chatGuid ?? _parentMessage?.chat?.guid ?? ChatsSvc.activeChat?.chat.guid;
-    final parentController = chatGuid != null
-        ? maybeFindMessagesSvc(chatGuid)?.getMessageStateIfExists(_parentMessage?.guid ?? '')
-        : null;
+    // Prefer MessageStateScope directly so Obx always subscribes to the parent's
+    // associatedMessages RxList even in peek/popup contexts where activeChat is null
+    // or message.chat wasn't hydrated.
+    final chatGuid =
+        widget.chatGuid ??
+        ChatStateScope.maybeChatOf(context)?.guid ??
+        _parentMessage?.chat?.guid ??
+        ChatsSvc.activeChat?.chat.guid;
+    final parentController =
+        MessageStateScope.maybeOf(context) ??
+        (chatGuid != null
+            ? maybeFindMessagesSvc(chatGuid)?.getMessageStateIfExists(_parentMessage?.guid ?? '')
+            : null);
     if (parentController != null) {
       // Find our reaction in the observable associatedMessages list
       // GUID first: every emoji tapback shares type 2006, so the tuple can match an older, replaced one
@@ -102,7 +107,11 @@ class ReactionWidgetState extends State<ReactionWidget> with ThemeHelpers {
 
   MessageState? get reactionController {
     // Use same resolution order as reaction getter
-    final chatGuid = widget.chatGuid ?? _parentMessage?.chat?.guid ?? ChatsSvc.activeChat?.chat.guid;
+    final chatGuid =
+        widget.chatGuid ??
+        ChatStateScope.maybeChatOf(context)?.guid ??
+        _parentMessage?.chat?.guid ??
+        ChatsSvc.activeChat?.chat.guid;
     if (chatGuid == null || reaction.guid == null) return null;
     return maybeFindMessagesSvc(chatGuid)?.getMessageStateIfExists(reaction.guid!);
   }
@@ -244,13 +253,9 @@ class ReactionWidgetState extends State<ReactionWidget> with ThemeHelpers {
           ),
           ClipPath(
             clipper: ReactionClipper(tailDirection: _effectiveTailDirection, tailType: widget.tailType),
-            child: Obx(() {
-              // reactionController is null when no MessageState exists for the reaction (typical).
-              // Fall back to checking the GUID prefix so temp reactions always show as pending.
-              final isSending =
-                  reactionController?.isSending.value ??
-                  (reaction.guid?.startsWith('temp') == true && reaction.error == 0);
-              return Container(
+            child: () {
+              final rxCtrl = reactionController;
+              Widget buildBubble(bool isSending) => Container(
                 width: iosSize,
                 height: _clipHeight,
                 color: reactionIsFromMe
@@ -268,57 +273,70 @@ class ReactionWidgetState extends State<ReactionWidget> with ThemeHelpers {
                   ),
                 ),
               );
-            }),
+              // reactionController is null when no MessageState exists for the reaction (typical);
+              // avoid wrapping in an empty Obx when there is no observable to subscribe to.
+              if (rxCtrl != null) {
+                return Obx(() => buildBubble(rxCtrl.isSending.value));
+              }
+              return buildBubble(reaction.guid?.startsWith('temp') == true && reaction.error == 0);
+            }(),
           ),
           Positioned(
             left: !_alignToEnd ? 0 : -75,
             right: _alignToEnd ? 0 : -75,
-            child: Obx(() {
-              final hasError = reactionController?.hasError.value ?? false;
-              if (reaction.error > 0 || hasError) {
-                final errorCode = reaction.error;
-                final errorText = ErrorHelper.getErrorText(reaction);
+            child: () {
+              final rxCtrl = reactionController;
+              Widget buildErrorIcon(bool hasError) {
+                if (reaction.error > 0 || hasError) {
+                  final errorCode = reaction.error;
+                  final errorText = ErrorHelper.getErrorText(reaction);
 
-                return DeferPointer(
-                  child: GestureDetector(
-                    child: Icon(
-                      SettingsSvc.settings.skin.value == Skins.iOS
-                          ? CupertinoIcons.exclamationmark_circle
-                          : Icons.error_outline,
-                      color: context.theme.colorScheme.error,
+                  return DeferPointer(
+                    child: GestureDetector(
+                      child: Icon(
+                        SettingsSvc.settings.skin.value == Skins.iOS
+                            ? CupertinoIcons.exclamationmark_circle
+                            : Icons.error_outline,
+                        color: context.theme.colorScheme.error,
+                      ),
+                      onTap: () {
+                        final chat =
+                            ChatStateScope.maybeChatOf(context) ??
+                            ChatsSvc.getChatState(widget.chatGuid ?? _parentMessage?.chat?.guid ?? '')?.chat ??
+                            ChatsSvc.activeChat!.chat;
+                        final selected =
+                            maybeFindMessagesSvc(
+                              chat.guid,
+                            )?.getMessageStateIfExists(reaction.associatedMessageGuid!)?.message ??
+                            _parentMessage;
+                        if (selected == null) return;
+
+                        showDialog(
+                          context: context,
+                          builder: (BuildContext context) => MessageErrorDialog(
+                            errorCode: errorCode,
+                            errorText: errorText,
+                            chatId: chat.id!,
+                            onRetry: () => retryReaction(reaction: reaction, chat: chat, selected: selected),
+                            onRemove: () => removeReaction(reaction: reaction, chat: chat),
+                            removeLabel: ReactionTypes.isRemoval(reaction.associatedMessageType) ? "OK" : "Remove",
+                            title: ReactionTypes.isRemoval(reaction.associatedMessageType)
+                                ? "Couldn't Remove Reaction"
+                                : null,
+                          ),
+                        );
+                      },
                     ),
-                    onTap: () {
-                      final chat =
-                          ChatStateScope.maybeChatOf(context) ??
-                          ChatsSvc.getChatState(widget.chatGuid ?? _parentMessage?.chat?.guid ?? '')?.chat ??
-                          ChatsSvc.activeChat!.chat;
-                      final selected =
-                          maybeFindMessagesSvc(
-                            chat.guid,
-                          )?.getMessageStateIfExists(reaction.associatedMessageGuid!)?.message ??
-                          _parentMessage;
-                      if (selected == null) return;
-
-                      showDialog(
-                        context: context,
-                        builder: (BuildContext context) => MessageErrorDialog(
-                          errorCode: errorCode,
-                          errorText: errorText,
-                          chatId: chat.id!,
-                          onRetry: () => retryReaction(reaction: reaction, chat: chat, selected: selected),
-                          onRemove: () => removeReaction(reaction: reaction, chat: chat),
-                          removeLabel: ReactionTypes.isRemoval(reaction.associatedMessageType) ? "OK" : "Remove",
-                          title: ReactionTypes.isRemoval(reaction.associatedMessageType)
-                              ? "Couldn't Remove Reaction"
-                              : null,
-                        ),
-                      );
-                    },
-                  ),
-                );
+                  );
+                }
+                return const SizedBox.shrink();
               }
-              return const SizedBox.shrink();
-            }),
+
+              if (rxCtrl != null) {
+                return Obx(() => buildErrorIcon(rxCtrl.hasError.value));
+              }
+              return buildErrorIcon(false);
+            }(),
           ),
         ],
       );

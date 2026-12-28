@@ -22,6 +22,11 @@ class TabletModeWrapper extends StatefulWidget {
   /// layout switch
   final RxBool? rightOpen;
 
+  /// When set, controls when [left] goes offstage behind [right] (defaults to [rightOpen]).
+  /// Keeping [left] onstage until [right]'s route transition completes lets the left pane show
+  /// through naturally during push/pop slides instead of flashing a black void.
+  final RxBool? rightCovered;
+
   const TabletModeWrapper(
       {super.key,
       required this.left,
@@ -33,7 +38,8 @@ class TabletModeWrapper extends StatefulWidget {
       this.maxRatio = 0,
       this.minWidthLeft,
       this.maxWidthLeft,
-      this.rightOpen})
+      this.rightOpen,
+      this.rightCovered})
       : assert(initialRatio >= 0),
         assert(initialRatio <= 1);
 
@@ -84,15 +90,17 @@ class _TabletModeWrapperState extends State<TabletModeWrapper> with ThemeHelpers
     if (!showAltLayout) {
       final rightOpen = widget.rightOpen;
       if (rightOpen == null) return TitleBarWrapper(child: widget.left);
+      final hideLeft = widget.rightCovered ?? rightOpen;
       return TitleBarWrapper(
         child: Stack(
           children: [
-            // Offstage alone keeps the hidden pane's animations running and its focusables reachable
+            // Offstage alone keeps the hidden pane's animations running and its focusables reachable.
+            // Keep left painted until right's transition finishes covering it so slides don't show a black void.
             Obx(() => Offstage(
-                  offstage: rightOpen.value,
+                  offstage: hideLeft.value,
                   child: TickerMode(
-                    enabled: !rightOpen.value,
-                    child: ExcludeFocus(excluding: rightOpen.value, child: widget.left),
+                    enabled: !hideLeft.value,
+                    child: ExcludeFocus(excluding: hideLeft.value, child: widget.left),
                   ),
                 )),
             Obx(() => IgnorePointer(ignoring: !rightOpen.value, child: widget.right)),

@@ -28,11 +28,16 @@ class NavigatorService {
   final GlobalKey<NavigatorState> key = GlobalKey<NavigatorState>();
   final Rxn listener = Rxn();
 
-  /// In the phone layout the right pane covers the left only while this is true
+  /// In the phone layout the right pane accepts pointer events while this is true
   final RxBool chatPaneOpen = false.obs;
-  late final PaneObserver chatPaneObserver = PaneObserver(chatPaneOpen);
+
+  /// True once an opaque route in the right pane has finished covering the left pane
+  /// (keeps the left pane painted during push/pop transitions instead of flashing black).
+  final RxBool chatPaneCovered = false.obs;
+  late final PaneObserver chatPaneObserver = PaneObserver(chatPaneOpen, covered: chatPaneCovered);
 
   final RxBool settingsPaneOpen = false.obs;
+  final RxBool settingsPaneCovered = false.obs;
 
   /// Dialogs and see-through popups, like a message's, don't count as covering
   final RouteObserver<ModalRoute> paneRouteObserver = _OpaqueRouteObserver();
@@ -295,46 +300,102 @@ class _OpaqueRouteObserver extends RouteObserver<ModalRoute> {
 }
 
 class PaneObserver extends NavigatorObserver {
-  PaneObserver(this.open);
+  PaneObserver(this.open, {RxBool? covered}) : covered = covered ?? false.obs;
 
   final RxBool open;
 
+  /// True only once at least one tracked opaque route has finished its push transition
+  /// (or has no transition), and immediately false once the last opaque route begins popping.
+  final RxBool covered;
+
   final List<Route> routes = [];
+  final Map<TransitionRoute, AnimationStatusListener> _statusListeners = {};
 
   /// For a navigator that went away without popping its pages, like a chat list Reset replaced
   void reset() {
+    for (final entry in _statusListeners.entries) {
+      entry.key.animation?.removeStatusListener(entry.value);
+    }
+    _statusListeners.clear();
     routes.clear();
-    if (open.value) WidgetsBinding.instance.addPostFrameCallback((_) => open.value = routes.isNotEmpty);
+    if (open.value || covered.value) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        open.value = routes.isNotEmpty;
+        covered.value = _anyRouteCovering;
+      });
+    }
   }
 
   bool _tracked(Route? route) => route != null && route.settings is! Page;
 
+  bool get _anyRouteCovering => routes.any(_isCovering);
+
+  bool _isCovering(Route route) {
+    if (route is! TransitionRoute) return true;
+    if (!route.opaque) return false;
+    final animation = route.animation;
+    return animation == null || animation.status == AnimationStatus.completed;
+  }
+
+  void _attach(Route route) {
+    if (route is! TransitionRoute || _statusListeners.containsKey(route)) return;
+    void listener(AnimationStatus status) {
+      final isCovered = _anyRouteCovering;
+      if (covered.value != isCovered) covered.value = isCovered;
+    }
+
+    _statusListeners[route] = listener;
+    route.animation?.addStatusListener(listener);
+  }
+
+  void _detach(Route route) {
+    if (route is! TransitionRoute) return;
+    final listener = _statusListeners.remove(route);
+    if (listener != null) {
+      route.animation?.removeStatusListener(listener);
+    }
+  }
+
   // Navigator callbacks run mid-transition, often during a build
-  void _update() => WidgetsBinding.instance.addPostFrameCallback((_) => open.value = routes.isNotEmpty);
+  void _update() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    open.value = routes.isNotEmpty;
+    covered.value = _anyRouteCovering;
+  });
 
   @override
   void didPush(Route route, Route? previousRoute) {
-    if (_tracked(route)) routes.add(route);
+    if (_tracked(route)) {
+      routes.add(route);
+      _attach(route);
+    }
     _update();
   }
 
   @override
   void didPop(Route route, Route? previousRoute) {
     routes.remove(route);
+    _detach(route);
     _update();
   }
 
   @override
   void didRemove(Route route, Route? previousRoute) {
     routes.remove(route);
+    _detach(route);
     _update();
   }
 
   @override
   void didReplace({Route? newRoute, Route? oldRoute}) {
     final index = oldRoute == null ? -1 : routes.indexOf(oldRoute);
-    if (index != -1) routes.removeAt(index);
-    if (_tracked(newRoute)) routes.insert(index == -1 ? routes.length : index, newRoute!);
+    if (index != -1) {
+      routes.removeAt(index);
+      _detach(oldRoute!);
+    }
+    if (_tracked(newRoute)) {
+      routes.insert(index == -1 ? routes.length : index, newRoute!);
+      _attach(newRoute);
+    }
     _update();
   }
 }

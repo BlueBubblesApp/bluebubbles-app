@@ -173,6 +173,7 @@ class _MaterialConversationListState extends State<MaterialConversationList> {
                                 ),
                               );
                             }),
+                          SliverToBoxAdapter(child: SizedBox(height: MediaQuery.paddingOf(context).bottom)),
                         ],
                       ),
                     ),

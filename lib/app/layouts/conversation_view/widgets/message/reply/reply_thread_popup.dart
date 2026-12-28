@@ -36,12 +36,18 @@ void showBookmarksThread(ConversationViewController cvController, BuildContext c
   if (_messages.isEmpty) {
     return showSnackbar("Error", "There are no bookmarked messages in this chat!", type: SnackbarType.error);
   }
+  for (final m in _messages) {
+    m.chat ??= cvController.chat;
+  }
   final guids = _messages.map((m) => m.guid).whereType<String>().toList();
   if (guids.isNotEmpty) {
     final associated = await MessageRepo.findAssociatedMessagesForGuids(guids);
+    final reactions = MessageHelper.normalizedAssociatedMessages(
+      associated.values.expand((list) => list).where((e) => e.dateDeleted == null && e.isReaction).toList(),
+    );
     for (final m in _messages) {
-      if (m.guid != null && associated.containsKey(m.guid)) {
-        m.associatedMessages = associated[m.guid]!;
+      if (m.guid != null) {
+        m.associatedMessages = reactions.where((e) => e.associatedMessageGuid == m.guid).toList();
       }
     }
   }

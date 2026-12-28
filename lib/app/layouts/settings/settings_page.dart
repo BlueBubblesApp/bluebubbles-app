@@ -25,7 +25,10 @@ class _SettingsPageState extends State<SettingsPage> with ThemeHelpers {
   String searchQuery = "";
 
   /// Per page, so a closed Settings page's routes don't linger in the next one
-  late final PaneObserver _paneObserver = PaneObserver(NavigationSvc.settingsPaneOpen);
+  late final PaneObserver _paneObserver = PaneObserver(
+    NavigationSvc.settingsPaneOpen,
+    covered: NavigationSvc.settingsPaneCovered,
+  );
 
   List<Widget> _getSettingsItemList(BuildContext context) {
     return buildSettingItemList(
@@ -86,6 +89,7 @@ class _SettingsPageState extends State<SettingsPage> with ThemeHelpers {
               maxRatio: 0.5,
               allowResize: true,
               rightOpen: NavigationSvc.settingsPaneOpen,
+              rightCovered: NavigationSvc.settingsPaneCovered,
               left: SettingsScaffold(
                 title: "Settings",
                 initialHeader: null,

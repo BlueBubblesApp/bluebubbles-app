@@ -301,6 +301,7 @@ class _ConversationListState extends CustomState<ConversationList, void, Convers
         maxRatio: 0.5,
         allowResize: true,
         rightOpen: NavigationSvc.chatPaneOpen,
+        rightCovered: NavigationSvc.chatPaneCovered,
         left: LayoutBuilder(
           builder: (context, constraints) {
             NavigationSvc.maxWidthLeft = constraints.maxWidth;
@@ -309,18 +310,13 @@ class _ConversationListState extends CustomState<ConversationList, void, Convers
               onPopInvokedWithResult: <T>(bool _, T? _) {
                 if (!NavigationSvc.back()) SystemNavigator.pop();
               },
-              child: SafeArea(
-                top: false,
-                left: false,
-                right: false,
-                child: Navigator(
-                  key: Get.nestedKey(1),
-                  requestFocus: false,
-                  onPopPage: (route, _) {
-                    return false;
-                  },
-                  pages: [MaterialPage(name: "initial", child: chatList)],
-                ),
+              child: Navigator(
+                key: Get.nestedKey(1),
+                requestFocus: false,
+                onPopPage: (route, _) {
+                  return false;
+                },
+                pages: [MaterialPage(name: "initial", child: chatList)],
               ),
             );
           },

@@ -38,12 +38,18 @@ Future<void> peekChat(BuildContext context, Chat c, Offset offset) async {
   final messages = c.id != null
       ? (await MessageRepo.getMessagesForChat(c.id!, limit: 25)).where((e) => !e.isReaction).toList()
       : <Message>[];
+  for (final m in messages) {
+    m.chat ??= c;
+  }
   if (messages.isNotEmpty) {
     final guids = messages.map((m) => m.guid).whereType<String>().toList();
     final associated = await MessageRepo.findAssociatedMessagesForGuids(guids);
+    final reactions = MessageHelper.normalizedAssociatedMessages(
+      associated.values.expand((list) => list).where((e) => e.dateDeleted == null && e.isReaction).toList(),
+    );
     for (final m in messages) {
-      if (m.guid != null && associated.containsKey(m.guid)) {
-        m.associatedMessages = associated[m.guid]!;
+      if (m.guid != null) {
+        m.associatedMessages = reactions.where((e) => e.associatedMessageGuid == m.guid).toList();
       }
     }
   }

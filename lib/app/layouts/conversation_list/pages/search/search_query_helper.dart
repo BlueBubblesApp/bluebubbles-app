@@ -1,4 +1,5 @@
 import 'package:bluebubbles/database/models.dart';
+import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:collection/collection.dart';
 
@@ -40,9 +41,12 @@ class SearchQueryHelper {
     final guids = filtered.map((m) => m.guid).whereType<String>().toList();
     if (guids.isNotEmpty) {
       final associated = await MessageRepo.findAssociatedMessagesForGuids(guids);
+      final reactions = MessageHelper.normalizedAssociatedMessages(
+        associated.values.expand((list) => list).where((e) => e.dateDeleted == null && e.isReaction).toList(),
+      );
       for (final m in filtered) {
-        if (m.guid != null && associated.containsKey(m.guid)) {
-          m.associatedMessages = associated[m.guid]!;
+        if (m.guid != null) {
+          m.associatedMessages = reactions.where((e) => e.associatedMessageGuid == m.guid).toList();
         }
       }
     }
