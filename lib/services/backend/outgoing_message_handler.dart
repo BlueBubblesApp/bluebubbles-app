@@ -145,7 +145,7 @@ class OutgoingMessageHandler {
   final Map<String, _SendProgressTracker> _sendProgressTrackers = {};
 
   /// Registers a tracker so that [completeSendProgressIfExists] can complete
-  /// [completer] and update [chat.sendProgress] if the socket event wins the
+  /// [completer] and update `ChatState.sendProgress` if the socket event wins the
   /// HTTP vs. socket race.
   void registerSendProgressTracker(String tempGuid, Chat chat, Completer<void> completer) {
     _sendProgressTrackers[tempGuid] = _SendProgressTracker(chat, completer);
@@ -174,10 +174,11 @@ class OutgoingMessageHandler {
 
     final chat = tracker.chat;
     final completer = tracker.completer;
-    if (chat.sendProgress.value != 0) {
-      chat.sendProgress.value = 1;
+    final chatState = ChatsSvc.getChatState(chat.guid);
+    if (chatState != null && chatState.sendProgress.value != 0) {
+      chatState.updateSendProgressInternal(1);
       Timer(const Duration(milliseconds: 500), () {
-        chat.sendProgress.value = 0;
+        ChatsSvc.getChatState(chat.guid)?.updateSendProgressInternal(0);
       });
     }
     if (!completer.isCompleted) {
@@ -591,22 +592,23 @@ class OutgoingMessageHandler {
 
   /// Wraps a send [process] with the send-progress animation:
   ///
-  /// * A 5-second timer sets [chat.sendProgress] to 0.9 to signal a long
+  /// * A 5-second timer sets `ChatState.sendProgress` to 0.9 to signal a long
   ///   send.
   /// * When [process] completes (success or error), the timer is cancelled
   ///   and progress is driven to 1 → 0 (unless an early socket event already
   ///   did so via [completeSendProgressIfExists]).
   Future<T> _handleSend<T>(Future<T> Function() process, Chat chat) {
     final timer = Timer(const Duration(seconds: 5), () {
-      chat.sendProgress.value = .9;
+      ChatsSvc.getChatState(chat.guid)?.updateSendProgressInternal(.9);
     });
     final t = process();
     void _finalize(dynamic _) {
       timer.cancel();
-      if (chat.sendProgress.value != 0 && chat.sendProgress.value != 1) {
-        chat.sendProgress.value = 1;
+      final chatState = ChatsSvc.getChatState(chat.guid);
+      if (chatState != null && chatState.sendProgress.value != 0 && chatState.sendProgress.value != 1) {
+        chatState.updateSendProgressInternal(1);
         Timer(const Duration(milliseconds: 500), () {
-          chat.sendProgress.value = 0;
+          ChatsSvc.getChatState(chat.guid)?.updateSendProgressInternal(0);
         });
       }
     }

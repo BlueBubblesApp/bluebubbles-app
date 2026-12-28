@@ -221,7 +221,7 @@ class _ConnectionIndicatorState extends State<ConnectionIndicator> {
 
 /// A send-progress [LinearProgressIndicator] shared by both header skins.
 ///
-/// Reads [Chat.sendProgress] from [ChatStateScope] so it never needs a
+/// Reads `sendProgress` from [ChatStateScope] so it never needs a
 /// [Chat] constructor parameter.  Place it in a [Positioned] at the bottom
 /// of the header stack.
 class HeaderProgressIndicator extends StatelessWidget {
@@ -229,27 +229,30 @@ class HeaderProgressIndicator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final chat = ChatStateScope.chatOf(context);
-    return Obx(() => TweenAnimationBuilder<double>(
-          duration: chat.sendProgress.value == 0
-              ? Duration.zero
-              : chat.sendProgress.value == 1
-                  ? const Duration(milliseconds: 250)
-                  : const Duration(seconds: 10),
-          curve: chat.sendProgress.value == 1 ? Curves.easeInOut : Curves.easeOutExpo,
-          tween: Tween<double>(
-            begin: 0,
-            end: chat.sendProgress.value,
+    final chatState = ChatStateScope.of(context);
+    return Obx(() {
+      final progress = chatState.sendProgress.value;
+      return TweenAnimationBuilder<double>(
+        duration: progress == 0
+            ? Duration.zero
+            : progress == 1
+                ? const Duration(milliseconds: 250)
+                : const Duration(seconds: 10),
+        curve: progress == 1 ? Curves.easeInOut : Curves.easeOutExpo,
+        tween: Tween<double>(
+          begin: 0,
+          end: progress,
+        ),
+        builder: (context, value, _) => AnimatedOpacity(
+          opacity: value == 1 ? 0 : 1,
+          duration: const Duration(milliseconds: 250),
+          child: LinearProgressIndicator(
+            value: value,
+            backgroundColor: Colors.transparent,
+            minHeight: 3,
           ),
-          builder: (context, value, _) => AnimatedOpacity(
-            opacity: value == 1 ? 0 : 1,
-            duration: const Duration(milliseconds: 250),
-            child: LinearProgressIndicator(
-              value: value,
-              backgroundColor: Colors.transparent,
-              minHeight: 3,
-            ),
-          ),
-        ));
+        ),
+      );
+    });
   }
 }

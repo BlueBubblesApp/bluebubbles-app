@@ -65,6 +65,9 @@ class ChatState {
 
   /// A covered conversation view doesn't count as being looked at
   final RxBool isCovered = false.obs;
+
+  /// Ephemeral send-progress indicator value (0.0 → 0.9 → 1.0 → 0.0).
+  final RxDouble sendProgress = 0.0.obs;
   ConversationViewController? controller;
 
   // If true, attachment widgets should be hidden. There is no "fake" attachment
@@ -555,6 +558,10 @@ class ChatState {
 
   void updateShouldHideAttachmentsInternal(bool value) {
     if (shouldHideAttachments.value != value) shouldHideAttachments.value = value;
+  }
+
+  void updateSendProgressInternal(double value) {
+    if (sendProgress.value != value) sendProgress.value = value;
   }
 
   // ========== Redaction Methods ==========
