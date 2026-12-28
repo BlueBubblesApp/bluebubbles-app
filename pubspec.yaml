@@ -208,6 +208,11 @@ dependency_overrides:
       ref: 5757d869dd41ef037e48bc94ce69396255ff319c
       path: bitsdojo_window_windows
   clock: ^1.1.2 # encrypter_plus
+  cnativeapi: # Linux: tray menu in the snap
+    git:
+      url: https://github.com/jjoelj/nativeapi.git
+      ref: 30f442ef66eb80c32d60adeae14ba301ba28b389
+      path: bindings/dart/cnativeapi
   connectivity_plus: # Windows: runs connectivity queries on a worker thread, not the thread that handles keyboard input
     git:
       url: https://github.com/BlueBubblesApp/plus_plugins.git
