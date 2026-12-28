@@ -439,10 +439,7 @@ class CupertinoOverflowMenu extends StatelessWidget {
 }
 
 Future<void> goToSearch(BuildContext context) async {
-  final current = NavigationSvc.ratio(context);
-  EventDispatcherSvc.emit("override-split", 0.3);
   await NavigationSvc.pushLeft(context, const SearchView());
-  EventDispatcherSvc.emit("override-split", current);
 }
 
 void goToFindMy(BuildContext context) => NavigationSvc.openFindMy();

@@ -46,9 +46,11 @@ class _FindMyPageState extends State<FindMyPage> with SingleTickerProviderStateM
     if (NavigationSvc.isTabletMode(context)) {
       return TabletModeWrapper(
         initialRatio: 0.35,
-        minRatio: AppLayout.usesDesktopUi(context) ? 0.2 : 0.3,
+        minWidthLeft: AppLayout.usesDesktopUi(context) ? 320 : null,
+        minRatio: AppLayout.usesDesktopUi(context) ? 0.25 : 0.3,
         maxRatio: 0.5,
         allowResize: true,
+        persistSplitRatio: false,
         left: _buildScaffold(context, _buildLists(context)),
         right: _buildScaffold(context, _buildMap(context)),
       );

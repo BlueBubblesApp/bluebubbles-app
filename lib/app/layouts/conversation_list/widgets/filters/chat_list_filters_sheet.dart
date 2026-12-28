@@ -35,6 +35,7 @@ void showChatListFilterSheet(
 
   showModalBottomSheet<void>(
     context: pageContext,
+    useRootNavigator: true,
     backgroundColor: pageContext.theme.colorScheme.surfaceContainerHighest,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
     isScrollControlled: true,
@@ -150,6 +151,7 @@ void showChatListFilterSheet(
                     children: [
                       ThemeSwitcher(
                         iOSSkin: PullDownButton(
+                          useRootNavigator: true,
                           animationAlignmentOverride: Alignment.topLeft,
                           routeTheme: PullDownMenuRouteTheme(backgroundColor: routeBackgroundColor),
                           itemBuilder: (context) => [

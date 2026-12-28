@@ -84,10 +84,12 @@ class _SettingsPageState extends State<SettingsPage> with ThemeHelpers {
           () => Container(
             color: context.theme.colorScheme.surface.themeOpacity(context),
             child: TabletModeWrapper(
-              initialRatio: 0.4,
-              minRatio: Capabilities.prefersDesktopInteractions ? 0.2 : 0.33,
+              initialRatio: 0.35,
+              minWidthLeft: Capabilities.prefersDesktopInteractions ? 320 : null,
+              minRatio: Capabilities.prefersDesktopInteractions ? 0.25 : 0.33,
               maxRatio: 0.5,
               allowResize: true,
+              persistSplitRatio: false,
               rightOpen: NavigationSvc.settingsPaneOpen,
               rightCovered: NavigationSvc.settingsPaneCovered,
               left: SettingsScaffold(

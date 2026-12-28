@@ -1,3 +1,5 @@
+import 'dart:math' show max;
+
 import 'package:bluebubbles/app/layouts/findmy/findmy_page.dart';
 import 'package:bluebubbles/app/layouts/settings/settings_page.dart';
 import 'package:bluebubbles/app/wrappers/titlebar_wrapper.dart';
@@ -63,6 +65,12 @@ class NavigatorService {
 
   /// width of settings right side split screen
   double? _widthSettings;
+
+  /// Tracks temporary expansion of the chat list's left pane when a sub-page
+  /// (Profile, Archived, Unknown Senders, Search, etc.) is pushed while the
+  /// sidebar is in avatar-only mode, so it restores cleanly on pop.
+  double? _savedAvatarOnlyRatio;
+  int _leftExpandedDepth = 0;
 
   set maxWidthLeft(double w) => _widthChatListLeft = w;
   set maxWidthRight(double w) => _widthChatListRight = w;
@@ -136,7 +144,29 @@ class NavigatorService {
       ).push(ThemeSwitcher.buildPageRoute(builder: (BuildContext context) => TitleBarWrapper(child: widget)));
       return;
     }
-    await left.push(ThemeSwitcher.buildPageRoute(builder: (BuildContext context) => widget));
+    bool didExpand = false;
+    if (_tabletLayout && (isAvatarOnly(context) || _leftExpandedDepth > 0)) {
+      if (_leftExpandedDepth == 0) {
+        _savedAvatarOnlyRatio = ratio(context);
+        final windowWidth = MediaQuery.sizeOf(context).width;
+        final targetRatio = windowWidth > 0 ? max(0.3, 340.0 / windowWidth).clamp(0.25, 0.5) : 0.35;
+        EventDispatcherSvc.emit("override-split", targetRatio);
+      }
+      _leftExpandedDepth++;
+      didExpand = true;
+    }
+    try {
+      await left.push(ThemeSwitcher.buildPageRoute(builder: (BuildContext context) => widget));
+    } finally {
+      if (didExpand) {
+        _leftExpandedDepth--;
+        if (_leftExpandedDepth == 0 && _savedAvatarOnlyRatio != null) {
+          final restore = _savedAvatarOnlyRatio!;
+          _savedAvatarOnlyRatio = null;
+          EventDispatcherSvc.emit("override-split", restore);
+        }
+      }
+    }
   }
 
   void _openSection(AppSection section, Widget page) {

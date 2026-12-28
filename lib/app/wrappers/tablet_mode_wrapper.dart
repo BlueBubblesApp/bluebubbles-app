@@ -18,6 +18,11 @@ class TabletModeWrapper extends StatefulWidget {
   final double? minWidthLeft;
   final double? maxWidthLeft;
 
+  /// When false, resizing this wrapper does not overwrite the shared persisted
+  /// split ratio (used by Settings / Find My so they don't clobber the chat
+  /// list's avatar-only rail width).
+  final bool persistSplitRatio;
+
   /// When set, the phone layout keeps [right] mounted over [left] and shows it while true, so pages survive a
   /// layout switch
   final RxBool? rightOpen;
@@ -38,6 +43,7 @@ class TabletModeWrapper extends StatefulWidget {
       this.maxRatio = 0,
       this.minWidthLeft,
       this.maxWidthLeft,
+      this.persistSplitRatio = true,
       this.rightOpen,
       this.rightCovered})
       : assert(initialRatio >= 0),
@@ -52,6 +58,7 @@ class _TabletModeWrapperState extends State<TabletModeWrapper> with ThemeHelpers
   late final RxDouble _ratio;
   double? _maxWidth;
   StreamSubscription? _eventSub;
+  bool _suppressNextPersist = false;
 
   double get _width1 => max(
       min(_ratio * _maxWidth!, widget.maxWidthLeft ?? double.infinity), widget.minWidthLeft ?? double.negativeInfinity);
@@ -61,19 +68,35 @@ class _TabletModeWrapperState extends State<TabletModeWrapper> with ThemeHelpers
   @override
   void initState() {
     super.initState();
-    _ratio =
-        RxDouble((PrefsSvc.desktop.getSplitRatio() ?? widget.initialRatio).clamp(widget.minRatio, widget.maxRatio));
+    final saved = PrefsSvc.desktop.getSplitRatio();
+    // If the persisted chat-list ratio is narrower than this pane's minimum
+    // (e.g. avatar-only rail), start at initialRatio so Settings / Find My
+    // auto-expand to a readable width instead of hugging the minimum edge.
+    final initial = (saved != null && saved >= widget.minRatio) ? saved : widget.initialRatio;
+    _ratio = RxDouble(initial.clamp(widget.minRatio, widget.maxRatio));
     _eventSub = EventDispatcherSvc.stream.listen((event) {
       if (!mounted) return;
       if (event.type == 'split-refresh') {
-        _ratio.value = PrefsSvc.desktop.getSplitRatio() ?? _ratio.value;
-        setState(() {});
-      } else if (event.type == 'override-split') {
-        _ratio.value = event.data;
+        final refreshed = PrefsSvc.desktop.getSplitRatio();
+        if (refreshed != null) {
+          _suppressNextPersist = true;
+          _ratio.value = (refreshed >= widget.minRatio ? refreshed : widget.initialRatio)
+              .clamp(widget.minRatio, widget.maxRatio);
+          setState(() {});
+        }
+      } else if (event.type == 'override-split' && widget.persistSplitRatio) {
+        _suppressNextPersist = true;
+        _ratio.value = (event.data as double).clamp(widget.minRatio, widget.maxRatio);
+        NavigationSvc.listener.refresh();
         setState(() {});
       }
     });
     debounce<double>(_ratio, (val) async {
+      if (_suppressNextPersist) {
+        _suppressNextPersist = false;
+        return;
+      }
+      if (!widget.persistSplitRatio) return;
       await PrefsSvc.desktop.setSplitRatio(val);
       EventDispatcherSvc.emit('split-refresh', null);
     });
@@ -163,6 +186,7 @@ class _TabletModeWrapperState extends State<TabletModeWrapper> with ThemeHelpers
                                 ),
                               ),
                               onPanUpdate: (DragUpdateDetails details) {
+                                _suppressNextPersist = false;
                                 final double minRatio = widget.minWidthLeft != null && _maxWidth! > 0
                                     ? max(widget.minRatio, (widget.minWidthLeft! / _maxWidth!).clamp(0.0, widget.maxRatio))
                                     : widget.minRatio;
