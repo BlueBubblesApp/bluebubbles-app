@@ -8,6 +8,9 @@
 - Manages attachment download destinations (per-GUID subdirectories)
 - Cleans up orphaned/cached files when attachments are deleted
 - Copies, moves, and deletes files as part of the attachment pipeline
+- Owns the shared `url_previews` cache: content-addressed preview images
+  (`urlPreviewImagePath` / `saveUrlPreviewImage`) and URL-keyed preview videos
+  (`urlPreviewVideoPath` / `saveUrlPreviewVideo` / `deleteUrlPreviewVideo`)
 
 ## Key Methods
 - `getAttachmentPath(Attachment)` → resolved local file path

@@ -7,8 +7,9 @@ Handles messages with Apple payload data: URL previews, Apple Pay, Game Pigeon i
 | File | Purpose |
 |------|---------|
 | `interactive_holder.dart` | **Entry point** — routes on `message.payloadData` type |
-| `url_preview.dart` | Link previews — owns `UrlPreviewController`, dispatches to a skin |
-| `url_preview_controller.dart` | All fetch/cache/policy wiring for the preview card |
+| `url_preview.dart` | Link previews — owns `UrlPreviewController`, dispatches to a skin; `embedded` mode for the in-bubble footer |
+| `url_preview_controller.dart` | All fetch/cache/policy wiring for the preview card, including Apple-payload video gating |
+| `url_preview_video.dart` | Shared Apple-payload `videoMetadata` media header (poster → tap to play via media_kit) |
 | `cupertino_url_preview.dart` | iOS skin (20px corners, blur-fill image) |
 | `expressive_url_preview.dart` | Material/Samsung skin, M3 Expressive |
 | `apple_pay.dart` | Apple Pay request / confirmation UI |
@@ -30,9 +31,10 @@ PayloadType.gamePigeon   → GamePigeon
 PayloadType.embeddedMedia → EmbeddedMedia (maps, music, etc.)
 (known type)             → SupportedInteractive
 (unknown)                → UnsupportedInteractive
+plain-text bare URL      → UrlPreview (first URL only)
 ```
 
-Called from `MessagePartContent` when `message.hasApplePayloadData || message.isInteractive`.
+Called from `MessagePartContent` when `message.hasApplePayloadData || message.isLegacyUrlPreview || message.isInteractive`, and for a plain-text part whose `MessagePart.isBareUrl` is true. Text + URL parts do not go through `InteractiveHolder`; they render a normal `TextBubble` with an embedded `UrlPreview` footer (see **Plain-text links** below).
 
 ## Key Patterns
 
@@ -54,6 +56,49 @@ Called from `MessagePartContent` when `message.hasApplePayloadData || message.is
 - `UrlPreview` fixes the card's width to the constraints it is handed (except in a reply bubble),
   so the card does not resize as the title, the tap-to-load affordance, or the image arrive.
   Height is the only thing that changes, and it animates. Don't reintroduce shrink-wrapping.
+- Both skins' card `InkWell` opens the link whenever `controller.linkText` resolves to a URL, so
+  the embedded footer and links-list cards are tappable; the Load Preview button's own gesture
+  still wins where it appears.
+- `UrlPreview(embedded: true)` is presentation-only: tighter padding and smaller media radii for
+  the footer inside `TextBubble`. Fetch, cache, policy and video gating all stay on the controller.
+
+## Plain-text links
+
+Plain-text URLs no longer depend on Apple payload flags:
+
+- `MessagePartContent` extracts the part's first URL with `extractFirstUrl` and compares it with
+  `message.url`. Only the message's first URL gets a preview, because `Message.metadata` has one
+  URL-preview cache slot per message; any other links stay clickable spans.
+- A non-redacted part whose whole visible text is the URL (`MessagePart.isBareUrl`) routes to
+  `InteractiveHolder`, which renders the card in place of the raw URL text. A part with text plus a
+  URL renders `TextBubble(footer: UrlPreview(..., embedded: true))`, so both live in one bubble.
+  If the message carries Apple URL `payloadData`, the footer reuses that `UrlPreviewData` (so its
+  `videoMetadata` and artwork are not lost); `MessagePartRow` skips its separate subject bubble in
+  that case, and `TextBubble` renders the subject inline. Redacted parts never create or fetch a
+  preview.
+- `ReplyBubble` shows the compact card for a quoted bare URL; `MessagePartRow` renders the subject
+  above a bare-URL card separately because `InteractiveHolder` has no subject slot. The popup's
+  Refresh Preview action is enabled for `message.hasTextUrl`.
+- Plain-text previews use the normal `UrlPreviewController` metadata fetch, disk cache and sender
+  policy. Unknown senders under `contactsOnly` get the card with the Load Preview affordance, not
+  an automatic outbound request.
+
+## Apple `videoMetadata` media
+
+- `UrlPreviewData.videoMetadata` is the only source of preview video media (Apple's rich-link
+  payload). `UrlPreviewController.previewVideoUrl` accepts only absolute http(s) URLs with a host;
+  `videoMetadata.size` supplies a sane aspect ratio when present.
+- The video is **never played from its remote URL**. `MetadataHelper.resolvePreviewVideo` checks
+  the deterministic disk cache first, applies the sender policy on a miss, then asks
+  `PreviewVideoDownloader` to fetch through `MetadataHttpClient` (per-hop `UrlSafetyGuard`, 32 MB
+  cap, `video/*` content-type check). Results live in the `url_previews` cache and are cleared by
+  Refresh Preview / the Storage Analyzer.
+- `UrlPreviewVideo` shows the poster with a play badge, loads and plays muted on a loop via the
+  existing `media_kit` stack after a tap, and falls back to the poster on any failure. It disposes
+  its player with the widget, is disabled in popup clones, and is not shown in reply bubbles.
+- Policy: `UrlPreviewController.videoAllowed` mirrors the same `canFetch` decision as image
+  loading. When a video is gated, the existing Load Preview affordance is shown and the video
+  badge stays inert until consent; after consent, a disk cache hit needs no network request.
 
 ## URL Preview Shapes
 

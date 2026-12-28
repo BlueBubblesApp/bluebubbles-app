@@ -4,7 +4,7 @@
 | File | Purpose |
 |------|---------|
 | `run_text_effects.dart` | Paints Big (5), Small (11), Shake (9), Nod (8, faux bold while moving), and Jitter (10) per line fragment, and Ripple (4), Bloom (6, faux-bold wave), Explode (12, squeeze-and-shake, per-glyph ballistic fly-out, blank, fade back in) per grapheme from paragraph selection boxes without changing layout, semantics, or link hit regions |
-| `text_bubble.dart` | Renders the text content for a single message part; handles plain text, rich text (attributed body), mentions, and edit-unsent styling |
+| `text_bubble.dart` | Renders the text content for a single message part; handles plain text, rich text (attributed body), mentions, edit-unsent styling, and an optional `footer` widget (used for embedded link previews) rendered below the text in the same bubble |
 
 ## How Text is Rendered
 `TextBubble` (and the iOS quoted preview) read `messageSpansFor()` in an `Obx`: an `Rx` of the part's spans, built
@@ -16,6 +16,14 @@ Both share `message_run_spans.dart`: split part text at attributed-run and entit
 italic, underline, and strikethrough, and read mentions directly from runs. URL detection remains a fallback.
 Emoji fonts are applied per segment; inline Genmoji placeholders are substituted afterward.
 Redacted content skips source runs and actions; subject-only rendering omits the body.
+
+## Embedded Footer
+
+When `footer` is non-null (a text + URL message's embedded `UrlPreview`), the bubble keeps its text
+padding for the text and places the footer beneath it inside the same bubble surface. With no
+footer the layout is unchanged and stays shrink-wrapped; with a footer the preview's full-width
+layout determines the bubble width. On non-default bubble fills (sent or colourful) the bubble
+exposes its text colour through `BubbleForegroundScope` so the embedded preview matches it.
 
 ## Edit / Unsent States
 - Edited messages show strikethrough on the original text part

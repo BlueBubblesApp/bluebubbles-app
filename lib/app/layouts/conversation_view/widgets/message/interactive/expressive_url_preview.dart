@@ -2,9 +2,11 @@ import 'dart:typed_data';
 
 import 'package:bluebubbles/app/components/m3e/m3e.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/interactive/url_preview_controller.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/interactive/url_preview_video.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/reply/reply_bubble.dart';
 import 'package:bluebubbles/app/state/message_state_scope.dart';
 import 'package:bluebubbles/database/models.dart';
+import 'package:bluebubbles/helpers/network/metadata/metadata.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:universal_io/io.dart';
@@ -33,14 +35,22 @@ import 'package:url_launcher/url_launcher.dart';
 /// that resolves an image grows downward into the hero shape rather than
 /// resizing in place.
 class ExpressiveUrlPreview extends StatelessWidget {
-  const ExpressiveUrlPreview({super.key, required this.controller});
+  const ExpressiveUrlPreview({super.key, required this.controller, this.embedded = false, this.foreground});
 
   final UrlPreviewController controller;
+
+  /// Rendered inside a [TextBubble] footer rather than as a standalone bubble.
+  final bool embedded;
+
+  /// Bubble text color when embedded in a non-default bubble fill.
+  final Color? foreground;
 
   /// Preview images are letterboxed into this ratio rather than being allowed
   /// to drive the card's height, so a very tall or very wide og:image cannot
   /// distort the bubble.
   static const double _imageAspectRatio = 16 / 9;
+
+  static const double _defaultVideoAspectRatio = 16 / 9;
 
   /// Favicon edge in the source row.
   ///
@@ -54,7 +64,6 @@ class ExpressiveUrlPreview extends StatelessWidget {
     return Obx(() {
       final message = MessageStateScope.maybeMessageOf(context);
       final inReply = ReplyScope.maybeOf(context) != null;
-      final data = controller.effectiveData;
 
       final Widget body;
       switch (controller.layout) {
@@ -66,12 +75,13 @@ class ExpressiveUrlPreview extends StatelessWidget {
           body = _buildBare(context, inReply: inReply);
       }
 
+      final link = MetadataUrls.parse(controller.linkText);
       return InkWell(
-        onTap: controller.file != null && (data.originalUrl ?? data.url) != null
-            ? () async {
-                await launchUrl(Uri.parse(data.originalUrl ?? data.url!), mode: LaunchMode.externalApplication);
-              }
-            : null,
+        onTap: link == null
+            ? null
+            : () async {
+                await launchUrl(link, mode: LaunchMode.externalApplication);
+              },
         child: body,
       );
     });
@@ -84,14 +94,35 @@ class ExpressiveUrlPreview extends StatelessWidget {
   /// The full card: cropped image on top, then the text block.
   Widget _buildHero(BuildContext context, {required Message? message, required bool inReply}) {
     final resolvedContent = controller.resolvedContent;
+    final appleBytes = controller.showsAppleImage ? resolvedContent?.bytes : null;
+    final appleFile = controller.showsAppleImage && resolvedContent?.bytes == null ? controller.contentFile : null;
 
-    final header = _buildHeader(
-      context,
-      previewImagePath: controller.previewImagePath.value,
-      webImageUrl: controller.webImageUrl,
-      appleBytes: controller.showsAppleImage ? resolvedContent?.bytes : null,
-      appleFile: controller.showsAppleImage && resolvedContent?.bytes == null ? controller.contentFile : null,
-    );
+    final Widget? header;
+    if (controller.hasPreviewVideo) {
+      header = UrlPreviewVideo(
+        controller: controller,
+        foreground: foreground,
+        borderRadius: embedded
+            ? BorderRadius.circular(M3EShapes.md)
+            : const BorderRadius.vertical(top: Radius.circular(M3EShapes.lg)),
+        aspectRatio: controller.previewVideoAspectRatio ?? _defaultVideoAspectRatio,
+        poster: _buildVideoPoster(
+          context,
+          previewImagePath: controller.previewImagePath.value,
+          webImageUrl: controller.webImageUrl,
+          appleBytes: appleBytes,
+          appleFile: appleFile,
+        ),
+      );
+    } else {
+      header = _buildHeader(
+        context,
+        previewImagePath: controller.previewImagePath.value,
+        webImageUrl: controller.webImageUrl,
+        appleBytes: appleBytes,
+        appleFile: appleFile,
+      );
+    }
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -101,7 +132,9 @@ class ExpressiveUrlPreview extends StatelessWidget {
         Padding(
           padding: inReply
               ? const EdgeInsets.all(M3ESpacing.md)
-              : const EdgeInsets.fromLTRB(M3ESpacing.lg, M3ESpacing.md, M3ESpacing.lg, M3ESpacing.lg),
+              : embedded
+                  ? const EdgeInsets.fromLTRB(M3ESpacing.md, M3ESpacing.sm, M3ESpacing.md, M3ESpacing.md)
+                  : const EdgeInsets.fromLTRB(M3ESpacing.lg, M3ESpacing.md, M3ESpacing.lg, M3ESpacing.lg),
           child: _buildBody(context, message: message, inReply: inReply),
         ),
       ],
@@ -114,7 +147,9 @@ class ExpressiveUrlPreview extends StatelessWidget {
     return Padding(
       padding: inReply
           ? const EdgeInsets.all(M3ESpacing.md)
-          : const EdgeInsets.symmetric(horizontal: M3ESpacing.lg, vertical: M3ESpacing.md),
+          : embedded
+              ? const EdgeInsets.symmetric(horizontal: M3ESpacing.md, vertical: M3ESpacing.sm)
+              : const EdgeInsets.symmetric(horizontal: M3ESpacing.lg, vertical: M3ESpacing.md),
       child: _buildBody(context, message: message, inReply: inReply),
     );
   }
@@ -201,7 +236,9 @@ class ExpressiveUrlPreview extends StatelessWidget {
     return Padding(
       padding: inReply
           ? const EdgeInsets.all(M3ESpacing.md)
-          : const EdgeInsets.symmetric(horizontal: M3ESpacing.lg, vertical: M3ESpacing.md),
+          : embedded
+              ? const EdgeInsets.symmetric(horizontal: M3ESpacing.md, vertical: M3ESpacing.sm)
+              : const EdgeInsets.symmetric(horizontal: M3ESpacing.lg, vertical: M3ESpacing.md),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -214,7 +251,11 @@ class ExpressiveUrlPreview extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.link, size: 16, color: context.theme.colorScheme.onSurfaceVariant),
+                    Icon(
+                      Icons.link,
+                      size: 16,
+                      color: foreground?.withValues(alpha: 0.82) ?? context.theme.colorScheme.onSurfaceVariant,
+                    ),
                     const SizedBox(width: M3ESpacing.sm),
                     Flexible(
                       child: Text(
@@ -222,7 +263,7 @@ class ExpressiveUrlPreview extends StatelessWidget {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: context.theme.textTheme.bodySmall?.copyWith(
-                          color: context.theme.colorScheme.onSurfaceVariant,
+                          color: foreground?.withValues(alpha: 0.82) ?? context.theme.colorScheme.onSurfaceVariant,
                         ),
                       ),
                     ),
@@ -246,7 +287,7 @@ class ExpressiveUrlPreview extends StatelessWidget {
     return Text(
       controller.siteText!,
       style: context.theme.textTheme.labelSmall?.copyWith(
-        color: context.theme.colorScheme.onSurfaceVariant,
+        color: foreground?.withValues(alpha: 0.8) ?? context.theme.colorScheme.onSurfaceVariant,
         letterSpacing: 0.5,
       ),
       maxLines: 1,
@@ -267,7 +308,7 @@ class ExpressiveUrlPreview extends StatelessWidget {
         height: 18,
         child: CircularProgressIndicator(
           strokeWidth: 2.5,
-          color: context.theme.colorScheme.primary,
+          color: foreground ?? context.theme.colorScheme.primary,
         ),
       ),
     );
@@ -277,7 +318,7 @@ class ExpressiveUrlPreview extends StatelessWidget {
     return Text(
       controller.titleFor(message?.text),
       style: context.theme.textTheme.titleSmall?.copyWith(
-        color: context.theme.colorScheme.onSurface,
+        color: foreground ?? context.theme.colorScheme.onSurface,
         fontWeight: FontWeight.w600,
       ),
       maxLines: 2,
@@ -295,6 +336,49 @@ class ExpressiveUrlPreview extends StatelessWidget {
       const SizedBox(height: M3ESpacing.lg),
       SizedBox(width: double.infinity, child: _buildLoadPreviewButton(context)),
     ];
+  }
+
+  /// Poster shown beneath the video play control until playback starts.
+  Widget? _buildVideoPoster(
+    BuildContext context, {
+    required String? previewImagePath,
+    required String? webImageUrl,
+    required Uint8List? appleBytes,
+    required File? appleFile,
+  }) {
+    if (previewImagePath != null) {
+      return Image.file(
+        File(previewImagePath),
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) => _imageFallback(context),
+      );
+    }
+    if (webImageUrl != null) {
+      return Image.network(
+        webImageUrl,
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) => _imageFallback(context),
+      );
+    }
+    if (appleBytes != null) {
+      return Image.memory(
+        appleBytes,
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) => _imageFallback(context),
+      );
+    }
+    if (appleFile != null) {
+      return Image.file(
+        appleFile,
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) => _imageFallback(context),
+      );
+    }
+    return null;
   }
 
   /// The card's leading image, or null when there is nothing to show.
@@ -349,7 +433,9 @@ class ExpressiveUrlPreview extends StatelessWidget {
     }
 
     final container = ClipRRect(
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(M3EShapes.lg)),
+      borderRadius: embedded
+          ? BorderRadius.circular(M3EShapes.md)
+          : const BorderRadius.vertical(top: Radius.circular(M3EShapes.lg)),
       child: AspectRatio(
         aspectRatio: _imageAspectRatio,
         child: SizedBox.expand(child: image),
@@ -368,11 +454,11 @@ class ExpressiveUrlPreview extends StatelessWidget {
 
   Widget _imageFallback(BuildContext context) {
     return ColoredBox(
-      color: context.theme.colorScheme.surfaceContainerHighest,
+      color: foreground?.withValues(alpha: 0.16) ?? context.theme.colorScheme.surfaceContainerHighest,
       child: Center(
         child: Icon(
           Icons.broken_image_outlined,
-          color: context.theme.colorScheme.onSurfaceVariant,
+          color: foreground?.withValues(alpha: 0.8) ?? context.theme.colorScheme.onSurfaceVariant,
           size: 28,
         ),
       ),

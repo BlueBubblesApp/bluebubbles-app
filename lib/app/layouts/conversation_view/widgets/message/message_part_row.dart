@@ -462,7 +462,9 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
         if ((message.hasApplePayloadData ||
                 message.isLegacyUrlPreview ||
                 message.isInteractive ||
+                (e.isBareUrl && !e.shouldRedact) ||
                 (controller.isLeadingMessagePart(e) && isNullOrEmpty(e.text) && e.attachments.isNotEmpty)) &&
+            !MessagePartContent.embedsPayloadTextPreview(message, e) &&
             !isNullOrEmpty(message.subject))
           Padding(
             padding: const EdgeInsets.only(bottom: 6.0),

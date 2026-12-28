@@ -1,6 +1,5 @@
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/models.dart';
-import 'package:collection/collection.dart';
 import 'package:faker/faker.dart';
 
 class MessagePart {
@@ -174,7 +173,9 @@ class MessagePart {
   }
 
   bool get isEdited => edits.isNotEmpty;
-  String? get url => text?.replaceAll("\n", " ").split(" ").firstWhereOrNull((String e) => e.hasUrl);
+  String? get url => extractFirstUrl(text);
+
+  bool get isBareUrl => isBareUrlText(text);
   String get fullText => sanitizeString([subject, text].where((e) => !isNullOrEmpty(e)).join("\n"));
 
   /// True when this part contains only images or videos with no body text.

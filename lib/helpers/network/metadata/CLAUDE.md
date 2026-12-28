@@ -12,7 +12,7 @@ Public entry point is `MetadataHelper` (`../metadata_helper.dart`), re-exported 
 |-----------|----------------|
 | `models/` | `UrlMetadata`, `MetadataFetchResult`, `MetadataSource`, `MetadataFetchStatus` |
 | `parsing/` | Document parsers + `MetadataDocumentPipeline` that merges them |
-| `network/` | HTTP client, SSRF guard, charset decoding, oEmbed, image downloader |
+| `network/` | HTTP client, SSRF guard, charset decoding, oEmbed, image and preview-video downloaders |
 | `sites/` | Per-site knowledge, registered in `SiteParserRegistry` |
 | `cache/` | In-memory single-flight cache + `Message.metadata` persistence |
 | `util/` | Text cleanup and URL resolution/normalization |
@@ -124,6 +124,7 @@ for messages anyone can send. The protections and where they live:
 | Stack overflow from nested markup | `HtmlStructureGuard`, before parsing |
 | Connection/memory exhaustion | `FetchConcurrencyLimiter` |
 | Tracking pixels, undecodable images | `PreviewImageDownloader` validation |
+| Preview video SSRF / oversized or non-video bodies | `PreviewVideoDownloader` through `MetadataHttpClient` (per-hop guard, 32 MB cap, `video/*` check) |
 | Site-name spoofing | the card's site line comes from the URL, never `og:site_name`; `SiteDisplayNames` re-labels it but is keyed on the real host |
 | Bidi text spoofing | `MetadataText.clean` |
 | IP disclosure to unknown senders | `LinkPreviewPolicy` + `MetadataHelper.shouldAutoFetch` |
@@ -151,6 +152,13 @@ still applies to a user-initiated load.
   player URL or an .mp4.
 - The preview image is validated (content type, size, dimensions ≥ 32px) before it reaches disk,
   which is what makes hostname blocklists for tracking pixels unnecessary.
+- **Preview videos (`videoMetadata`):** Apple's rich-link payload video is fetched by
+  `PreviewVideoDownloader` through the same `MetadataHttpClient` (so `FetchedContentKind.video` is
+  vetted per redirect hop), capped at `MetadataHttpClient.maxPreviewVideoBytes` (32 MB), required to
+  be a `video/*` response, single-flighted and cached under `url_previews/video-<sha256(url)>`.
+  `MetadataHelper.resolvePreviewVideo` gates cache misses on the sender policy just like
+  `resolveCachedImage`; `UrlPreviewVideo` receives only that local path. A player is never pointed
+  at the remote URL, and any failure falls back to the poster image.
 - Downsampling goes through `ImageInterface.generatePreview` — the same isolate action
   `AttachmentsSvc` uses for inline attachment previews. Don't write a second resize
   implementation here. It applies only to the hero image (`optimize: !isIcon`), and is skipped
@@ -185,10 +193,10 @@ preview. Denying contacts access therefore turns every link into tap-to-load rat
 to fetching everything.
 
 Apple's payload data supplies a title and summary with the message, and those always render — no
-request involved. Its `imageMetadata.url` is *not* exempt: that image lives on a third-party host, so
-downloading it is an outbound request and is gated like any other. Anything already on disk is served
-without touching the network, which is why `MetadataHelper.resolveCachedImage` applies the gate only
-on a cache miss.
+request involved. Its `imageMetadata.url` and `videoMetadata.url` are *not* exempt: those files live
+on third-party hosts, so downloading them is an outbound request and is gated like any other.
+Anything already on disk is served without touching the network, which is why
+`MetadataHelper.resolveCachedImage` / `resolvePreviewVideo` apply the gate only on a cache miss.
 
 A payload that carries **only** an image — no title and no summary, which is the common shape for a
 plugin-payload attachment — still runs a normal, gated metadata fetch for the text. The payload

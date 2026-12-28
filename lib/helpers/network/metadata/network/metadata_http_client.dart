@@ -12,8 +12,9 @@ enum FetchedContentKind {
   html,
   image,
   json,
+  video,
 
-  /// Anything we cannot extract metadata from (PDF, video, archive...).
+  /// Anything we cannot extract metadata from (PDF, archive...).
   unsupported;
 
   static FetchedContentKind fromContentType(String? contentType) {
@@ -24,6 +25,7 @@ enum FetchedContentKind {
       return FetchedContentKind.html;
     }
     if (mime.startsWith('image/')) return FetchedContentKind.image;
+    if (mime.startsWith('video/')) return FetchedContentKind.video;
     if (mime == 'application/json' || mime.endsWith('+json')) return FetchedContentKind.json;
     return FetchedContentKind.unsupported;
   }
@@ -104,6 +106,10 @@ class MetadataHttpClient {
 
   /// Upper bound for a preview image download.
   static const int maxImageBytes = 8 * 1024 * 1024;
+
+  /// Upper bound for an Apple rich-link preview video. Preview clips are
+  /// short; anything larger is rejected and the card stays on its poster.
+  static const int maxPreviewVideoBytes = 32 * 1024 * 1024;
 
   /// oEmbed and similar JSON payloads are tiny.
   static const int maxJsonBytes = 128 * 1024;
@@ -251,7 +257,9 @@ class MetadataHttpClient {
 
     // Reject on the declared Content-Length before reading a single chunk.
     final declaredLength = int.tryParse(response.headers.value(Headers.contentLengthHeader) ?? '');
-    if (declaredLength != null && declaredLength > maxBytes && kind == FetchedContentKind.image) {
+    if (declaredLength != null &&
+        declaredLength > maxBytes &&
+        (kind == FetchedContentKind.image || kind == FetchedContentKind.video)) {
       await _drain(response.data, token);
       throw MetadataFetchException(MetadataFetchStatus.unsupportedContent, httpStatusCode: statusCode);
     }

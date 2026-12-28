@@ -5,8 +5,8 @@ enum StorageSegmentType {
   thumbnailsAndConversions,
   orphaned,
 
-  /// Cached link preview images (`url_previews/`). Content-addressed and
-  /// shared across every message linking the same page, so — like
+  /// Cached link preview media (`url_previews/` — images and preview videos).
+  /// Shared across every message linking the same page, so — like
   /// [orphaned] — they cannot be attributed to one chat or one date and are
   /// only reported on an unfiltered scan. See [StorageAnalysisResult.globalScanValid].
   urlPreviews,

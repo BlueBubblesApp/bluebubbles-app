@@ -4,5 +4,10 @@
     "editor.rulers": [
       120
     ]
-  }
+  },
+  "githubPullRequests.ignoredPullRequestBranches": [
+    "master"
+  ],
+  "java.configuration.updateBuildConfiguration": "disabled",
+  "cmake.sourceDirectory": "D:/Users/James/GitHub/bluebubbles-app/linux"
 }

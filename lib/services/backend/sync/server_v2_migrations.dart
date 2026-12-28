@@ -202,6 +202,7 @@ class ServerV2Migrations {
         final current = Database.messages.get(message.id!);
         if (current == null) continue;
         current.payloadData = fresh;
+        current.hasApplePayloadData = true;
         Database.messages.put(current);
         filled++;
       } catch (e, s) {

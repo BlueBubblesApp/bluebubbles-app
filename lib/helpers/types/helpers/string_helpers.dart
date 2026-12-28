@@ -97,3 +97,92 @@ bool isNullOrEmptyString(String? input) {
 List<RegExpMatch> parseLinks(String text) {
   return urlRegex.allMatches(text).toList();
 }
+
+/// Link-like URLs inside message text, including context around them.
+///
+/// Unlike [urlRegex] (which is anchored to a space or the start and parsed for
+/// the old macOS URL-split workaround), this finds URLs embedded in prose and
+/// is used for link previews and link opening.
+final RegExp _textUrlRegex = RegExp(
+  r"""(?:(?:https?://)|(?:www\.))[^\s<>"'`]+""",
+  caseSensitive: false,
+);
+
+const String _urlTrailingPunctuation = '.,;:!?';
+
+/// Script punctuation and wrapping characters that may surround a bare link.
+final RegExp _bareUrlWrapper = RegExp(r'''^[\s.,;:!?()\[\]{}"'`-]*$''');
+
+/// Drops sentence punctuation and unmatched closing brackets from the end of a
+/// matched URL without eating legitimate balanced pairs such as
+/// `https://en.wikipedia.org/wiki/Foo_(bar)`.
+String _trimUrlTail(String raw) {
+  var value = raw;
+  while (value.isNotEmpty) {
+    final last = value[value.length - 1];
+    if (_urlTrailingPunctuation.contains(last)) {
+      value = value.substring(0, value.length - 1);
+      continue;
+    }
+    if (last == ')' || last == ']' || last == '}') {
+      final open = last == ')' ? '(' : (last == ']' ? '[' : '{');
+      final opens = open.allMatches(value).length;
+      final closes = last.allMatches(value).length;
+      if (closes > opens) {
+        value = value.substring(0, value.length - 1);
+        continue;
+      }
+    }
+    break;
+  }
+  return value;
+}
+
+Iterable<({String url, int start, int end})> _urlMatches(String? text) sync* {
+  if (text == null || text.isEmpty) return;
+
+  for (final match in _textUrlRegex.allMatches(text)) {
+    final raw = match.group(0);
+    if (raw == null) continue;
+    final trimmed = _trimUrlTail(raw);
+    if (trimmed.isEmpty) continue;
+
+    final candidate = trimmed.toLowerCase().startsWith('www.') ? 'https://$trimmed' : trimmed;
+    final uri = Uri.tryParse(candidate);
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https') || uri.host.isEmpty) continue;
+
+    yield (url: candidate, start: match.start, end: match.start + trimmed.length);
+  }
+}
+
+({String url, int start, int end})? _firstUrlMatch(String? text) {
+  for (final match in _urlMatches(text)) {
+    return match;
+  }
+  return null;
+}
+
+/// The first http(s) / `www.` URL in [text], normalized to an absolute URL and
+/// stripped of trailing sentence punctuation. Returns null when there is none.
+String? extractFirstUrl(String? text) => _firstUrlMatch(text)?.url;
+
+/// Every distinct normalized URL in [text], in order of appearance.
+List<String> extractUrls(String? text) {
+  final seen = <String>{};
+  final urls = <String>[];
+  for (final match in _urlMatches(text)) {
+    if (seen.add(match.url)) urls.add(match.url);
+  }
+  return urls;
+}
+
+/// Whether the visible content of [text] is just a single URL, allowing only
+/// whitespace or sentence punctuation around it. Such a message is rendered as
+/// a link preview card instead of showing the raw URL text as well.
+bool isBareUrlText(String? text) {
+  final match = _firstUrlMatch(text);
+  if (match == null) return false;
+  final before = text!.substring(0, match.start);
+  final after = text.substring(match.end);
+  return _bareUrlWrapper.hasMatch(before) && _bareUrlWrapper.hasMatch(after);
+}

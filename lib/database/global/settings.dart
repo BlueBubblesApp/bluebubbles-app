@@ -58,8 +58,8 @@ class Settings {
   ///
   /// Defaults to [LinkPreviewPolicy.contactsOnly]: links from people the user
   /// has saved load automatically, links from unknown senders wait for a tap.
-  /// Previews supplied by the server as part of Apple's payload data are
-  /// unaffected — no outbound request is involved.
+  /// Apple payload titles/summaries need no request, but its image and video
+  /// URLs live on third-party hosts and are gated like any other download.
   final Rx<LinkPreviewPolicy> linkPreviewPolicy = LinkPreviewPolicy.contactsOnly.obs;
   final RxBool showIncrementalSync = false.obs;
   final RxBool highPerfMode = false.obs;

@@ -7,6 +7,7 @@ import 'package:bluebubbles/helpers/network/metadata/network/html_body_decoder.d
 import 'package:bluebubbles/helpers/network/metadata/network/metadata_http_client.dart';
 import 'package:bluebubbles/helpers/network/metadata/network/oembed_resolver.dart';
 import 'package:bluebubbles/helpers/network/metadata/network/preview_image_downloader.dart';
+import 'package:bluebubbles/helpers/network/metadata/network/preview_video_downloader.dart';
 import 'package:bluebubbles/helpers/network/metadata/parsing/html_structure_guard.dart';
 import 'package:bluebubbles/helpers/network/metadata/parsing/metadata_document_pipeline.dart';
 import 'package:bluebubbles/helpers/network/metadata/parsing/metadata_parse_context.dart';
@@ -40,6 +41,7 @@ class UrlMetadataFetcher {
         _cache = cache ?? MetadataMemoryCache() {
     _oEmbed = OEmbedResolver(_client);
     images = PreviewImageDownloader(_client);
+    videos = PreviewVideoDownloader(_client);
   }
 
   final MetadataHttpClient _client;
@@ -48,6 +50,9 @@ class UrlMetadataFetcher {
 
   /// Downloads and disk-caches preview images found by this fetcher.
   late final PreviewImageDownloader images;
+
+  /// Downloads and disk-caches Apple-payload preview videos for this fetcher.
+  late final PreviewVideoDownloader videos;
 
   /// Fetches metadata for [rawUrl].
   ///

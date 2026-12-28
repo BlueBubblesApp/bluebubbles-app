@@ -780,7 +780,8 @@ class MessageState extends StatefulController {
     message.dateDeleted = updatedMessage.dateDeleted ?? message.dateDeleted;
     message.metadata = updatedMessage.metadata;
     message.bigEmoji = updatedMessage.bigEmoji;
-    message.hasApplePayloadData = updatedMessage.hasApplePayloadData;
+    message.hasApplePayloadData =
+        message.hasApplePayloadData || updatedMessage.hasApplePayloadData || message.payloadData != null;
     message.isBookmarked = updatedMessage.isBookmarked;
 
     // Keep AttachmentState as the UI source of truth, synchronized from dbAttachments.
