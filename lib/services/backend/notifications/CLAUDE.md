@@ -28,7 +28,7 @@ with the panel in `lib/app/layouts/settings/pages/desktop/widgets/`, not here.
 ## Key Behaviors
 - Message preview display (text, sender name, avatar)
 - Group notifications (grouped by chat on Android)
-- A message's first photo is added on Android after its notification is posted, so it can't delay or cost it
+- A message's first photo or link picture is added on Android after its notification is posted, so it can't delay or cost it
 - Toast management via `PendingToastItem`
 - FaceTime incoming call with accept/decline actions
 - Desktop FaceTime toasts clear themselves if the call's end never arrives: after `faceTimeToastTimeout` (2 min)

@@ -28,7 +28,13 @@ class AddNotificationPhotoHandler: MethodCallHandlerImpl() {
         val message = style?.messages?.lastOrNull { it.timestamp == messageDate } ?: return result.success(null)
 
         val uri = FileProvider.getUriForFile(context, context.getString(R.string.file_provider), File(call.argument<String>("path")!!))
-        message.setData("image/*", uri)
+        if (call.argument("keep_text")!!) {
+            // Android draws a photo in place of its message's text, so it gets a message of its own
+            val photo = NotificationCompat.MessagingStyle.Message("Link", messageDate, message.person).setData("image/*", uri)
+            style.messages.add(style.messages.indexOf(message), photo)
+        } else {
+            message.setData("image/*", uri)
+        }
         val notification = NotificationCompat.Builder(context, active.notification)
             .setStyle(style)
             .setOnlyAlertOnce(true)

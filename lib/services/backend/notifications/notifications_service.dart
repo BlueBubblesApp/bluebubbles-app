@@ -291,15 +291,16 @@ class NotificationsService {
   /// down after.
   Future<void> photosAdded = Future.value();
 
-  /// Adds the first photo of [message] to its notification, which is already showing.
+  /// Adds the first photo of [message], or its link's picture, to its notification, which is already showing.
   Future<void> _addPhoto(Chat chat, Message message) async {
     // A v1 server's small copy loses the photo's rotation
     if (!SettingsSvc.serverDetails.isV2Server) return;
     final settings = SettingsSvc.settings;
+    final isLink = message.balloonBundleId == "com.apple.messages.URLBalloonProvider";
     // The server can't shrink GIFs
-    final photo = message.dbAttachments.firstWhereOrNull((a) =>
+    Attachment? photo = message.dbAttachments.firstWhereOrNull((a) =>
         a.mimeStart == "image" && a.mimeType != "image/gif" && !message.inlineAttachmentGuids.contains(a.guid));
-    if (photo?.guid == null || message.isReaction || message.isInteractive) return;
+    if ((photo?.guid == null && !isLink) || message.isReaction || message.isInteractive) return;
     if (hideContent || (settings.redactedMode.value && settings.hideAttachments.value)) return;
     if (message.expressiveSendStyleId == effectMap["invisible ink"]) return;
 
@@ -307,6 +308,8 @@ class NotificationsService {
     final timeout = Timer(const Duration(seconds: 20), cancelToken.cancel);
     try {
       if (!await AttachmentsSvc.canAutoDownload(requestStoragePermission: false)) return;
+      if (isLink) photo = await _fetchLinkPicture(message, cancelToken);
+      if (photo?.guid == null) return;
       // Not to the attachment's own path, or the chat would show the small copy
       final path = join(FilesystemSvc.sysTempPath, "notification_photos", photo!.guid!.replaceAll("/", "_"));
       await HttpSvc.attachment.download(photo.guid!, savePath: path, width: 400, cancelToken: cancelToken);
@@ -314,12 +317,26 @@ class NotificationsService {
         chatId: chat.id!,
         messageDate: message.dateCreated!.millisecondsSinceEpoch,
         path: path,
+        keepText: isLink,
       );
     } catch (e, s) {
       Logger.warn("No photo in the notification for ${message.guid}", error: e, trace: s, tag: "NotificationsService");
     } finally {
       timeout.cancel();
     }
+  }
+
+  /// The picture sent along with the link in [message]. Only asks the server, never the link's website.
+  Future<Attachment?> _fetchLinkPicture(Message message, CancelToken cancelToken) async {
+    final response = await HttpSvc.message
+        .fetchOne(message.guid!, withQuery: "attachment,payloadData", cancelToken: cancelToken);
+    final data = Map<String, dynamic>.from(response.data['data']);
+    final index = Message.fromMap(data).payloadData?.urlData?.firstOrNull?.imageAttachmentIndex;
+    if (index == null) return null;
+    final attachment = (data['attachments'] as List)
+        .where((a) => a['transferName']?.contains("pluginPayloadAttachment") ?? false)
+        .elementAtOrNull(index);
+    return attachment == null ? null : Attachment.fromMap(Map<String, dynamic>.from(attachment));
   }
 
   Future<void> tryCreateNewMessageNotification(Message message, Chat chat) async {
