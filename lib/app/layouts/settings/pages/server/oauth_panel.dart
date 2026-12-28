@@ -34,8 +34,8 @@ class _OauthPanelState extends State<OauthPanel> with ThemeHelpers {
     if (url.endsWith("/")) {
       url = url.substring(0, url.length - 1);
     }
-    if (Capabilities.isWeb && url.startsWith("http://")) {
-      error.value = "HTTP URLs are not supported on Web! You must use an HTTPS URL.";
+    if (isUnsupportedWebHttpUrl(url)) {
+      error.value = "HTTP URLs are not supported on HTTPS Web! You must use an HTTPS URL.";
       return;
     }
     String? addr = sanitizeServerAddress(address: url);

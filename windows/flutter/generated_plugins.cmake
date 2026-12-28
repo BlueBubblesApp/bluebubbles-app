@@ -25,7 +25,6 @@ list(APPEND FLUTTER_PLUGIN_LIST
   record_windows
   screen_retriever_windows
   secure_application
-  sqlite3_flutter_libs
   url_launcher_windows
   share_plus
   media_kit_video

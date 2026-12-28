@@ -37,6 +37,21 @@ bool isValidServerAddress(String address) {
   return true;
 }
 
+/// Returns true when [url] is an `http://` server address that the current Web
+/// origin cannot reach due to browser mixed-content blocking.
+///
+/// HTTPS Web pages cannot call remote `http://` servers, except loopback hosts
+/// (`localhost`, `127.0.0.1`, `::1`). Self-hosted or local `http://` Web pages
+/// may connect to any `http://` server.
+bool isUnsupportedWebHttpUrl(String url) {
+  if (!kIsWeb) return false;
+  final trimmed = url.trim().toLowerCase();
+  if (!trimmed.startsWith('http://')) return false;
+  if (Uri.base.scheme != 'https') return false;
+  final host = Uri.tryParse(trimmed)?.host ?? '';
+  return host != 'localhost' && host != '127.0.0.1' && host != '::1';
+}
+
 Future<int> getOrCreateUniqueId() async {
   int uniqueId = SettingsSvc.settings.firstFcmRegisterDate.value;
   if (uniqueId == 0) {
@@ -80,7 +95,7 @@ Future<String> getDeviceName() async {
       items.addAll([androidInfo.brand, androidInfo.model, uniqueId.toString()]);
     } else if (kIsWeb) {
       WebBrowserInfo webInfo = await deviceInfo.webBrowserInfo;
-      items.addAll([webInfo.browserName.name, webInfo.platform!]);
+      items.addAll([webInfo.browserName.name, webInfo.platform ?? 'web']);
     } else if (Platform.isWindows) {
       WindowsDeviceInfo windowsInfo = await deviceInfo.windowsInfo;
       items.addAll([windowsInfo.computerName]);

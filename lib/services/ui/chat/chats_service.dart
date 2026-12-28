@@ -32,6 +32,7 @@ ChatsService get ChatsSvc => GetIt.I<ChatsService>();
 class ChatsService {
   static const batchSize = 100;
   int currentCount = 0;
+  int _initGeneration = 0;
   StreamSubscription? countSub;
   bool headless = false;
 
@@ -353,6 +354,7 @@ class ChatsService {
     Logger.info("Fetching chats...", tag: "ChatBloc");
 
     reset();
+    final int gen = _initGeneration;
 
     // Preload the saved default filter selection (if any) — independent of
     // chat count, so set this up unconditionally.
@@ -360,12 +362,15 @@ class ChatsService {
 
     // Get current count from Drift database
     currentCount = await getChatCount() ?? 0;
+    if (gen != _initGeneration) return;
 
-    loadedAllChats = Completer();
     if (currentCount != 0) {
       hasChats.value = true;
     } else {
       loadedFirstChatBatch.value = true;
+      if (!loadedAllChats.isCompleted) {
+        loadedAllChats.complete();
+      }
       initDbWatchers();
       return;
     }
@@ -379,10 +384,13 @@ class ChatsService {
     final batches = (currentCount / batchSize).ceil();
     for (int i = 0; i < batches; i++) {
       final chatBatch = await ChatRepo.getActiveChats(limit: batchSize, offset: i * batchSize);
+      if (gen != _initGeneration) return;
 
       // Insert each chat at the correct position using binary search
       // This maintains proper ordering including pinIndex which DB queries cannot handle
       for (Chat c in chatBatch) {
+        if (chatStates.containsKey(c.guid)) continue;
+
         // Create ChatState and add to map
         final state = chatStates[c.guid] = ChatState(c);
         _setupChatStateListeners(state);
@@ -402,7 +410,10 @@ class ChatsService {
       _scheduleListVersionUpdate();
     }
 
-    loadedAllChats.complete();
+    if (gen != _initGeneration) return;
+    if (!loadedAllChats.isCompleted) {
+      loadedAllChats.complete();
+    }
     Logger.info("Finished fetching chats (${chatStates.length}).", tag: "ChatBloc");
 
     // Calculate initial unread count now that all chat states are populated.
@@ -1941,12 +1952,15 @@ class ChatsService {
   // ========== End Chat Operations ==========
 
   void reset({bool reinitWatchers = false}) {
+    _initGeneration++;
     currentCount = 0;
     hasChats.value = false;
     _activeChat = null;
     chatStates.clear();
     _sortedChats.clear();
-    loadedAllChats = Completer();
+    if (loadedAllChats.isCompleted) {
+      loadedAllChats = Completer();
+    }
     loadedFirstChatBatch.value = false;
 
     countSub?.cancel();

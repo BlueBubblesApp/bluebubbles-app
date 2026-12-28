@@ -635,8 +635,8 @@ class _ServerCredentialsState extends State<ServerCredentials> with ThemeHelpers
     if (url.endsWith("/")) {
       url = url.substring(0, url.length - 1);
     }
-    if (Capabilities.isWeb && url.startsWith("http://")) {
-      controller.updateConnectError("HTTP URLs are not supported on Web! You must use an HTTPS URL.");
+    if (isUnsupportedWebHttpUrl(url)) {
+      controller.updateConnectError("HTTP URLs are not supported on HTTPS Web! You must use an HTTPS URL.");
       return;
     }
     if (!isValidServerAddress(url) || password.isEmpty) {
