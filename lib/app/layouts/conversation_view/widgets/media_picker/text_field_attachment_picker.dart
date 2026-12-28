@@ -16,7 +16,6 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:universal_io/io.dart';
@@ -132,39 +131,6 @@ class _AttachmentPickerState extends State<AttachmentPicker> with ThemeHelpers {
     }
   }
 
-  Future<void> openFullCamera({String type = 'camera'}) async {
-    bool granted = (await Permission.camera.request()).isGranted;
-    if (!granted) {
-      showSnackbar("Error", "Camera access was denied!", type: SnackbarType.error);
-      return;
-    }
-
-    if (type == 'video') {
-      final micGranted = (await Permission.microphone.request()).isGranted;
-      if (!micGranted) {
-        showSnackbar("Error", "Microphone access was denied!", type: SnackbarType.error);
-        return;
-      }
-    }
-
-    final XFile? file;
-    if (type == 'video') {
-      file = await ImagePicker().pickVideo(source: ImageSource.camera);
-    } else {
-      file = await ImagePicker().pickImage(source: ImageSource.camera);
-    }
-
-    if (file != null) {
-      // Don't preload bytes - only store the path
-      controller.pickedAttachments.add(PlatformFile(
-        path: file.path,
-        name: file.path.split('/').last,
-        size: await file.length(),
-        bytes: null, // Will be loaded when actually sending
-      ));
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -242,19 +208,19 @@ class _AttachmentPickerState extends State<AttachmentPicker> with ThemeHelpers {
                 icon: Icons.camera_alt_rounded,
                 label: 'Photo',
                 color: const Color(0xFF34C759),
-                onTap: () => openFullCamera(type: 'camera'),
+                onTap: () => AttachmentActions.openCamera(controller),
               ),
               _QuickActionItem(
                 icon: Icons.videocam_rounded,
                 label: 'Video',
                 color: const Color(0xFFFF3B30),
-                onTap: () => openFullCamera(type: 'video'),
+                onTap: () => AttachmentActions.openCamera(controller, video: true),
               ),
               _QuickActionItem(
                 icon: Icons.photo_library_rounded,
                 label: 'Gallery',
                 color: const Color(0xFF5856D6),
-                onTap: _handleGallery,
+                onTap: () => AttachmentActions.pickFromGallery(controller),
               ),
               _QuickActionItem(
                 icon: Icons.folder_rounded,
@@ -317,24 +283,6 @@ class _AttachmentPickerState extends State<AttachmentPicker> with ThemeHelpers {
         ),
       ),
     );
-  }
-
-  Future<void> _handleGallery() async {
-    if (kIsDesktop || kIsWeb) return;
-    final List<XFile> files = await ImagePicker().pickMultiImage();
-    for (final file in files) {
-      final size = await file.length();
-      if (size / 1024000 > 1000) {
-        showSnackbar("Error", "This file is over 1 GB! Please compress it before sending.", type: SnackbarType.error);
-        continue;
-      }
-      controller.pickedAttachments.add(PlatformFile(
-        path: file.path,
-        name: file.path.split('/').last,
-        size: size,
-        bytes: null,
-      ));
-    }
   }
 
   void _toggleGenmoji() {
@@ -476,22 +424,10 @@ class _AttachmentPickerState extends State<AttachmentPicker> with ThemeHelpers {
               final file = await element.file;
               if (file == null) return;
 
-              if ((await file.length()) / 1024000 > 1000) {
-                showSnackbar("Error", "This file is over 1 GB! Please compress it before sending.",
-                    type: SnackbarType.error);
-                return;
-              }
-
               if (controller.pickedAttachments.firstWhereOrNull((e) => e.path == file.path) != null) {
                 controller.pickedAttachments.removeWhere((e) => e.path == file.path);
               } else {
-                // Don't preload bytes - only store the path
-                controller.pickedAttachments.add(PlatformFile(
-                  path: file.path,
-                  name: file.path.split('/').last,
-                  size: await file.length(),
-                  bytes: null, // Will be loaded when actually sending
-                ));
+                await AttachmentActions.addPath(controller, file.path);
               }
             },
           );
