@@ -215,6 +215,7 @@ Future<void> showConversationTileMenu(
   bool ios = SettingsSvc.settings.skin.value == Skins.iOS;
   HapticFeedback.mediumImpact();
   await showMenu(
+    useRootNavigator: true,
     color: context.theme.colorScheme.surfaceContainerHighest,
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ios ? 10 : 0)),
     context: context,

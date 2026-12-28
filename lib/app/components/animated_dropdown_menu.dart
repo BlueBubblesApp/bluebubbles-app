@@ -88,9 +88,9 @@ class _AnimatedDropdownMenuState extends State<AnimatedDropdownMenu> with Single
     if (renderBox == null || !renderBox.hasSize) return;
 
     final triggerSize = renderBox.size;
-    // Measured within the overlay the menu is drawn in, not the window: on desktop that can be a settings pane, and
-    // the menu is clipped at its edges
-    final overlayBox = Overlay.of(context).context.findRenderObject() as RenderBox?;
+    // Measure within the root overlay so menus triggered from narrow split panes
+    // (e.g. avatar-only sidebar or settings list) can float freely over both panes.
+    final overlayBox = Overlay.of(context, rootOverlay: true).context.findRenderObject() as RenderBox?;
     final triggerTopLeft = renderBox.localToGlobal(Offset.zero, ancestor: overlayBox);
     final screenSize = overlayBox?.size ?? MediaQuery.sizeOf(context);
 
@@ -116,7 +116,7 @@ class _AnimatedDropdownMenuState extends State<AnimatedDropdownMenu> with Single
     }
     _computeAnchors();
     _overlayEntry = _buildOverlayEntry();
-    Overlay.of(context).insert(_overlayEntry!);
+    Overlay.of(context, rootOverlay: true).insert(_overlayEntry!);
     _animationController.forward();
   }
 

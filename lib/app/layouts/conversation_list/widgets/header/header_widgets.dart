@@ -326,8 +326,10 @@ class CupertinoOverflowMenu extends StatelessWidget {
         subtitleStyle: TextStyle(color: context.theme.colorScheme.onSurface.withValues(alpha: 0.7)),
       );
 
+      NavigationSvc.listener.value;
       return PullDownButton(
-        animationAlignmentOverride: Alignment.topRight,
+        useRootNavigator: true,
+        animationAlignmentOverride: NavigationSvc.isAvatarOnly(context) ? Alignment.topLeft : Alignment.topRight,
         routeTheme: PullDownMenuRouteTheme(
           backgroundColor: context.theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.9),
         ),
