@@ -155,6 +155,7 @@ class ContactV2Actions {
               displayName: displayName,
               firstName: map['firstName']?.toString(),
               lastName: map['lastName']?.toString(),
+              nickname: map['nickname']?.toString(),
             );
             nc.phoneNumbers = phones;
             nc.emailAddresses = emails;
@@ -336,6 +337,7 @@ class ContactV2Actions {
             displayName = rawContact.displayName;
             firstName = rawContact.firstName;
             lastName = rawContact.lastName;
+            nickname = rawContact.nickname;
             contactPhones = rawContact.phoneNumbers;
             contactEmails = rawContact.emailAddresses;
           }
