@@ -342,6 +342,8 @@ class CupertinoOverflowMenu extends StatelessWidget {
     );
 
     return PullDownButton(
+      // So a click in the other pane of the split view closes it too
+      useRootNavigator: true,
       animationAlignmentOverride: Alignment.topRight,
       routeTheme: PullDownMenuRouteTheme(
           backgroundColor: context.theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.9)),

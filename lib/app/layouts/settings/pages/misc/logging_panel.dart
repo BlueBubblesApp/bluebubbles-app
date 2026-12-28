@@ -228,6 +228,7 @@ class _LoggingPanel extends State<LoggingPanel> {
                 ),
                 actions: [
                   PopupMenuButton<_LogFilterAction>(
+                    useRootNavigator: true,
                     icon: const Icon(Icons.more_vert),
                     onSelected: _handleFilterAction,
                     itemBuilder: (context) => [
