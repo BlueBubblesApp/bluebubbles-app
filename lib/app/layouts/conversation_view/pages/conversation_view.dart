@@ -81,7 +81,6 @@ class ConversationViewState extends State<ConversationView> with ThemeHelpers<Co
     _buildActionsMap();
 
     _buildCachedWidgets();
-    // Settings opens over the chat, so the skin can change while it's open
     _skinWorker = ever(SettingsSvc.settings.skin, (_) => setState(_buildCachedWidgets));
 
     // Warm the image cache for the custom background so it's ready on first paint.
@@ -99,7 +98,6 @@ class ConversationViewState extends State<ConversationView> with ThemeHelpers<Co
     }
   }
 
-  /// Builds the stable appBar and body subtrees. See field comments above.
   void _buildCachedWidgets() {
     _appBar = _buildAppBar();
     _bodyContent = _buildBodyContent();
