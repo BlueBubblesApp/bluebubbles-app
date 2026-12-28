@@ -115,7 +115,8 @@ class _AnimatedDropdownMenuState extends State<AnimatedDropdownMenu> with Single
     // Over the whole window, so a click in the other pane of the split view closes it too
     final overlay = Overlay.of(context, rootOverlay: true);
     _computeAnchors(overlay);
-    _overlayEntry = _buildOverlayEntry();
+    // That's outside the app's theme
+    _overlayEntry = _buildOverlayEntry(InheritedTheme.capture(from: context, to: overlay.context));
     overlay.insert(_overlayEntry!);
     _animationController.forward();
   }
@@ -126,9 +127,9 @@ class _AnimatedDropdownMenuState extends State<AnimatedDropdownMenu> with Single
     _overlayEntry = null;
   }
 
-  OverlayEntry _buildOverlayEntry() {
+  OverlayEntry _buildOverlayEntry(CapturedThemes themes) {
     return OverlayEntry(
-      builder: (overlayContext) {
+      builder: (_) => themes.wrap(Builder(builder: (overlayContext) {
         return Stack(
           children: [
             Positioned.fill(
@@ -154,7 +155,7 @@ class _AnimatedDropdownMenuState extends State<AnimatedDropdownMenu> with Single
             ),
           ],
         );
-      },
+      })),
     );
   }
 

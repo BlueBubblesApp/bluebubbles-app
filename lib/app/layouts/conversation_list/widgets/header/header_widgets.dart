@@ -13,6 +13,7 @@ import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:pull_down_button/pull_down_button.dart';
@@ -319,6 +320,21 @@ class CupertinoOverflowMenu extends StatelessWidget {
   final bool extraItems;
   final ConversationListController? controller;
 
+  /// Shows the menu, which only covers its own pane of the split view, and closes it on a click in the other one.
+  /// Not on the root navigator: with the whole window to open in, the menu would go over the other pane.
+  Future<void> _showMenu(BuildContext context, Future<void> Function() showMenu) async {
+    final navigator = Navigator.of(context);
+    void onPointer(PointerEvent event) {
+      if (event is! PointerDownEvent) return;
+      final pane = navigator.context.findRenderObject() as RenderBox;
+      if (!pane.size.contains(pane.globalToLocal(event.position))) navigator.pop();
+    }
+
+    GestureBinding.instance.pointerRouter.addGlobalRoute(onPointer);
+    await showMenu();
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(onPointer);
+  }
+
   @override
   Widget build(BuildContext context) {
     // Self-contained Obx (rather than relying on the ancestor `OverflowMenu`'s Obx,
@@ -342,8 +358,6 @@ class CupertinoOverflowMenu extends StatelessWidget {
     );
 
     return PullDownButton(
-      // So a click in the other pane of the split view closes it too
-      useRootNavigator: true,
       animationAlignmentOverride: Alignment.topRight,
       routeTheme: PullDownMenuRouteTheme(
           backgroundColor: context.theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.9)),
@@ -431,7 +445,7 @@ class CupertinoOverflowMenu extends StatelessWidget {
                 width: 30,
                 height: 30,
                 child: InkWell(
-                  onTap: showMenu,
+                  onTap: () => _showMenu(context, showMenu),
                   child: Icon(
                     Icons.more_horiz,
                     color: context.theme.colorScheme.onSurfaceVariant,
