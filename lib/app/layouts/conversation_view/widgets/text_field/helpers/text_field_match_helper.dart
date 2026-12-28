@@ -2,14 +2,12 @@ import 'package:bluebubbles/app/components/custom_text_editing_controllers.dart'
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/ui/chat/conversation_view_controller.dart';
 import 'package:bluebubbles/utils/emoji.dart';
-import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:flutter/material.dart';
 import 'package:unicode_emojis/unicode_emojis.dart';
 
 /// Helper class for processing emoji and mention matches in the text field
 class TextFieldMatchHelper {
   /// Process emoji matches based on text input
-  /// This is debounced to avoid running regex on every keystroke
   static void processEmojiMatches(
     ConversationViewController controller,
     TextEditingController textController,
@@ -36,7 +34,6 @@ class TextFieldMatchHelper {
         emojiName = newEmojiText.substring(match.start + 1, match.end).toLowerCase();
         allMatches = limitGenerator(emojiQuery(emojiName), limit: 50).toSet().toList();
       }
-      Logger.info("${allMatches.length} matches found for: $emojiName");
     }
 
     if (allMatches.isNotEmpty) {
@@ -51,7 +48,6 @@ class TextFieldMatchHelper {
   }
 
   /// Process mention matches based on text input
-  /// This is debounced to avoid running regex on every keystroke
   static void processMentionMatches(
     ConversationViewController controller,
     TextEditingController textController,
@@ -101,7 +97,6 @@ class TextFieldMatchHelper {
                 (e.address.toLowerCase().contains(mentionName) || e.displayName.toLowerCase().contains(mentionName)))
             .toList());
       }
-      Logger.info("${allMatches.length} matches found for: $mentionName");
     }
 
     // Without an @, 3+ letters at the end of a word that start a participant's name offer the mention too. Only in a

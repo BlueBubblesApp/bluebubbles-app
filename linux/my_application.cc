@@ -65,6 +65,22 @@ static gboolean started_minimized(char** arguments) {
   return FALSE;
 }
 
+// Lays out the widgets inside |widget| again, at the same size.
+static void queue_resize_leaves(GtkWidget* widget, gpointer) {
+  if (GTK_IS_CONTAINER(widget)) {
+    gtk_container_forall(GTK_CONTAINER(widget), queue_resize_leaves, nullptr);
+  } else {
+    gtk_widget_queue_resize(widget);
+  }
+}
+
+// On Wayland, Flutter 3.50 leaves the view blank when a hidden window (closed to the tray) is shown again, until its
+// next layout. Not needed once https://github.com/flutter/flutter/pull/197829 is in our Flutter version.
+static gboolean window_map_cb(GtkWidget* window, GdkEvent* event, FlView* view) {
+  queue_resize_leaves(GTK_WIDGET(view), nullptr);
+  return FALSE;
+}
+
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
@@ -147,6 +163,7 @@ static void my_application_activate(GApplication* application) {
   gtk_container_add(GTK_CONTAINER(overlay), GTK_WIDGET(view));
   gtk_container_add(GTK_CONTAINER(window), overlay);
   gtk_widget_show(overlay);
+  g_signal_connect(window, "map-event", G_CALLBACK(window_map_cb), view);
 
   if (!started_minimized(self->dart_entrypoint_arguments)) {
     gtk_overlay_add_overlay(GTK_OVERLAY(overlay), create_splash_widget());
@@ -193,7 +210,8 @@ static gboolean my_application_local_command_line(GApplication* application, gch
   g_application_activate(application);
   *exit_status = 0;
 
-  return TRUE;
+  // Not handled here, so the arguments go to the running instance's "command-line" signal, where app_links reads links
+  return FALSE;
 }
 
 // Implements GObject::dispose.
@@ -237,6 +255,6 @@ static void my_application_init(MyApplication* self) {
 MyApplication* my_application_new() {
   return MY_APPLICATION(g_object_new(my_application_get_type(),
                                      "application-id", APPLICATION_ID,
-                                     "flags", G_APPLICATION_DEFAULT_FLAGS,
+                                     "flags", G_APPLICATION_HANDLES_COMMAND_LINE | G_APPLICATION_HANDLES_OPEN,
                                      nullptr));
 }

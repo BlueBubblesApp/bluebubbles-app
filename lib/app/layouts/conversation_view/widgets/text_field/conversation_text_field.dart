@@ -228,26 +228,16 @@ class ConversationTextFieldState extends CustomState<ConversationTextField, void
     final _controller = subject ? controller.subjectTextController : controller.textController;
     final newEmojiText = _controller.text;
 
-    // Debounce emoji search to avoid running regex on every keystroke
     if (newEmojiText.contains(":")) {
-      localController.debounceEmojiSearch?.cancel();
-      localController.debounceEmojiSearch = Timer(const Duration(milliseconds: 150), () {
-        TextFieldMatchHelper.processEmojiMatches(controller, _controller, subject);
-      });
+      TextFieldMatchHelper.processEmojiMatches(controller, _controller, subject);
     } else {
-      localController.debounceEmojiSearch?.cancel();
       controller.emojiMatches.setIfChanged([]);
       controller.emojiSelectedIndex.value = 0;
     }
 
-    // Debounce mention search to avoid running regex on every keystroke
     if (SettingsSvc.settings.enablePrivateAPI.value && !subject) {
-      localController.debounceMentionSearch?.cancel();
-      localController.debounceMentionSearch = Timer(const Duration(milliseconds: 150), () {
-        TextFieldMatchHelper.processMentionMatches(controller, _controller, subject);
-      });
+      TextFieldMatchHelper.processMentionMatches(controller, _controller, subject);
     } else {
-      localController.debounceMentionSearch?.cancel();
       controller.mentionMatches.setIfChanged([]);
       controller.mentionSelectedIndex.value = 0;
     }

@@ -62,6 +62,10 @@ class Handle {
       final nativeDisplayName = firstNativeContact?.displayName;
       if (!isNullOrEmpty(nativeDisplayName)) return nativeDisplayName!;
 
+      // The server can send a person twice, only one with a nickname
+      final nickname = contactsV2.map((c) => c.nickname).nonNulls.where((n) => n.isNotEmpty).firstOrNull;
+      if (nickname != null) return nickname;
+
       final computedDisplayName = contactsV2.first.computedDisplayName;
       if (!isNullOrEmpty(computedDisplayName)) return computedDisplayName;
     }

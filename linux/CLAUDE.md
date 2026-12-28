@@ -8,6 +8,8 @@ C++ code: `main.cc` + `my_application.cc/h` — standard GTK-based Flutter app w
   with `exit(0)` instead (`lib/main.dart`), since the runner registers no channel to route a quit through.
 - UI and platform threads stay merged (no `FL_UI_THREAD_POLICY_RUN_ON_SEPARATE_THREAD`): the tray (`tray_manager` 0.9 /
   nativeapi FFI) must run on the platform thread.
+- Single instance: a second launch's arguments go to the running one's `command-line` signal, where `app_links` picks up
+  `imessage://` links (`ChatsService`). The desktop files in `flatpak/` and `snap/` register the scheme.
 - Channel: `bluebubbles/splash` (`setStatus`, `setProgress`, `closeSplash`).
 
 ## Tray & Launcher Badge
