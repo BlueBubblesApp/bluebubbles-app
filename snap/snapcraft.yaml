@@ -110,6 +110,14 @@ parts:
       - -usr/lib/*/libmujs*
       - -usr/lib/*/libsixel*
       - -usr/lib/*/libuchardet*
+      - -usr/lib/*/libSDL2*
+      - -usr/lib/*/sdl2-classic
+      - -usr/lib/*/libdecor*
+      - -usr/lib/*/libsndio*
+      - -usr/lib/*/libzvbi-chains*
+      - -usr/lib/*/libcjson_utils*
+      - -usr/lib/*/libfontconfig*
+      - -bin/lib/libdartjni.so
       - -usr/lib/*/libpsl*
       - -usr/lib/*/libpixman-1*
       - -usr/lib/*/libfftw3_threads*
