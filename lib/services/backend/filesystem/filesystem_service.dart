@@ -30,7 +30,8 @@ class FilesystemService {
 
   /// Where attachments, photos and other files go: [appDocDir], except in a snap. Every update copies [appDocDir] to a
   /// new folder there, so files go in the snap's common folder instead.
-  late Directory _filesDir;
+  String get _filesPath => isSnap ? Platform.environment['SNAP_USER_COMMON']! : appDocDir.path;
+
   late final PackageInfo packageInfo;
   late Directory _sysTemp;
   AndroidDeviceInfo? androidInfo;
@@ -63,19 +64,19 @@ class FilesystemService {
   // Named app-doc sub-directory paths
   // ---------------------------------------------------------------------------
 
-  String get attachmentsPath => join(_filesDir.path, 'attachments');
-  String get avatarsPath => join(_filesDir.path, 'avatars');
-  String get messagesPath => join(_filesDir.path, 'messages');
-  String get fontPath => join(_filesDir.path, 'font');
-  String get soundsPath => join(_filesDir.path, 'sounds');
+  String get attachmentsPath => join(_filesPath, 'attachments');
+  String get avatarsPath => join(_filesPath, 'avatars');
+  String get messagesPath => join(_filesPath, 'messages');
+  String get fontPath => join(_filesPath, 'font');
+  String get soundsPath => join(_filesPath, 'sounds');
   String get logsPath => join(appDocDir.path, 'logs');
-  String get contactAvatarsPath => join(_filesDir.path, 'contact_avatars');
-  String get customBackgroundsPath => join(_filesDir.path, 'custom_backgrounds');
-  String get urlPreviewsPath => join(_filesDir.path, 'url_previews');
+  String get contactAvatarsPath => join(_filesPath, 'contact_avatars');
+  String get customBackgroundsPath => join(_filesPath, 'custom_backgrounds');
+  String get urlPreviewsPath => join(_filesPath, 'url_previews');
 
   /// Mirrors of the server Mac's libraries; see `RemoteLibraryCache`
-  String get stickerLibraryPath => join(_filesDir.path, 'stickers');
-  String get genmojiLibraryPath => join(_filesDir.path, 'genmoji');
+  String get stickerLibraryPath => join(_filesPath, 'stickers');
+  String get genmojiLibraryPath => join(_filesPath, 'genmoji');
 
   /// Returns the path for a cached URL preview image identified by its content
   /// hash. Accepts hashes written by older versions too, since the filename is
@@ -147,7 +148,7 @@ class FilesystemService {
     return path;
   }
 
-  /// Moves files saved before they went in [_filesDir]. Never replaces one that's already there, which there can be
+  /// Moves files saved before they went in [_filesPath]. Never replaces one that's already there, which there can be
   /// after going back to an older revision or an interrupted move.
   Future<void> _moveSnapFiles() async {
     for (final path in [
@@ -180,9 +181,9 @@ class FilesystemService {
     }
   }
 
-  /// [path], saved before the move to [_filesDir], as it is now
+  /// [path], saved before the move to [_filesPath], as it is now
   String movedSnapPath(String path) =>
-      path.replaceFirst(RegExp(r'^.*/snap/[^/]+/x?\d+/\.local/share/[^/]+'), _filesDir.path);
+      path.replaceFirst(RegExp(r'^.*/snap/[^/]+/x?\d+/\.local/share/[^/]+'), _filesPath);
 
   Future<void> init({bool headless = false}) async {
     if (!kIsWeb) {
@@ -204,7 +205,6 @@ class FilesystemService {
         }
         appDocDir = msixLocation;
       }
-      _filesDir = isSnap ? Directory(Platform.environment['SNAP_USER_COMMON']!) : appDocDir;
       if (isSnap && !headless) await _moveSnapFiles();
       if (!headless) {
         final file2 = await rootBundle.load("assets/images/unplayable-video.png");
