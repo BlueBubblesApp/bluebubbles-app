@@ -407,38 +407,31 @@ class AttachmentsService extends GetxService {
     return candidate;
   }
 
+  Future<bool> _saveToGallery(PlatformFile file) async {
+    final album = SettingsSvc.settings.autoSavePicsLocation.value;
+    final result = file.path != null
+        ? await SaverGallery.saveFile(
+            filePath: file.path!, fileName: file.name, albumPath: album, skipIfExists: false)
+        // Unlike saveImage, this copies the bytes as they are, so it also works for videos
+        : await SaverGallery.saveImages(
+            [SaveImageData(bytes: file.bytes!, fileName: file.name, albumPath: album)],
+            skipIfExists: false,
+          );
+    if (!result.isSuccess) {
+      Logger.warn('Failed to save ${file.name} to the gallery: ${result.errorMessage}', tag: 'AttachmentsService');
+    }
+    return result.isSuccess;
+  }
+
   /// Android save without any prompt or snackbar. Returns the folder written to, or null when the file went to
   /// the gallery. With [directory] (a folder the user picked) the file is written there; otherwise media goes to
-  /// the gallery and documents to the documents folder from settings (a Live Photo's `.mov` to the pictures folder).
+  /// the gallery and documents to the documents folder from settings.
   Future<String?> _writeOnMobile(PlatformFile file, {String? directory, bool isDocument = false}) async {
     String savePath;
     if (directory != null) {
       savePath = directory;
-    } else if (isDocument && file.name.toLowerCase().endsWith(".mov")) {
-      // Live Photo companions are saved with isDocument: true but belong with the pictures
-      savePath = join(FilesystemService.androidExternalStoragePath, SettingsSvc.settings.autoSavePicsLocation.value);
     } else {
-      if (!isDocument) {
-        try {
-          if (file.path == null && file.bytes != null) {
-            await SaverGallery.saveImage(
-              file.bytes!,
-              quality: 100,
-              fileName: file.name,
-              albumPath: SettingsSvc.settings.autoSavePicsLocation.value,
-              skipIfExists: false,
-            );
-          } else {
-            await SaverGallery.saveFile(
-              filePath: file.path!,
-              fileName: file.name,
-              albumPath: SettingsSvc.settings.autoSavePicsLocation.value,
-              skipIfExists: false,
-            );
-          }
-          return null;
-        } catch (_) {}
-      }
+      if (!isDocument && await _saveToGallery(file)) return null;
       savePath = SettingsSvc.settings.autoSaveDocsLocation.value;
     }
 
