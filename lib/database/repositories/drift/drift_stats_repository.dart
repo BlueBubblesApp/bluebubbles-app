@@ -281,7 +281,7 @@ class DriftStatsRepository implements StatsRepository {
       SELECT m.is_from_me AS is_from_me, m.handle_fk AS handle_fk, m.date_created AS date_created
       FROM messages m
       WHERE $where
-      ORDER BY m.date_created ASC
+      ORDER BY m.date_created ASC, m.id ASC
       ''',
           variables: variables,
           readsFrom: {_db.messagesTable},
@@ -538,7 +538,7 @@ class DriftStatsRepository implements StatsRepository {
 
     final rows = await _db
         .customSelect(
-          'SELECT m.text AS msg_text FROM messages m WHERE $where ORDER BY m.date_created DESC$limitClause',
+          'SELECT m.text AS msg_text FROM messages m WHERE $where ORDER BY m.date_created DESC, m.id DESC$limitClause',
           variables: variables,
           readsFrom: {_db.messagesTable},
         )
@@ -562,7 +562,7 @@ class DriftStatsRepository implements StatsRepository {
       SELECT m.is_from_me AS is_from_me, m.handle_fk AS handle_fk, LENGTH(m.text) AS text_len
       FROM messages m
       WHERE $where
-      ORDER BY m.date_created DESC
+      ORDER BY m.date_created DESC, m.id DESC
       ''',
           variables: variables,
           readsFrom: {_db.messagesTable},
@@ -685,7 +685,7 @@ class DriftStatsRepository implements StatsRepository {
         AND m.item_type IS NOT NULL
         AND m.item_type != 0
         AND m.date_created IS NOT NULL
-      ORDER BY m.date_created ASC
+      ORDER BY m.date_created ASC, m.id ASC
       ''',
           variables: [Variable.withInt(chatId)],
           readsFrom: {_db.messagesTable},

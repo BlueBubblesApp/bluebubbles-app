@@ -2,19 +2,22 @@
 
 See `docs/models.md` for the consolidated entity/DTO field reference and `.claude/rules/database.md` for coding rules.
 
-## Unified Persistence Architecture (Drift / SQLite)
+## Dual-Engine Persistence Architecture (Drift SQLite + Legacy ObjectBox)
 
-All platforms (Android, Desktop, and Web) share a single SQLite persistence stack powered by Drift (`AppDatabase`) and plain Dart domain entities:
+All platforms (Android, Desktop, and Web) share plain Dart domain entities and 9 backend-agnostic async repository contracts (`repositories/interfaces/`), backed by either:
+- **Drift (SQLite)** (`DatabaseStorageEngine.drift`): always active on Web and default on fresh native installs.
+- **ObjectBox (Legacy)** (`DatabaseStorageEngine.objectbox`): automatically retained on pre-existing native installs (`objectbox/data.mdb` present, migration not completed, no `bluebubbles.sqlite`) until the user opts into upgrading to SQLite (Drift) from Settings → Developer Tools.
 
-| Directory | Role |
-|-----------|------|
+| Directory / File | Role |
+|------------------|------|
+| `storage_engine.dart` | `DatabaseStorageEngine` enum (`drift`, `objectbox`) with persistence key & display name helpers |
 | `entities/` | Plain Dart domain entities (`Chat`, `Message`, `Attachment`, `Handle`, `ContactV2`, `CustomGroup`, `ThemeStruct`, `FCMData`) — zero DB or GetX dependencies |
 | `extensions/` | Service-dependent runtime extensions on entities (`entity_extensions.dart`), kept outside `entities/` so DTOs stay pure Dart |
 | `drift/` | `AppDatabase` (`app_database.dart`, generated `app_database.g.dart`), 11 table definitions (`tables/`), JSON/epoch converters (`converters/`), FTS5 SQL & query sanitizer (`fts/messages_fts.dart`), and native/web connections (`connection/`) |
-| `repositories/` | Backend-agnostic repository interfaces (`interfaces/`), Drift SQLite adapters (`drift/`), row/entity mappers (`mappers/`), and GetIt registration (`repositories.dart`) |
+| `repositories/` | Backend-agnostic repository interfaces (`interfaces/`), Drift SQLite adapters (`drift/`), native-only ObjectBox adapters + conditional web/native registry (`objectbox/`), row/entity mappers (`mappers/`), and GetIt registration (`repositories.dart`) |
 | `global/` | Shared platform-agnostic DTOs (`settings.dart`, `message_part.dart`, `attributed_body.dart`, `payload_data.dart`, `server_payload.dart`, `scheduled_message.dart`, `queue_items.dart`, etc.) → `global/CLAUDE.md` |
-| `migration/` | One-time first-launch ObjectBox → Drift migrator (`objectbox_to_drift_migrator.dart`, `migration_progress.dart`, and isolated `objectbox/` reader) |
-| `io/` | **Legacy read-only** ObjectBox `@Entity` definitions retained solely for reading pre-existing `objectbox/data.mdb` stores during migration, plus non-entity native helpers (`launch_at_startup.dart`, `klipy.dart`) → `io/CLAUDE.md` |
+| `migration/` | Opt-in ObjectBox → Drift migrator (`objectbox_to_drift_migrator.dart`, `migration_progress.dart`, and isolated `objectbox/` reader) |
+| `io/` | Native ObjectBox `@Entity` definitions used by `repositories/objectbox/` and `migration/objectbox/`, plus non-entity native helpers (`launch_at_startup.dart`, `klipy.dart`) → `io/CLAUDE.md` |
 | `html/` | Minimal non-DB web stubs (`launch_at_startup.dart`, `media_kit.dart`, `network_tools.dart`) → `html/CLAUDE.md` |
 
 ## Drift Database (`drift/`)
@@ -28,10 +31,11 @@ All platforms (Android, Desktop, and Web) share a single SQLite persistence stac
 
 ## Repositories (`repositories/`)
 
-- **`interfaces/`**: Pure-Dart `abstract interface class` contracts (`ChatRepository`, `MessageRepository`, `AttachmentRepository`, `HandleRepository`, `ContactRepository`, `CustomGroupRepository`, `ThemeRepository`, `FcmRepository`, `StatsRepository`, `DatabaseTransactionRunner`) with zero Drift or SQLite imports.
+- **`interfaces/`**: Pure-Dart `abstract interface class` contracts (`ChatRepository`, `MessageRepository`, `AttachmentRepository`, `HandleRepository`, `ContactRepository`, `CustomGroupRepository`, `ThemeRepository`, `FcmRepository`, `StatsRepository`, `DatabaseTransactionRunner`) with zero Drift or ObjectBox imports.
 - **`drift/`**: Concrete `Drift*Repository` and `DriftTransactionRunner` implementations backed by `AppDatabase`.
+- **`objectbox/`**: Concrete native-only `ObjectBox*Repository` and `ObjectBoxTransactionRunner` implementations plus conditional registry (`objectbox_registry.dart` → `objectbox_registry_native.dart` / `objectbox_registry_web.dart`) so Web builds have zero `objectbox` / `dart:io` imports.
 
-Registered in GetIt by `registerDriftRepositories()` with shorthand getters exported from `repositories/repositories.dart`:
+Registered in GetIt by `registerDriftRepositories()` or `registerObjectBoxRepositories()` with shorthand getters exported from `repositories/repositories.dart`:
 
 - `AppDb` (`AppDatabase` — internal to `lib/database/` only; never reference outside `lib/database/`)
 - `ChatRepo` (`ChatRepository`)
@@ -56,12 +60,13 @@ dart run build_runner build --delete-conflicting-outputs
 ```
 Never edit `drift/app_database.g.dart` by hand.
 
-## Legacy ObjectBox Migration Isolation
+## ObjectBox Isolation
 
-`migration/objectbox/objectbox_reader_io.dart` is the **only** production code allowed to import `lib/database/io/` entity files or `lib/generated/objectbox.g.dart`. Do not import `lib/database/io/` from active services, repositories, or UI code — always import domain models from `lib/database/models.dart`.
+Only `repositories/objectbox/` (native files) and `migration/objectbox/objectbox_reader_io.dart` may import `lib/database/io/` entity files or `lib/generated/objectbox.g.dart`. Do not import `lib/database/io/` from active services or UI code — always import domain models from `lib/database/models.dart`.
 
 ## Initialization
 
-`database.dart` owns the `AppDatabase` lifecycle:
-- `Database.init()` opens (main isolate) or attaches (`driftIsolateConnectPort` in worker isolates) `AppDatabase`, calls `registerDriftRepositories()`, clears unfinished setup messaging data on main, and seeds preset themes (`Database.seedThemes()`, tracked by `Database.themesVersion`).
-- `Database.resetMessagingData()` wipes messaging tables while preserving themes and FCM data; `Database.reset()` wipes all 11 tables.
+`database.dart` owns the active database lifecycle (`Database.activeEngine`, `Database.isUsingDrift`, `Database.isUsingObjectBox`):
+- `Database.init()` resolves the storage engine (Web/testOverride → Drift; `engineOverride`; `driftIsolateConnectPort` → Drift; persisted `PrefsSvc.database.getStorageEngine()`; or auto-detects legacy `objectbox/data.mdb` vs fresh Drift install), opens/attaches the chosen backend, registers its repositories in GetIt, clears unfinished setup messaging data on main, and seeds preset themes (`Database.seedThemes()`, tracked by `Database.themesVersion`).
+- `Database.switchToDriftAfterMigration()` drains/stops background isolates, closes ObjectBox and unregisters its repositories, persists `'drift'` + `driftMigrationComplete = true`, and initializes Drift.
+- `Database.resetMessagingData()` wipes messaging data on the active engine while preserving themes and FCM data; `Database.reset()` wipes everything.

@@ -5,12 +5,10 @@ import 'package:adaptive_theme/adaptive_theme.dart';
 import 'package:bluebubbles/app/components/custom/custom_error_box.dart';
 import 'package:bluebubbles/app/layouts/conversation_list/pages/conversation_list.dart';
 import 'package:bluebubbles/app/layouts/setup/setup_view.dart';
-import 'package:bluebubbles/app/layouts/startup/database_migration_screen.dart';
 import 'package:bluebubbles/app/layouts/startup/failure_to_start.dart';
 import 'package:bluebubbles/app/layouts/startup/splash_screen.dart';
 import 'package:bluebubbles/app/wrappers/bb_scaffold.dart';
 import 'package:bluebubbles/app/wrappers/titlebar_wrapper.dart';
-import 'package:bluebubbles/database/migration/objectbox_to_drift_migrator.dart';
 import 'package:bluebubbles/env.dart';
 import 'package:bluebubbles/helpers/backend/startup_tasks.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
@@ -50,41 +48,6 @@ Future<Null> initApp(bool bubble, List<String> arguments) async {
       final detachSplashStatus = attachDesktopSplashStatus(bubble: bubble, arguments: arguments);
 
       await StartupTasks.initStartupServices(isBubble: bubble);
-
-      // If an existing ObjectBox DB was detected on native, pause startup to let the user
-      // either migrate their existing data into Drift or start fresh (resyncing from server).
-      if (StartupTasks.pendingDatabaseMigration) {
-        await showDesktopMigrationWindow(detachSplashStatus);
-
-        final migrationCompleter = Completer<void>();
-        runApp(
-          MaterialApp(
-            theme: ThemeData.light(useMaterial3: true),
-            darkTheme: ThemeData.dark(useMaterial3: true),
-            themeMode: ThemeMode.system,
-            home: DatabaseMigrationScreen(
-              onMigrate: (onProgress) =>
-                  ObjectBoxToDriftMigrator.migrate(appDocDirPath: FilesystemSvc.appDocDir.path, onProgress: onProgress),
-              onMigrationComplete: (_) async {
-                await PrefsSvc.database.setDriftMigrationComplete(true);
-                StartupTasks.pendingDatabaseMigration = false;
-                if (!migrationCompleter.isCompleted) migrationCompleter.complete();
-              },
-              onStartFresh: () async {
-                await ObjectBoxToDriftMigrator.archiveLegacyStore(FilesystemSvc.appDocDir.path);
-                await PrefsSvc.database.setDriftMigrationComplete(true);
-                SettingsSvc.settings.finishedSetup.value = false;
-                await SettingsSvc.settings.saveOneAsync('finishedSetup');
-                StartupTasks.startFreshResyncOnly = true;
-                StartupTasks.pendingDatabaseMigration = false;
-                if (!migrationCompleter.isCompleted) migrationCompleter.complete();
-              },
-            ),
-          ),
-        );
-        await migrationCompleter.future;
-        await StartupTasks.completeStartupAfterMigration(isBubble: bubble);
-      }
 
       /* ----- RANDOM STUFF INITIALIZATION ----- */
       initNativeHttpOverrides();

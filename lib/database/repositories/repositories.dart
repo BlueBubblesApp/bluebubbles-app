@@ -43,6 +43,7 @@ export 'package:bluebubbles/database/repositories/interfaces/message_repository.
 export 'package:bluebubbles/database/repositories/interfaces/stats_repository.dart';
 export 'package:bluebubbles/database/repositories/interfaces/theme_repository.dart';
 export 'package:bluebubbles/database/repositories/interfaces/transaction_runner.dart';
+export 'package:bluebubbles/database/repositories/objectbox/objectbox_registry.dart';
 
 // ignore_for_file: non_constant_identifier_names
 
@@ -95,6 +96,9 @@ Future<void> unregisterDriftRepositories({bool closeDb = false}) async {
   final gi = GetIt.I;
   if (closeDb && gi.isRegistered<AppDatabase>()) {
     await gi<AppDatabase>().close();
+  }
+  if (gi.isRegistered<TaskRunner>()) {
+    gi<TaskRunner>().driftIsolateConnectPort = null;
   }
   for (final fn in <void Function()>[
     () => gi.isRegistered<StatsRepository>() ? gi.unregister<StatsRepository>() : null,

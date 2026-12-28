@@ -100,7 +100,12 @@ class DriftAttachmentRepository implements AttachmentRepository {
     ])..where(_db.messagesTable.chatId.equals(chatId) & _db.messagesTable.dateDeleted.isNull());
 
     if (mimeTypePrefix != null && mimeTypePrefix.isNotEmpty) {
-      joinQuery.where(_db.attachmentsTable.mimeType.like('$mimeTypePrefix%'));
+      joinQuery.where(
+        _db.attachmentsTable.mimeType.lower().like(
+          '${_escapeLike(mimeTypePrefix.toLowerCase())}%',
+          escapeChar: r'\',
+        ),
+      );
     }
 
     joinQuery.orderBy([OrderingTerm.desc(_db.messagesTable.dateCreated), OrderingTerm.desc(_db.attachmentsTable.id)]);
@@ -427,11 +432,11 @@ class DriftAttachmentRepository implements AttachmentRepository {
       case AttachmentQueryOperator.notEquals:
         return lowered.equals((value as String).toLowerCase()).not();
       case AttachmentQueryOperator.contains:
-        return lowered.like('%${_escapeLike((value as String).toLowerCase())}%');
+        return lowered.like('%${_escapeLike((value as String).toLowerCase())}%', escapeChar: r'\');
       case AttachmentQueryOperator.startsWith:
-        return lowered.like('${_escapeLike((value as String).toLowerCase())}%');
+        return lowered.like('${_escapeLike((value as String).toLowerCase())}%', escapeChar: r'\');
       case AttachmentQueryOperator.endsWith:
-        return lowered.like('%${_escapeLike((value as String).toLowerCase())}');
+        return lowered.like('%${_escapeLike((value as String).toLowerCase())}', escapeChar: r'\');
       case AttachmentQueryOperator.oneOf:
         final loweredValues = List<String>.from(value as List).map((e) => e.toLowerCase()).toList();
         return lowered.isIn(loweredValues);
@@ -455,5 +460,6 @@ class DriftAttachmentRepository implements AttachmentRepository {
     }
   }
 
-  static String _escapeLike(String input) => input.replaceAll('%', r'\%').replaceAll('_', r'\_');
+  static String _escapeLike(String input) =>
+      input.replaceAll(r'\', r'\\').replaceAll('%', r'\%').replaceAll('_', r'\_');
 }

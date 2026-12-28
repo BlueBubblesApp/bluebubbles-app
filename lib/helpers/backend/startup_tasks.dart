@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:bluebubbles/env.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/database.dart';
-import 'package:bluebubbles/database/migration/objectbox_to_drift_migrator.dart';
 import 'package:bluebubbles/services/isolates/global_isolate.dart';
 import 'package:bluebubbles/services/isolates/incremental_sync_isolate.dart';
 import 'package:bluebubbles/services/backend/interfaces/prefs_interface.dart';
@@ -22,10 +21,6 @@ import 'package:universal_io/io.dart';
 
 class StartupTasks {
   static final Completer<void> uiReady = Completer<void>();
-
-  /// True when a legacy ObjectBox database was detected on native startup and
-  /// the user has not yet chosen "Migrate My Data" or "Start Fresh".
-  static bool pendingDatabaseMigration = false;
 
   /// True when the user chose "Start Fresh" from [DatabaseMigrationScreen],
   /// routing directly into `SetupView(resyncOnly: true)` while keeping settings.
@@ -199,35 +194,17 @@ class StartupTasks {
     debugPrint("Initializing startup services...");
     await _initCoreServices(headless: false);
 
-    // Check for legacy ObjectBox store before opening Drift (which would create bluebubbles.sqlite).
-    if (!kIsWeb && !isBubble) {
-      final needsMigration = await ObjectBoxToDriftMigrator.needsMigration(
-        FilesystemSvc.appDocDir.path,
-        driftMigrationMarkedComplete: PrefsSvc.database.getDriftMigrationComplete(),
-      );
-      if (needsMigration) {
-        Logger.info("Legacy ObjectBox store detected — deferring startup for migration prompt.");
-        pendingDatabaseMigration = true;
-        return;
-      }
-    }
-
-    await completeStartupAfterMigration(isBubble: isBubble);
-  }
-
-  /// Completes normal service startup after either confirming no ObjectBox migration
-  /// is needed, migrating into Drift, or choosing "Start Fresh".
-  static Future<void> completeStartupAfterMigration({bool isBubble = false}) async {
     final startupInteropReady = _preRegisterInteropServices(headless: false, isBubble: isBubble);
 
     // The next thing we need to do is initialize the database.
-    // If the database is not initialized, we cannot do anything.
+    // Existing ObjectBox installs stay seamlessly on ObjectBox until the user opts into
+    // upgrading from Settings; Web and fresh native installs automatically use Drift (SQLite).
     await _step("Opening database...");
     await Database.init();
-    if (!PrefsSvc.database.getDriftMigrationComplete()) {
+    if (Database.isUsingDrift && !PrefsSvc.database.getDriftMigrationComplete()) {
       await PrefsSvc.database.setDriftMigrationComplete(true);
     }
-    Logger.info("Database initialized");
+    Logger.info("Database initialized (engine: ${Database.activeEngine.key})");
     startupInteropReady.complete();
 
     // Register the global isolate
@@ -355,6 +332,7 @@ class StartupTasks {
   static Future<void> initGlobalIsolateServices(
     RootIsolateToken? rootIsolateToken, {
     Object? driftIsolateConnectPort,
+    String? storageEngine,
   }) async {
     debugPrint("Initializing isolate services...");
 
@@ -369,9 +347,12 @@ class StartupTasks {
 
     final globalInteropReady = _preRegisterInteropServices(headless: true, isBubble: false, binaryMessenger: messenger);
 
-    Logger.info("Initializing database...");
-    await Database.init(driftIsolateConnectPort: driftIsolateConnectPort);
-    Logger.info("Database initialized");
+    Logger.info("Initializing database (engine: ${storageEngine ?? 'auto'})...");
+    await Database.init(
+      driftIsolateConnectPort: driftIsolateConnectPort,
+      engineOverride: DatabaseStorageEngine.fromKey(storageEngine),
+    );
+    Logger.info("Database initialized (engine: ${Database.activeEngine.key})");
     globalInteropReady.complete();
 
     await _initContactHandleChats(headless: true);
@@ -385,6 +366,7 @@ class StartupTasks {
   static Future<void> initSyncIsolateServices(
     RootIsolateToken? rootIsolateToken, {
     Object? driftIsolateConnectPort,
+    String? storageEngine,
   }) async {
     debugPrint("Initializing sync isolate services...");
 
@@ -399,9 +381,12 @@ class StartupTasks {
 
     final syncInteropReady = _preRegisterInteropServices(headless: true, isBubble: false, binaryMessenger: messenger);
 
-    Logger.info("Initializing database...");
-    await Database.init(driftIsolateConnectPort: driftIsolateConnectPort);
-    Logger.info("Database initialized");
+    Logger.info("Initializing database (engine: ${storageEngine ?? 'auto'})...");
+    await Database.init(
+      driftIsolateConnectPort: driftIsolateConnectPort,
+      engineOverride: DatabaseStorageEngine.fromKey(storageEngine),
+    );
+    Logger.info("Database initialized (engine: ${Database.activeEngine.key})");
     syncInteropReady.complete();
 
     await _initContactHandleChats(headless: true);

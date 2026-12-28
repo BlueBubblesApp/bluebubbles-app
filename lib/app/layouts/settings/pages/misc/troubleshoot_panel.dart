@@ -10,9 +10,14 @@ import 'package:bluebubbles/app/layouts/settings/pages/misc/soft_deleted_chats_p
 import 'package:bluebubbles/app/layouts/settings/pages/misc/logging_panel.dart';
 import 'package:bluebubbles/app/layouts/settings/widgets/content/log_level_selector.dart';
 import 'package:bluebubbles/app/layouts/settings/widgets/content/next_button.dart';
-import 'package:bluebubbles/database/migration/objectbox/objectbox_reader.dart';
+import 'package:bluebubbles/app/layouts/setup/setup_view.dart';
+import 'package:bluebubbles/app/layouts/startup/database_migration_screen.dart';
+import 'package:bluebubbles/app/wrappers/titlebar_wrapper.dart';
+import 'package:bluebubbles/database/database.dart';
+import 'package:bluebubbles/database/migration/objectbox_to_drift_migrator.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/backend/settings_helpers.dart';
+import 'package:bluebubbles/helpers/backend/startup_tasks.dart';
 import 'package:bluebubbles/utils/file_utils.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
@@ -23,6 +28,7 @@ import 'package:bluebubbles/utils/share.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:get_it/get_it.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:universal_io/io.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -44,6 +50,7 @@ class _TroubleshootPanelState extends State<TroubleshootPanel> with ThemeHelpers
   final RxBool hasLegacyBackup = false.obs;
   final RxInt legacyBackupSizeBytes = 0.obs;
   final RxBool deletingLegacyBackup = false.obs;
+  final Rx<DatabaseStorageEngine> activeStorageEngine = Database.activeEngine.obs;
 
   bool isExportingLogs = false;
 
@@ -80,8 +87,8 @@ class _TroubleshootPanelState extends State<TroubleshootPanel> with ThemeHelpers
     if (!Capabilities.hasLocalFileSystem) return;
     try {
       final String appDocDirPath = FilesystemSvc.appDocDir.path;
-      final bool exists = await hasLegacyObjectBoxBackup(appDocDirPath);
-      final int sizeBytes = exists ? await getLegacyObjectBoxBackupSizeBytes(appDocDirPath) : 0;
+      final bool exists = await ObjectBoxToDriftMigrator.hasLegacyBackup(appDocDirPath);
+      final int sizeBytes = exists ? await ObjectBoxToDriftMigrator.getLegacyBackupSizeBytes(appDocDirPath) : 0;
       if (!mounted) return;
       hasLegacyBackup.value = exists;
       legacyBackupSizeBytes.value = sizeBytes;
@@ -126,7 +133,7 @@ class _TroubleshootPanelState extends State<TroubleshootPanel> with ThemeHelpers
 
     deletingLegacyBackup.value = true;
     try {
-      await deleteLegacyObjectBoxBackup(FilesystemSvc.appDocDir.path);
+      await ObjectBoxToDriftMigrator.deleteLegacyBackup(FilesystemSvc.appDocDir.path);
       await _refreshLegacyBackupStatus();
       showSnackbar(
         "Legacy Backup Deleted",
@@ -142,6 +149,106 @@ class _TroubleshootPanelState extends State<TroubleshootPanel> with ThemeHelpers
       );
     } finally {
       if (mounted) deletingLegacyBackup.value = false;
+    }
+  }
+
+  Future<void> _openDatabaseMigration() async {
+    if (!Database.isUsingObjectBox || !Capabilities.hasLocalFileSystem) return;
+    final appDocDirPath = FilesystemSvc.appDocDir.path;
+
+    Future<void> reopenObjectBoxFallback() async {
+      try {
+        await Database.init(engineOverride: DatabaseStorageEngine.objectbox);
+        ChatsSvc.initDbWatchers();
+      } catch (e, s) {
+        Logger.error(
+          'Failed to reopen ObjectBox after interrupted migration',
+          error: e,
+          trace: s,
+          tag: 'TroubleshootPanel',
+        );
+      }
+    }
+
+    await Navigator.of(context, rootNavigator: true).push<void>(
+      MaterialPageRoute<void>(
+        builder: (routeContext) => DatabaseMigrationScreen(
+          onMigrate: (onProgress) async {
+            // Release all ObjectBox handles before migrating so archiving
+            // `objectbox/` -> `objectbox.bak` succeeds on every OS (including Windows).
+            await ChatsSvc.countSub?.cancel();
+            ChatsSvc.countSub = null;
+            await Database.stopBackgroundIsolates();
+            await Database.close();
+
+            try {
+              final result = await ObjectBoxToDriftMigrator.migrate(
+                appDocDirPath: appDocDirPath,
+                onProgress: onProgress,
+              );
+              if (!result.success) {
+                await reopenObjectBoxFallback();
+              }
+              return result;
+            } catch (_) {
+              await reopenObjectBoxFallback();
+              rethrow;
+            }
+          },
+          onMigrationComplete: (_) async {
+            await Database.switchToDriftAfterMigration();
+            HandleSvc.reset();
+            await ChatsSvc.init(force: true);
+            if (GetIt.I.isRegistered<CustomGroupsService>()) {
+              await CustomGroupsSvc.refresh();
+            }
+            if (GetIt.I.isRegistered<ThemesService>()) {
+              await ThemeSvc.init();
+            }
+            if (routeContext.mounted) {
+              Navigator.of(routeContext).pop();
+            }
+            if (mounted) {
+              activeStorageEngine.value = Database.activeEngine;
+              await _refreshLegacyBackupStatus();
+            }
+            showSnackbar(
+              "Database Upgraded",
+              "Successfully migrated your data to SQLite (Drift).",
+              type: SnackbarType.success,
+            );
+          },
+          onStartFresh: () async {
+            await ChatsSvc.countSub?.cancel();
+            ChatsSvc.countSub = null;
+            await Database.stopBackgroundIsolates();
+            await Database.close();
+
+            await ObjectBoxToDriftMigrator.archiveLegacyStore(appDocDirPath);
+            await Database.switchToDriftAfterMigration();
+            await Database.resetMessagingData();
+            if (!SettingsSvc.fcmData.isNull) {
+              await FcmRepo.saveFcmData(SettingsSvc.fcmData);
+            }
+            HandleSvc.reset();
+
+            StartupTasks.startFreshResyncOnly = true;
+            SettingsSvc.settings.finishedSetup.value = false;
+            await SettingsSvc.settings.saveOneAsync('finishedSetup');
+
+            Get.offAll(
+              () => const PopScope(canPop: false, child: TitleBarWrapper(child: SetupView(resyncOnly: true))),
+              duration: Duration.zero,
+              transition: Transition.noTransition,
+            );
+          },
+        ),
+      ),
+    );
+
+    if (mounted) {
+      activeStorageEngine.value = Database.activeEngine;
+      await _refreshLegacyBackupStatus();
     }
   }
 
@@ -701,62 +808,88 @@ class _TroubleshootPanelState extends State<TroubleshootPanel> with ThemeHelpers
                 ),
               ],
             ),
-            if (Capabilities.hasLocalFileSystem)
-              Obx(() {
-                if (!hasLegacyBackup.value) return const SizedBox.shrink();
-                final String sizeLabel = _formatBackupSize(legacyBackupSizeBytes.value);
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SettingsHeader(iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Storage"),
-                    SettingsSection(
-                      backgroundColor: tileColor,
+            SettingsHeader(iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Storage"),
+            Obx(() {
+              final DatabaseStorageEngine engine = activeStorageEngine.value;
+              final bool isObjectBox = engine == DatabaseStorageEngine.objectbox;
+              final bool showLegacyBackup =
+                  !isObjectBox && Capabilities.hasLocalFileSystem && hasLegacyBackup.value;
+              final String sizeLabel = _formatBackupSize(legacyBackupSizeBytes.value);
+
+              return SettingsSection(
+                backgroundColor: tileColor,
+                children: [
+                  SettingsTile(
+                    leading: SettingsLeadingIcon(
+                      iosIcon: CupertinoIcons.layers_alt,
+                      materialIcon: Icons.storage_rounded,
+                      containerColor: isObjectBox ? Colors.orange : Colors.green,
+                    ),
+                    title: "Database Engine",
+                    subtitle: engine.displayName,
+                  ),
+                  if (isObjectBox && Capabilities.hasLocalFileSystem) ...[
+                    const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
+                    SettingsTile(
+                      onTap: _openDatabaseMigration,
+                      leading: const SettingsLeadingIcon(
+                        iosIcon: CupertinoIcons.arrow_up_circle_fill,
+                        materialIcon: Icons.upgrade_rounded,
+                        containerColor: Colors.blueAccent,
+                      ),
+                      title: "Upgrade to SQLite (Drift)",
+                      subtitle:
+                          "Migrate your existing ObjectBox database to SQLite (Drift) for faster search and "
+                          "unified storage. Your original data stays safely backed up.",
+                      isThreeLine: true,
+                      trailing: const NextButton(),
+                    ),
+                  ],
+                  if (showLegacyBackup) ...[
+                    const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            SettingsTile(
-                              onTap: deletingLegacyBackup.value ? null : _deleteLegacyBackup,
-                              leading: const SettingsLeadingIcon(
-                                iosIcon: CupertinoIcons.archivebox_fill,
-                                materialIcon: Icons.storage,
-                                containerColor: Colors.orangeAccent,
+                        SettingsTile(
+                          onTap: deletingLegacyBackup.value ? null : _deleteLegacyBackup,
+                          leading: const SettingsLeadingIcon(
+                            iosIcon: CupertinoIcons.archivebox_fill,
+                            materialIcon: Icons.storage,
+                            containerColor: Colors.orangeAccent,
+                          ),
+                          title: "Legacy ObjectBox Backup ($sizeLabel)",
+                          subtitle:
+                              "Pre-migration database backup (objectbox.bak) kept after upgrading to SQLite. "
+                              "Safe to delete once your messages look right.",
+                          isThreeLine: true,
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.only(left: 16, right: 16, bottom: 12),
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            child: OutlinedButton.icon(
+                              onPressed: deletingLegacyBackup.value ? null : _deleteLegacyBackup,
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: context.theme.colorScheme.error,
+                                side: BorderSide(color: context.theme.colorScheme.error.withValues(alpha: 0.5)),
                               ),
-                              title: "Legacy ObjectBox Backup ($sizeLabel)",
-                              subtitle:
-                                  "Pre-migration database backup (objectbox.bak) kept after upgrading to SQLite. "
-                                  "Safe to delete once your messages look right.",
-                              isThreeLine: true,
+                              icon: deletingLegacyBackup.value
+                                  ? const SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(strokeWidth: 2),
+                                    )
+                                  : const Icon(Icons.delete_outline, size: 18),
+                              label: Text(deletingLegacyBackup.value ? "Deleting..." : "Delete Legacy Backup"),
                             ),
-                            Padding(
-                              padding: const EdgeInsets.only(left: 16, right: 16, bottom: 12),
-                              child: Align(
-                                alignment: Alignment.centerRight,
-                                child: OutlinedButton.icon(
-                                  onPressed: deletingLegacyBackup.value ? null : _deleteLegacyBackup,
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: context.theme.colorScheme.error,
-                                    side: BorderSide(color: context.theme.colorScheme.error.withValues(alpha: 0.5)),
-                                  ),
-                                  icon: deletingLegacyBackup.value
-                                      ? const SizedBox(
-                                          width: 16,
-                                          height: 16,
-                                          child: CircularProgressIndicator(strokeWidth: 2),
-                                        )
-                                      : const Icon(Icons.delete_outline, size: 18),
-                                  label: Text(deletingLegacyBackup.value ? "Deleting..." : "Delete Legacy Backup"),
-                                ),
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
                       ],
                     ),
                   ],
-                );
-              }),
+                ],
+              );
+            }),
             if (Capabilities.isDesktopOs) const SizedBox(height: 100),
           ]),
         ),

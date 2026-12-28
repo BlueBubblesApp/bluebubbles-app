@@ -44,4 +44,10 @@ class SharedPreferencesDatabaseActions {
   bool getDriftMigrationComplete() => service.i.getBool(_driftMigrationCompleteKey) ?? false;
 
   Future<void> setDriftMigrationComplete(bool value) => service.i.setBool(_driftMigrationCompleteKey, value);
+
+  static const String _storageEngineKey = 'databaseStorageEngine';
+  String? getStorageEngine() => service.i.getString(_storageEngineKey);
+
+  Future<void> setStorageEngine(String? engine) =>
+      engine == null ? service.i.remove(_storageEngineKey) : service.i.setString(_storageEngineKey, engine);
 }

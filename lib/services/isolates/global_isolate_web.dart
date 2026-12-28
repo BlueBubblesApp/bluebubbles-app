@@ -139,7 +139,12 @@ class GlobalIsolate {
   /// No-op entry point helper for subclass compatibility on web.
   static Future<void> sharedIsolateEntryPoint(
     List<dynamic> args,
-    Future<void> Function(RootIsolateToken?, {Object? driftIsolateConnectPort}) initServices,
+    Future<void> Function(
+      RootIsolateToken?, {
+      Object? driftIsolateConnectPort,
+      String? storageEngine,
+    })
+    initServices,
     Map<IsolateRequestType, IsolateAction> defaultActionMap,
   ) async {}
 

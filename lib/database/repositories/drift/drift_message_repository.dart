@@ -257,11 +257,20 @@ class DriftMessageRepository implements MessageRepository {
   Future<List<Message>> findManyByIds(List<int> ids) async {
     if (ids.isEmpty) return const [];
     final rows = <MessageRow>[];
-    for (final chunk in chunkList(ids)) {
+    for (final chunk in chunkList(ids.toSet().toList())) {
       final chunkRows = await (_db.select(_db.messagesTable)..where((t) => t.id.isIn(chunk))).get();
       rows.addAll(chunkRows);
     }
-    return _hydrateMessages(rows);
+    if (rows.isEmpty) return const [];
+    final hydrated = await _hydrateMessages(rows);
+    final byId = {
+      for (final m in hydrated)
+        if (m.id != null) m.id!: m,
+    };
+    return [
+      for (final id in ids)
+        if (byId.containsKey(id)) byId[id]!,
+    ];
   }
 
   @override

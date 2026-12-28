@@ -1,15 +1,26 @@
 import 'dart:async';
 
 import 'package:bluebubbles/database/drift/connection/connection.dart';
-import 'package:bluebubbles/database/repositories/repositories.dart';
+import 'package:bluebubbles/database/migration/objectbox/objectbox_reader.dart';
+import 'package:bluebubbles/database/storage_engine.dart';
 import 'package:bluebubbles/env.dart';
+import 'package:bluebubbles/services/isolates/global_isolate.dart';
+import 'package:bluebubbles/services/isolates/incremental_sync_isolate.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:flutter/foundation.dart';
 import 'package:get_it/get_it.dart';
 import 'package:path/path.dart';
 
-/// Lifecycle manager for the unified Drift (SQLite) database across Android, Desktop, and Web.
+export 'storage_engine.dart';
+
+/// Lifecycle manager for the active local database backend across Android, Desktop, and Web.
+///
+/// Supports both:
+/// - [DatabaseStorageEngine.drift]: unified Drift (SQLite) backend — always used on Web,
+///   default on fresh native installs, and target for opt-in upgrades.
+/// - [DatabaseStorageEngine.objectbox]: legacy ObjectBox backend — automatically retained
+///   on pre-existing native installs until the user opts into upgrading to SQLite (Drift).
 class Database {
   static int version = 1;
 
@@ -17,16 +28,23 @@ class Database {
   /// etc.) to force existing installs to re-seed preset themes on next launch.
   static int themesVersion = 6;
 
+  static DatabaseStorageEngine activeEngine = DatabaseStorageEngine.drift;
+
+  static bool get isUsingObjectBox => activeEngine == DatabaseStorageEngine.objectbox;
+  static bool get isUsingDrift => activeEngine == DatabaseStorageEngine.drift;
+
   static AppDatabase? _db;
+  static Object? _objectBoxStore;
+
   static AppDatabase get db {
     final instance = _db;
     if (instance == null) {
-      throw StateError('Database.init() has not completed yet');
+      throw StateError('Drift AppDatabase is not active (activeEngine: ${activeEngine.key})');
     }
     return instance;
   }
 
-  static bool get isInitialized => _db != null;
+  static bool get isInitialized => _db != null || _objectBoxStore != null;
 
   static String get appDocPath => kIsWeb ? '' : FilesystemSvc.appDocDir.path;
 
@@ -34,46 +52,104 @@ class Database {
 
   static Completer<void> initComplete = Completer<void>();
 
-  /// Initializes the unified Drift database and registers all repositories + [TaskRunner] in GetIt.
+  /// Resolves which storage engine should be activated for this [init] call.
+  static Future<DatabaseStorageEngine> _resolveStorageEngine({
+    Object? driftIsolateConnectPort,
+    AppDatabase? testOverride,
+    DatabaseStorageEngine? engineOverride,
+  }) async {
+    if (kIsWeb) return DatabaseStorageEngine.drift;
+    if (testOverride != null) return DatabaseStorageEngine.drift;
+    if (engineOverride != null) return engineOverride;
+    if (driftIsolateConnectPort != null) return DatabaseStorageEngine.drift;
+
+    final hasPrefs = GetIt.I.isRegistered<SharedPreferencesService>();
+    if (!hasPrefs) return DatabaseStorageEngine.drift;
+
+    final persisted = DatabaseStorageEngine.fromKey(PrefsSvc.database.getStorageEngine());
+    if (persisted != null) return persisted;
+
+    final hasLegacyObx = await hasLegacyObjectBoxStore(appDocPath);
+    final migrationMarkedComplete = PrefsSvc.database.getDriftMigrationComplete();
+    final hasDriftDb = await driftDatabaseExists(driftDbPath);
+
+    final DatabaseStorageEngine resolved;
+    if (hasLegacyObx && !migrationMarkedComplete && !hasDriftDb) {
+      resolved = DatabaseStorageEngine.objectbox;
+    } else {
+      resolved = DatabaseStorageEngine.drift;
+    }
+
+    if (!isIsolate) {
+      await PrefsSvc.database.setStorageEngine(resolved.key);
+    }
+    return resolved;
+  }
+
+  /// Initializes the active database engine and registers all repositories + [TaskRunner] in GetIt.
   ///
-  /// When [driftIsolateConnectPort] is provided (inside `GlobalIsolate` / `IncrementalSyncIsolate`),
-  /// attaches directly to the main isolate's persistent `DriftIsolate` instead of opening a new pool.
+  /// When [driftIsolateConnectPort] is provided (inside `GlobalIsolate` / `IncrementalSyncIsolate`
+  /// while running on Drift), attaches directly to the main isolate's persistent `DriftIsolate`
+  /// instead of opening a new pool. When running on ObjectBox, worker isolates attach directly
+  /// to the main isolate's open ObjectBox store via `Store.attach`.
   static Future<void> init({
     bool enableIsolateSharing = true,
     Object? driftIsolateConnectPort,
     AppDatabase? testOverride,
+    DatabaseStorageEngine? engineOverride,
+    String? objectboxDirOverride,
   }) async {
-    if (_db != null && testOverride == null) {
+    if (isInitialized && testOverride == null) {
       if (!initComplete.isCompleted) initComplete.complete();
       return;
     }
 
     try {
-      final AppDatabase database;
-      if (testOverride != null) {
-        database = testOverride;
-      } else if (driftIsolateConnectPort != null && !kIsWeb) {
-        Logger.info("Attaching to existing DriftIsolate...", tag: "Database");
-        database = await AppDatabase.attach(driftIsolateConnectPort);
+      final engine = await _resolveStorageEngine(
+        driftIsolateConnectPort: driftIsolateConnectPort,
+        testOverride: testOverride,
+        engineOverride: engineOverride,
+      );
+
+      if (engine == DatabaseStorageEngine.objectbox) {
+        final store = await openObjectBoxStore(
+          appDocPath: objectboxDirOverride != null ? '' : appDocPath,
+          directoryOverride: objectboxDirOverride,
+        );
+        _objectBoxStore = store;
+        _db = null;
+        activeEngine = DatabaseStorageEngine.objectbox;
+        registerObjectBoxRepositories(store);
+        Logger.info("ObjectBox database opened", tag: "Database");
       } else {
-        final path = driftDbPath;
-        Logger.info("Opening Drift database ($path)...", tag: "Database");
-        database = await AppDatabase.open(
-          dbPath: path,
-          enableIsolateSharing: enableIsolateSharing && !kIsWeb && !isIsolate,
-        );
-      }
+        final AppDatabase database;
+        if (testOverride != null) {
+          database = testOverride;
+        } else if (driftIsolateConnectPort != null && !kIsWeb) {
+          Logger.info("Attaching to existing DriftIsolate...", tag: "Database");
+          database = await AppDatabase.attach(driftIsolateConnectPort);
+        } else {
+          final path = driftDbPath;
+          Logger.info("Opening Drift database ($path)...", tag: "Database");
+          database = await AppDatabase.open(
+            dbPath: path,
+            enableIsolateSharing: enableIsolateSharing && !kIsWeb && !isIsolate,
+          );
+        }
 
-      _db = database;
-      registerDriftRepositories(database);
+        _db = database;
+        _objectBoxStore = null;
+        activeEngine = DatabaseStorageEngine.drift;
+        registerDriftRepositories(database);
 
-      final backend = database.connectionInfo?.backendDescription ?? 'unknown';
-      Logger.info("Drift database opened (backend: $backend)", tag: "Database");
-      if (database.connectionInfo != null && database.connectionInfo!.missingWebFeatures.isNotEmpty) {
-        Logger.warn(
-          "Drift web missing features: ${database.connectionInfo!.missingWebFeatures.join(', ')}",
-          tag: "Database",
-        );
+        final backend = database.connectionInfo?.backendDescription ?? 'unknown';
+        Logger.info("Drift database opened (backend: $backend)", tag: "Database");
+        if (database.connectionInfo != null && database.connectionInfo!.missingWebFeatures.isNotEmpty) {
+          Logger.warn(
+            "Drift web missing features: ${database.connectionInfo!.missingWebFeatures.join(', ')}",
+            tag: "Database",
+          );
+        }
       }
 
       // Setup only ever runs on main, so only main may clear an unfinished setup DB.
@@ -83,23 +159,27 @@ class Database {
         setupFinished = SettingsSvc.settings.finishedSetup.value;
       }
 
-      final setupFinished2 = PrefsSvc.database.getFinishedSetup();
+      final hasPrefs = GetIt.I.isRegistered<SharedPreferencesService>();
+      final setupFinished2 = hasPrefs ? PrefsSvc.database.getFinishedSetup() : false;
       Logger.info(
-        "Database init: SettingsSvc.finishedSetup = $setupFinished, PrefsSvc.finishedSetup = $setupFinished2",
+        "Database init (${activeEngine.key}): SettingsSvc.finishedSetup = $setupFinished, "
+        "PrefsSvc.finishedSetup = $setupFinished2",
         tag: "Database",
       );
 
-      if (!setupFinished && !isIsolate && testOverride == null) {
+      if (!setupFinished && !isIsolate && testOverride == null && objectboxDirOverride == null) {
         Logger.warn("Clearing messaging data because setup is not finished...", tag: "Database");
-        await database.resetMessagingData();
+        await resetMessagingData();
       }
 
-      await PrefsSvc.database.setDbVersion(version);
-      if (!isIsolate) {
+      if (hasPrefs) {
+        await PrefsSvc.database.setDbVersion(version);
+      }
+      if (!isIsolate && (hasPrefs || (testOverride == null && objectboxDirOverride == null))) {
         await seedThemes();
       }
     } catch (e, s) {
-      Logger.error("Failed to initialize Drift database!", error: e, trace: s, tag: "Database");
+      Logger.error("Failed to initialize database!", error: e, trace: s, tag: "Database");
       rethrow;
     }
 
@@ -127,7 +207,7 @@ class Database {
     throw StateError('Database.init() has not completed yet');
   }
 
-  /// Seeds or refreshes built-in preset themes in Drift.
+  /// Seeds or refreshes built-in preset themes in the active database.
   static Future<void> seedThemes() async {
     try {
       final isFirstRun = await ThemeRepo.isEmpty();
@@ -148,8 +228,13 @@ class Database {
     }
   }
 
-  /// Wipes every Drift table, including themes and FCM data.
+  /// Wipes every table/box in the active database, including themes and FCM data.
   static Future<void> reset() async {
+    if (activeEngine == DatabaseStorageEngine.objectbox) {
+      if (_objectBoxStore == null) return;
+      await resetObjectBoxAll(_objectBoxStore!);
+      return;
+    }
     if (_db == null) return;
     await _db!.resetAll();
   }
@@ -157,15 +242,55 @@ class Database {
   /// Wipes messaging-scoped data (attachments, chats, contactsV2, handles, messages, custom groups),
   /// preserving settings, themes, and FCM data.
   static Future<void> resetMessagingData() async {
+    if (activeEngine == DatabaseStorageEngine.objectbox) {
+      if (_objectBoxStore == null) return;
+      await resetObjectBoxMessagingData(_objectBoxStore!);
+      return;
+    }
     if (_db == null) return;
     await _db!.resetMessagingData();
   }
 
-  /// Closes the current Drift database and resets initialization state (used by migration / tests).
+  /// Gracefully drains and stops background worker isolates (`GlobalIsolate` and
+  /// `IncrementalSyncIsolate`) so they release any open DB handles and respawn
+  /// against the new engine on next use.
+  static Future<void> stopBackgroundIsolates() async {
+    if (GetIt.I.isRegistered<GlobalIsolate>()) {
+      await GetIt.I<GlobalIsolate>().drainAndStop();
+    }
+    if (GetIt.I.isRegistered<IncrementalSyncIsolate>()) {
+      await GetIt.I<IncrementalSyncIsolate>().drainAndStop();
+    }
+  }
+
+  /// Switches the running app from legacy ObjectBox to Drift (SQLite) after an
+  /// opt-in migration or Start Fresh flow.
+  ///
+  /// Stops background isolates, closes the ObjectBox store and unregisters ObjectBox
+  /// repositories, persists `'drift'` + `driftMigrationComplete = true`, and re-opens
+  /// Drift via [init].
+  static Future<void> switchToDriftAfterMigration() async {
+    await stopBackgroundIsolates();
+    await close();
+
+    if (GetIt.I.isRegistered<SharedPreferencesService>()) {
+      await PrefsSvc.database.setStorageEngine(DatabaseStorageEngine.drift.key);
+      await PrefsSvc.database.setDriftMigrationComplete(true);
+    }
+
+    await init(engineOverride: DatabaseStorageEngine.drift);
+  }
+
+  /// Closes the active database backend and resets initialization state (used by migration / tests).
   static Future<void> close() async {
-    if (_db == null) return;
-    await unregisterDriftRepositories(closeDb: true);
-    _db = null;
+    if (_objectBoxStore != null) {
+      await unregisterObjectBoxRepositories(store: _objectBoxStore, closeStore: true);
+      _objectBoxStore = null;
+    }
+    if (_db != null) {
+      await unregisterDriftRepositories(closeDb: true);
+      _db = null;
+    }
     initComplete = Completer<void>();
   }
 }
