@@ -61,6 +61,13 @@ class MethodChannelHandlers {
   static Future<bool> _ok() => Future.value(true);
   static Future<bool> _retry() => Future.value(false);
 
+  /// ntfy cuts UnifiedPush messages off at 4096 bytes, so for a message with a long attachment list
+  /// UnifiedPushReceiver can forward only its GUID, with no `data`. Returns that GUID, or null for a whole push.
+  static String? _cutOffGuid(Map<String, dynamic>? arguments) {
+    final guid = arguments?['guid'];
+    return arguments?['data'] == null && guid is String ? guid : null;
+  }
+
   Future<bool> _handleNewServerUrl(MethodCall _, Map<String, dynamic>? arguments) async {
     if (arguments == null) return _retry();
     await Database.waitForInit();
@@ -83,7 +90,18 @@ class MethodChannelHandlers {
     }
 
     try {
-      final Map<String, dynamic>? data = arguments;
+      Map<String, dynamic>? data = arguments;
+      final cutOffGuid = _cutOffGuid(arguments);
+      if (cutOffGuid != null) {
+        // The push brought nothing to save, and a headless isolate has no catch-up sync, so without this one
+        // request the notification is lost and the message waits for the app's next sync.
+        Logger.info('Push for new message $cutOffGuid was cut off, fetching it from the server');
+        final response = await HttpSvc.message.fetchOne(
+          cutOffGuid,
+          withQuery: 'chats,attachments,attributedBody,messageSummaryInfo,payloadData',
+        );
+        data = {'data': response.data['data']};
+      }
       if (!isNullOrEmpty(data)) {
         final payload = ServerPayload.fromJson(data!);
         await _handlePushedMessage(MessageEventType.newMessage, payload.data);
@@ -108,6 +126,14 @@ class MethodChannelHandlers {
     }
 
     try {
+      final cutOffGuid = _cutOffGuid(arguments);
+      if (cutOffGuid != null) {
+        // An update doesn't notify, so it can wait for the sync that fills in lost pushes
+        Logger.info('Push for ${call.method} $cutOffGuid was cut off, asking for a catch-up sync');
+        IncomingMsgHandler.requestCatchUp();
+        return await _ok();
+      }
+
       final Map<String, dynamic>? data = arguments;
       if (!isNullOrEmpty(data)) {
         final payload = ServerPayload.fromJson(data!);
