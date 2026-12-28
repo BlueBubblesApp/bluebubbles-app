@@ -36,7 +36,10 @@ class AttachmentPicker extends StatefulWidget {
 }
 
 class _AttachmentPickerState extends State<AttachmentPicker> with ThemeHelpers {
+  static const int _pageSize = 24;
+  AssetPathEntity? _album;
   List<AssetEntity> _images = <AssetEntity>[];
+  bool _isLoadingMore = false;
   bool _isLoadingImages = false;
   bool _permissionDenied = false;
 
@@ -102,7 +105,8 @@ class _AttachmentPickerState extends State<AttachmentPicker> with ThemeHelpers {
         ),
       );
       if (list.isNotEmpty) {
-        _images = await list.first.getAssetListRange(start: 0, end: 24);
+        _album = list.first;
+        _images = await list.first.getAssetListRange(start: 0, end: _pageSize);
 
         // See if there is a recent attachment
         if (_images.isNotEmpty && DateTime.now().toLocal().isWithin(_images.first.modifiedDateTime, minutes: 2)) {
@@ -130,6 +134,16 @@ class _AttachmentPickerState extends State<AttachmentPicker> with ThemeHelpers {
         });
       }
     }
+  }
+
+  Future<void> _loadMore() async {
+    if (_isLoadingMore) return;
+    _isLoadingMore = true;
+    final start = _images.length;
+    final more = await _album!.getAssetListRange(start: start, end: start + _pageSize);
+    _isLoadingMore = false;
+    // Not if the photos were loaded again in the meantime
+    if (mounted && more.isNotEmpty && _images.length == start) setState(() => _images = [..._images, ...more]);
   }
 
   Future<void> openFullCamera({String type = 'camera'}) async {
@@ -467,6 +481,7 @@ class _AttachmentPickerState extends State<AttachmentPicker> with ThemeHelpers {
       ),
       delegate: SliverChildBuilderDelegate(
         (context, index) {
+          if (index == _images.length - 1) unawaited(_loadMore());
           final element = _images[index];
           return AttachmentPickerFile(
             key: Key("AttachmentPickerFile-${element.id}"),
