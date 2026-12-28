@@ -27,6 +27,10 @@ class FilesystemService {
   static const String androidDownloadsPath = '/storage/emulated/0/Download/';
 
   late Directory appDocDir;
+
+  /// Where attachments, photos and other files go: [appDocDir], except in a snap. Every update copies [appDocDir] to a
+  /// new folder there, so files go in the snap's common folder instead.
+  late Directory _filesDir;
   late final PackageInfo packageInfo;
   late Directory _sysTemp;
   AndroidDeviceInfo? androidInfo;
@@ -59,19 +63,19 @@ class FilesystemService {
   // Named app-doc sub-directory paths
   // ---------------------------------------------------------------------------
 
-  String get attachmentsPath => join(appDocDir.path, 'attachments');
-  String get avatarsPath => join(appDocDir.path, 'avatars');
-  String get messagesPath => join(appDocDir.path, 'messages');
-  String get fontPath => join(appDocDir.path, 'font');
-  String get soundsPath => join(appDocDir.path, 'sounds');
+  String get attachmentsPath => join(_filesDir.path, 'attachments');
+  String get avatarsPath => join(_filesDir.path, 'avatars');
+  String get messagesPath => join(_filesDir.path, 'messages');
+  String get fontPath => join(_filesDir.path, 'font');
+  String get soundsPath => join(_filesDir.path, 'sounds');
   String get logsPath => join(appDocDir.path, 'logs');
-  String get contactAvatarsPath => join(appDocDir.path, 'contact_avatars');
-  String get customBackgroundsPath => join(appDocDir.path, 'custom_backgrounds');
-  String get urlPreviewsPath => join(appDocDir.path, 'url_previews');
+  String get contactAvatarsPath => join(_filesDir.path, 'contact_avatars');
+  String get customBackgroundsPath => join(_filesDir.path, 'custom_backgrounds');
+  String get urlPreviewsPath => join(_filesDir.path, 'url_previews');
 
   /// Mirrors of the server Mac's libraries; see `RemoteLibraryCache`
-  String get stickerLibraryPath => join(appDocDir.path, 'stickers');
-  String get genmojiLibraryPath => join(appDocDir.path, 'genmoji');
+  String get stickerLibraryPath => join(_filesDir.path, 'stickers');
+  String get genmojiLibraryPath => join(_filesDir.path, 'genmoji');
 
   /// Returns the path for a cached URL preview image identified by its content
   /// hash. Accepts hashes written by older versions too, since the filename is
@@ -143,6 +147,43 @@ class FilesystemService {
     return path;
   }
 
+  /// Moves files saved before they went in [_filesDir]. Never replaces one that's already there, which there can be
+  /// after going back to an older revision or an interrupted move.
+  Future<void> _moveSnapFiles() async {
+    for (final path in [
+      attachmentsPath,
+      avatarsPath,
+      messagesPath,
+      fontPath,
+      soundsPath,
+      contactAvatarsPath,
+      customBackgroundsPath,
+      urlPreviewsPath,
+      stickerLibraryPath,
+      genmojiLibraryPath,
+    ]) {
+      final old = Directory(join(appDocDir.path, basename(path)));
+      if (!old.existsSync()) continue;
+      try {
+        if (!Directory(path).existsSync()) {
+          await old.rename(path);
+          continue;
+        }
+        for (final child in old.listSync()) {
+          final target = join(path, basename(child.path));
+          if (FileSystemEntity.typeSync(target) == FileSystemEntityType.notFound) await child.rename(target);
+        }
+        await old.delete(recursive: true);
+      } catch (e) {
+        debugPrint("Failed to move ${old.path}: $e");
+      }
+    }
+  }
+
+  /// [path], saved before the move to [_filesDir], as it is now
+  String movedSnapPath(String path) =>
+      path.replaceFirst(RegExp(r'^.*/snap/[^/]+/x?\d+/\.local/share/[^/]+'), _filesDir.path);
+
   Future<void> init({bool headless = false}) async {
     if (!kIsWeb) {
       //ignore: unnecessary_cast, we need this as a workaround
@@ -163,6 +204,8 @@ class FilesystemService {
         }
         appDocDir = msixLocation;
       }
+      _filesDir = isSnap ? Directory(Platform.environment['SNAP_USER_COMMON']!) : appDocDir;
+      if (isSnap && !headless) await _moveSnapFiles();
       if (!headless) {
         final file2 = await rootBundle.load("assets/images/unplayable-video.png");
         unplayableVideoIcon = file2.buffer.asUint8List();

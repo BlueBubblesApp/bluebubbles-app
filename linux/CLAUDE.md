@@ -22,6 +22,8 @@ C++ code: `main.cc` + `my_application.cc/h` — standard GTK-based Flutter app w
 ## Notable Dependencies
 - `desktop_webview_auth` — WebKit2GTK 4.1 (custom fork) for OAuth WebView
 - ALSA audio support configured via snap layout
+- The snap keeps files (attachments, photos, sounds) in `$SNAP_USER_COMMON`, as every update copies the rest of the app
+  data to a new folder (`FilesystemService`)
 - Snap plugs: network, network-manager, camera, desktop, desktop-legacy, wayland, x11, unity7, opengl, alsa, audio-playback, audio-record (no `home`)
 
 ## Flutter-Side Linux Code
