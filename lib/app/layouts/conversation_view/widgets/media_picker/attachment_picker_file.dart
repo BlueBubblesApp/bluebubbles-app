@@ -1,7 +1,6 @@
-import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:bluebubbles/helpers/helpers.dart';
-import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -9,8 +8,7 @@ import 'package:get/get.dart';
 import 'package:mime_type/mime_type.dart';
 import 'package:photo_manager/photo_manager.dart';
 
-/// Optimized attachment picker file that uses File-based rendering instead of loading bytes
-/// This significantly reduces memory usage and improves scrolling performance
+/// One photo or video in the attachment picker, shown with the thumbnail the phone already has
 class AttachmentPickerFile extends StatefulWidget {
   const AttachmentPickerFile({
     super.key,
@@ -29,6 +27,7 @@ class AttachmentPickerFile extends StatefulWidget {
 
 class _AttachmentPickerFileState extends State<AttachmentPickerFile> with ThemeHelpers {
   String? filePath;
+  Uint8List? thumbnail;
   bool isLoading = true;
   bool hasError = false;
 
@@ -49,31 +48,8 @@ class _AttachmentPickerFileState extends State<AttachmentPickerFile> with ThemeH
         return;
       }
 
-      // For videos, generate a thumbnail file and point filePath at it.
-      if (widget.data.mimeType?.startsWith("video/") ?? false) {
-        try {
-          filePath = await AttachmentsSvc.getVideoThumbnail(file.path, useCachedFile: false);
-        } catch (ex) {
-          // Leave filePath null for now — falls back to the raw video path below, whose
-          // errorBuilder shows the themed placeholder since a raw video file won't decode.
-        }
-        filePath ??= file.path;
-      } else if (widget.data.mimeType == "image/heic" ||
-          widget.data.mimeType == "image/heif" ||
-          widget.data.mimeType == "image/tif" ||
-          widget.data.mimeType == "image/tiff") {
-        // For incompatible formats, use ensureImageCompatibility to get converted path
-        // This returns a file path (not bytes), which we can render with Image.file
-        final fakeAttachment = Attachment(
-          transferName: file.path,
-          mimeType: widget.data.mimeType!,
-        );
-        filePath = await AttachmentsSvc.ensureImageCompatibility(fakeAttachment, actualPath: file.path);
-      } else {
-        // For regular images, just use the file path directly
-        filePath = file.path;
-      }
-      // All paths use Image.file for efficient rendering
+      filePath = file.path;
+      thumbnail = await widget.data.thumbnailDataWithSize(const ThumbnailSize.square(400));
 
       if (mounted) {
         setState(() {
@@ -125,12 +101,11 @@ class _AttachmentPickerFileState extends State<AttachmentPickerFile> with ThemeH
   }
 
   Widget _buildImage() {
-    if (filePath != null) {
+    if (thumbnail != null) {
       return Positioned.fill(
-        child: Image.file(
-          File(filePath!),
+        child: Image.memory(
+          thumbnail!,
           fit: BoxFit.cover,
-          cacheWidth: (150 * MediaQuery.of(context).devicePixelRatio).toInt(),
           filterQuality: FilterQuality.low, // Low quality is fine for thumbnails
           frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
             if (frame == null) {
