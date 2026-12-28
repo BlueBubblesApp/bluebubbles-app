@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/attachment/parts/media_corner_badge.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/cupertino.dart';
@@ -88,6 +89,9 @@ class _AttachmentPickerFileState extends State<AttachmentPickerFile> with ThemeH
               // Show image/thumbnail
               if (!isLoading && !hasError && !hideAttachments) _buildImage(),
 
+              if (!isLoading && !hasError && !hideAttachments && mime(filePath) == "image/gif")
+                const MediaCornerBadge(icon: Icons.gif_box_outlined, label: 'GIF'),
+
               // Show placeholder while loading or on error
               if (isLoading || hasError || hideAttachments) _buildPlaceholder(context),
 
@@ -109,7 +113,7 @@ class _AttachmentPickerFileState extends State<AttachmentPickerFile> with ThemeH
           filterQuality: FilterQuality.low, // Low quality is fine for thumbnails
           frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
             if (frame == null) {
-              return _buildPlaceholderContent(context);
+              return ColoredBox(color: context.theme.colorScheme.surfaceContainerHighest);
             }
             return child;
           },
