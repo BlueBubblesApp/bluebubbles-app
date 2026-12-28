@@ -2,7 +2,6 @@ import 'package:bluebubbles/app/components/bb_chip.dart';
 import 'package:bluebubbles/app/layouts/conversation_list/widgets/filters/chat_list_filters.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/app/layouts/settings/pages/custom_groups/custom_groups_panel.dart';
-import 'package:bluebubbles/app/layouts/settings/settings_page.dart';
 import 'package:bluebubbles/app/wrappers/theme_switcher.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/cupertino.dart';
@@ -25,7 +24,7 @@ void showChatListFilterSheet(
   // The legacy "Filter Unknown Senders" setting already owns known/unknown
   // sender classification globally (see ChatsService.getFilteredChats) — if a
   // stale Sender selection was persisted (e.g. via a saved default filter) from
-  // before this setting was turned on, normalize it so the greyed-out section
+  // before this setting was turned on, normalize it so the grayed-out section
   // doesn't silently show an inert selected chip.
   final legacyUnknownSenderFilterActive = SettingsSvc.settings.filterUnknownSenders.value;
   var current0 = current;
@@ -67,7 +66,7 @@ void showChatListFilterSheet(
               // Sender doesn't meaningfully apply to group chats (a group is always
               // treated as a "known" sender regardless of its participants) — reset
               // it to All whenever the user switches to the Group Chats chip so the
-              // greyed-out Sender section doesn't silently hold a stale selection.
+              // grayed-out Sender section doesn't silently hold a stale selection.
               senderFilter: typeFilter == ChatTypeFilter.group ? ChatSenderFilter.all : senderFilter,
               typeFilter: typeFilter,
               muteFilter: muteFilter,
@@ -255,13 +254,7 @@ void showChatListFilterSheet(
                                 TextButton(
                                   onPressed: () {
                                     Navigator.of(sheetContext).pop(); // close the sheet
-                                    Navigator.of(pageContext).push(
-                                      ThemeSwitcher.buildPageRoute(
-                                        builder: (BuildContext context) {
-                                          return const SettingsPage(initialPage: CustomGroupsPanel());
-                                        },
-                                      ),
-                                    );
+                                    NavigationSvc.openSettings(initialPage: const CustomGroupsPanel());
                                   },
                                   child: const Text("Create one"),
                                 ),

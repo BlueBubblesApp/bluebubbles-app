@@ -17,8 +17,11 @@ import com.bluebubbles.messaging.services.notifications.NotificationChannelHandl
 import com.bluebubbles.messaging.services.notifications.NotificationListenerPermissionRequestHandler
 import com.bluebubbles.messaging.services.notifications.StartNotificationListenerHandler
 import com.bluebubbles.messaging.services.notifications.UnifiedPushHandler
+import com.bluebubbles.messaging.services.system.AndroidIdHandler
 import com.bluebubbles.messaging.services.system.BrowserLaunchRequestHandler
+import com.bluebubbles.messaging.services.system.ClipboardHtmlHandler
 import com.bluebubbles.messaging.services.system.CheckChromeOsHandler
+import com.bluebubbles.messaging.services.system.FlushPreferencesHandler
 import com.bluebubbles.messaging.services.system.NewContactFormRequestHandler
 import com.bluebubbles.messaging.services.system.OpenCalendarRequestHandler
 import com.bluebubbles.messaging.services.system.OpenConversationNotificationSettingsHandler
@@ -26,6 +29,8 @@ import com.bluebubbles.messaging.services.system.OpenExistingContactRequestHandl
 import com.bluebubbles.messaging.services.system.PushShareTargetsHandler
 import com.bluebubbles.messaging.services.system.SaveFileToDownloadsHandler
 import com.bluebubbles.messaging.services.system.StartGoogleDuoRequestHandler
+import com.bluebubbles.messaging.services.system.MemoryStatsHandler
+import com.bluebubbles.messaging.services.system.TrimMemoryHandler
 import com.bluebubbles.messaging.services.foreground.StartForegroundServiceHandler
 import com.bluebubbles.messaging.services.foreground.StopForegroundServiceHandler
 import io.flutter.plugin.common.MethodCall
@@ -114,6 +119,7 @@ class MethodCallHandler {
             ServerUrlRequestHandler.tag -> ServerUrlRequestHandler().handleMethodCall(call, result, context)
             UpdateNextRestartHandler.tag -> UpdateNextRestartHandler().handleMethodCall(call, result, context)
             BrowserLaunchRequestHandler.tag -> BrowserLaunchRequestHandler().handleMethodCall(call, result, context)
+            ClipboardHtmlHandler.tag -> ClipboardHtmlHandler().handleMethodCall(call, result, context)
             PushShareTargetsHandler.tag -> PushShareTargetsHandler().handleMethodCall(call, result, context)
             NewContactFormRequestHandler.tag -> NewContactFormRequestHandler().handleMethodCall(call, result, context)
             OpenExistingContactRequestHandler.tag -> OpenExistingContactRequestHandler().handleMethodCall(call, result, context)
@@ -121,6 +127,8 @@ class MethodCallHandler {
             StartGoogleDuoRequestHandler.tag -> StartGoogleDuoRequestHandler().handleMethodCall(call, result, context)
             SaveFileToDownloadsHandler.tag -> SaveFileToDownloadsHandler().handleMethodCall(call, result, context)
             CheckChromeOsHandler.tag -> CheckChromeOsHandler().handleMethodCall(call, result, context)
+            AndroidIdHandler.tag -> AndroidIdHandler().handleMethodCall(call, result, context)
+            FlushPreferencesHandler.tag -> FlushPreferencesHandler().handleMethodCall(call, result, context)
             NotificationListenerPermissionRequestHandler.tag -> NotificationListenerPermissionRequestHandler().handleMethodCall(call, result, context)
             StartNotificationListenerHandler.tag -> StartNotificationListenerHandler().handleMethodCall(call, result, context)
             OpenConversationNotificationSettingsHandler.tag -> OpenConversationNotificationSettingsHandler().handleMethodCall(call, result, context)
@@ -130,6 +138,8 @@ class MethodCallHandler {
             DeleteNotificationHandler.tag -> DeleteNotificationHandler().handleMethodCall(call, result, context)
             StartForegroundServiceHandler.tag -> StartForegroundServiceHandler().handleMethodCall(call, result, context)
             StopForegroundServiceHandler.tag -> StopForegroundServiceHandler().handleMethodCall(call, result, context)
+            TrimMemoryHandler.tag -> TrimMemoryHandler().handleMethodCall(call, result, context)
+            MemoryStatsHandler.tag -> MemoryStatsHandler().handleMethodCall(call, result, context)
             else -> {
                 val error = "Could not find method call handler for ${call.method}!"
                 PersistentLog.d(context, Constants.logTag, error)

@@ -1,142 +1,65 @@
-import 'dart:math';
-
-import 'package:bluebubbles/helpers/helpers.dart';
-import 'package:bluebubbles/services/services.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/bubble_style.dart';
 import 'package:flutter/material.dart';
 
+export 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/bubble_style.dart';
+
+/// Clips content to a bubble's shape ([BubbleStyle.outline]).
+///
+/// [RenderClipPath] keeps the clip until the box's size changes or [shouldReclip] says the style did, so the outline
+/// is built once per size.
 class TailClipper extends CustomClipper<Path> {
-  final bool isFromMe;
-  final bool showTail;
-  final bool connectUpper;
-  final bool connectLower;
+  TailClipper(this.style);
 
-  TailClipper({
-    required this.isFromMe,
-    required this.showTail,
-    required this.connectUpper,
-    required this.connectLower,
-  });
+  final BubbleStyle style;
 
   @override
-  Path getClip(Size size) {
-    final path = Path();
-    final double r = min(size.height / 2, 22.0);
-    final double start = isFromMe ? 0 : 10;
-    final double end = isFromMe ? size.width - 10 : size.width;
-    path.moveTo(start, r);
-    if (!isFromMe && (showTail && SettingsSvc.settings.skin.value == Skins.iOS)) {
-      path.lineTo(start, size.height - 10);
-      path.arcToPoint(Offset(0, size.height), radius: const Radius.circular(10));
-      // intersect slightly more than 45 deg on the arc
-      path.arcToPoint(Offset(start + 6.547, size.height - 5.201), radius: const Radius.circular(20), clockwise: false);
-      path.arcToPoint(Offset(start + 20, size.height), radius: const Radius.circular(20), clockwise: false);
-    } else {
-      if (connectLower && !isFromMe) {
-        path.lineTo(start, size.height - 5);
-        path.arcToPoint(Offset(start + 5, size.height), radius: const Radius.circular(5), clockwise: false);
-      } else {
-        path.lineTo(start, size.height - r);
-        path.arcToPoint(Offset(start + r, size.height), radius: Radius.circular(r), clockwise: false);
-      }
-    }
-    if (isFromMe && (showTail && SettingsSvc.settings.skin.value == Skins.iOS)) {
-      path.lineTo(end - 20, size.height);
-      // intersect slightly more than 45 deg on the arc
-      path.arcToPoint(Offset(end - 6.547, size.height - 5.201), radius: const Radius.circular(20), clockwise: false);
-      path.arcToPoint(Offset(size.width, size.height + 1), radius: const Radius.circular(20), clockwise: false);
-      path.arcToPoint(Offset(end, size.height - 10), radius: const Radius.circular(10));
-    } else {
-      if (connectLower && isFromMe) {
-        path.lineTo(end - 5, size.height);
-        path.arcToPoint(Offset(end, size.height - 5), radius: const Radius.circular(5), clockwise: false);
-      } else {
-        path.lineTo(end - r, size.height);
-        path.arcToPoint(Offset(end, size.height - r), radius: Radius.circular(r), clockwise: false);
-      }
-    }
-    if (connectUpper && SettingsSvc.settings.skin.value != Skins.iOS) {
-      if (isFromMe) {
-        path.lineTo(end, 5);
-        path.arcToPoint(Offset(end - 5, 0), radius: const Radius.circular(5), clockwise: false);
-        path.lineTo(start + r, 0);
-        path.arcToPoint(Offset(start, r), radius: Radius.circular(r), clockwise: false);
-      } else {
-        path.lineTo(end, r);
-        path.arcToPoint(Offset(end - r, 0), radius: Radius.circular(r), clockwise: false);
-        path.lineTo(start + 5, 0);
-        path.arcToPoint(Offset(start, 5), radius: const Radius.circular(5), clockwise: false);
-      }
-    } else {
-      path.lineTo(end, r);
-      path.arcToPoint(Offset(end - r, 0), radius: Radius.circular(r), clockwise: false);
-      path.lineTo(start + r, 0);
-      path.arcToPoint(Offset(start, r), radius: Radius.circular(r), clockwise: false);
-    }
-    path.close();
-    return path;
-  }
+  Path getClip(Size size) => style.outline(size);
 
   @override
-  bool shouldReclip(covariant TailClipper oldClipper) {
-    return showTail != oldClipper.showTail;
-  }
+  bool shouldReclip(covariant TailClipper oldClipper) => style != oldClipper.style;
 }
 
+/// Strokes a bubble's outline ([BubbleStyle.outline]), for outlined bubbles.
 class TailPainter extends CustomPainter {
-  final bool isFromMe;
-  final bool showTail;
+  TailPainter({
+    required this.style,
+    required this.color,
+    this.width,
+    this.dashed = false,
+  });
+
+  final BubbleStyle style;
   final Color color;
   final double? width;
 
-  TailPainter({
-    required this.isFromMe,
-    required this.showTail,
-    required this.color,
-    this.width,
-  });
+  /// Whether the outline is broken into dashes.
+  final bool dashed;
+
+  static const double _dash = 6;
+  static const double _gap = 4;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = Paint();
-    paint.color = color;
-    paint.style = PaintingStyle.stroke;
-    paint.strokeWidth = width ?? 3;
-
-    final path = Path();
-    final double r = min(size.height / 2, 22.0);
-    final double start = isFromMe ? 0 : 10;
-    final double end = isFromMe ? size.width - 10 : size.width;
-    path.moveTo(start, r);
-    if (!isFromMe && (showTail && SettingsSvc.settings.skin.value == Skins.iOS)) {
-      path.lineTo(start, size.height - 10);
-      path.arcToPoint(Offset(0, size.height), radius: const Radius.circular(10));
-      path.arcToPoint(Offset(start + 6.547, size.height - 5.201), radius: const Radius.circular(20), clockwise: false);
-      path.arcToPoint(Offset(start + 20, size.height), radius: const Radius.circular(20), clockwise: false);
-    } else {
-      path.lineTo(start, size.height - r);
-      path.arcToPoint(Offset(start + r, size.height), radius: Radius.circular(r), clockwise: false);
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = width ?? 3;
+    final outline = style.outline(size);
+    if (!dashed) {
+      canvas.drawPath(outline, paint);
+      return;
     }
-    final bool isFromMeTail = isFromMe && showTail && SettingsSvc.settings.skin.value == Skins.iOS;
-    if (isFromMeTail) {
-      path.lineTo(end - 20, size.height);
-      path.arcToPoint(Offset(end - 6.547, size.height - 5.201), radius: const Radius.circular(20), clockwise: false);
-      path.arcToPoint(Offset(size.width, size.height + 1), radius: const Radius.circular(20), clockwise: false);
-      path.arcToPoint(Offset(end, size.height - 10), radius: const Radius.circular(10));
-    } else {
-      path.lineTo(end - r, size.height);
-      path.arcToPoint(Offset(end, size.height - r), radius: Radius.circular(r), clockwise: false);
+    for (final contour in outline.computeMetrics()) {
+      for (double from = 0; from < contour.length; from += _dash + _gap) {
+        canvas.drawPath(contour.extractPath(from, from + _dash), paint);
+      }
     }
-    path.lineTo(end, r);
-    path.arcToPoint(Offset(end - r, 0), radius: Radius.circular(r), clockwise: false);
-    path.lineTo(start + r, 0);
-    path.arcToPoint(Offset(start, r), radius: Radius.circular(r), clockwise: false);
-    path.close();
-
-    canvas.drawPath(path, paint);
   }
 
   @override
-  bool shouldRepaint(covariant TailPainter oldDelegate) {
-    return showTail != oldDelegate.showTail;
-  }
+  bool shouldRepaint(covariant TailPainter oldDelegate) =>
+      style != oldDelegate.style ||
+      color != oldDelegate.color ||
+      width != oldDelegate.width ||
+      dashed != oldDelegate.dashed;
 }

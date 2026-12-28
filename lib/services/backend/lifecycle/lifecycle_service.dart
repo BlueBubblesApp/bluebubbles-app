@@ -131,13 +131,26 @@ class LifecycleService with WidgetsBindingObserver {
       open();
     } else if (state != AppLifecycleState.inactive) {
       if (isBubble) {
-        closeBubble();
+        closeBubble(state);
+        if (state == AppLifecycleState.detached && GetIt.I.isRegistered<IntentsService>()) {
+          GetIt.I<IntentsService>().leaveBubbleChat();
+        }
       } else {
         unawaited(close(triggerState: state));
       }
     }
 
     unawaited(handleForegroundService(state));
+  }
+
+  /// Flutter forwards the OS low-memory signal here (on Android, every trim at
+  /// TRIM_MEMORY_RUNNING_LOW or worse, which includes going to the background).
+  /// Flutter has already emptied its image cache by this point; this releases
+  /// everything else we can.
+  @override
+  void didHaveMemoryPressure() {
+    if (headless || !GetIt.I.isRegistered<CacheService>()) return;
+    unawaited(CacheSvc.onMemoryPressure());
   }
 
   Future<void> handleForegroundService(AppLifecycleState state) async {
@@ -227,6 +240,18 @@ class LifecycleService with WidgetsBindingObserver {
       }
     }
 
+    // Release rebuildable memory while cached. The low memory killer evicts the
+    // largest cached process first, and decoded images, inline video players and
+    // GPU textures are the bulk of what this app holds in the background. Mobile
+    // only: a hidden desktop window is never cached and killed.
+    if (!kIsDesktop && !kIsWeb && backgrounded && GetIt.I.isRegistered<CacheService>()) {
+      if (currentState == AppLifecycleState.resumed) {
+        Logger.info(tag: "LifecycleService", "App resumed during close() — skipping cache purge");
+      } else {
+        unawaited(CacheSvc.onAppBackgrounded());
+      }
+    }
+
     // Only stop the isolate and disconnect if the app is actually backgrounded
     // (paused, or detached when the activity is destroyed). If it's inactive or
     // hidden, the app may still technically be in the foreground, just obscured.
@@ -254,13 +279,19 @@ class LifecycleService with WidgetsBindingObserver {
     }
   }
 
-  void closeBubble() {
+  void closeBubble(AppLifecycleState state) {
     if (GetIt.I.isRegistered<ChatsService>()) {
       GetIt.I<ChatsService>().setActiveToDead();
     }
 
     if (GetIt.I.isRegistered<SocketService>()) {
       GetIt.I<SocketService>().disconnect();
+    }
+
+    // The bubble's engine is kept idle for the next bubble (android/CLAUDE.md), holding its caches until then.
+    final backgrounded = state == AppLifecycleState.paused || state == AppLifecycleState.detached;
+    if (backgrounded && GetIt.I.isRegistered<CacheService>()) {
+      unawaited(CacheSvc.onAppBackgrounded());
     }
   }
 }

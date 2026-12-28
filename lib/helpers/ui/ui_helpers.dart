@@ -2,21 +2,23 @@ import 'dart:async';
 import 'dart:math';
 import 'dart:ui' as ui;
 
+import 'package:bitsdojo_window/bitsdojo_window.dart';
 import 'package:bluebubbles/app/layouts/conversation_list/widgets/filters/chat_list_filters.dart';
 import 'package:bluebubbles/app/layouts/conversation_list/widgets/tile/conversation_tile.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
+import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:fluttertoast/fluttertoast.dart';
-import 'package:gesture_x_detector/gesture_x_detector.dart';
 import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
 import 'package:image/image.dart' as img;
+import 'package:material_color_utilities/material_color_utilities.dart' as mcu;
 import 'package:universal_io/io.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -43,36 +45,21 @@ class BackButton extends StatelessWidget {
       color: Colors.transparent,
       child: SizedBox(
         width: 48,
-        child: XGestureDetector(
-          supportTouch: true,
-          onTap: !kIsDesktop
-              ? null
-              : (details) {
-                  final result = onPressed?.call() ?? false;
-                  if (!result) {
-                    if (Get.isSnackbarOpen) {
-                      Get.closeAllSnackbars();
-                    }
-                    Navigator.of(context).pop();
-                  }
-                },
-          child: IconButton(
-            icon: Obx(() => Icon(
-                  SettingsSvc.settings.skin.value != Skins.Material ? CupertinoIcons.back : Icons.arrow_back,
-                  color: color ?? context.theme.colorScheme.primary,
-                )),
-            iconSize: SettingsSvc.settings.skin.value != Skins.Material ? 30 : 24,
-            onPressed: () {
-              if (kIsDesktop) return;
-              final result = onPressed?.call() ?? false;
-              if (!result) {
-                if (Get.isSnackbarOpen) {
-                  Get.closeAllSnackbars();
-                }
-                Navigator.of(context).pop();
+        child: IconButton(
+          icon: Obx(() => Icon(
+                SettingsSvc.settings.skin.value != Skins.Material ? CupertinoIcons.back : Icons.arrow_back,
+                color: color ?? context.theme.colorScheme.primary,
+              )),
+          iconSize: SettingsSvc.settings.skin.value != Skins.Material ? 30 : 24,
+          onPressed: () {
+            final result = onPressed?.call() ?? false;
+            if (!result) {
+              if (Get.isSnackbarOpen) {
+                Get.closeAllSnackbars();
               }
-            },
-          ),
+              NavigationSvc.pop(context);
+            }
+          },
         ),
       ),
     );
@@ -87,38 +74,23 @@ Widget buildBackButton(BuildContext context,
     child: Container(
       padding: padding,
       width: 48,
-      child: XGestureDetector(
-        supportTouch: true,
-        onTap: !kIsDesktop
-            ? null
-            : (details) {
-                final result = callback?.call() ?? true;
-                if (result) {
-                  if (Get.isSnackbarOpen) {
-                    Get.closeAllSnackbars();
-                  }
-                  Navigator.of(context).pop();
-                }
-              },
-        child: IconButton(
-          iconSize: iconSize ?? (SettingsSvc.settings.skin.value != Skins.Material ? 30 : 24),
-          icon: skin != null
-              ? Icon(skin != Skins.Material ? CupertinoIcons.back : Icons.arrow_back,
-                  color: context.theme.colorScheme.primary)
-              : Obx(() => Icon(
-                  SettingsSvc.settings.skin.value != Skins.Material ? CupertinoIcons.back : Icons.arrow_back,
-                  color: context.theme.colorScheme.primary)),
-          onPressed: () {
-            if (kIsDesktop) return;
-            final result = callback?.call() ?? true;
-            if (result) {
-              if (Get.isSnackbarOpen) {
-                Get.closeAllSnackbars();
-              }
-              Navigator.of(context).pop();
+      child: IconButton(
+        iconSize: iconSize ?? (SettingsSvc.settings.skin.value != Skins.Material ? 30 : 24),
+        icon: skin != null
+            ? Icon(skin != Skins.Material ? CupertinoIcons.back : Icons.arrow_back,
+                color: context.theme.colorScheme.primary)
+            : Obx(() => Icon(
+                SettingsSvc.settings.skin.value != Skins.Material ? CupertinoIcons.back : Icons.arrow_back,
+                color: context.theme.colorScheme.primary)),
+        onPressed: () {
+          final result = callback?.call() ?? true;
+          if (result) {
+            if (Get.isSnackbarOpen) {
+              Get.closeAllSnackbars();
             }
-          },
-        ),
+            NavigationSvc.pop(context);
+          }
+        },
       ),
     ),
   );
@@ -531,43 +503,95 @@ IconData getAttachmentIcon(String mimeType) {
   return isiOS ? CupertinoIcons.arrow_up_right_square : Icons.open_in_new;
 }
 
+/// Controls a snackbar's icon, colors and how long it stays up, and whether mobile shows a toast instead.
+enum SnackbarType { success, error, info }
+
+/// Errors on mobile are native toasts; everything else is this snackbar on every platform.
 void showSnackbar(String title, String message,
-    {int animationMs = 250, int durationMs = 1500, Function(GetSnackBar)? onTap, TextButton? button}) {
+    {SnackbarType type = SnackbarType.success,
+    int durationMs = 1500,
+    String? actionLabel,
+    VoidCallback? onAction}) {
+  final isError = type == SnackbarType.error;
+  if (!kIsDesktop && isError) {
+    unawaited(showToast(message, isError: true));
+    return;
+  }
+  // Top of the screen (top-right when there's room), so it never covers the text field; on desktop it also sits
+  // under the title bar to keep the window buttons clear. GetX adds the status bar inset on mobile itself.
+  // The title bar check matches TitleBarWrapper's rule for when the custom title bar is drawn.
+  const width = 360.0;
+  final hasCustomTitleBar =
+      kIsDesktop && (!Platform.isLinux || SettingsSvc.settings.titleBarStyle.value == BBTitleBarStyle.custom);
+  final theme = Get.theme;
+  final iOS = SettingsSvc.settings.skin.value == Skins.iOS;
+  // Errors use the error container. The theme has no success role, so success builds one the way M3 builds
+  // errorContainer: a tonal palette from green (nudged toward the theme's primary), tones 90/10 light, 30/90 dark.
+  final dark = theme.brightness == Brightness.dark;
+  final greenHue = mcu.Hct.fromInt(Colors.green.harmonizeWith(theme.colorScheme.primary).toARGB32()).hue;
+  final green = mcu.TonalPalette.of(greenHue, 48);
+  final (background, foreground) = switch (type) {
+    SnackbarType.error => (theme.colorScheme.errorContainer, theme.colorScheme.onErrorContainer),
+    SnackbarType.success => (Color(green.get(dark ? 30 : 90)), Color(green.get(dark ? 90 : 10))),
+    // Neutral progress / notice, for things that haven't succeeded yet ("Downloading…").
+    SnackbarType.info => (theme.colorScheme.secondaryContainer, theme.colorScheme.onSecondaryContainer),
+  };
+  final icon = switch (type) {
+    SnackbarType.error => iOS ? CupertinoIcons.exclamationmark_circle : Icons.error_outline,
+    SnackbarType.success => iOS ? CupertinoIcons.checkmark_circle : Icons.check_circle_outline,
+    SnackbarType.info => iOS ? CupertinoIcons.info_circle : Icons.info_outline,
+  };
   Get.snackbar(
     title,
     message,
-    snackPosition: SnackPosition.BOTTOM,
-    colorText: Get.theme.colorScheme.onInverseSurface,
-    backgroundColor: Get.theme.colorScheme.inverseSurface,
-    margin: const EdgeInsets.only(bottom: 10),
-    maxWidth: Get.width - 20,
+    titleText: Text(title, style: theme.textTheme.titleSmall!.copyWith(color: foreground)),
+    messageText: Text(message, style: theme.textTheme.bodyMedium!.copyWith(color: foreground)),
+    icon: Icon(icon, color: foreground),
+    shouldIconPulse: false,
+    snackPosition: SnackPosition.TOP,
+    borderRadius: 12,
+    backgroundColor: background,
+    barBlur: 0,
+    padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+    margin: EdgeInsets.only(
+      top: (hasCustomTitleBar ? appWindow.titleBarHeight : 0) + 10,
+      right: 10,
+      left: max(10, Get.width - width - 10),
+    ),
+    maxWidth: width,
     isDismissible: false,
-    duration: Duration(milliseconds: durationMs),
-    animationDuration: Duration(milliseconds: animationMs),
-    mainButton: button,
-    onTap: onTap ??
-        (GetSnackBar bar) {
-          if (Get.isSnackbarOpen) Get.back();
-        },
+    // Errors usually need reading, so they stay up longer.
+    duration: Duration(milliseconds: isError ? max(durationMs, 4000) : durationMs),
+    animationDuration: const Duration(milliseconds: 250),
+    mainButton: actionLabel == null
+        ? null
+        : TextButton(onPressed: onAction, child: Text(actionLabel, style: TextStyle(color: foreground))),
+    onTap: (GetSnackBar bar) {
+      if (Get.isSnackbarOpen) Get.back();
+    },
   );
 }
 
+/// Only errors become native toasts on mobile; anything else is routed through [showSnackbar].
 Future<void> showToast(String message, {bool isError = false}) async {
   if (message.trim().isEmpty) return;
-  if (kIsDesktop) {
-    showSnackbar(isError ? "Error" : "Notice", message);
+  if (kIsDesktop || !isError) {
+    showSnackbar(isError ? "Error" : "Notice", message, type: isError ? SnackbarType.error : SnackbarType.success);
     return;
   }
   try {
-    await Fluttertoast.showToast(
-      msg: message,
-      toastLength: isError ? Toast.LENGTH_LONG : Toast.LENGTH_SHORT,
-      gravity: ToastGravity.BOTTOM,
-    );
+    await Fluttertoast.showToast(msg: message, toastLength: Toast.LENGTH_LONG, gravity: ToastGravity.BOTTOM);
   } catch (e, s) {
     Logger.warn("Failed to show toast: $e");
     Logger.debug(s.toString());
   }
+}
+
+/// Confirms any copy the app does on the user's behalf (keyboard Ctrl+C/X never comes through here).
+/// Android 13+ always shows its own confirmation, so only Android 12 and older get a snackbar.
+void showCopiedToast(String message) {
+  if (Platform.isAndroid && (FilesystemSvc.androidInfo?.version.sdkInt ?? 0) >= 33) return;
+  showSnackbar("Copied", message);
 }
 
 Widget getSocketStateIndicatorIcon(SocketState socketState, {double size = 24, bool showAlpha = true}) {
@@ -590,7 +614,7 @@ Future<Uint8List> avatarAsBytes({
   List<Handle>? participantsOverride,
   double quality = 256,
 }) async {
-  final participants = participantsOverride ?? chat.handles;
+  final participants = participantsOverride ?? chat.people;
   ui.PictureRecorder pictureRecorder = ui.PictureRecorder();
   Canvas canvas = Canvas(pictureRecorder);
 
@@ -732,10 +756,10 @@ Future<void> paintAvatar(
   borderWidth ??= size * 0.05;
 
   // Check ContactV2 avatars from disk first (more efficient)
-  ContactV2? contactV2 = handle?.contactsV2.firstOrNull;
-  if (contactV2?.avatarPath != null) {
+  final avatarPath = handle?.contactsV2.map((c) => c.avatarPath).nonNulls.firstOrNull;
+  if (avatarPath != null) {
     try {
-      final avatarBytes = await File(contactV2!.avatarPath!).readAsBytes();
+      final avatarBytes = await File(avatarPath).readAsBytes();
       Uint8List? contactAvatar = await clip(avatarBytes, size: size.toInt(), circle: kIsDesktop || inGroup);
       if (contactAvatar != null) {
         canvas.drawImage(await loadImage(contactAvatar), offset, Paint());

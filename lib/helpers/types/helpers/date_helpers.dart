@@ -40,6 +40,27 @@ String buildDate(DateTime? dateTime) {
   return date;
 }
 
+/// When a Send Later message is due, such as "2:53 PM" today, "Wed 2:53 PM" within the week, else "Jan 14 2:53 PM".
+String buildScheduledDate(DateTime? due) {
+  if (due == null) return "";
+  final day = scheduledDay(due);
+  return day == null ? buildTime(due) : "$day ${buildTime(due)}";
+}
+
+/// The day of [buildScheduledDate], or null for today. [weekday] is the format used for the coming six days, before
+/// the name of the day could mean either of two.
+String? scheduledDay(DateTime due, {DateTime? now, String weekday = "EEE"}) {
+  final local = due.toLocal();
+  final today = (now ?? DateTime.now()).toLocal();
+  // Counted in UTC, where every day is 24 hours
+  final days = DateTime.utc(local.year, local.month, local.day)
+      .difference(DateTime.utc(today.year, today.month, today.day))
+      .inDays;
+  if (days == 0) return null;
+  if (days > 0 && days < 7) return DateFormat(weekday).format(local);
+  return (local.year == today.year ? DateFormat.MMMd() : DateFormat.yMMMd()).format(local);
+}
+
 String buildChatListDateMaterial(DateTime? dateTime) {
   if (dateTime == null || dateTime.millisecondsSinceEpoch == 0) return "";
   String date;

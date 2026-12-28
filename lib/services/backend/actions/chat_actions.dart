@@ -1,5 +1,7 @@
 import 'package:bluebubbles/database/database.dart';
 import 'package:bluebubbles/database/models.dart';
+import 'package:bluebubbles/services/backend/actions/attachment_actions.dart';
+import 'package:bluebubbles/services/backend/actions/message_actions.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/backend/interfaces/contact_v2_interface.dart';
 import 'package:bluebubbles/services/services.dart';
@@ -12,7 +14,8 @@ class ChatActions {
     if (kIsDesktop || kIsWeb) return;
     final chatId = data['chatId'] as int;
 
-    await MethodChannelSvc.actions.deleteNotification(notificationId: chatId, tag: 'new_message');
+    await MethodChannelSvc.actions.deleteNotification(
+        notificationId: chatId, tag: 'new_message', readBefore: data['readBefore'] as int?, keepBubble: true);
   }
 
   static Future<void> markAllChatsRead(dynamic data) async {
@@ -114,6 +117,7 @@ class ChatActions {
       }
       if (updateFlags['updateTextFieldText']!) {
         chat.textFieldText = inputChat.textFieldText;
+        chat.textFieldRuns = inputChat.textFieldRuns;
       }
       if (updateFlags['updateTextFieldAttachments']!) {
         chat.textFieldAttachments = inputChat.textFieldAttachments;
@@ -141,6 +145,9 @@ class ChatActions {
         chat.wallpaperType = inputChat.wallpaperType;
         chat.dynamicWallpaperId = inputChat.dynamicWallpaperId;
         chat.dynamicWallpaperConfig = inputChat.dynamicWallpaperConfig;
+      }
+      if (updateFlags['updateKnownGroupPhotoGuid'] == true) {
+        chat.knownGroupPhotoGuid = inputChat.knownGroupPhotoGuid;
       }
       if (updateFlags['updateLatestMessage'] == true) {
         final latestMessageId = chatData['dbLatestMessageId'] as int?;
@@ -196,6 +203,10 @@ class ChatActions {
       if (dbChat != null) {
         dbChat.dateDeleted = DateTime.now().toUtc();
         dbChat.hasUnreadMessage = false;
+        // The row stays, so its draft would come back with the chat
+        dbChat.textFieldText = null;
+        dbChat.textFieldRuns = null;
+        dbChat.textFieldAttachments = [];
         chatBox.put(dbChat);
       }
     });
@@ -231,7 +242,8 @@ class ChatActions {
     final latestMessageData = data['latestMessageData'] as Map<String, dynamic>;
     final checkForMessageText = data['checkForMessageText'] as bool;
 
-    return Database.runInTransaction(TxMode.write, () {
+    final moves = <RekeyedFileMove>[];
+    final result = Database.runInTransaction(TxMode.write, () {
       final messageBox = Database.messages;
       final attachmentBox = Database.attachments;
       final handleBox = Database.handles;
@@ -248,6 +260,11 @@ class ChatActions {
       msgQuery.limit = 1;
       Message? existing = msgQuery.findFirst();
       msgQuery.close();
+
+      // Saved by another engine meanwhile, and since sent or canceled
+      if (existing != null && existing.scheduleUpdateFrom(inputMessage) == ScheduleUpdate.stale) {
+        return <String, dynamic>{'messageId': existing.id, 'isNewer': false};
+      }
 
       if (existing != null) {
         inputMessage.id = existing.id;
@@ -312,7 +329,7 @@ class ChatActions {
       }
 
       // Handle associated messages (reactions)
-      if (inputMessage.associatedMessageType != null && inputMessage.associatedMessageGuid != null) {
+      if (inputMessage.associatedMessageType != null && inputMessage.isReaction) {
         final assocQuery = messageBox.query(Message_.guid.equals(inputMessage.associatedMessageGuid!)).build();
         assocQuery.limit = 1;
         final associatedMessage = assocQuery.findFirst();
@@ -348,6 +365,7 @@ class ChatActions {
       try {
         messageId = messageBox.put(inputMessage);
         inputMessage.id = messageId;
+        MessageActions.retireEarlierTurns(inputMessage);
       } on UniqueViolationException catch (_) {
         // If unique violation, try to find the message again
         final retryQuery = messageBox.query(Message_.guid.equals(inputMessage.guid ?? '')).build();
@@ -374,6 +392,7 @@ class ChatActions {
 
           // Process and link attachments if present
           if (inputAttachments.isNotEmpty) {
+            moves.addAll(AttachmentActions.adoptRekeyedGuids(inputAttachments));
             for (final attachment in inputAttachments) {
               // Find existing attachment
               final attachQuery = attachmentBox.query(Attachment_.guid.equals(attachment.guid ?? '')).build();
@@ -413,7 +432,8 @@ class ChatActions {
 
       // Calculate if message is newer
       bool isNewerInIsolate = false;
-      if ((messageId != null || kIsWeb) && checkForMessageText) {
+      // A Send Later message leaves the chat as it is until it's sent
+      if ((messageId != null || kIsWeb) && checkForMessageText && !inputMessage.isSendLater) {
         isNewerInIsolate = inputMessage.dateCreated!.isAfter(inputLatest.dateCreated!) ||
             (inputMessage.guid != inputLatest.guid && inputMessage.dateCreated == inputLatest.dateCreated);
       }
@@ -423,6 +443,8 @@ class ChatActions {
         'isNewer': isNewerInIsolate,
       };
     });
+    AttachmentActions.moveRekeyedFiles(moves);
+    return result;
   }
 
   static Future<List<int>> loadSupplementalData(dynamic data) async {
@@ -431,9 +453,12 @@ class ChatActions {
     return Database.runInTransaction(TxMode.read, () {
       final messageBox = Database.messages;
 
-      // Query reactions and return just their IDs
-      final reactionsQuery =
-          (messageBox.query(Message_.associatedMessageGuid.oneOf(messageGuids))..order(Message_.originalROWID)).build();
+      // Query reactions and return just their IDs. An iMessage app turn points at its session's first message too,
+      // and isn't one
+      final reactionsQuery = (messageBox
+              .query(Message_.associatedMessageGuid.oneOf(messageGuids) & Message.reactionCondition)
+            ..order(Message_.originalROWID))
+          .build();
       final reactions = reactionsQuery.find();
       reactionsQuery.close();
 
@@ -464,7 +489,7 @@ class ChatActions {
 
       for (int chatId in chatIds) {
         // Fetch latest message for the chat
-        final latestMsgQuery = (messageBox.query(Message_.dateCreated.notNull())
+        final latestMsgQuery = (messageBox.query(Message_.dateCreated.notNull().and(Message.notSendLaterCondition))
               ..link(Message_.chat, Chat_.id.equals(chatId))
               ..order(Message_.dateCreated, flags: Order.descending))
             .build();
@@ -724,6 +749,7 @@ class ChatActions {
     final limit = data['limit'] as int? ?? 25;
     final includeDeleted = data['includeDeleted'] as bool? ?? false;
     final searchAround = data['searchAround'] as int?;
+    final since = data['since'] as int?;
 
     return Database.runInTransaction(TxMode.read, () {
       final participants = participantsData.map((e) => Handle.fromMap(e)).toList();
@@ -731,14 +757,16 @@ class ChatActions {
       final messages = <Message>[];
 
       if (searchAround == null) {
-        final query = (messageBox.query(includeDeleted
-                ? Message_.dateCreated.notNull().and(Message_.dateDeleted.isNull().or(Message_.dateDeleted.notNull()))
-                : Message_.dateDeleted.isNull().and(Message_.dateCreated.notNull()))
+        final dated = includeDeleted
+            ? Message_.dateCreated.notNull().and(Message_.dateDeleted.isNull().or(Message_.dateDeleted.notNull()))
+            : Message_.dateDeleted.isNull().and(Message_.dateCreated.notNull());
+        final query = (messageBox.query(since == null ? dated : dated.and(Message_.dateCreated.greaterOrEqual(since)))
               ..link(Message_.chat, Chat_.id.equals(chatId))
               ..order(Message_.dateCreated, flags: Order.descending))
             .build();
+        // Everything since a date is one result: a page of it would leave a gap
         query
-          ..limit = limit
+          ..limit = since == null ? limit : 0
           ..offset = offset;
         messages.addAll(query.find());
         query.close();

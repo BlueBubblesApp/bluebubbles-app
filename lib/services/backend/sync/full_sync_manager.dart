@@ -68,29 +68,31 @@ class FullSyncManager extends SyncManager {
     }
 
     try {
+      // Every page first, as only then is it known how many chats the time filter leaves
+      final pages = await streamChatPages(totalChats).toList();
+      final chatsToSync = pages.fold(0, (count, page) => count + page.chats.length);
       int completedChats = 0;
-      int filteredChatsCount = 0;
       if (kIsDesktop && Platform.isWindows) {
         await WindowsTaskbar.setProgressMode(TaskbarProgressMode.normal);
       }
-      await for (final chatEvent in streamChatPages(totalChats)) {
-        double chatProgress = chatEvent.progress;
-        List<Chat> newChats = chatEvent.chats;
-        int filteredInBatch = chatEvent.filteredCount;
-
-        // Update total filtered chats count
-        filteredChatsCount += filteredInBatch;
+      for (final page in pages) {
+        List<Chat> newChats = page.chats;
 
         addToOutput('Saving chunk of ${newChats.length} chat(s)...');
 
         // 1: Asynchronously save the chats
         // This returns the IDs, so we need to fetch them next
         List<Chat> chats = await Chat.bulkSyncChats(newChats);
-        int deletedChats = 0;
 
         // 2: For each chat, get the messages.
         // We will stream the messages by page
         for (final chat in chats) {
+          setProgress(completedChats, chatsToSync);
+          if (kIsDesktop && Platform.isWindows) {
+            await WindowsTaskbar.setProgress(completedChats, chatsToSync);
+          }
+          // Whether it's then saved, skipped or fails
+          completedChats += 1;
           if (kIsWeb || (chat.chatIdentifier ?? "").startsWith("urn:biz")) continue;
           try {
             await for (final messageEvent in streamChatMessages(chat.guid, messageCount, batchSize: messageCount)) {
@@ -113,22 +115,28 @@ class FullSyncManager extends SyncManager {
               if (chat.handles.isEmpty) {
                 addToOutput('Deleting chat: $displayName (no participants were found)');
                 ChatsSvc.softDeleteChat(chat);
-                deletedChats++;
                 continue;
               }
               if (newMessages.isEmpty && skipEmptyChats) {
                 addToOutput('Deleting chat: $displayName (skip empty chats was selected)');
                 ChatsSvc.softDeleteChat(chat);
-                deletedChats++;
                 continue;
               }
 
               addToOutput('Saving chunk of ${newMessages.length} message(s) for chat: $displayName');
 
+              // Group photos resent: a 3/3 row repeating a photo already shown is not a change. See
+              // `group_photo_helpers.dart`.
+              final photos = dropKnownGroupPhotoResends(newMessages, chat.knownGroupPhotoGuid);
+              if (photos.known != chat.knownGroupPhotoGuid) {
+                chat.knownGroupPhotoGuid = photos.known;
+                await chat.saveAsync(updateKnownGroupPhotoGuid: true);
+              }
+
               // Asyncronously save the messages
               List<Message> insertedMessages = await SyncInterface.bulkSyncData(
                 chatData: chat.toMap(),
-                messagesData: newMessages,
+                messagesData: photos.kept,
               ).then((r) => r.messages);
               messagesSynced += insertedMessages.length;
 
@@ -137,14 +145,7 @@ class FullSyncManager extends SyncManager {
                 await Chat.getIcon(chat).catchError((_) {});
               }
 
-              // Increment how many chats we've synced, then set the progress
-              completedChats += 1;
-              int adjustedTotal = (totalChats ?? newChats.length) - filteredChatsCount - deletedChats;
-              setProgress(completedChats, adjustedTotal);
               chatsSynced += 1;
-              if (kIsDesktop && Platform.isWindows) {
-                await WindowsTaskbar.setProgress(completedChats, adjustedTotal);
-              }
               // If we're supposed to be stopping, break out
               if (status.value == SyncStatus.STOPPING) break;
             }
@@ -158,7 +159,7 @@ class FullSyncManager extends SyncManager {
           if (status.value == SyncStatus.STOPPING) break;
         }
 
-        if (chatProgress >= 1.0) {
+        if (page.progress >= 1.0) {
           // When we've hit the last chunk, we're finished
           await complete();
           if (kIsDesktop && Platform.isWindows) {
@@ -172,6 +173,7 @@ class FullSyncManager extends SyncManager {
             await WindowsTaskbar.setProgressMode(TaskbarProgressMode.noProgress);
             await WindowsTaskbar.setFlashTaskbarAppIcon(mode: TaskbarFlashMode.timernofg);
           }
+          break;
         }
       }
     } catch (e, s) {
@@ -218,11 +220,9 @@ class FullSyncManager extends SyncManager {
       List<dynamic> chatResponse = data["data"];
       List<Chat> chats = chatResponse.map((e) => Chat.fromMap(e)).toList();
 
-      int filteredCount = 0;
       // Filter chats based on lastMessage date if syncTimeFilter is set
       if (syncTimeFilter != null) {
         final cutoffDate = DateTime.now().subtract(Duration(milliseconds: syncTimeFilter!));
-        final originalCount = chats.length;
         chats = chats.where((chat) {
           // Use the latestMessage from the Chat object
           final latestDate = chat.dbOnlyLatestMessageDate;
@@ -233,10 +233,9 @@ class FullSyncManager extends SyncManager {
           // If no latestMessage date, exclude the chat (it's likely empty)
           return false;
         }).toList();
-        filteredCount = originalCount - chats.length;
       }
 
-      yield ChatSyncPage((i + 1) / batches, chats, filteredCount);
+      yield ChatSyncPage((i + 1) / batches, chats);
     }
   }
 
@@ -260,7 +259,8 @@ class FullSyncManager extends SyncManager {
           before: endTimestamp,
           offset: i * countPerBatch,
           limit: countPerBatch,
-          withQuery: "attachments,handle,message.attributedBody,message.messageSummaryInfo,message.payloadData");
+          withQuery: "attachments,handle,message.attributedBody,message.messageSummaryInfo,message.payloadData"
+              "${SettingsSvc.serverDetails.isV2Server ? ",message.appPayload" : ""}");
       dynamic data = messagePage.data;
       if (messagePage.statusCode != 200) {
         throw MessageRequestException(

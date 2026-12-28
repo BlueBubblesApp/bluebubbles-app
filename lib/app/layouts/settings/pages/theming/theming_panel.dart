@@ -396,7 +396,8 @@ class _ThemingPanelState extends CustomState<ThemingPanel, void, ThemingPanelCon
                                     Logger.error("Failed to start notification listener for music theme",
                                         error: e, trace: s);
                                     showSnackbar("Error",
-                                        "Something went wrong, please ensure you granted the permission correctly!");
+                                        "Something went wrong, please ensure you granted the permission correctly!",
+                                        type: SnackbarType.error);
                                   }
                                 } else {
                                   var allThemes = ThemeStruct.getThemes();
@@ -526,30 +527,32 @@ class _ThemingPanelState extends CustomState<ThemingPanel, void, ThemingPanelCon
                           onTap: () async {
                             if (kIsWeb) {
                               try {
-                                final res = await FilePicker.pickFiles(
-                                    withData: true, type: FileType.custom, allowedExtensions: ["ttf"]);
-                                if (res == null || res.files.isEmpty || res.files.first.bytes == null) return;
+                                final res = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: ["ttf"]);
+                                if (res == null) return;
+                                final bytes = await res.readAsBytes();
 
                                 final txn = FilesystemSvc.webDb.transaction("BBStore", idbModeReadWrite);
                                 final store = txn.objectStore("BBStore");
-                                await store.put(res.files.first.bytes!, "iosFont");
+                                await store.put(bytes, "iosFont");
                                 await txn.completed;
 
                                 final fontLoader = FontLoader("Apple Color Emoji");
-                                final cachedFontBytes = ByteData.view(res.files.first.bytes!.buffer);
+                                final cachedFontBytes = ByteData.view(bytes.buffer);
                                 fontLoader.addFont(
                                   Future<ByteData>.value(cachedFontBytes),
                                 );
                                 await fontLoader.load();
                                 FilesystemSvc.fontExistsOnDisk.value = true;
-                                return showSnackbar("Notice", "Font loaded");
+                                return;
                               } catch (e, s) {
                                 Logger.error("Failed to load font file", error: e, trace: s);
                                 return showSnackbar("Error",
-                                    "Failed to load font file. Please make sure it is a valid ttf and under 50mb.");
+                                    "Failed to load font file. Please make sure it is a valid ttf and under 50mb.",
+                                    type: SnackbarType.error);
                               }
                             }
 
+                            bool dialogOpen = true;
                             showDialog(
                               context: context,
                               builder: (context) => AlertDialog(
@@ -608,9 +611,13 @@ class _ThemingPanelState extends CustomState<ThemingPanel, void, ThemingPanelCon
                                   ),
                                 ],
                               ),
-                            );
+                            ).then((_) => dialogOpen = false);
 
-                            HttpSvc.downloadAppleEmojiFont();
+                            await HttpSvc.downloadAppleEmojiFont();
+                            // Close it once the font is in; a failure leaves it open with its Close button
+                            if (dialogOpen && FilesystemSvc.fontExistsOnDisk.value && context.mounted) {
+                              Navigator.of(context, rootNavigator: true).pop();
+                            }
                           },
                           title: kIsWeb
                               ? "Upload Font File"

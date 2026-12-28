@@ -34,7 +34,7 @@ class KeyboardShortcutHandler {
     // Chat creator: Enter sends message
     if (isChatCreator) {
       if ((kIsDesktop || kIsWeb) &&
-          ev.logicalKey == LogicalKeyboardKey.enter &&
+          ev.logicalKey.isEnter &&
           !HardwareKeyboard.instance.isShiftPressed) {
         sendMessage();
         return KeyEventResult.handled;
@@ -57,7 +57,7 @@ class KeyboardShortcutHandler {
           if (!isSending) {
             final parts = messageController.parts;
             final part = parts.where((p) => p.text?.isNotEmpty ?? false).lastOrNull;
-            if (part != null) {
+            if (part != null && part.canEditAsPlainText) {
               final FocusNode? node = kIsDesktop || kIsWeb ? FocusNode() : null;
               controller.editing.add(MessageEditEntry(
                 message: message,
@@ -86,7 +86,7 @@ class KeyboardShortcutHandler {
 
     // Desktop/Web: Enter (without modifier) sends message
     if ((kIsDesktop || kIsWeb) &&
-        ev.logicalKey == LogicalKeyboardKey.enter &&
+        ev.logicalKey.isEnter &&
         !HardwareKeyboard.instance.isShiftPressed) {
       sendMessage();
       controller.focusNode.requestFocus();

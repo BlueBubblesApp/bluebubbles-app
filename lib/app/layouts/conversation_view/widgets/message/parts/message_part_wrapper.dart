@@ -19,6 +19,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:bluebubbles/models/models.dart' show MessageReplyContext;
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_metrics.dart';
 
 /// Extracted child widget to reduce MessageHolder rebuild scope
 class MessagePartWrapper extends StatelessWidget {
@@ -76,13 +77,12 @@ class MessagePartWrapper extends StatelessWidget {
           messageState: controller,
           part: part.part,
           globalKey: globalKey,
-          showTail: !part.isPkPass && message.showTail(newerMessage) && part.part == controller.parts.length - 1,
+          style: BubbleStyle.forPart(controller, part, newer: newerMessage),
           child: MessagePopupHolder(
             key: globalKey,
             controller: controller,
             cvController: cvController,
             part: part,
-            isEditing: isEditing,
             child: GestureDetector(
               behavior: HitTestBehavior.deferToChild,
               onHorizontalDragUpdate: !canSwipeToReply || isEditing
@@ -185,15 +185,7 @@ class _MessageContentBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ClipPath(
-      clipper: TailClipper(
-        isFromMe: message.isFromMe!,
-        showTail: !part.isPkPass && message.showTail(newerMessage) && part.part == controller.parts.length - 1,
-        connectLower: SettingsSvc.settings.skin.value == Skins.iOS
-            ? false
-            : (part.part != 0 && part.part != controller.parts.length - 1) ||
-                (part.part == 0 && controller.parts.length > 1),
-        connectUpper: SettingsSvc.settings.skin.value == Skins.iOS ? false : part.part != 0,
-      ),
+      clipper: TailClipper(BubbleStyle.forPart(controller, part, newer: newerMessage)),
       child: Stack(
         alignment: Alignment.centerRight,
         children: [
@@ -201,7 +193,7 @@ class _MessageContentBubble extends StatelessWidget {
               ? InteractiveHolder(
                   message: part,
                 )
-              : part.attachments.isEmpty && (part.text != null || part.subject != null)
+              : (part.attachments.isEmpty || part.hasInlineAttachments) && (part.text != null || part.subject != null)
                   ? TextBubble(
                       message: part,
                     )
@@ -269,7 +261,7 @@ class _EditModeTextField extends StatelessWidget {
                 : context.theme.colorScheme.surface,
           ),
           constraints: BoxConstraints(
-            maxWidth: NavigationSvc.width(context) * MessageState.maxBubbleSizeFactor - 40,
+            maxWidth: TranscriptMetrics.current.maxBubbleWidth(context) - 40,
             minHeight: 40,
           ),
           padding: const EdgeInsets.only(right: 10).add(const EdgeInsets.all(5)),

@@ -1,9 +1,71 @@
 import 'package:bluebubbles/database/database.dart';
 import 'package:bluebubbles/database/models.dart';
+import 'package:bluebubbles/helpers/ui/reaction_helpers.dart';
 import 'package:bluebubbles/helpers/types/helpers/message_helper.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 
 class MessageActions {
+  /// Marks the turns of [turn]'s iMessage app session that it replaced as [AppSessionTypes.SUPERSEDED], linked to the
+  /// session's first message (which links to itself), as Messages does once a newer turn arrives. Messages rewrites
+  /// those rows in place, so sync, which only fetches new rows, would never see it. Which rows count is
+  /// [AppSessionTypes.isReplacedBy], shared with the on-screen copy in MessagesService. Runs inside a write transaction.
+  /// Returns the rows it rewrote, so a caller holding its own copies of them can match.
+  static List<Message> retireEarlierTurns(Message turn) {
+    if (!AppSessionTypes.replacesEarlierTurns(turn)) return const [];
+    final first = turn.associatedMessageGuid!;
+    final query = Database.messages
+        .query((Message_.guid.equals(first) | Message_.associatedMessageGuid.equals(first)) &
+            Message_.guid.notEquals(turn.guid!) &
+            Message_.dateCreated.lessThan(turn.dateCreated!.millisecondsSinceEpoch))
+        .build();
+    final earlier = query.find().where((m) => AppSessionTypes.isReplacedBy(m, turn)).toList();
+    query.close();
+    for (final message in earlier) {
+      message.associatedMessageType = AppSessionTypes.SUPERSEDED;
+      message.associatedMessageGuid = first;
+    }
+    if (earlier.isNotEmpty) Database.messages.putMany(earlier);
+    return earlier;
+  }
+
+  /// The messages of the poll first sent as `rootGuid`: its states (the first message and every re-send with a new
+  /// choice, which link to it) and the votes on any of them (a vote names the state that was newest when it was cast).
+  /// Returns their IDs.
+  static Future<List<int>> loadPollThread(dynamic data) async {
+    final rootGuid = data['rootGuid'] as String;
+    return Database.runInTransaction(TxMode.read, () {
+      final threadQuery = Database.messages
+          .query(
+            (Message_.guid.equals(rootGuid) | Message_.associatedMessageGuid.equals(rootGuid)) &
+                Message_.dateDeleted.isNull(),
+          )
+          .build();
+      final thread = threadQuery
+          .find()
+          .where((m) => AppSessionTypes.isPoll(m) || AppSessionTypes.isPollVote(m))
+          .toList();
+      threadQuery.close();
+
+      final laterStates = thread
+          .where((m) => AppSessionTypes.isPoll(m) && m.guid != rootGuid)
+          .map((m) => m.guid!)
+          .toList();
+      final ids = thread.map((m) => m.id!).toList();
+      if (laterStates.isNotEmpty) {
+        final votesQuery = Database.messages
+            .query(
+              Message_.associatedMessageGuid.oneOf(laterStates) &
+                  Message_.associatedMessageType.oneOf(AppSessionTypes.pollVoteTypes) &
+                  Message_.dateDeleted.isNull(),
+            )
+            .build();
+        ids.addAll(votesQuery.findIds());
+        votesQuery.close();
+      }
+      return ids;
+    });
+  }
+
   static Future<List<Message>?> getMessages() async {
     // Fetch a message with a limit of 1 using ObjectBox
     final oneDayAgo = DateTime.now().subtract(const Duration(days: 1));
@@ -35,10 +97,16 @@ class MessageActions {
         throw Exception("Cannot replace on a null existing message!!");
       }
 
+      final scheduleUpdate = existing.scheduleUpdateFrom(inputNewMessage);
+      // From before the stored message was sent or canceled
+      if (scheduleUpdate == ScheduleUpdate.stale) return existing.id!;
+
       // We just need to update the timestamps & error
       if (existing.guid != inputNewMessage.guid) {
         existing.guid = inputNewMessage.guid;
       }
+      // Before the text and edit date: whether formatting is kept depends on whether they changed
+      existing.takeOmittableFieldsFrom(inputNewMessage);
       if (inputNewMessage.text != null) {
         existing.text = inputNewMessage.text;
       }
@@ -47,21 +115,27 @@ class MessageActions {
       existing.isDelivered = inputNewMessage.isDelivered;
       existing.dateRead = inputNewMessage.dateRead ?? existing.dateRead;
       existing.dateEdited = inputNewMessage.dateEdited ?? existing.dateEdited;
-      existing.attributedBody =
-          inputNewMessage.attributedBody.isNotEmpty ? inputNewMessage.attributedBody : existing.attributedBody;
-      existing.messageSummaryInfo = inputNewMessage.messageSummaryInfo.isNotEmpty
-          ? inputNewMessage.messageSummaryInfo
-          : existing.messageSummaryInfo;
-      existing.payloadData = inputNewMessage.payloadData ?? existing.payloadData;
       existing.wasDeliveredQuietly =
           inputNewMessage.wasDeliveredQuietly ? inputNewMessage.wasDeliveredQuietly : existing.wasDeliveredQuietly;
       existing.didNotifyRecipient =
           inputNewMessage.didNotifyRecipient ? inputNewMessage.didNotifyRecipient : existing.didNotifyRecipient;
       existing.error = inputNewMessage.error;
       existing.errorMessage = inputNewMessage.errorMessage;
+      // An iMessage app turn is re-linked when a newer turn replaces it (type 2 to 3, or a first turn to itself), and
+      // never back: a stale copy that still says type 2 leaves a replaced turn as it is
+      final type = AppSessionTypes.mergedType(existing.balloonBundleId ?? inputNewMessage.balloonBundleId,
+          existing.associatedMessageType, inputNewMessage.associatedMessageType);
+      if (type == inputNewMessage.associatedMessageType) {
+        existing.associatedMessageGuid = inputNewMessage.associatedMessageGuid ?? existing.associatedMessageGuid;
+      }
+      existing.associatedMessageType = type;
+      // Only here do the date and deletion change: an ordinary message keeps those it was saved with
+      if (scheduleUpdate == ScheduleUpdate.apply) existing.takeScheduleFrom(inputNewMessage);
 
       try {
         messageBox.put(existing, mode: PutMode.update);
+        // Our own turn is saved here, when its temp GUID is swapped for the real one
+        retireEarlierTurns(existing);
       } catch (ex) {
         Logger.warn(
             'Failed to replace message! This is likely due to a unique constraint being violated: ${ex.toString()}');
@@ -166,6 +240,13 @@ class MessageActions {
           inputMessage.handleRelation.target = existing.handleRelation.target;
           inputMessage.handle = existing.handleRelation.target;
         }
+
+        // Preserve the chat relationship. inputMessage is rebuilt from a map, so its chat
+        // relation is empty, and putting it over the existing row without a chat would
+        // unlink the message from its chat and drop it from the conversation.
+        if (inputChat == null && existing.chat.hasValue) {
+          inputMessage.chat.targetId = existing.chat.targetId;
+        }
       }
 
       // Save the participant & set the handle ID to the new participant
@@ -188,7 +269,7 @@ class MessageActions {
 
       // Save associated messages or the original message (depending on whether
       // this message is a reaction or regular message
-      if (inputMessage.associatedMessageType != null && inputMessage.associatedMessageGuid != null) {
+      if (inputMessage.associatedMessageType != null && inputMessage.isReaction) {
         final associatedQuery = messageBox.query(Message_.guid.equals(inputMessage.associatedMessageGuid!)).build();
         associatedQuery.limit = 1;
         final associatedMessage = associatedQuery.findFirst();
@@ -238,7 +319,10 @@ class MessageActions {
         result = query.findFirst();
         query.close();
       } else if (associatedMessageGuid != null) {
-        final query = messageBox.query(Message_.associatedMessageGuid.equals(associatedMessageGuid)).build();
+        // Looks for a reaction to that message
+        final query = messageBox
+            .query(Message_.associatedMessageGuid.equals(associatedMessageGuid) & Message.reactionCondition)
+            .build();
         query.limit = 1;
         result = query.findFirst();
         query.close();

@@ -35,6 +35,9 @@ class Chat {
   bool? autoSendReadReceipts;
   bool? autoSendTypingIndicators;
   String? textFieldText;
+  /// JSON list of the draft's runs over [textFieldText].
+  @Property(uid: 4875992845906556952)
+  String? textFieldRuns;
   List<String> textFieldAttachments = [];
 
   /// ObjectBox ToOne relation to the latest message for O(1) lookup.
@@ -50,6 +53,53 @@ class Chat {
     dbLatestMessage.target = m;
     dbOnlyLatestMessageDate = m.dateCreated;
     unawaited(saveAsync(updateLatestMessage: true));
+  }
+
+  /// Makes [m] the latest message, showing the chat again if it was deleted here.
+  Future<void> _becomeLatest(Message m) async {
+    setLatestMessage(m);
+    if (dateDeleted == null) return;
+    dateDeleted = null;
+    await saveAsync(updateDateDeleted: true);
+  }
+
+  /// This chat's newest message that isn't deleted or an unsent Send Later one, from the database.
+  Message? findLatestMessage() {
+    if (kIsWeb || id == null) return null;
+    final query = (Database.messages.query(Message_.dateDeleted
+            .isNull()
+            .and(Message_.dateCreated.notNull())
+            .and(Message.notSendLaterCondition))
+          ..link(Message_.chat, Chat_.id.equals(id!))
+          ..order(Message_.dateCreated, flags: Order.descending))
+        .build()
+      ..limit = 1;
+    final latest = query.findFirst();
+    query.close();
+    return latest;
+  }
+
+  /// Corrects the latest message after the stored Send Later message [guid] was changed, sent or canceled: one that
+  /// was sent takes the place if it's the newest, and one that isn't an ordinary message gives it up. Returns the new
+  /// latest message, or null when it stays as it was.
+  Future<Message?> settleLatestMessage(String guid) async {
+    final changed = Message.findOne(guid: guid);
+    if (changed?.id == null) return null;
+    final isLatest = dbLatestMessage.targetId == changed!.id;
+    if (changed.isSendLater || changed.dateDeleted != null) {
+      final latest = isLatest ? findLatestMessage() : null;
+      if (latest != null) {
+        setLatestMessage(latest);
+        await saveAsync(updateLatestMessage: true);
+      }
+      return latest;
+    }
+    final latestDate = dbOnlyLatestMessageDate;
+    final sentDate = changed.dateCreated;
+    if (!isLatest && latestDate != null && (sentDate == null || sentDate.isBefore(latestDate))) return null;
+    await _becomeLatest(changed);
+    await saveAsync(updateLatestMessage: true);
+    return changed;
   }
 
   DateTime? dateDeleted;
@@ -74,6 +124,17 @@ class Chat {
   @Property(uid: 738307263391205523)
   String? dynamicWallpaperConfig;
 
+  /// The group photo this app last showed an event for, as chat.db names it (`groupPhotoGuid`). Written only when a
+  /// group-photo message is kept, never from a chat the server sends, so a sync that also carries the photo's row
+  /// cannot overwrite it before the row is compared. See `group_photo_helpers.dart`.
+  @Property(uid: 2602396250608668078)
+  String? knownGroupPhotoGuid;
+
+  /// The group photo the server says this chat has now, read from its `properties`. Not stored: it is only compared
+  /// with [knownGroupPhotoGuid] while the message that came with it is handled.
+  @Transient()
+  String? serverGroupPhotoGuid;
+
   final RxnString _customAvatarPath = RxnString();
   String? get customAvatarPath => _customAvatarPath.value;
   set customAvatarPath(String? s) => _customAvatarPath.value = s;
@@ -89,7 +150,24 @@ class Chat {
   @Transient()
   RxDouble sendProgress = 0.0.obs;
 
+  /// Every handle linked to this chat. A person can appear here twice: macOS links a merged iMessage/SMS
+  /// conversation to both of their handles, one per service, with the same address.
+  ///
+  /// Wherever the number or the list of members matters (titles, member counts, avatars, pickers, matching a
+  /// chat to a set of addresses), read [people]. Read [handles] for the handle rows themselves: ids, ROWIDs,
+  /// sync, and finding the handle a message came from. `handles.first` is always `people.first`.
   final handles = ToMany<Handle>();
+
+  /// The members of this chat, one handle per address, in [handles] order.
+  List<Handle> get people => peopleIn(handles);
+
+  /// [handles] collapsed to one handle per address, keeping the first. Which of a person's handles survives
+  /// does not matter to a caller: contacts, names and avatars all resolve by address. The service cannot pick
+  /// one either, because [service] is read from the GUID prefix, which macOS 26 rewrote to `any`.
+  static List<Handle> peopleIn(Iterable<Handle> handles) {
+    final seen = <String>{};
+    return handles.where((h) => seen.add(h.address)).toList();
+  }
 
   // Do not use this field directly, use the handles ToMany relation instead.
   // This should only really be used for serialization/deserialization purposes.
@@ -132,6 +210,7 @@ class Chat {
     this.autoSendReadReceipts,
     this.autoSendTypingIndicators,
     this.textFieldText,
+    this.textFieldRuns,
     this.textFieldAttachments = const [],
     this.dateDeleted,
     this.style,
@@ -143,6 +222,8 @@ class Chat {
     this.wallpaperType,
     this.dynamicWallpaperId,
     this.dynamicWallpaperConfig,
+    this.knownGroupPhotoGuid,
+    this.serverGroupPhotoGuid,
   }) {
     customAvatarPath = customAvatar;
     customBackgroundPath = customBackground;
@@ -152,13 +233,13 @@ class Chat {
   }
 
   factory Chat.fromMap(Map<String, dynamic> json) {
-    final message = json['lastMessage'] != null ? Message.fromMap(json['lastMessage']!.cast<String, Object>()) : null;
+    final message = json['lastMessage'] != null ? Message.fromMap(json['lastMessage']!.cast<String, dynamic>()) : null;
     return Chat(
       id: json["ROWID"] ?? json["id"],
       guid: json["guid"],
       chatIdentifier: json["chatIdentifier"],
       participants:
-          (json['participants'] as List? ?? []).map((e) => Handle.fromMap(e!.cast<String, Object>())).toList(),
+          (json['participants'] as List? ?? []).map((e) => Handle.fromMap(e!.cast<String, dynamic>())).toList(),
       isArchived: json['isArchived'] ?? false,
       muteType: json["muteType"],
       muteArgs: json["muteArgs"],
@@ -181,7 +262,11 @@ class Chat {
       wallpaperType: json["wallpaperType"],
       dynamicWallpaperId: json["dynamicWallpaperId"],
       dynamicWallpaperConfig: json["dynamicWallpaperConfig"],
+      knownGroupPhotoGuid: json["knownGroupPhotoGuid"],
+      // `serverGroupPhotoGuid` when the map is our own `toMap`, `properties` when it came from the server.
+      serverGroupPhotoGuid: json["serverGroupPhotoGuid"] ?? groupPhotoGuidInProperties(json["properties"]),
       textFieldText: json["textFieldText"],
+      textFieldRuns: json["textFieldRuns"],
       textFieldAttachments: (json["textFieldAttachments"] as List?)?.cast<String>() ?? const [],
     );
   }
@@ -208,6 +293,7 @@ class Chat {
     bool updateLatestMessage = false,
     bool updateCustomThemes = false,
     bool updateWallpaperSettings = false,
+    bool updateKnownGroupPhotoGuid = false,
   }) async {
     if (kIsWeb) return this;
 
@@ -235,6 +321,7 @@ class Chat {
         'updateLatestMessage': updateLatestMessage,
         'updateCustomThemes': updateCustomThemes,
         'updateWallpaperSettings': updateWallpaperSettings,
+        'updateKnownGroupPhotoGuid': updateKnownGroupPhotoGuid,
       },
     );
 
@@ -257,28 +344,29 @@ class Chat {
 
   /// Get a chat's title
   String getChatCreatorSubtitle() {
-    final count = handles.length;
+    final people = this.people;
+    final count = people.length;
     if (count == 0) {
       if (chatIdentifier!.startsWith("urn:biz")) {
         return "Business Chat";
       }
       return chatIdentifier!;
     } else if (count == 1) {
-      return handles.first.displayName;
+      return people.first.displayName;
     }
 
     if (count <= 4) {
       final buffer = StringBuffer();
       for (int i = 0; i < count; i++) {
         if (i > 0) buffer.write(i == count - 1 ? ' & ' : ', ');
-        buffer.write(handles[i].shortName);
+        buffer.write(people[i].shortName);
       }
       return buffer.toString();
     } else {
       final buffer = StringBuffer();
       for (int i = 0; i < 3; i++) {
         if (i > 0) buffer.write(', ');
-        buffer.write(handles[i].shortName);
+        buffer.write(people[i].shortName);
       }
       buffer.write(' & ${count - 3} others');
       return buffer.toString();
@@ -332,15 +420,31 @@ class Chat {
 
     /// If reaction and notify reactions off, then don't notify, otherwise notify
     return !SettingsSvc.settings.notifyReactions.value &&
-        ReactionTypes.toList().contains(message?.associatedMessageType ?? "");
+        message != null && ReactionTypes.isTapbackType(message.associatedMessageType);
+  }
+
+  /// A remote read through [readBefore] (epoch ms) that missed a newer incoming message leaves the chat unread, so
+  /// this only clears the read messages' notifications. Returns false when the read covers the latest message.
+  Future<bool> clearNotificationsForPartialRead(int? readBefore) async {
+    final latest = dbLatestMessage.target;
+    if (readBefore == null || latest == null || (latest.isFromMe ?? false)) return false;
+    if ((latest.dateCreated?.millisecondsSinceEpoch ?? 0) <= readBefore) return false;
+
+    if (kIsDesktop) {
+      await NotificationsSvc.clearDesktopNotificationsForChat(guid, readBefore: readBefore);
+    } else {
+      await ChatInterface.clearNotificationForChat(chatId: id!, chatGuid: guid, readBefore: readBefore);
+    }
+    return true;
   }
 
   /// Toggle unread status - pure DB operation
   /// Note: For full unread toggle with active chat awareness, use ChatsSvc.toggleChatHasUnread
+  /// [readBefore] (epoch ms) limits notification clearing to messages dated at or before it.
   Future<Chat> toggleHasUnreadAsync(bool hasUnread,
-      {bool force = false, bool clearLocalNotifications = true, bool privateMark = true}) async {
+      {bool force = false, bool clearLocalNotifications = true, bool privateMark = true, int? readBefore}) async {
     if (kIsDesktop && !hasUnread) {
-      NotificationsSvc.clearDesktopNotificationsForChat(guid);
+      NotificationsSvc.clearDesktopNotificationsForChat(guid, readBefore: readBefore);
     }
 
     if (hasUnreadMessage == hasUnread && !force) return this;
@@ -349,9 +453,10 @@ class Chat {
 
     try {
       if (clearLocalNotifications && !hasUnread) {
-        ChatInterface.clearNotificationForChat(
+        await ChatInterface.clearNotificationForChat(
           chatId: id!,
           chatGuid: guid,
+          readBefore: readBefore,
         );
       }
       if (privateMark && (autoSendReadReceipts ?? SettingsSvc.settings.privateMarkChatAsRead.value)) {
@@ -404,11 +509,7 @@ class Chat {
     if (isNewer) {
       // Link the saved (DB-hydrated) message so a freshly-added chat's tile is
       // built with its subtitle populated on first paint.
-      setLatestMessage(newMessage ?? message);
-      if (dateDeleted != null) {
-        dateDeleted = null;
-        await saveAsync(updateDateDeleted: true);
-      }
+      await _becomeLatest(newMessage ?? message);
       if (isArchived! && !message.isFromMe! && SettingsSvc.settings.unarchiveOnNewMessage.value) {
         await toggleArchivedAsync(false);
       }
@@ -534,7 +635,9 @@ class Chat {
       // fetch attachments and reactions if requested
       if (getDetails) {
         final messageGuids = messages.map((e) => e.guid!).toList();
-        final associatedMessagesQuery = (Database.messages.query(Message_.associatedMessageGuid.oneOf(messageGuids))
+        // Reactions only: an iMessage app turn points at its session's first message too
+        final associatedMessagesQuery = (Database.messages
+                .query(Message_.associatedMessageGuid.oneOf(messageGuids) & Message.reactionCondition)
               ..order(Message_.originalROWID))
             .build();
         List<Message> associatedMessages = associatedMessagesQuery.find();
@@ -548,20 +651,12 @@ class Chat {
     });
   }
 
-  /// Fetch messages asynchronously with progressive loading
-  /// Returns messages with attachments, then loads reactions in background
+  /// Fetches a page of messages with their attachments. Reactions are not loaded; [MessagesService] loads them for
+  /// the messages it shows.
   static Future<List<Message>> getMessagesAsync(Chat chat,
-      {int offset = 0,
-      int limit = 25,
-      bool includeDeleted = false,
-      int? searchAround,
-      Function? onSupplementalDataLoaded}) async {
+      {int offset = 0, int limit = 25, bool includeDeleted = false, int? searchAround}) async {
     if (kIsWeb || chat.id == null) return [];
-
-    final totalStopwatch = Stopwatch()..start();
-
-    // PHASE 1: Query messages with attachments using interface/actions pattern
-    final messages = await ChatInterface.getMessagesAsync(
+    return ChatInterface.getMessagesAsync(
       chatId: chat.id!,
       chatGuid: chat.guid,
       participantsData: chat.handles.map((e) => e.toMap()).toList(),
@@ -570,79 +665,18 @@ class Chat {
       includeDeleted: includeDeleted,
       searchAround: searchAround,
     );
-
-    if (messages.isEmpty) {
-      return messages;
-    }
-
-    // PHASE 2: Load reactions in background (non-blocking)
-    final messageGuids = messages.map((e) => e.guid!).toList();
-
-    // Don't await - let this run in background and call callback when done
-    _loadSupplementalDataAsync(messages, messageGuids, totalStopwatch, onSupplementalDataLoaded);
-
-    totalStopwatch.stop();
-    Logger.debug("[getMessagesAsync] RETURNED (Phase 1 complete): ${totalStopwatch.elapsedMilliseconds}ms");
-
-    // Return messages immediately (reactions/attachments will be added later)
-    return messages;
-  }
-
-  /// Load reactions in background and append to messages
-  static Future<void> _loadSupplementalDataAsync(
-    List<Message> messages,
-    List<String> messageGuids,
-    Stopwatch totalStopwatch,
-    Function? onComplete,
-  ) async {
-    final supplementalStopwatch = Stopwatch()..start();
-
-    try {
-      var associatedMessages = await ChatInterface.loadSupplementalData(
-        messageGuids: messageGuids,
-      );
-
-      Logger.debug("[getMessagesAsync] Phase 2 - Supplemental query: ${supplementalStopwatch.elapsedMilliseconds}ms");
-
-      // Normalize reactions
-      associatedMessages = MessageHelper.normalizedAssociatedMessages(associatedMessages);
-
-      // Append reactions to original messages
-      int messagesWithReactions = 0;
-      for (Message m in messages) {
-        final messageReactions = associatedMessages.where((e) => e.associatedMessageGuid == m.guid).toList();
-        m.associatedMessages = messageReactions;
-        if (messageReactions.isNotEmpty) {
-          messagesWithReactions++;
-          Logger.debug("[getMessagesAsync] Phase 2 - Added ${messageReactions.length} reactions to message ${m.guid}",
-              tag: "MessageReactivity");
-        }
-      }
-
-      supplementalStopwatch.stop();
-      Logger.debug(
-          "[getMessagesAsync] Phase 2 - COMPLETE: ${supplementalStopwatch.elapsedMilliseconds}ms (${associatedMessages.length} reactions on $messagesWithReactions messages)");
-
-      // Notify caller that supplemental data has been loaded
-      if (onComplete != null) {
-        Logger.debug("[getMessagesAsync] Phase 2 - Calling onComplete callback", tag: "MessageReactivity");
-        onComplete();
-      } else {
-        Logger.warn("[getMessagesAsync] Phase 2 - No onComplete callback provided!", tag: "MessageReactivity");
-      }
-    } catch (ex, stacktrace) {
-      Logger.error("Failed to load supplemental data for messages", error: ex, trace: stacktrace);
-    }
   }
 
   void webSyncParticipants() {}
 
   /// Toggle pin status - pure DB operation
   /// Note: For full pin toggle with service updates, use ChatsSvc.toggleChatPin
-  Future<Chat> togglePinAsync(bool isPinned) async {
+  /// A pinned chat always has a [pinIndex]; unpinning clears it.
+  Future<Chat> togglePinAsync(bool isPinned, {int? pinIndex}) async {
     if (id == null) return this;
+    assert(!isPinned || pinIndex != null);
     this.isPinned = isPinned;
-    _pinIndex.value = null;
+    _pinIndex.value = isPinned ? pinIndex : null;
     await saveAsync(updateIsPinned: true, updatePinIndex: true);
     return this;
   }
@@ -660,8 +694,9 @@ class Chat {
   Future<Chat> toggleArchivedAsync(bool isArchived) async {
     if (id == null) return this;
     isPinned = false;
+    _pinIndex.value = null;
     this.isArchived = isArchived;
-    await saveAsync(updateIsPinned: true, updateIsArchived: true);
+    await saveAsync(updateIsPinned: true, updatePinIndex: true, updateIsArchived: true);
     return this;
   }
 
@@ -785,8 +820,10 @@ class Chat {
 
   bool get isIMessage => service == ChatServiceType.iMessage;
 
-  // Check style first so handles isn't required to be evaluated, which will incur a DB lookup.
-  bool get isGroup => style == 43 || handles.length > 1;
+  /// chat.db's style (43 group, 45 one-to-one) is authoritative, and checking it first avoids the DB lookup
+  /// [handles] incurs. Without it, fall back to counting [people]: a merged iMessage/SMS chat links two handles
+  /// for one person, so the raw handle count would call it a group.
+  bool get isGroup => style != null ? style == 43 : people.length > 1;
 
   Chat merge(Chat other) {
     id ??= other.id;
@@ -795,7 +832,10 @@ class Chat {
     _pinIndex.value ??= other._pinIndex.value;
     autoSendReadReceipts ??= other.autoSendReadReceipts;
     autoSendTypingIndicators ??= other.autoSendTypingIndicators;
-    textFieldText ??= other.textFieldText;
+    if (textFieldText == null) {
+      textFieldText = other.textFieldText;
+      textFieldRuns = other.textFieldRuns;
+    }
     if (textFieldAttachments.isEmpty) {
       textFieldAttachments.addAll(other.textFieldAttachments);
     }
@@ -816,36 +856,8 @@ class Chat {
     wallpaperType ??= other.wallpaperType;
     dynamicWallpaperId ??= other.dynamicWallpaperId;
     dynamicWallpaperConfig ??= other.dynamicWallpaperConfig;
+    knownGroupPhotoGuid ??= other.knownGroupPhotoGuid;
     return this;
-  }
-
-  static int sort(Chat? a, Chat? b) {
-    // If they both are pinned & ordered, reflect the order
-    if (a!.isPinned! && b!.isPinned! && a.pinIndex != null && b.pinIndex != null) {
-      return a.pinIndex!.compareTo(b.pinIndex!);
-    }
-
-    // If b is pinned & ordered, but a isn't either pinned or ordered, return accordingly
-    if (b!.isPinned! && b.pinIndex != null && (!a.isPinned! || a.pinIndex == null)) {
-      return 1;
-    }
-    // If a is pinned & ordered, but b isn't either pinned or ordered, return accordingly
-    if (a.isPinned! && a.pinIndex != null && (!b.isPinned! || b.pinIndex == null)) {
-      return -1;
-    }
-
-    // Compare when one is pinned and the other isn't
-    if (!a.isPinned! && b.isPinned!) {
-      return 1;
-    }
-    if (a.isPinned! && !b.isPinned!) {
-      return -1;
-    }
-
-    // Compare the last message dates (negate to sort newest first)
-    final aDate = a.dbOnlyLatestMessageDate ?? DateTime.fromMillisecondsSinceEpoch(0);
-    final bDate = b.dbOnlyLatestMessageDate ?? DateTime.fromMillisecondsSinceEpoch(0);
-    return -aDate.compareTo(bDate);
   }
 
   static Future<void> getIcon(Chat c, {bool force = false}) async {
@@ -898,7 +910,10 @@ class Chat {
       "wallpaperType": wallpaperType,
       "dynamicWallpaperId": dynamicWallpaperId,
       "dynamicWallpaperConfig": dynamicWallpaperConfig,
+      "knownGroupPhotoGuid": knownGroupPhotoGuid,
+      "serverGroupPhotoGuid": serverGroupPhotoGuid,
       "textFieldText": textFieldText,
+      "textFieldRuns": textFieldRuns,
       "textFieldAttachments": textFieldAttachments,
       "dbOnlyLatestMessageDate": dbOnlyLatestMessageDate?.millisecondsSinceEpoch,
       "dbLatestMessageId": dbLatestMessage.targetId,

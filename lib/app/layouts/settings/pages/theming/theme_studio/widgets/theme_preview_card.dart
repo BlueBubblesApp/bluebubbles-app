@@ -315,26 +315,26 @@ class ThemePreviewCard extends StatelessWidget {
           Align(
             alignment: Alignment.centerLeft,
             child: _bubble(context, "Hey! How are you?", false, receivedColor,
-                showTail: false, connectLower: true, connectUpper: false),
+                showTail: false, tightenBottom: true, tightenTop: false),
           ),
           const SizedBox(height: 2),
           Align(
             alignment: Alignment.centerLeft,
             child: _bubble(context, "Miss you! 😊", false, receivedColor,
-                showTail: true, connectLower: false, connectUpper: true),
+                showTail: true, tightenBottom: false, tightenTop: true),
           ),
           const SizedBox(height: 6),
           // Sent group
           Align(
             alignment: Alignment.centerRight,
             child: _bubble(context, "Doing great!", true, sentColor,
-                showTail: false, connectLower: true, connectUpper: false),
+                showTail: false, tightenBottom: true, tightenTop: false),
           ),
           const SizedBox(height: 2),
           Align(
             alignment: Alignment.centerRight,
             child: _bubble(context, "Coffee soon? ☕", true, sentColor,
-                showTail: true, connectLower: false, connectUpper: true),
+                showTail: true, tightenBottom: false, tightenTop: true),
           ),
         ],
       ),
@@ -356,19 +356,19 @@ class ThemePreviewCard extends StatelessWidget {
   // ── Shared bubble widget (shape via TailClipper) ────────────────────────────
 
   Widget _bubble(BuildContext context, String text, bool isMe, Color bg,
-      {required bool showTail, bool connectLower = false, bool connectUpper = false}) {
+      {required bool showTail, bool tightenBottom = false, bool tightenTop = false}) {
     final bubbleColors = context.theme.extensions[BubbleColors] as BubbleColors?;
     final textStyle = (context.theme.extensions[BubbleText] as BubbleText).bubbleText.apply(
         color: isMe
             ? context.theme.colorScheme.onBubble(context, true)
             : bubbleColors?.onReceivedBubbleColor ?? context.theme.colorScheme.onSurfaceVariant);
     return ClipPath(
-      clipper: TailClipper(
+      clipper: TailClipper(BubbleStyle.current(
         isFromMe: isMe,
-        showTail: showTail,
-        connectLower: connectLower,
-        connectUpper: connectUpper,
-      ),
+        hasTail: showTail,
+        tightenTop: tightenTop,
+        tightenBottom: tightenBottom,
+      )),
       child: Container(
         constraints: const BoxConstraints(maxWidth: 200),
         padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 10)

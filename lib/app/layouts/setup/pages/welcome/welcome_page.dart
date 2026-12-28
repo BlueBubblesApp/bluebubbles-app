@@ -129,12 +129,7 @@ class _WelcomePageState extends State<WelcomePage> with TickerProviderStateMixin
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     ClipPath(
-                                      clipper: TailClipper(
-                                        isFromMe: false,
-                                        showTail: false,
-                                        connectLower: false,
-                                        connectUpper: false,
-                                      ),
+                                      clipper: TailClipper(BubbleStyle.current(isFromMe: false)),
                                       child: Container(
                                         constraints: const BoxConstraints(
                                           maxWidth: 100,
@@ -146,12 +141,7 @@ class _WelcomePageState extends State<WelcomePage> with TickerProviderStateMixin
                                     ),
                                     const SizedBox(height: 2),
                                     ClipPath(
-                                      clipper: TailClipper(
-                                        isFromMe: false,
-                                        showTail: true,
-                                        connectLower: false,
-                                        connectUpper: false,
-                                      ),
+                                      clipper: TailClipper(BubbleStyle.current(isFromMe: false, hasTail: true)),
                                       child: Container(
                                         constraints: const BoxConstraints(
                                           maxWidth: 140,
@@ -170,12 +160,7 @@ class _WelcomePageState extends State<WelcomePage> with TickerProviderStateMixin
                             Row(mainAxisAlignment: MainAxisAlignment.end, children: [
                               Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
                                 ClipPath(
-                                  clipper: TailClipper(
-                                    isFromMe: true,
-                                    showTail: true,
-                                    connectLower: false,
-                                    connectUpper: false,
-                                  ),
+                                  clipper: TailClipper(BubbleStyle.current(isFromMe: true, hasTail: true)),
                                   child: Container(
                                     constraints: const BoxConstraints(
                                       maxWidth: 100,

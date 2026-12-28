@@ -51,7 +51,7 @@ class ExpressiveChatOptions extends StatelessWidget {
         children: [
           _buildAppearanceGroup(context),
           Obx(() => _buildConversationGroup(context)),
-          _buildContentGroup(context),
+          Obx(() => _buildContentGroup(context)),
           Obx(() => _buildDangerZoneGroup(context)),
         ],
       ),
@@ -407,6 +407,17 @@ class ExpressiveChatOptions extends StatelessWidget {
         ),
       ),
       _OptionRow(
+        enabled: NameAndPhotoSharingSvc.hasSeenPhotos(chat),
+        build: (context) => M3EListTile(
+          icon: Icons.person_add,
+          title: "Show shared photos again",
+          supportingText: "Offer photos you already saved or dismissed in this chat again",
+          onTap: () async {
+            await NameAndPhotoSharingSvc.offerPhotosAgain(chat);
+          },
+        ),
+      ),
+      _OptionRow(
         enabled: true,
         build: (context) => M3EListTile(
           icon: Icons.sms,
@@ -506,7 +517,7 @@ class ExpressiveChatOptions extends StatelessWidget {
         ),
       ),
       _OptionRow(
-        enabled: chat.handles.length > 2 &&
+        enabled: chat.people.length > 2 &&
             SettingsSvc.settings.enablePrivateAPI.value &&
             SettingsSvc.serverDetails.supportsGroupChatManagement,
         build: (context) => M3EListTile(
@@ -567,7 +578,7 @@ class ExpressiveChatOptions extends StatelessWidget {
         if (response.statusCode == 200) {
           showSnackbar("Notice", "Left chat successfully!");
         } else {
-          showSnackbar("Error", "Failed to leave chat!");
+          showSnackbar("Error", "Failed to leave chat!", type: SnackbarType.error);
         }
       },
     );
@@ -585,7 +596,7 @@ class ExpressiveChatOptions extends StatelessWidget {
         (await Chat.getMessagesAsync(chat, limit: 0, includeDeleted: true)).reversed.where((e) => e.dateCreated!.isAfter(date));
     if (messages.isEmpty) {
       if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
-      showSnackbar("Error", "No messages found!");
+      showSnackbar("Error", "No messages found!", type: SnackbarType.error);
       return;
     }
 
@@ -606,7 +617,7 @@ class ExpressiveChatOptions extends StatelessWidget {
       await file.create(recursive: true);
       await file.writeAsString(lines.join('\n'));
       if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
-      showSnackbar("Success", "Saved transcript to the downloads folder");
+      showSnackbar("Success", "Saved transcript to the downloads folder", type: SnackbarType.success);
       return;
     }
 
@@ -677,6 +688,6 @@ class ExpressiveChatOptions extends StatelessWidget {
     await file.create(recursive: true);
     await file.writeAsBytes(await doc.save());
     if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
-    showSnackbar("Success", "Saved transcript to the downloads folder");
+    showSnackbar("Success", "Saved transcript to the downloads folder", type: SnackbarType.success);
   }
 }

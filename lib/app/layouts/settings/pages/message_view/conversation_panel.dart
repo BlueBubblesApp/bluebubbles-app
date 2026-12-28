@@ -1,6 +1,5 @@
 import 'package:audio_waveforms/audio_waveforms.dart' as aw;
 import 'package:bluebubbles/app/layouts/settings/pages/message_view/message_options_order_panel.dart';
-import 'package:bluebubbles/app/layouts/settings/pages/message_view/text_field_buttons_panel.dart';
 import 'package:bluebubbles/app/layouts/settings/widgets/content/next_button.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/app/layouts/settings/widgets/settings_widgets.dart';
@@ -194,16 +193,6 @@ class _ConversationPanelState extends State<ConversationPanel> with ThemeHelpers
                     ),
                   if (!kIsWeb) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
                   if (!kIsWeb)
-                    SettingsTile(
-                      title: "Text Field Buttons",
-                      subtitle: "Choose which buttons appear next to the message text field, and their order",
-                      onTap: () {
-                        NavigationSvc.pushSettings(context, const TextFieldButtonsPanel());
-                      },
-                      trailing: const NextButton(),
-                    ),
-                  if (!kIsWeb) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
-                  if (!kIsWeb)
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -256,9 +245,9 @@ class _ConversationPanelState extends State<ConversationPanel> with ThemeHelpers
                           SettingsSvc.settings.saveOneAsync("hideNamesForReactions");
                         },
                         initialVal: SettingsSvc.settings.hideNamesForReactions.value,
-                        title: "Hide Names in Reaction Details",
+                        title: "Hide Names in Tapback Details",
                         subtitle:
-                            "Enable this to hide names under participant avatars when you view a message's reactions",
+                            "Enable this to hide names under participant avatars when you view a message's tapbacks",
                         backgroundColor: tileColor,
                       )),
                 ],
@@ -280,12 +269,11 @@ class _ConversationPanelState extends State<ConversationPanel> with ThemeHelpers
                             ? basename(SettingsSvc.settings.sendSoundPath.value!).substring("send-".length)
                             : "Adds a sound to be played when sending a message",
                         onTap: () async {
-                          FilePickerResult? result = await FilePicker.pickFiles(type: FileType.audio, withData: true);
-                          if (result != null) {
-                            PlatformFile platformFile = result.files.first;
+                          PlatformFile? platformFile = await FilePicker.pickFile(type: FileType.audio);
+                          if (platformFile != null) {
                             String path = join(FilesystemSvc.soundsPath, "send-${platformFile.name}");
                             await File(path).create(recursive: true);
-                            await File(path).writeAsBytes(platformFile.bytes!);
+                            await File(path).writeAsBytes(await platformFile.readAsBytes());
                             SettingsSvc.settings.sendSoundPath.value = path;
                             await SettingsSvc.settings.saveOneAsync('sendSoundPath');
                           }
@@ -353,12 +341,11 @@ class _ConversationPanelState extends State<ConversationPanel> with ThemeHelpers
                             ? basename(SettingsSvc.settings.receiveSoundPath.value!).substring("receive-".length)
                             : "Adds a sound to be played when receiving a message",
                         onTap: () async {
-                          FilePickerResult? result = await FilePicker.pickFiles(type: FileType.audio, withData: true);
-                          if (result != null) {
-                            PlatformFile platformFile = result.files.first;
+                          PlatformFile? platformFile = await FilePicker.pickFile(type: FileType.audio);
+                          if (platformFile != null) {
                             String path = join(FilesystemSvc.soundsPath, "receive-${platformFile.name}");
                             await File(path).create(recursive: true);
-                            await File(path).writeAsBytes(platformFile.bytes!);
+                            await File(path).writeAsBytes(await platformFile.readAsBytes());
                             SettingsSvc.settings.receiveSoundPath.value = path;
                             await SettingsSvc.settings.saveOneAsync('receiveSoundPath');
                           }
@@ -435,6 +422,10 @@ class _ConversationPanelState extends State<ConversationPanel> with ThemeHelpers
                                 divisions: 100,
                                 formatValue: (val) => "${val.toInt()}",
                                 update: (val) => SettingsSvc.settings.soundVolume.value = val.toInt(),
+                                onChangeEnd: (val) async {
+                                  SettingsSvc.settings.soundVolume.value = val.toInt();
+                                  await SettingsSvc.settings.saveOneAsync('soundVolume');
+                                },
                               )),
                         ],
                       ),

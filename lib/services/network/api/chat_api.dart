@@ -1,4 +1,5 @@
 import 'package:bluebubbles/services/network/api/base_api.dart';
+import 'package:bluebubbles/services/network/api/message_api.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:dio/dio.dart';
 
@@ -109,6 +110,8 @@ class ChatApi {
           "service": service,
           "method": SettingsSvc.settings.enablePrivateAPI.value ? 'private-api' : 'apple-script',
         },
+        // The server answers once Messages has made the chat and sent its first message, as on the send routes
+        options: Options(receiveTimeout: MessageApi.awaitsIMessageTimeout),
         cancelToken: cancelToken,
       );
       return _svc.returnSuccessOrError(response);
@@ -148,6 +151,30 @@ class ChatApi {
     return _svc.runApiGuarded(() async {
       final response = await _svc.dio.post(
         "${_svc.apiRoot}/chat/$guid/read",
+        queryParameters: _svc.buildQueryParams(),
+        cancelToken: cancelToken,
+      );
+      return _svc.returnSuccessOrError(response);
+    });
+  }
+
+  /// Whether Messages would offer to share your name and photo with chat [guid]. `data` is a bare bool.
+  Future<Response> shouldShareContact(String guid, {CancelToken? cancelToken}) async {
+    return _svc.runApiGuarded(() async {
+      final response = await _svc.dio.get(
+        "${_svc.apiRoot}/chat/$guid/share/contact/status",
+        queryParameters: _svc.buildQueryParams(),
+        cancelToken: cancelToken,
+      );
+      return _svc.returnSuccessOrError(response);
+    });
+  }
+
+  /// Share your name and photo with chat [guid]
+  Future<Response> shareContact(String guid, {CancelToken? cancelToken}) async {
+    return _svc.runApiGuarded(() async {
+      final response = await _svc.dio.post(
+        "${_svc.apiRoot}/chat/$guid/share/contact",
         queryParameters: _svc.buildQueryParams(),
         cancelToken: cancelToken,
       );
@@ -205,11 +232,13 @@ class ChatApi {
           responseType: ResponseType.bytes,
           receiveTimeout: _svc.dio.options.receiveTimeout! * 12,
           headers: _svc.headers,
+          // The server answers 404 for a chat without an icon
+          validateStatus: (status) => status == 200 || status == 404,
         ),
         cancelToken: cancelToken,
         onReceiveProgress: onReceiveProgress,
       );
-      return _svc.returnSuccessOrError(response);
+      return response.statusCode == 404 ? response : _svc.returnSuccessOrError(response);
     });
   }
 

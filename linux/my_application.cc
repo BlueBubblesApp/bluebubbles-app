@@ -65,9 +65,32 @@ static gboolean started_minimized(char** arguments) {
   return FALSE;
 }
 
+// Lays out the widgets inside |widget| again, at the same size.
+static void queue_resize_leaves(GtkWidget* widget, gpointer) {
+  if (GTK_IS_CONTAINER(widget)) {
+    gtk_container_forall(GTK_CONTAINER(widget), queue_resize_leaves, nullptr);
+  } else {
+    gtk_widget_queue_resize(widget);
+  }
+}
+
+// On Wayland, Flutter 3.50 leaves the view blank when a hidden window (closed to the tray) is shown again, until its
+// next layout. Not needed once https://github.com/flutter/flutter/pull/197829 is in our Flutter version.
+static gboolean window_map_cb(GtkWidget* window, GdkEvent* event, FlView* view) {
+  queue_resize_leaves(GTK_WIDGET(view), nullptr);
+  return FALSE;
+}
+
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
+
+  // A second launch forwards its activate here (GApplication uniqueness).
+  GList* windows = gtk_application_get_windows(GTK_APPLICATION(application));
+  if (windows != nullptr) {
+    gtk_window_present(GTK_WINDOW(windows->data));
+    return;
+  }
 
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
@@ -106,6 +129,10 @@ static void my_application_activate(GApplication* application) {
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(project, self->dart_entrypoint_arguments);
+  // Skia until flutter/flutter#192915 (Impeller flicker on VM/llvmpipe GPUs) is fixed.
+  fl_dart_project_set_enable_impeller(project, FALSE);
+  // Keep the default merged UI/platform thread: the tray (tray_manager 0.9 / nativeapi FFI) must run on the
+  // platform thread, so don't set FL_UI_THREAD_POLICY_RUN_ON_SEPARATE_THREAD.
 
   FlView* view = fl_view_new(project);
 
@@ -136,6 +163,7 @@ static void my_application_activate(GApplication* application) {
   gtk_container_add(GTK_CONTAINER(overlay), GTK_WIDGET(view));
   gtk_container_add(GTK_CONTAINER(window), overlay);
   gtk_widget_show(overlay);
+  g_signal_connect(window, "map-event", G_CALLBACK(window_map_cb), view);
 
   if (!started_minimized(self->dart_entrypoint_arguments)) {
     gtk_overlay_add_overlay(GTK_OVERLAY(overlay), create_splash_widget());
@@ -173,10 +201,17 @@ static gboolean my_application_local_command_line(GApplication* application, gch
      return TRUE;
   }
 
+  // Autostart while already running: don't raise the existing window.
+  if (g_application_get_is_remote(application) && started_minimized(self->dart_entrypoint_arguments)) {
+    *exit_status = 0;
+    return TRUE;
+  }
+
   g_application_activate(application);
   *exit_status = 0;
 
-  return TRUE;
+  // Not handled here, so the arguments go to the running instance's "command-line" signal, where app_links reads links
+  return FALSE;
 }
 
 // Implements GObject::dispose.
@@ -193,11 +228,33 @@ static void my_application_class_init(MyApplicationClass* klass) {
   G_OBJECT_CLASS(klass)->dispose = my_application_dispose;
 }
 
-static void my_application_init(MyApplication* self) {}
+// "app.quit": desktop shells call this for their "Quit" menu item (GNOME Shell's dock/overview
+// menu activates it when the app exports it, and only falls back to closing the windows when it
+// does not). Without it, "Quit" just closes the window, which Close to Tray turns into a hide, so
+// the app keeps running with no visible way back on desktops without a tray.
+// The tray's "Close App" and the window close button quit from Dart with exit(0) instead (lib/main.dart): this
+// action is only reachable from the shell, and the runner registers no channel Dart could route a quit through.
+static void quit_activated(GSimpleAction* action, GVariant* parameter, gpointer user_data) {
+  (void)action;
+  (void)parameter;
+  GtkApplication* app = GTK_APPLICATION(user_data);
+  // Mirrors Flutter's quit_application(): windows hold a ref back to the app (GNOME/gtk#6190).
+  g_autoptr(GList) windows = g_list_copy(gtk_application_get_windows(app));
+  for (GList* link = windows; link != nullptr; link = link->next) {
+    gtk_window_set_application(GTK_WINDOW(link->data), nullptr);
+  }
+  g_application_quit(G_APPLICATION(app));
+}
+
+static void my_application_init(MyApplication* self) {
+  // Added at init so it's already in place when local_command_line registers the app on D-Bus.
+  static const GActionEntry app_actions[] = {{"quit", quit_activated, nullptr, nullptr, nullptr, {0}}};
+  g_action_map_add_action_entries(G_ACTION_MAP(self), app_actions, G_N_ELEMENTS(app_actions), self);
+}
 
 MyApplication* my_application_new() {
   return MY_APPLICATION(g_object_new(my_application_get_type(),
                                      "application-id", APPLICATION_ID,
-                                     "flags", G_APPLICATION_NON_UNIQUE,
+                                     "flags", G_APPLICATION_HANDLES_COMMAND_LINE | G_APPLICATION_HANDLES_OPEN,
                                      nullptr));
 }
