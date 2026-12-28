@@ -181,7 +181,12 @@ class _ReplyBubbleState extends State<ReplyBubble> with ThemeHelpers {
                                   ),
                                 ),
                               )
-                            : message.hasApplePayloadData || message.isLegacyUrlPreview || message.isInteractive
+                            : message.hasApplePayloadData ||
+                                    message.isLegacyUrlPreview ||
+                                    message.isInteractive ||
+                                    (resolvedPart.isBareUrl &&
+                                        !resolvedPart.shouldRedact &&
+                                        (message.url == null || resolvedPart.url == message.url))
                                 ? ConstrainedBox(
                                     constraints: const BoxConstraints(maxHeight: 100),
                                     child: ReplyScope(

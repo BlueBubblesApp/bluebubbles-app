@@ -20,16 +20,24 @@ Shared utilities that don't belong to a single message type. The most important 
 ## Central Dispatcher: `MessagePartContent`
 
 ```dart
-if (message.hasApplePayloadData || message.isInteractive)
+if (message.hasApplePayloadData || message.isLegacyUrlPreview || message.isInteractive)
   → InteractiveHolder          // Apple Pay, Game Pigeon, URL preview, maps
+else if (showTextPreview && messagePart.isBareUrl)
+  → InteractiveHolder          // plain-text bare URL → URL preview card
 else if (messagePart.text != null)
-  → TextBubble                 // plain / attributed text
+  → TextBubble                 // plain / attributed text; text + URL gets an embedded UrlPreview footer
 else if (messagePart.attachments.isNotEmpty)
   → CollectionGroup*           // isMediaCollection → collage/stack/grid via resolveMediaCollectionLayout
   → AttachmentHolder           // otherwise: image, video, audio, file
 else
   → SizedBox.shrink()          // empty part (renders nothing)
 ```
+
+Plain-text previews use `MessagePart.url` / `MessagePart.isBareUrl` (from `extractFirstUrl` /
+`isBareUrlText`) and only preview the message's first URL. Redacted parts stay on the plain
+`TextBubble` path and never fetch a preview. A non-bare text + URL part with Apple URL `payloadData`
+also goes through `TextBubble` with the payload's `UrlPreviewData` in its footer
+(`MessagePartContent.embedsPayloadTextPreview`).
 
 Media collections: `../attachment/collections/CLAUDE.md`.
 

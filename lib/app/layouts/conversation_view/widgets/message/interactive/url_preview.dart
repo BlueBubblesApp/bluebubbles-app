@@ -2,6 +2,7 @@ import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/intera
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/interactive/expressive_url_preview.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/interactive/url_preview_controller.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/reply/reply_bubble.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/bubble_fill.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/message_clone_scope.dart';
 import 'package:bluebubbles/app/state/message_state_scope.dart';
 import 'package:bluebubbles/database/models.dart';
@@ -25,10 +26,14 @@ class UrlPreview extends StatefulWidget {
   final UrlPreviewData data;
   final PlatformFile? file;
 
+  /// Rendered as a footer inside a [TextBubble] rather than as its own bubble.
+  final bool embedded;
+
   const UrlPreview({
     super.key,
     required this.data,
     this.file,
+    this.embedded = false,
   });
 
   @override
@@ -72,7 +77,10 @@ class _UrlPreviewState extends State<UrlPreview>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final card = iOS ? CupertinoUrlPreview(controller: controller) : ExpressiveUrlPreview(controller: controller);
+    final foreground = BubbleForegroundScope.maybeOf(context);
+    final card = iOS
+        ? CupertinoUrlPreview(controller: controller, embedded: widget.embedded, foreground: foreground)
+        : ExpressiveUrlPreview(controller: controller, embedded: widget.embedded, foreground: foreground);
 
     // Reply bubbles are laid out compactly and carry no image or affordance, so
     // they keep shrink-wrapping.

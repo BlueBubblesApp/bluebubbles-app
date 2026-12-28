@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/helpers/backend/startup_tasks.dart';
 import 'package:bluebubbles/database/database.dart';
@@ -77,6 +79,36 @@ class FilesystemService {
   /// hash. Accepts hashes written by older versions too, since the filename is
   /// whatever was persisted on the message.
   String urlPreviewImagePath(String hash) => join(urlPreviewsPath, hash);
+
+  /// Disk path for a cached Apple-payload preview video, keyed by the video
+  /// URL. Deterministic so a cache hit needs no metadata row of its own.
+  String urlPreviewVideoPath(String videoUrl) =>
+      join(urlPreviewsPath, 'video-${sha256.convert(utf8.encode(videoUrl))}');
+
+  /// Saves [bytes] for [videoUrl] atomically and returns the local path.
+  Future<String> saveUrlPreviewVideo(String videoUrl, Uint8List bytes) async {
+    if (kIsWeb) throw 'saveUrlPreviewVideo is not supported on web';
+    final path = urlPreviewVideoPath(videoUrl);
+    final dir = Directory(urlPreviewsPath);
+    await dir.create(recursive: true);
+    final temp = File('$path.tmp');
+    await temp.writeAsBytes(bytes, flush: true);
+    final file = File(path);
+    if (await file.exists()) await file.delete();
+    await temp.rename(path);
+    return path;
+  }
+
+  Future<void> deleteUrlPreviewVideo(String videoUrl) async {
+    if (kIsWeb) return;
+    try {
+      final file = File(urlPreviewVideoPath(videoUrl));
+      if (await file.exists()) await file.delete();
+    } catch (_) {
+      // A player may hold the file open on Windows; it is re-downloaded or
+      // overwritten later if needed.
+    }
+  }
 
   /// Caches a URL preview image, keyed by the SHA-256 of its bytes.
   ///

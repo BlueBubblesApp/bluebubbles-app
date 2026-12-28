@@ -14,6 +14,20 @@ import 'package:get/get.dart';
 /// [defaultTextColor] instead of reading [BubbleColors] themselves.
 ///
 /// These read the colorful-bubbles setting and the sender's contact colour, both reactive: call them inside an `Obx`.
+/// The foreground color a bubble draws its text in when the bubble is not the
+/// default incoming surface, so content embedded inside the bubble can match.
+class BubbleForegroundScope extends InheritedWidget {
+  const BubbleForegroundScope({super.key, required this.color, required super.child});
+
+  final Color color;
+
+  static Color? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<BubbleForegroundScope>()?.color;
+
+  @override
+  bool updateShouldNotify(BubbleForegroundScope oldWidget) => oldWidget.color != color;
+}
+
 @immutable
 class BubbleFill {
   const BubbleFill(this.colors, {this.foreground});

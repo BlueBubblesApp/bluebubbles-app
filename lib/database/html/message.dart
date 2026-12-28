@@ -208,7 +208,7 @@ class Message {
       attributedBody: attributedBody,
       messageSummaryInfo: msi,
       payloadData: payloadData,
-      hasApplePayloadData: json['hasApplePayloadData'] == true || payloadData != null,
+      hasApplePayloadData: json['hasApplePayloadData'] == true || json['hasPayloadData'] == true || payloadData != null,
       dateEdited: parseDate(json["dateEdited"]),
       wasDeliveredQuietly: json['wasDeliveredQuietly'] ?? false,
       didNotifyRecipient: json['didNotifyRecipient'] ?? false,
@@ -314,7 +314,11 @@ class Message {
       (balloonBundleId == "com.apple.messages.URLBalloonProvider" && hasDdResults!) ||
       (hasDdResults! && (text ?? "").trim().isURL);
 
-  String? get url => text?.replaceAll("\n", " ").split(" ").firstWhereOrNull((String e) => e.hasUrl);
+  String? get url => extractFirstUrl(text);
+
+  bool get hasTextUrl => url != null;
+
+  bool get isBareUrlMessage => isBareUrlText(text);
 
   bool get isInteractive => balloonBundleId != null && !isLegacyUrlPreview;
 
@@ -559,6 +563,8 @@ class Message {
     if (existing.payloadData == null && newMessage.payloadData != null) {
       existing.payloadData = newMessage.payloadData;
     }
+    existing.hasApplePayloadData =
+        existing.hasApplePayloadData || newMessage.hasApplePayloadData || existing.payloadData != null;
 
     if (!existing.wasDeliveredQuietly && newMessage.wasDeliveredQuietly) {
       existing.wasDeliveredQuietly = newMessage.wasDeliveredQuietly;

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/network/metadata/metadata.dart';
 import 'package:bluebubbles/helpers/types/constants.dart';
+import 'package:bluebubbles/helpers/types/helpers/string_helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:flutter/foundation.dart';
@@ -78,7 +79,7 @@ abstract final class MetadataHelper {
     // that round trip was pure overhead. No separate permission check is
     // needed either: with contacts access denied, nothing is ever synced into
     // `contactsV2`, so it reads empty and this already fails closed.
-    final handle = message.handleRelation.target;
+    final handle = message.handleRelation.target ?? message.getHandle();
     if (handle == null) {
       Logger.debug('No handle on ${message.guid}; treating sender as unknown', tag: 'MetadataHelper');
       return false;
@@ -147,9 +148,10 @@ abstract final class MetadataHelper {
   /// discarded — so there is nothing per-URL to invalidate here.
   static void invalidateForMessage(Message message) {
     fetcher.images.clearFailures();
+    fetcher.videos.clearFailures();
 
     final urls = <String>{
-      if (message.url != null) message.url!,
+      ...extractUrls(message.text),
       for (final data in message.payloadData?.urlData ?? const <UrlPreviewData>[]) ...[
         if (data.url != null) data.url!,
         if (data.originalUrl != null) data.originalUrl!,
@@ -158,6 +160,14 @@ abstract final class MetadataHelper {
 
     for (final url in urls) {
       fetcher.invalidate(url);
+    }
+
+    final videoUrls = <String>{
+      for (final data in message.payloadData?.urlData ?? const <UrlPreviewData>[])
+        if (data.videoMetadata?.url != null) data.videoMetadata!.url!,
+    };
+    if (videoUrls.isNotEmpty) {
+      unawaited(fetcher.videos.invalidate(videoUrls));
     }
   }
 
@@ -226,6 +236,31 @@ abstract final class MetadataHelper {
     if (!kIsWeb && message.id != null) unawaited(message.saveAsync());
 
     return downloaded;
+  }
+
+  /// Resolves an Apple-payload preview video to a local cached file.
+  ///
+  /// Mirrors [resolveCachedImage]: a cache hit needs no network and bypasses
+  /// the gate; a cache miss is gated on the sender policy unless [bypassGate]
+  /// is set. Returns null when the video is invalid, too large, or fails to
+  /// download — callers fall back to the poster image.
+  static Future<String?> resolvePreviewVideo(
+    Message message,
+    String videoUrl, {
+    bool bypassGate = false,
+  }) async {
+    if (kIsWeb) return null;
+
+    final cachedPath = FilesystemSvc.urlPreviewVideoPath(videoUrl);
+    if (await File(cachedPath).exists()) return cachedPath;
+
+    if (!bypassGate && !await shouldAutoFetch(message)) {
+      Logger.debug('Not downloading preview video $videoUrl; sender policy declined', tag: 'MetadataHelper');
+      return null;
+    }
+
+    Logger.debug('Downloading preview video $videoUrl', tag: 'MetadataHelper');
+    return fetcher.videos.download(videoUrl);
   }
 
   // ---------------------------------------------------------------------------

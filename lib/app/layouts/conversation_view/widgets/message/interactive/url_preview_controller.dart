@@ -149,6 +149,11 @@ class UrlPreviewController {
   /// spinner this drives.
   final RxBool loading = false.obs;
 
+  /// Whether the sender policy permits loading the Apple-payload preview video.
+  /// Set from the same decision as image loading; a cache hit is served by
+  /// [loadPreviewVideo] regardless, matching [MetadataHelper.resolveCachedImage].
+  final RxBool videoAllowed = false.obs;
+
   static const String _tag = 'UrlPreview';
 
   /// Short identifier for log lines — the message GUID, or the link when the
@@ -222,6 +227,36 @@ class UrlPreviewController {
   bool get hasPreviewImage =>
       previewImagePath.value != null || webImageUrl != null || (showsAppleImage && hasPayloadArtwork);
 
+  /// Validated Apple-payload video URL, when the card has one and is not a
+  /// reply. Only absolute http(s) URLs are playable; anything else falls back
+  /// to the poster image.
+  String? get previewVideoUrl {
+    if (_inReply) return null;
+    final raw = effectiveData.videoMetadata?.url;
+    if (raw == null || raw.trim().isEmpty) return null;
+    final uri = MetadataUrls.parse(raw);
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https') || uri.host.isEmpty) return null;
+    final lower = raw.toLowerCase();
+    return lower.startsWith('http://') || lower.startsWith('https://') ? raw : uri.toString();
+  }
+
+  bool get hasPreviewVideo => previewVideoUrl != null;
+
+  /// Declared video aspect ratio when Apple supplied sane dimensions.
+  double? get previewVideoAspectRatio {
+    final size = effectiveData.videoMetadata?.size;
+    if (size == null ||
+        !size.width.isFinite ||
+        !size.height.isFinite ||
+        size.width < 8 ||
+        size.height < 8) {
+      return null;
+    }
+    final ratio = size.width / size.height;
+    if (ratio < 0.05 || ratio > 20) return null;
+    return ratio;
+  }
+
   /// True when the page supplied something the URL does not already say.
   ///
   /// [titleFor] falls back to the host and then to the message text, so a
@@ -246,7 +281,7 @@ class UrlPreviewController {
   /// `IconParser` falls back to guessing `/favicon.ico` for every page, so it
   /// is nearly always non-null whether or not an icon exists.
   UrlPreviewLayout get layout {
-    if (!_inReply && hasPreviewImage) return UrlPreviewLayout.hero;
+    if (!_inReply && (hasPreviewImage || hasPreviewVideo)) return UrlPreviewLayout.hero;
     if (hasDescribedContent || hasIcon) return UrlPreviewLayout.compact;
     return UrlPreviewLayout.bare;
   }
@@ -346,13 +381,15 @@ class UrlPreviewController {
 
   /// The link to fetch metadata for.
   ///
-  /// Usually the message's own URL. The payload's URL is the fallback because a
-  /// plugin-payload message does not always put the link in `message.url` — an
-  /// Apple Music card can arrive with the link only in the payload.
+  /// The preview data owns the URL when it has one — a plain-text preview is
+  /// constructed with the part's link, and a plugin-payload message can carry
+  /// the link only in the payload. `message.url` is the fallback for payloads
+  /// that omit both URL fields (an Apple Music specialization blob, say).
   String? get _fetchUrl {
-    final url = message?.url;
+    final url = effectiveData.originalUrl ?? effectiveData.url;
     if (!isNullOrEmpty(url)) return url;
-    return effectiveData.originalUrl ?? effectiveData.url;
+    final messageUrl = message?.url;
+    return isNullOrEmpty(messageUrl) ? null : messageUrl;
   }
 
   // ---------------------------------------------------------------------------
@@ -419,6 +456,7 @@ class UrlPreviewController {
         appleImageFromDisk.value = true;
         needsManualLoad.value = false;
         manualLoadRunning.value = false;
+        videoAllowed.value = false;
         refreshRunning.value = true;
         try {
           // `force`, for the same reason [loadManually] forces: the user picked
@@ -513,6 +551,21 @@ class UrlPreviewController {
     }
   }
 
+  /// Resolves the Apple-payload preview video to a locally cached file.
+  ///
+  /// Returns null when there is no playable video URL, the sender policy has
+  /// not been cleared, or the download/validation fails. Callers fall back to
+  /// the poster image.
+  Future<String?> loadPreviewVideo() async {
+    if (_disposed) return null;
+    final msg = message;
+    final url = previewVideoUrl;
+    if (msg == null || url == null) return null;
+    final path = await MetadataHelper.resolvePreviewVideo(msg, url, bypassGate: videoAllowed.value);
+    if (path == null) Logger.debug('No preview video resolved for $_logId', tag: _tag);
+    return path;
+  }
+
   /// Apple Maps location widget previews (the vCard attachment path).
   Future<void> _loadLocationPreview() async {
     String? location;
@@ -561,6 +614,16 @@ class UrlPreviewController {
     // costs at most one contact lookup per message rather than one per image.
     final canFetch = force || await MetadataHelper.shouldAutoFetch(msg);
     Logger.debug('Loading $_logId (force: $force, canFetch: $canFetch)', tag: _tag);
+
+    if (!_disposed) {
+      videoAllowed.value = canFetch;
+      if (canFetch) {
+        needsManualLoad.value = false;
+      } else if (hasPreviewVideo && !_inReply) {
+        Logger.debug('Payload video gated by the sender policy; offering tap-to-load for $_logId', tag: _tag);
+        needsManualLoad.value = true;
+      }
+    }
 
     if (hasPluginPayload) {
       Logger.debug('Using plugin payload attachment for $_logId', tag: _tag);

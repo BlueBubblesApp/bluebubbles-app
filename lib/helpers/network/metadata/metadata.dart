@@ -22,6 +22,7 @@ export 'models/metadata_source.dart';
 export 'models/url_metadata.dart';
 export 'network/metadata_http_client.dart' show MetadataHttpClient, FetchedContentKind;
 export 'network/preview_image_downloader.dart' show CachedPreviewImage, PreviewImageDownloader;
+export 'network/preview_video_downloader.dart' show PreviewVideoDownloader;
 export 'network/url_safety_guard.dart';
 export 'sites/site_metadata_parser.dart';
 export 'sites/site_parser_registry.dart';

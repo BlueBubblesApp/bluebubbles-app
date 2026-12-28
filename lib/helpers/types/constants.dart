@@ -227,8 +227,9 @@ extension AppUpdateCheckIntervalDuration on AppUpdateCheckInterval {
 /// against markup that person chose. Restricting it to known senders shrinks
 /// that exposure to people already in the user's contacts.
 ///
-/// Previews supplied by the server as part of Apple's payload data are
-/// unaffected by this setting — no outbound request is involved.
+/// Apple payload titles/summaries need no request, but its image and video URLs
+/// live on third-party hosts and are gated by this setting like any other
+/// outbound download.
 enum LinkPreviewPolicy {
   /// Never fetch automatically; every preview is loaded by tapping.
   never,

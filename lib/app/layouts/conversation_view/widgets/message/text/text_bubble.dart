@@ -17,10 +17,15 @@ class TextBubble extends StatefulWidget {
     super.key,
     required this.message,
     this.subjectOnly = false,
+    this.footer,
   });
 
   final MessagePart message;
   final bool subjectOnly;
+
+  /// Optional content rendered below the text inside the same bubble, such as
+  /// an embedded link preview.
+  final Widget? footer;
 
   @override
   State<StatefulWidget> createState() => _TextBubbleState();
@@ -169,6 +174,44 @@ class _TextBubbleState extends State<TextBubble> with SingleTickerProviderStateM
       final spans =
           messageSpansFor(context, part, message, colorOverride: fill.foreground, hideBodyText: widget.subjectOnly);
 
+      final padding = const EdgeInsets.symmetric(vertical: 8, horizontal: 15).add(EdgeInsets.only(
+          left: isFromMe || message.isBigEmoji ? 0 : 10, right: isFromMe && !message.isBigEmoji ? 10 : 0));
+      final bubbleForeground = isFromMe || fill.foreground != null
+          ? fill.foreground ??
+              BubbleFill.defaultTextColor(
+                context,
+                isFromMe: isFromMe,
+                iMessage: message.chat.target?.isIMessage ?? true,
+              )
+          : null;
+      // Its own Obx, so the enriched spans arriving rebuilds only the text
+      final text = Obx(() {
+        final current = spans.value;
+        if (effect == MessageEffect.gentle) {
+          return Obx(() => CustomAnimationBuilder<Movie>(
+                control: rxAnim.value,
+                tween: tween,
+                duration: const Duration(milliseconds: 1800),
+                animationStatusListener: (status) {
+                  if (status == AnimationStatus.completed) {
+                    rxAnim.value = Control.stop;
+                  }
+                },
+                builder: (context, anim, child) {
+                  final value1 = anim.get("size");
+                  return Transform.scale(scale: value1, alignment: Alignment.center, child: child);
+                },
+                child: _richText(current),
+              ));
+        }
+        return Center(
+          widthFactor: 1,
+          child: Padding(
+              padding: message.fullText.length == 1 ? const EdgeInsets.only(left: 3, right: 3) : EdgeInsets.zero,
+              child: _richText(current)),
+        );
+      });
+
       return Container(
         constraints: BoxConstraints(
           maxWidth: message.isBigEmoji
@@ -176,37 +219,22 @@ class _TextBubbleState extends State<TextBubble> with SingleTickerProviderStateM
               : TranscriptMetrics.current.maxBubbleWidth(context) - 40,
           minHeight: 36,
         ),
-        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 15).add(EdgeInsets.only(
-            left: isFromMe || message.isBigEmoji ? 0 : 10, right: isFromMe && !message.isBigEmoji ? 10 : 0)),
+        padding: widget.footer == null ? padding : null,
         decoration: fill.decoration,
         // alignment: Alignment.center,
-        // Its own Obx, so the enriched spans arriving rebuilds only the text
-        child: Obx(() {
-          final current = spans.value;
-          if (effect == MessageEffect.gentle) {
-            return Obx(() => CustomAnimationBuilder<Movie>(
-                  control: rxAnim.value,
-                  tween: tween,
-                  duration: const Duration(milliseconds: 1800),
-                  animationStatusListener: (status) {
-                    if (status == AnimationStatus.completed) {
-                      rxAnim.value = Control.stop;
-                    }
-                  },
-                  builder: (context, anim, child) {
-                    final value1 = anim.get("size");
-                    return Transform.scale(scale: value1, alignment: Alignment.center, child: child);
-                  },
-                  child: _richText(current),
-                ));
-          }
-          return Center(
-            widthFactor: 1,
-            child: Padding(
-                padding: message.fullText.length == 1 ? const EdgeInsets.only(left: 3, right: 3) : EdgeInsets.zero,
-                child: _richText(current)),
-          );
-        }),
+        child: widget.footer == null
+            ? text
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(padding: padding, child: text),
+                  if (bubbleForeground == null)
+                    widget.footer!
+                  else
+                    BubbleForegroundScope(color: bubbleForeground, child: widget.footer!),
+                ],
+              ),
       );
     });
   }

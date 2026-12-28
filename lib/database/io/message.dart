@@ -372,7 +372,7 @@ class Message {
       attributedBody: attributedBody,
       messageSummaryInfo: msi,
       payloadData: payloadData,
-      hasApplePayloadData: json['hasApplePayloadData'] == true || payloadData != null,
+      hasApplePayloadData: json['hasApplePayloadData'] == true || json['hasPayloadData'] == true || payloadData != null,
       dateEdited: parseDate(json["dateEdited"]),
       wasDeliveredQuietly: json['wasDeliveredQuietly'] ?? false,
       didNotifyRecipient: json['didNotifyRecipient'] ?? false,
@@ -648,7 +648,11 @@ class Message {
       (balloonBundleId == "com.apple.messages.URLBalloonProvider" && hasDdResults!) ||
       ((hasDdResults! || isFromMe!) && (text ?? "").trim().isURL);
 
-  String? get url => text?.replaceAll("\n", " ").split(" ").firstWhereOrNull((String e) => e.hasUrl);
+  String? get url => extractFirstUrl(text);
+
+  bool get hasTextUrl => url != null;
+
+  bool get isBareUrlMessage => isBareUrlText(text);
 
   bool get isInteractive => balloonBundleId != null && !isLegacyUrlPreview;
 
@@ -1043,6 +1047,8 @@ class Message {
         (!existing.payloadData.hasAppSession && newMessage.payloadData.hasAppSession)) {
       existing.payloadData = newMessage.payloadData;
     }
+    existing.hasApplePayloadData =
+        existing.hasApplePayloadData || newMessage.hasApplePayloadData || existing.payloadData != null;
     existing.threadOriginatorPart ??= newMessage.threadOriginatorPart;
     existing.country ??= newMessage.country;
 
@@ -1132,6 +1138,7 @@ class Message {
     if (incoming.payloadData.hasAppSession || !payloadData.hasAppSession) {
       payloadData = incoming.payloadData ?? payloadData;
     }
+    hasApplePayloadData = hasApplePayloadData || incoming.hasApplePayloadData || payloadData != null;
     threadOriginatorPart = incoming.threadOriginatorPart ?? threadOriginatorPart;
     datePlayed = incoming.datePlayed ?? datePlayed;
     country = incoming.country ?? country;

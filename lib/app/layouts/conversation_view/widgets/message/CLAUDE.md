@@ -13,7 +13,7 @@ A message renders as a composition of specialized sub-widgets.
 | `timestamp/` | Delivery status, read receipts, date separators | → CLAUDE.md inside |
 | `typing/` | Typing indicator | |
 | `popup/` | Long-press context menu / action sheet | → CLAUDE.md inside |
-| `interactive/` | Apple Pay, Game Pigeon, URL previews, maps, embedded media | → CLAUDE.md inside |
+| `interactive/` | Apple Pay, Game Pigeon, URL previews (including plain-text links and Apple `videoMetadata` media), maps, embedded media | → CLAUDE.md inside |
 | `chat_event/` | System messages (member added, subject changed) | |
 | `misc/` | Message editing, selection, swipe-to-reply dispatcher, bubble effect overlay (`bubble_effects.dart`) | → CLAUDE.md inside |
 | `parts/` | Per-part-type renderers (a message can have multiple parts) | |

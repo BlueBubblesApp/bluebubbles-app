@@ -38,6 +38,17 @@ class _InteractiveHolderState extends State<InteractiveHolder> with AutomaticKee
   Message get message => controller.message;
   PayloadData? get payloadData => message.payloadData;
 
+  /// A plain-text bare URL (no Apple payload/legacy flag) rendered as a card.
+  UrlPreviewData? get _bareUrlData {
+    if (payloadData != null || message.hasApplePayloadData || message.isLegacyUrlPreview || message.isInteractive) {
+      return null;
+    }
+    if (part.shouldRedact) return null;
+    final url = part.url;
+    if (url == null || !part.isBareUrl) return null;
+    return UrlPreviewData(originalUrl: url, url: url);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -69,14 +80,14 @@ class _InteractiveHolderState extends State<InteractiveHolder> with AutomaticKee
             // A game's payload URL means nothing outside GamePigeon, so where OpenPigeon can't open it the tile is inert
             onTap: _opensWithOpenPigeon
                 ? () => openOpenPigeonGame(context, message, controller.cvController!.chat)
-                : (payloadData == null && !message.isLegacyUrlPreview) ||
+                : (payloadData == null && !message.isLegacyUrlPreview && _bareUrlData == null) ||
                         AppSessionTypes.isGame(message) ||
                         AppSessionTypes.isPoll(message)
                     ? null
                     : () async {
                     String? url;
                     if (payloadData == null) {
-                      url = message.url;
+                      url = _bareUrlData?.originalUrl ?? message.url;
                     } else if (payloadData!.type == PayloadType.url) {
                       url = payloadData!.urlData!.first.originalUrl ?? payloadData!.urlData!.first.url;
                     } else {
@@ -124,6 +135,9 @@ class _InteractiveHolderState extends State<InteractiveHolder> with AutomaticKee
                                     }
                                     // A poll draws its choices from its whole thread, and a placeholder until they come
                                     if (AppSessionTypes.isPoll(message)) return const PollBubble();
+                                    if (_bareUrlData != null) {
+                                      return UrlPreview(data: _bareUrlData!);
+                                    }
                                     if (payloadData == null && !(message.isLegacyUrlPreview)) {
                                       switch (message.interactiveText) {
                                         case "Handwriten Message":
@@ -143,8 +157,8 @@ class _InteractiveHolderState extends State<InteractiveHolder> with AutomaticKee
                                           );
                                       }
                                     } else if (payloadData?.type == PayloadType.url || message.isLegacyUrlPreview) {
-                                      final urlData =
-                                          payloadData?.urlData?.first ?? UrlPreviewData(originalUrl: message.url);
+                                      final urlData = payloadData?.urlData?.first ??
+                                          UrlPreviewData(originalUrl: message.url, url: message.url);
                                       return UrlPreview(data: urlData);
                                     } else {
                                       final data = payloadData!.appData!.first;

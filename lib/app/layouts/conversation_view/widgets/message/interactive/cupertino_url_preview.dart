@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/interactive/url_preview_controller.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/interactive/url_preview_video.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/reply/reply_bubble.dart';
 import 'package:bluebubbles/app/state/message_state_scope.dart';
 import 'package:bluebubbles/database/models.dart';
@@ -23,16 +24,23 @@ import 'package:url_launcher/url_launcher.dart';
 /// that resolves an image grows downward into the hero shape rather than
 /// resizing in place.
 class CupertinoUrlPreview extends StatelessWidget {
-  const CupertinoUrlPreview({super.key, required this.controller});
+  const CupertinoUrlPreview({super.key, required this.controller, this.embedded = false, this.foreground});
 
   final UrlPreviewController controller;
+
+  /// Rendered inside a [TextBubble] footer rather than as a standalone bubble.
+  final bool embedded;
+
+  /// Bubble text color when embedded in a non-default bubble fill.
+  final Color? foreground;
+
+  static const double _defaultVideoAspectRatio = 16 / 9;
 
   @override
   Widget build(BuildContext context) {
     return Obx(() {
       final message = MessageStateScope.maybeMessageOf(context);
       final inReply = ReplyScope.maybeOf(context) != null;
-      final data = controller.effectiveData;
 
       final Widget body;
       switch (controller.layout) {
@@ -44,12 +52,13 @@ class CupertinoUrlPreview extends StatelessWidget {
           body = _buildBare(context, inReply: inReply);
       }
 
+      final link = MetadataUrls.parse(controller.linkText);
       return InkWell(
-        onTap: controller.file != null && (data.originalUrl ?? data.url) != null
-            ? () async {
-                await launchUrl(Uri.parse(data.originalUrl ?? data.url!), mode: LaunchMode.externalApplication);
-              }
-            : null,
+        onTap: link == null
+            ? null
+            : () async {
+                await launchUrl(link, mode: LaunchMode.externalApplication);
+              },
         child: body,
       );
     });
@@ -67,25 +76,50 @@ class CupertinoUrlPreview extends StatelessWidget {
     final contentFile = controller.contentFile;
     final hasAppleImage = controller.showsAppleImage;
 
+    final videoHeader = controller.hasPreviewVideo
+        ? UrlPreviewVideo(
+            controller: controller,
+            foreground: foreground,
+            borderRadius:
+                embedded ? BorderRadius.circular(12) : const BorderRadius.vertical(top: Radius.circular(20)),
+            aspectRatio: controller.previewVideoAspectRatio ?? _defaultVideoAspectRatio,
+            poster: _buildVideoPoster(
+              context,
+              previewImagePath: previewImagePath,
+              webImageUrl: webImageUrl,
+              resolvedContent: resolvedContent,
+              contentFile: contentFile,
+              hasAppleImage: hasAppleImage,
+            ),
+          )
+        : null;
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (previewImagePath != null || webImageUrl != null)
+        ?videoHeader,
+        if (videoHeader == null && (previewImagePath != null || webImageUrl != null))
           _buildPreviewImage(
             context,
             animate: previewImagePath != null && !controller.previewImageFromDisk.value,
             previewImagePath: previewImagePath,
             webImageUrl: webImageUrl,
           ),
-        if (hasAppleImage && resolvedContent?.bytes != null)
+        if (videoHeader == null && hasAppleImage && resolvedContent?.bytes != null)
           _growIn(_buildBlurredImage(context, MemoryImage(resolvedContent!.bytes!), _appleImageFromBytes(context))),
-        if (hasAppleImage && resolvedContent != null && resolvedContent.bytes == null && contentFile != null)
+        if (videoHeader == null &&
+            hasAppleImage &&
+            resolvedContent != null &&
+            resolvedContent.bytes == null &&
+            contentFile != null)
           _growIn(_buildBlurredImage(context, FileImage(contentFile), _appleImageFromFile(context))),
         Padding(
           padding: inReply
               ? const EdgeInsets.fromLTRB(12.0, 12.0, 12.0, 12.0)
-              : const EdgeInsets.fromLTRB(15.0, 15.0, 15.0, 15.0),
+              : embedded
+                  ? const EdgeInsets.fromLTRB(12.0, 10.0, 12.0, 12.0)
+                  : const EdgeInsets.fromLTRB(15.0, 15.0, 15.0, 15.0),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -149,7 +183,9 @@ class CupertinoUrlPreview extends StatelessWidget {
     return Padding(
       padding: inReply
           ? const EdgeInsets.fromLTRB(12.0, 12.0, 12.0, 12.0)
-          : const EdgeInsets.fromLTRB(18.0, 12.0, 18.0, 12.0),
+          : embedded
+              ? const EdgeInsets.fromLTRB(12.0, 10.0, 12.0, 10.0)
+              : const EdgeInsets.fromLTRB(18.0, 12.0, 18.0, 12.0),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -203,7 +239,9 @@ class CupertinoUrlPreview extends StatelessWidget {
     return Padding(
       padding: inReply
           ? const EdgeInsets.fromLTRB(12.0, 12.0, 12.0, 12.0)
-          : const EdgeInsets.fromLTRB(15.0, 12.0, 15.0, 12.0),
+          : embedded
+              ? const EdgeInsets.fromLTRB(12.0, 10.0, 12.0, 10.0)
+              : const EdgeInsets.fromLTRB(15.0, 12.0, 15.0, 12.0),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -216,7 +254,11 @@ class CupertinoUrlPreview extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(CupertinoIcons.link, size: 14, color: context.theme.colorScheme.outline),
+                    Icon(
+                      CupertinoIcons.link,
+                      size: 14,
+                      color: foreground?.withValues(alpha: 0.82) ?? context.theme.colorScheme.outline,
+                    ),
                     const SizedBox(width: 6),
                     Flexible(
                       child: Text(
@@ -225,7 +267,7 @@ class CupertinoUrlPreview extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: context.theme.textTheme.labelMedium!.copyWith(
                           fontWeight: FontWeight.normal,
-                          color: context.theme.colorScheme.outline,
+                          color: foreground?.withValues(alpha: 0.82) ?? context.theme.colorScheme.outline,
                         ),
                       ),
                     ),
@@ -249,7 +291,7 @@ class CupertinoUrlPreview extends StatelessWidget {
   Widget _buildTitle(BuildContext context, Message? message) {
     return Text(
       controller.titleFor(message?.text),
-      style: context.theme.textTheme.bodyMedium!.apply(fontWeightDelta: 2),
+      style: context.theme.textTheme.bodyMedium!.apply(fontWeightDelta: 2, color: foreground),
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
     );
@@ -274,7 +316,7 @@ class CupertinoUrlPreview extends StatelessWidget {
       padding: const EdgeInsets.only(left: 10),
       child: CupertinoActivityIndicator(
         radius: 8,
-        color: context.theme.colorScheme.outline,
+        color: foreground?.withValues(alpha: 0.8) ?? context.theme.colorScheme.outline,
       ),
     );
   }
@@ -282,8 +324,10 @@ class CupertinoUrlPreview extends StatelessWidget {
   Widget _buildSiteLine(BuildContext context, {required bool inReply}) {
     return Text(
       controller.siteText!,
-      style: context.theme.textTheme.labelMedium!
-          .copyWith(fontWeight: FontWeight.normal, color: context.theme.colorScheme.outline),
+      style: context.theme.textTheme.labelMedium!.copyWith(
+        fontWeight: FontWeight.normal,
+        color: foreground?.withValues(alpha: 0.78) ?? context.theme.colorScheme.outline,
+      ),
       overflow: inReply ? TextOverflow.ellipsis : TextOverflow.clip,
       maxLines: 1,
     );
@@ -340,7 +384,7 @@ class CupertinoUrlPreview extends StatelessWidget {
   /// it should read as an available action rather than as a warning about the
   /// message.
   Widget _buildLoadPreviewButton(BuildContext context) {
-    final color = context.theme.colorScheme.primary;
+    final color = foreground ?? context.theme.colorScheme.primary;
     final running = controller.manualLoadRunning.value;
 
     return InkWell(
@@ -378,6 +422,48 @@ class CupertinoUrlPreview extends StatelessWidget {
   // ---------------------------------------------------------------------------
   // Images
   // ---------------------------------------------------------------------------
+
+  /// Poster shown beneath the video play control until playback starts.
+  Widget? _buildVideoPoster(
+    BuildContext context, {
+    required String? previewImagePath,
+    required String? webImageUrl,
+    required PlatformFile? resolvedContent,
+    required File? contentFile,
+    required bool hasAppleImage,
+  }) {
+    if (previewImagePath != null) {
+      return _buildBlurredImage(
+        context,
+        FileImage(File(previewImagePath)),
+        Image.file(
+          File(previewImagePath),
+          gaplessPlayback: true,
+          filterQuality: FilterQuality.none,
+          errorBuilder: (_, _, _) => _imageErrorText(context),
+        ),
+      );
+    }
+    if (webImageUrl != null) {
+      return _buildBlurredImage(
+        context,
+        NetworkImage(webImageUrl),
+        Image.network(
+          webImageUrl,
+          gaplessPlayback: true,
+          filterQuality: FilterQuality.none,
+          errorBuilder: (_, _, _) => _imageErrorText(context),
+        ),
+      );
+    }
+    if (hasAppleImage && resolvedContent?.bytes != null) {
+      return _buildBlurredImage(context, MemoryImage(resolvedContent!.bytes!), _appleImageFromBytes(context));
+    }
+    if (hasAppleImage && resolvedContent != null && resolvedContent.bytes == null && contentFile != null) {
+      return _buildBlurredImage(context, FileImage(contentFile), _appleImageFromFile(context));
+    }
+    return null;
+  }
 
   /// Builds the preview image container. When [animate] is true (fresh
   /// download) the container is wrapped in [SizeTransition] so it grows in
@@ -442,7 +528,7 @@ class CupertinoUrlPreview extends StatelessWidget {
   /// cover-fitted copy of [backdrop].
   Widget _buildBlurredImage(BuildContext context, ImageProvider backdrop, Widget child) {
     return ClipRRect(
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+      borderRadius: embedded ? BorderRadius.circular(12) : const BorderRadius.vertical(top: Radius.circular(20)),
       child: Container(
         decoration: BoxDecoration(
           // The foreground image has an errorBuilder, but a DecorationImage has
@@ -474,7 +560,10 @@ class CupertinoUrlPreview extends StatelessWidget {
   Widget _imageErrorText(BuildContext context) {
     return Center(
       heightFactor: 1,
-      child: Text("Failed to display image", style: context.theme.textTheme.bodyLarge),
+      child: Text(
+        "Failed to display image",
+        style: context.theme.textTheme.bodyLarge!.apply(color: foreground),
+      ),
     );
   }
 
@@ -501,7 +590,10 @@ class CupertinoUrlPreview extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 2.0, vertical: 5.0),
           child: Row(children: [
-            Text("Failed to display image", style: context.theme.textTheme.bodyLarge),
+            Text(
+              "Failed to display image",
+              style: context.theme.textTheme.bodyLarge!.apply(color: foreground),
+            ),
             const SizedBox(width: 2.0),
             IconButton(
                 onPressed: () {

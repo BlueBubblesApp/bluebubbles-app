@@ -1010,7 +1010,10 @@ class MessagesService extends GetxController {
     updated.errorMessage = incomingErrorMessage;
     if (incomingAttributedBody.isNotEmpty) updated.attributedBody = incomingAttributedBody;
     if (incomingSummaryInfo.isNotEmpty) updated.messageSummaryInfo = incomingSummaryInfo;
-    if (incomingPayloadData != null) updated.payloadData = incomingPayloadData;
+    if (incomingPayloadData != null) {
+      updated.payloadData = incomingPayloadData;
+      updated.hasApplePayloadData = true;
+    }
     struct.removeMessage(oldGuid ?? updated.guid!);
     struct.removeAttachments(toUpdate.dbAttachments.map((e) => e.guid!));
     struct.addMessages([updated]);

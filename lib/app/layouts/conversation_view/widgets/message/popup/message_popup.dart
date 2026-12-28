@@ -150,7 +150,10 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
       isEmbeddedMedia;
 
   bool get showRefreshPreview =>
-      message.isLegacyUrlPreview || message.payloadData?.type == PayloadType.url || message.isPhotoSlideshow;
+      message.isLegacyUrlPreview ||
+      message.payloadData?.type == PayloadType.url ||
+      message.isPhotoSlideshow ||
+      message.hasTextUrl;
 
   bool get canOpenInImageViewer =>
       part.attachments.length == 1 && !part.hasInlineAttachments && part.attachments.first.mimeStart == "image";
@@ -774,7 +777,7 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
           onTap: () => popup_media_actions.openInImageViewer(_buildActionContext(DetailsMenuAction.OpenInImageViewer)),
           action: DetailsMenuAction.OpenInImageViewer,
         ),
-      if ((part.text?.hasUrl ?? false) && !LifecycleSvc.isBubble)
+      if (part.url != null && !LifecycleSvc.isBubble)
         DetailsMenuActionWidget(
           onTap: () => popup_text_actions.openLink(_buildActionContext(DetailsMenuAction.OpenInBrowser)),
           action: DetailsMenuAction.OpenInBrowser,
