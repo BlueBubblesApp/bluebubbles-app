@@ -16,6 +16,9 @@ import 'package:flutter_acrylic/flutter_acrylic.dart';
 import 'package:get/get.dart';
 
 class SetupViewController extends StatefulController {
+  SetupViewController({this.resyncOnly = false});
+
+  final bool resyncOnly;
   final pageController = PageController(initialPage: 0);
   int currentPage = 1;
   int numberToDownload = 25;
@@ -26,7 +29,15 @@ class SetupViewController extends StatefulController {
   String error = "";
   bool obscurePass = true;
 
-  int get pageOfNoReturn => kIsWeb || kIsDesktop ? 3 : 5;
+  int get pageOfNoReturn => resyncOnly ? 1 : (kIsWeb || kIsDesktop ? 3 : 5);
+
+  int get totalPages => resyncOnly
+      ? 2
+      : (kIsWeb
+            ? 4
+            : kIsDesktop
+            ? 5
+            : 7);
 
   void updatePage(int newPage) {
     currentPage = newPage;
@@ -45,22 +56,36 @@ class SetupViewController extends StatefulController {
 }
 
 class SetupView extends StatefulWidget {
-  const SetupView({super.key});
+  const SetupView({super.key, this.resyncOnly = false});
+
+  /// When true, renders only the sync portion of onboarding (`SyncSettings` →
+  /// `SyncProgress`) so the user can resync from their already-configured
+  /// server without touching existing preferences, credentials, themes, or FCM.
+  final bool resyncOnly;
 
   @override
   State<SetupView> createState() => _SetupViewState();
 }
 
 class _SetupViewState extends State<SetupView> {
-  final controller = Get.put(SetupViewController(), permanent: true);
+  late final SetupViewController controller;
+  Worker? _socketWorker;
 
   @override
   void initState() {
     super.initState();
+    if (Get.isRegistered<SetupViewController>()) {
+      Get.delete<SetupViewController>(force: true);
+    }
+    controller = Get.put(SetupViewController(resyncOnly: widget.resyncOnly), permanent: true);
 
-    ever(SocketSvc.state, (event) {
+    _socketWorker = ever(SocketSvc.state, (event) {
+      final bool isSyncing = controller.resyncOnly
+          ? SyncSvc.fullSyncManager?.status.value == SyncStatus.IN_PROGRESS
+          : !SettingsSvc.settings.finishedSetup.value;
       if (event == SocketState.error &&
-          !SettingsSvc.settings.finishedSetup.value &&
+          mounted &&
+          isSyncing &&
           controller.pageController.hasClients &&
           controller.currentPage > controller.pageOfNoReturn) {
         showDialog(
@@ -82,6 +107,12 @@ class _SetupViewState extends State<SetupView> {
   }
 
   @override
+  void dispose() {
+    _socketWorker?.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return PopScope(
       canPop: false,
@@ -89,15 +120,7 @@ class _SetupViewState extends State<SetupView> {
         backgroundColor: SettingsSvc.settings.windowEffect.value != WindowEffect.disabled
             ? Colors.transparent
             : context.theme.colorScheme.surface,
-        body: SafeArea(
-          child: Column(
-            children: <Widget>[
-              SetupHeader(),
-              const SizedBox(height: 20),
-              SetupPages(),
-            ],
-          ),
-        ),
+        body: SafeArea(child: Column(children: <Widget>[SetupHeader(), const SizedBox(height: 20), SetupPages()])),
       ),
     );
   }
@@ -118,7 +141,10 @@ class SetupHeader extends StatelessWidget {
         children: [
           Row(
             children: [
-              Hero(tag: "setup-icon", child: Image.asset("assets/icon/icon.png", width: 30, fit: BoxFit.contain)),
+              Hero(
+                tag: "setup-icon",
+                child: Image.asset("assets/icon/icon.png", width: 30, fit: BoxFit.contain),
+              ),
               const SizedBox(width: 10),
               Text(
                 "BlueBubbles",
@@ -165,11 +191,13 @@ class _PageNumberState extends CustomState<PageNumber, int, SetupViewController>
       text: TextSpan(
         children: [
           TextSpan(
-              text: "${controller.currentPage}",
-              style: context.theme.textTheme.bodyLarge!.copyWith(color: Colors.white, fontWeight: FontWeight.bold)),
+            text: "${controller.currentPage}",
+            style: context.theme.textTheme.bodyLarge!.copyWith(color: Colors.white, fontWeight: FontWeight.bold),
+          ),
           TextSpan(
-              text: " of ${kIsWeb ? "4" : kIsDesktop ? "5" : "7"}",
-              style: context.theme.textTheme.bodyLarge!.copyWith(color: Colors.white38, fontWeight: FontWeight.bold)),
+            text: " of ${controller.totalPages}",
+            style: context.theme.textTheme.bodyLarge!.copyWith(color: Colors.white38, fontWeight: FontWeight.bold),
+          ),
         ],
       ),
     );
@@ -187,7 +215,7 @@ class SetupPages extends StatelessWidget {
       child: PageView(
         onPageChanged: (page) {
           // skip pages if the things required are already complete
-          if (!kIsWeb && !kIsDesktop && page == 2 && controller.currentPage == 2) {
+          if (!controller.resyncOnly && !kIsWeb && !kIsDesktop && page == 2 && controller.currentPage == 2) {
             isBatteryOptimizationDisabled().then((isDisabled) {
               if (isDisabled) {
                 controller.pageController.nextPage(
@@ -201,16 +229,18 @@ class SetupPages extends StatelessWidget {
         },
         physics: const NeverScrollableScrollPhysics(),
         controller: controller.pageController,
-        children: <Widget>[
-          const WelcomePage(),
-          if (!kIsWeb && !kIsDesktop) const RequestPermissions(),
-          if (!kIsWeb && !kIsDesktop) const BatteryOptimizationCheck(),
-          const MacSetupCheck(),
-          const ServerCredentials(),
-          if (!kIsWeb) SyncSettings(),
-          const SyncProgress(),
-          //ThemeSelector(),
-        ],
+        children: controller.resyncOnly
+            ? <Widget>[SyncSettings(), const SyncProgress()]
+            : <Widget>[
+                const WelcomePage(),
+                if (!kIsWeb && !kIsDesktop) const RequestPermissions(),
+                if (!kIsWeb && !kIsDesktop) const BatteryOptimizationCheck(),
+                const MacSetupCheck(),
+                const ServerCredentials(),
+                if (!kIsWeb) SyncSettings(),
+                const SyncProgress(),
+                //ThemeSelector(),
+              ],
       ),
     );
   }

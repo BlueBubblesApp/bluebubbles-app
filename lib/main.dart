@@ -19,10 +19,12 @@ import 'package:bluebubbles/utils/linux_launcher_badge.dart'
     if (dart.library.html) 'package:bluebubbles/utils/linux_launcher_badge_web.dart';
 import 'package:bluebubbles/utils/window_effects.dart';
 import 'package:bluebubbles/app/layouts/conversation_list/pages/conversation_list.dart';
+import 'package:bluebubbles/app/layouts/startup/database_migration_screen.dart';
 import 'package:bluebubbles/app/layouts/startup/failure_to_start.dart';
 import 'package:bluebubbles/app/layouts/setup/setup_view.dart';
 import 'package:bluebubbles/app/layouts/startup/splash_screen.dart';
 import 'package:bluebubbles/app/wrappers/titlebar_wrapper.dart';
+import 'package:bluebubbles/database/migration/objectbox_to_drift_migrator.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:collection/collection.dart';
@@ -119,6 +121,51 @@ Future<Null> initApp(bool bubble, List<String> arguments) async {
       }
 
       await StartupTasks.initStartupServices(isBubble: bubble);
+
+      // If an existing ObjectBox DB was detected on native, pause startup to let the user
+      // either migrate their existing data into Drift or start fresh (resyncing from server).
+      if (StartupTasks.pendingDatabaseMigration) {
+        if (kIsDesktop) {
+          await windowManager.ensureInitialized();
+          await windowManager.setTitle('BlueBubbles');
+          await windowManager.show();
+          try {
+            await const MethodChannel('bluebubbles/splash').invokeMethod('closeSplash');
+          } catch (_) {}
+          detachSplashStatus?.call();
+        }
+
+        final migrationCompleter = Completer<void>();
+        runApp(
+          MaterialApp(
+            theme: ThemeData.light(useMaterial3: true),
+            darkTheme: ThemeData.dark(useMaterial3: true),
+            themeMode: ThemeMode.system,
+            home: DatabaseMigrationScreen(
+              onMigrate: (onProgress) => ObjectBoxToDriftMigrator.migrate(
+                appDocDirPath: FilesystemSvc.appDocDir.path,
+                onProgress: onProgress,
+              ),
+              onMigrationComplete: (_) async {
+                await PrefsSvc.database.setDriftMigrationComplete(true);
+                StartupTasks.pendingDatabaseMigration = false;
+                if (!migrationCompleter.isCompleted) migrationCompleter.complete();
+              },
+              onStartFresh: () async {
+                await ObjectBoxToDriftMigrator.archiveLegacyStore(FilesystemSvc.appDocDir.path);
+                await PrefsSvc.database.setDriftMigrationComplete(true);
+                SettingsSvc.settings.finishedSetup.value = false;
+                await SettingsSvc.settings.saveOneAsync('finishedSetup');
+                StartupTasks.startFreshResyncOnly = true;
+                StartupTasks.pendingDatabaseMigration = false;
+                if (!migrationCompleter.isCompleted) migrationCompleter.complete();
+              },
+            ),
+          ),
+        );
+        await migrationCompleter.future;
+        await StartupTasks.completeStartupAfterMigration(isBubble: bubble);
+      }
 
       /* ----- RANDOM STUFF INITIALIZATION ----- */
       HttpOverrides.global = CustomHttpContext();
@@ -697,6 +744,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                   );
                 }
                 return ConversationList(showArchivedChats: false, showUnknownSenders: false);
+              } else if (StartupTasks.startFreshResyncOnly) {
+                return const PopScope(
+                  canPop: false,
+                  child: TitleBarWrapper(
+                    child: SetupView(resyncOnly: true),
+                  ),
+                );
               } else {
                 return PopScope(
                   canPop: false,

@@ -39,4 +39,9 @@ class SharedPreferencesDatabaseActions {
   int getServerV2MigrationsVersion() => service.i.getInt(_serverV2MigrationsKey) ?? 0;
 
   Future<void> setServerV2MigrationsVersion(int version) => service.i.setInt(_serverV2MigrationsKey, version);
+
+  static const String _driftMigrationCompleteKey = 'driftMigrationComplete';
+  bool getDriftMigrationComplete() => service.i.getBool(_driftMigrationCompleteKey) ?? false;
+
+  Future<void> setDriftMigrationComplete(bool value) => service.i.setBool(_driftMigrationCompleteKey, value);
 }

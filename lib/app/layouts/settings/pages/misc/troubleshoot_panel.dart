@@ -10,6 +10,7 @@ import 'package:bluebubbles/app/layouts/settings/pages/misc/soft_deleted_chats_p
 import 'package:bluebubbles/app/layouts/settings/pages/misc/logging_panel.dart';
 import 'package:bluebubbles/app/layouts/settings/widgets/content/log_level_selector.dart';
 import 'package:bluebubbles/app/layouts/settings/widgets/content/next_button.dart';
+import 'package:bluebubbles/database/migration/objectbox/objectbox_reader.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/backend/settings_helpers.dart';
 import 'package:bluebubbles/utils/file_utils.dart';
@@ -41,6 +42,9 @@ class _TroubleshootPanelState extends State<TroubleshootPanel> with ThemeHelpers
   final RxInt logFileSize = 0.obs;
   final RxInt crashDumpCount = 0.obs;
   final RxBool optimizationsDisabled = false.obs;
+  final RxBool hasLegacyBackup = false.obs;
+  final RxInt legacyBackupSizeBytes = 0.obs;
+  final RxBool deletingLegacyBackup = false.obs;
 
   bool isExportingLogs = false;
 
@@ -50,6 +54,7 @@ class _TroubleshootPanelState extends State<TroubleshootPanel> with ThemeHelpers
     _refreshLogStats();
     WidgetsBinding.instance.addObserver(this);
     _refreshBatteryOptimizationStatus();
+    _refreshLegacyBackupStatus();
   }
 
   @override
@@ -70,6 +75,75 @@ class _TroubleshootPanelState extends State<TroubleshootPanel> with ThemeHelpers
     final isDisabled = await isBatteryOptimizationDisabled();
     if (!mounted) return;
     optimizationsDisabled.value = isDisabled;
+  }
+
+  Future<void> _refreshLegacyBackupStatus() async {
+    if (kIsWeb) return;
+    try {
+      final String appDocDirPath = FilesystemSvc.appDocDir.path;
+      final bool exists = await hasLegacyObjectBoxBackup(appDocDirPath);
+      final int sizeBytes = exists ? await getLegacyObjectBoxBackupSizeBytes(appDocDirPath) : 0;
+      if (!mounted) return;
+      hasLegacyBackup.value = exists;
+      legacyBackupSizeBytes.value = sizeBytes;
+    } catch (e, s) {
+      Logger.error('Failed to check legacy ObjectBox backup status', error: e, trace: s, tag: 'TroubleshootPanel');
+    }
+  }
+
+  String _formatBackupSize(int bytes) {
+    if (bytes < 1024) return "$bytes B";
+    final double kb = bytes / 1024;
+    if (kb < 1024) return "${kb.toStringAsFixed(1)} KB";
+    final double mb = kb / 1024;
+    if (mb < 1024) return "${mb.toStringAsFixed(1)} MB";
+    final double gb = mb / 1024;
+    return "${gb.toStringAsFixed(2)} GB";
+  }
+
+  Future<void> _deleteLegacyBackup() async {
+    if (kIsWeb || deletingLegacyBackup.value) return;
+
+    final String formattedSize = _formatBackupSize(legacyBackupSizeBytes.value);
+    final bool? confirmed = await showBBDialog<bool>(
+      context: context,
+      title: "Delete Legacy ObjectBox Backup?",
+      body:
+          "This will permanently delete the old ObjectBox database backup ($formattedSize) "
+          "from this device. Your current database will not be affected. This cannot be undone.",
+      bodyTextAlign: TextAlign.center,
+      actions: [
+        BBDialogAction(text: "Cancel", onPressed: () => Navigator.of(context, rootNavigator: true).pop(false)),
+        BBDialogAction(
+          text: "Delete",
+          isDestructive: true,
+          color: Colors.redAccent,
+          onPressed: () => Navigator.of(context, rootNavigator: true).pop(true),
+        ),
+      ],
+    );
+
+    if (confirmed != true) return;
+
+    deletingLegacyBackup.value = true;
+    try {
+      await deleteLegacyObjectBoxBackup(FilesystemSvc.appDocDir.path);
+      await _refreshLegacyBackupStatus();
+      showSnackbar(
+        "Legacy Backup Deleted",
+        "Deleted legacy ObjectBox backup ($formattedSize).",
+        type: SnackbarType.success,
+      );
+    } catch (ex, stacktrace) {
+      Logger.error("Failed to delete legacy ObjectBox backup!", error: ex, trace: stacktrace, tag: 'TroubleshootPanel');
+      showSnackbar(
+        "Failed to Delete Backup",
+        "Failed to delete legacy ObjectBox backup: ${ex.toString()}",
+        type: SnackbarType.error,
+      );
+    } finally {
+      if (mounted) deletingLegacyBackup.value = false;
+    }
   }
 
   void _refreshLogStats() {
@@ -102,20 +176,24 @@ class _TroubleshootPanelState extends State<TroubleshootPanel> with ThemeHelpers
   Future<void> _runServerV2Migrations() async {
     final step = "Checking messages...".obs;
     final progress = RxnDouble();
-    unawaited(showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => PopScope(
-        canPop: false,
-        child: Obx(() => BBProgressDialog(title: step.value, progress: progress.value)),
+    unawaited(
+      showDialog(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => PopScope(
+          canPop: false,
+          child: Obx(() => BBProgressDialog(title: step.value, progress: progress.value)),
+        ),
       ),
-    ));
+    );
     int? filled;
     try {
-      filled = await ServerV2Migrations.run(onProgress: (s, p, {completed, total}) {
-        step.value = s;
-        progress.value = p;
-      });
+      filled = await ServerV2Migrations.run(
+        onProgress: (s, p, {completed, total}) {
+          step.value = s;
+          progress.value = p;
+        },
+      );
     } catch (e, s) {
       Logger.error('Updating messages from the server failed', error: e, trace: s, tag: 'TroubleshootPanel');
     } finally {
@@ -133,454 +211,556 @@ class _TroubleshootPanelState extends State<TroubleshootPanel> with ThemeHelpers
   Widget build(BuildContext context) {
     bool isWebOrDesktop = kIsWeb || kIsDesktop;
     return SettingsScaffold(
-        title: "Developer Tools",
-        initialHeader: (isWebOrDesktop) ? "Contacts" : "Logging",
-        iosSubtitle: iosSubtitle,
-        materialSubtitle: materialSubtitle,
-        tileColor: tileColor,
-        headerColor: headerColor,
-        bodySlivers: [
-          SliverList(
-            delegate: SliverChildListDelegate(
-              <Widget>[
-                if (isWebOrDesktop)
-                  SettingsSection(
-                    backgroundColor: tileColor,
-                    children: [
-                      SettingsTile(
-                        onTap: () async {
-                          final RxList<String> log = <String>[].obs;
-                          showBBDialog(
-                            context: context,
-                            title: "Fetching contacts...",
-                            content: Container(
-                              width: min(NavigationSvc.width(context) * 0.8, 560),
-                              height: context.height / 3,
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(12),
-                                color: context.theme.colorScheme.surface,
-                              ),
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                              child: Obx(() => ListView.builder(
-                                    itemCount: log.length,
-                                    itemBuilder: (context, index) => Padding(
-                                      padding: const EdgeInsets.symmetric(vertical: 2),
-                                      child: Text(
-                                        log[index],
-                                        style: context.theme.textTheme.bodySmall!.copyWith(
-                                          color: context.theme.colorScheme.onSurface,
-                                          fontFamily: "monospace",
-                                        ),
-                                      ),
-                                    ),
-                                  )),
-                            ),
-                            actions: [
-                              BBDialogAction(
-                                text: "Close",
-                                onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
-                              ),
-                            ],
-                          );
-                          await ContactsSvcV2.fetchNetworkContacts(logger: (newLog) {
-                            log.add(newLog);
-                          });
-                        },
-                        leading: const SettingsLeadingIcon(
-                          iosIcon: CupertinoIcons.group,
-                          materialIcon: Icons.contacts,
-                          containerColor: Colors.green,
-                        ),
-                        title: "Fetch Contacts With Verbose Logging",
-                        subtitle:
-                            "This will fetch contacts from the server with extra info to help devs debug contacts issues",
-                      ),
-                    ],
-                  ),
-                if (isWebOrDesktop)
-                  SettingsHeader(iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Logging"),
-                SettingsSection(backgroundColor: tileColor, children: [
-                  const LogLevelSelector(),
+      title: "Developer Tools",
+      initialHeader: (isWebOrDesktop) ? "Contacts" : "Logging",
+      iosSubtitle: iosSubtitle,
+      materialSubtitle: materialSubtitle,
+      tileColor: tileColor,
+      headerColor: headerColor,
+      bodySlivers: [
+        SliverList(
+          delegate: SliverChildListDelegate(<Widget>[
+            if (isWebOrDesktop)
+              SettingsSection(
+                backgroundColor: tileColor,
+                children: [
                   SettingsTile(
-                    title: "View Latest Log",
-                    subtitle: "View the latest log file. Useful for debugging issues, in app.",
-                    leading: const SettingsLeadingIcon(
-                      iosIcon: CupertinoIcons.doc_append,
-                      materialIcon: Icons.document_scanner_rounded,
-                      containerColor: Colors.blueAccent,
-                    ),
-                    onTap: () {
-                      NavigationSvc.pushSettings(
-                        context,
-                        const LoggingPanel(),
+                    onTap: () async {
+                      final RxList<String> log = <String>[].obs;
+                      showBBDialog(
+                        context: context,
+                        title: "Fetching contacts...",
+                        content: Container(
+                          width: min(NavigationSvc.width(context) * 0.8, 560),
+                          height: context.height / 3,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(12),
+                            color: context.theme.colorScheme.surface,
+                          ),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          child: Obx(
+                            () => ListView.builder(
+                              itemCount: log.length,
+                              itemBuilder: (context, index) => Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 2),
+                                child: Text(
+                                  log[index],
+                                  style: context.theme.textTheme.bodySmall!.copyWith(
+                                    color: context.theme.colorScheme.onSurface,
+                                    fontFamily: "monospace",
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        actions: [
+                          BBDialogAction(
+                            text: "Close",
+                            onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
+                          ),
+                        ],
+                      );
+                      await ContactsSvcV2.fetchNetworkContacts(
+                        logger: (newLog) {
+                          log.add(newLog);
+                        },
                       );
                     },
-                    trailing: const NextButton(),
-                  ),
-                  if (Platform.isAndroid || kIsDesktop) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
-                  if (Platform.isAndroid || kIsDesktop)
-                    Obx(
-                      () => SettingsTile(
-                          leading: const SettingsLeadingIcon(
-                            iosIcon: CupertinoIcons.share_up,
-                            materialIcon: Icons.share,
-                            containerColor: Colors.green,
-                          ),
-                          title: "Download${kIsDesktop ? '' : ' / Share'} Logs",
-                          subtitle: "${logFileCount.value} log file(s)"
-                              "${crashDumpCount.value > 0 ? " | ${crashDumpCount.value} crash dump(s)" : ""}"
-                              " | ${logFileSize.value} KB",
-                          onTap: () async {
-                            _refreshLogStats();
-                            if (logFileCount.value == 0) {
-                              showSnackbar("No Logs", "There are no logs to download!", type: SnackbarType.error);
-                              return;
-                            }
-
-                            if (isExportingLogs) return;
-                            isExportingLogs = true;
-
-                            try {
-                              String filePath = await Logger.compressLogs();
-                              final String fileName = File(filePath).uri.pathSegments.last;
-
-                              // The save dialog goes through the file chooser portal, so this also works in the
-                              // flatpak and snap sandboxes, which can't write to Downloads directly.
-                              if (kIsDesktop) {
-                                try {
-                                  final String? savedPath = await saveFileAs(
-                                    fileName: fileName,
-                                    // Throws on Linux without an XDG Downloads dir; the dialog's default is fine then.
-                                    initialDirectory: await FilesystemSvc.downloadsDirectory
-                                        .then<String?>((dir) => dir, onError: (_) => null),
-                                    sourcePath: filePath,
-                                  );
-                                  if (savedPath == null) return;
-                                  showSnackbar("Logs Saved", "Saved $fileName.", type: SnackbarType.success);
-                                  await revealInFileManager(savedPath);
-                                } finally {
-                                  // Copied to where the user chose, or they cancelled; either way it's no longer needed.
-                                  try {
-                                    File(filePath).deleteSync();
-                                  } catch (_) {}
-                                }
-                                return;
-                              }
-
-                              try {
-                                await FilesystemSvc.saveToDownloads(
-                                  File(filePath),
-                                  mimeType: 'application/zip',
-                                );
-                                showSnackbar("Logs Saved", "Saved $fileName to your Downloads folder.",
-                                    type: SnackbarType.success);
-                              } catch (_) {
-                                // saveToDownloads failed on Android — fall back to share sheet.
-                                Share.files([filePath], mimeType: 'application/zip');
-                              }
-                            } catch (ex, stacktrace) {
-                              Logger.error("Failed to export logs!", error: ex, trace: stacktrace);
-                              showSnackbar("Failed to export logs!", "Failed to export logs: ${ex.toString()}",
-                                  type: SnackbarType.error);
-                            } finally {
-                              isExportingLogs = false;
-                              _refreshLogStats();
-                            }
-                          }),
-                    ),
-                  if (kIsDesktop) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
-                  if (kIsDesktop)
-                    SettingsTile(
-                        leading: const SettingsLeadingIcon(
-                          iosIcon: CupertinoIcons.doc,
-                          materialIcon: Icons.file_open,
-                          containerColor: Colors.blueGrey,
-                        ),
-                        title: "Open Logs",
-                        subtitle: Logger.logDir,
-                        onTap: () async {
-                          final File logFile = File(Logger.logDir);
-                          if (logFile.existsSync()) {
-                            logFile.createSync(recursive: true);
-                          }
-                          await launchUrl(Uri.file(logFile.path));
-                        }),
-                  const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
-                  SettingsTile(
-                      leading: const SettingsLeadingIcon(
-                        iosIcon: CupertinoIcons.trash,
-                        materialIcon: Icons.delete,
-                        containerColor: Colors.redAccent,
-                      ),
-                      title: "Clear Logs",
-                      subtitle: "Deletes all stored log files.",
-                      onTap: () async {
-                        Logger.clearLogs();
-                        showSnackbar("Logs Cleared", "All logs have been deleted.", type: SnackbarType.success);
-                        _refreshLogStats();
-                      }),
-                  if (kIsDesktop) const SettingsDivider(),
-                  if (kIsDesktop)
-                    SettingsTile(
-                      leading: const SettingsLeadingIcon(
-                        iosIcon: CupertinoIcons.folder,
-                        materialIcon: Icons.folder,
-                        containerColor: Colors.purple,
-                      ),
-                      title: "Open App Data Location",
-                      subtitle: FilesystemSvc.appDocDir.path,
-                      onTap: () async => await launchUrl(Uri.file(FilesystemSvc.appDocDir.path)),
-                    ),
-                ]),
-                if (Platform.isAndroid)
-                  SettingsHeader(iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Optimizations"),
-                if (Platform.isAndroid)
-                  SettingsSection(backgroundColor: tileColor, children: [
-                    Obx(() => SettingsTile(
-                        onTap: () async {
-                          // Android exposes no API to revoke the exemption — the system
-                          // prompt only ever grants it. To turn optimizations back on the
-                          // user has to do it themselves, so send them to app settings and
-                          // pick the status back up on resume.
-                          if (optimizationsDisabled.value) {
-                            await openAppSettings();
-                            return;
-                          }
-
-                          final optsDisabled = await disableBatteryOptimizations();
-                          await _refreshBatteryOptimizationStatus();
-                          if (!optsDisabled) {
-                            showSnackbar("Error", "Battery optimizations were not disabled. Please try again.",
-                                type: SnackbarType.error);
-                          }
-                        },
-                        leading: SettingsLeadingIcon(
-                          iosIcon: CupertinoIcons.battery_25,
-                          materialIcon: Icons.battery_5_bar,
-                          containerColor: optimizationsDisabled.value ? Colors.green : Colors.redAccent,
-                        ),
-                        title: "Battery Optimizations",
-                        isThreeLine: true,
-                        subtitle: optimizationsDisabled.value
-                            ? "Disabled — the OS lets BlueBubbles run in the background. Tap to open system settings if you want to turn optimizations back on."
-                            : "Enabled — the OS may stop BlueBubbles in the background. Tap to allow it to keep running. This may not do anything on some devices.",
-                        trailing: !optimizationsDisabled.value
-                            ? const NextButton()
-                            : Icon(Icons.check, color: context.theme.colorScheme.outline))),
-                  ]),
-                SettingsHeader(iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Troubleshooting"),
-                SettingsSection(backgroundColor: tileColor, children: [
-                  SettingsTile(
-                    onTap: _runServerV2Migrations,
                     leading: const SettingsLeadingIcon(
-                      iosIcon: CupertinoIcons.arrow_2_circlepath,
-                      materialIcon: Icons.sync_alt,
-                      containerColor: Colors.blueAccent,
+                      iosIcon: CupertinoIcons.group,
+                      materialIcon: Icons.contacts,
+                      containerColor: Colors.green,
                     ),
-                    title: "Run v2 Server Migrations",
-                    subtitle: "Refetch data that servers before v2 didn't send, like emoji tapbacks.",
+                    title: "Fetch Contacts With Verbose Logging",
+                    subtitle:
+                        "This will fetch contacts from the server with extra info to help devs debug contacts issues",
                   ),
-                  const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
-                  SettingsTile(
-                    onTap: () => NavigationSvc.pushSettings(context, const SoftDeletedChatsPanel()),
-                    leading: const SettingsLeadingIcon(
-                      iosIcon: CupertinoIcons.trash_slash,
-                      materialIcon: Icons.restore_from_trash,
-                      containerColor: Colors.orangeAccent,
-                    ),
-                    title: "View Soft-Deleted Chats",
-                    subtitle: "Shows only soft-deleted chats. Allows restoring them back to the main chat list.",
-                    trailing: const NextButton(),
+                ],
+              ),
+            if (isWebOrDesktop)
+              SettingsHeader(iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Logging"),
+            SettingsSection(
+              backgroundColor: tileColor,
+              children: [
+                const LogLevelSelector(),
+                SettingsTile(
+                  title: "View Latest Log",
+                  subtitle: "View the latest log file. Useful for debugging issues, in app.",
+                  leading: const SettingsLeadingIcon(
+                    iosIcon: CupertinoIcons.doc_append,
+                    materialIcon: Icons.document_scanner_rounded,
+                    containerColor: Colors.blueAccent,
                   ),
-                  const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
-                  SettingsTile(
-                      onTap: () async {
-                        NavigationSvc.pushSettings(
-                          context,
-                          ChatSelectorView(
-                            onSelect: (Chat chat) async {
-                              final bool? confirmed = await showBBDialog<bool>(
-                                context: context,
-                                title: "Delete Chat?",
-                                body:
-                                    "This will permanently delete the chat, all of its messages, and all of its participants (handles). This cannot be undone.",
-                                actions: [
-                                  BBDialogAction(
-                                    text: "Cancel",
-                                    onPressed: () => Navigator.of(context, rootNavigator: true).pop(false),
-                                  ),
-                                  BBDialogAction(
-                                    text: "Delete",
-                                    isDestructive: true,
-                                    color: Colors.redAccent,
-                                    onPressed: () => Navigator.of(context, rootNavigator: true).pop(true),
-                                  ),
-                                ],
-                              );
-
-                              if (confirmed != true) return;
-
-                              try {
-                                await ChatsSvc.deleteChat(chat, deleteHandles: true);
-                                showSnackbar(
-                                  "Chat Deleted",
-                                  "Successfully deleted chat and all associated data.",
-                                  type: SnackbarType.success,
-                                );
-                              } catch (ex, stacktrace) {
-                                Logger.error("Failed to delete chat!", error: ex, trace: stacktrace);
-                                showSnackbar("Failed to Delete Chat", "Failed to delete chat: ${ex.toString()}",
-                                    type: SnackbarType.error);
-                              }
-                            },
-                          ),
-                        );
-                      },
+                  onTap: () {
+                    NavigationSvc.pushSettings(context, const LoggingPanel());
+                  },
+                  trailing: const NextButton(),
+                ),
+                if (Platform.isAndroid || kIsDesktop) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
+                if (Platform.isAndroid || kIsDesktop)
+                  Obx(
+                    () => SettingsTile(
                       leading: const SettingsLeadingIcon(
-                        iosIcon: CupertinoIcons.chat_bubble_2,
-                        materialIcon: Icons.delete_forever,
-                        containerColor: Colors.redAccent,
+                        iosIcon: CupertinoIcons.share_up,
+                        materialIcon: Icons.share,
+                        containerColor: Colors.green,
                       ),
-                      title: "Delete a Chat",
+                      title: "Download${kIsDesktop ? '' : ' / Share'} Logs",
                       subtitle:
-                          "Permanently deletes a selected chat, all its messages, and all its participants. Use this to simulate a brand-new chat arrival."),
-                  const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
-                  SettingsTile(
+                          "${logFileCount.value} log file(s)"
+                          "${crashDumpCount.value > 0 ? " | ${crashDumpCount.value} crash dump(s)" : ""}"
+                          " | ${logFileSize.value} KB",
                       onTap: () async {
-                        final bool? confirmed = await showBBDialog<bool>(
-                          context: context,
-                          title: "Delete All Messaging Data?",
-                          body: "This will permanently delete ALL messages, attachments, chats, "
-                              "participants (handles), and contacts from this device. This includes "
-                              "attachment files, custom chat avatars/backgrounds, contact avatars, "
-                              "and message caches. Your settings and themes will not be affected. "
-                              "This cannot be undone.",
-                          bodyTextAlign: TextAlign.center,
-                          actions: [
-                            BBDialogAction(
-                              text: "Cancel",
-                              onPressed: () => Navigator.of(context, rootNavigator: true).pop(false),
-                            ),
-                            BBDialogAction(
-                              text: "Delete All",
-                              isDestructive: true,
-                              color: Colors.redAccent,
-                              onPressed: () => Navigator.of(context, rootNavigator: true).pop(true),
-                            ),
-                          ],
-                        );
-
-                        if (confirmed != true) return;
-
-                        try {
-                          await ChatsSvc.deleteAllMessagingData();
-                          showSnackbar(
-                            "Messaging Data Deleted",
-                            "Successfully deleted all messages, chats, attachments, participants, and contacts.",
-                            type: SnackbarType.success,
-                          );
-                        } catch (ex, stacktrace) {
-                          Logger.error("Failed to delete all messaging data!", error: ex, trace: stacktrace);
-                          showSnackbar(
-                              "Failed to Delete Messaging Data", "Failed to delete messaging data: ${ex.toString()}",
-                              type: SnackbarType.error);
+                        _refreshLogStats();
+                        if (logFileCount.value == 0) {
+                          showSnackbar("No Logs", "There are no logs to download!", type: SnackbarType.error);
                           return;
                         }
 
-                        if (!context.mounted) return;
-                        await showAreYouSure(
-                          context,
-                          title: "Sync Messages Now?",
-                          content: const Text(
-                              "Would you like to sync messages from the server now? You can also do this later."),
-                          noText: "Not Now",
-                          yesText: "Sync Now",
-                          onNo: () => Navigator.of(context, rootNavigator: true).pop(),
-                          onYes: () async {
-                            Navigator.of(context, rootNavigator: true).pop();
-                            if (!context.mounted) return;
-                            final range = await showSyncTimeRangeDialog(context);
-                            if (range == null) return;
+                        if (isExportingLogs) return;
+                        isExportingLogs = true;
 
-                            // Same mechanism as "Manually Sync Messages" on the Server
-                            // Management page: a single global message query bounded by
-                            // start/end, which discovers and creates any chats referenced
-                            // by the synced messages.
-                            final mgr = IncrementalSyncManager(
-                              startTimestamp: range.start.millisecondsSinceEpoch,
-                              endTimestamp: range.end.millisecondsSinceEpoch,
+                        try {
+                          String filePath = await Logger.compressLogs();
+                          final String fileName = File(filePath).uri.pathSegments.last;
+
+                          // The save dialog goes through the file chooser portal, so this also works in the
+                          // flatpak and snap sandboxes, which can't write to Downloads directly.
+                          if (kIsDesktop) {
+                            try {
+                              final String? savedPath = await saveFileAs(
+                                fileName: fileName,
+                                // Throws on Linux without an XDG Downloads dir; the dialog's default is fine then.
+                                initialDirectory: await FilesystemSvc.downloadsDirectory.then<String?>(
+                                  (dir) => dir,
+                                  onError: (_) => null,
+                                ),
+                                sourcePath: filePath,
+                              );
+                              if (savedPath == null) return;
+                              showSnackbar("Logs Saved", "Saved $fileName.", type: SnackbarType.success);
+                              await revealInFileManager(savedPath);
+                            } finally {
+                              // Copied to where the user chose, or they cancelled; either way it's no longer needed.
+                              try {
+                                File(filePath).deleteSync();
+                              } catch (_) {}
+                            }
+                            return;
+                          }
+
+                          try {
+                            await FilesystemSvc.saveToDownloads(File(filePath), mimeType: 'application/zip');
+                            showSnackbar(
+                              "Logs Saved",
+                              "Saved $fileName to your Downloads folder.",
+                              type: SnackbarType.success,
                             );
-                            if (!context.mounted) return;
-                            showDialog(
-                              context: context,
-                              builder: (context) => SyncDialog(manager: mgr),
-                            );
-                            await mgr.start();
-                          },
-                        );
+                          } catch (_) {
+                            // saveToDownloads failed on Android — fall back to share sheet.
+                            Share.files([filePath], mimeType: 'application/zip');
+                          }
+                        } catch (ex, stacktrace) {
+                          Logger.error("Failed to export logs!", error: ex, trace: stacktrace);
+                          showSnackbar(
+                            "Failed to export logs!",
+                            "Failed to export logs: ${ex.toString()}",
+                            type: SnackbarType.error,
+                          );
+                        } finally {
+                          isExportingLogs = false;
+                          _refreshLogStats();
+                        }
                       },
-                      leading: const SettingsLeadingIcon(
-                        iosIcon: CupertinoIcons.trash,
-                        materialIcon: Icons.delete_forever,
-                        containerColor: Colors.redAccent,
-                      ),
-                      title: "Delete All Messaging Data",
-                      subtitle:
-                          "Permanently deletes ALL messages, chats, attachments, participants, and contacts on this device."),
-                ]),
-                SettingsHeader(iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Subscription"),
-                SettingsSection(backgroundColor: tileColor, children: [
-                  Obx(() => SettingsSwitch(
-                        onChanged: (bool val) => SubscriptionSvc.debugDisabled.value = val,
-                        initialVal: SubscriptionSvc.debugDisabled.value,
-                        title: "Disable Subscription Features",
-                        subtitle: "Acts as if your server had no subscription, to see how games, stickers and Genmoji "
-                            "look without one. Turns off again when the app restarts.",
-                        isThreeLine: true,
-                        backgroundColor: tileColor,
-                        leading: const SettingsLeadingIcon(
-                          iosIcon: CupertinoIcons.lock,
-                          materialIcon: Icons.lock_outline,
-                          containerColor: Colors.orange,
-                        ),
-                      )),
-                ]),
-                SettingsHeader(iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Audit"),
-                SettingsSection(backgroundColor: tileColor, children: [
-                  SettingsTile(
-                    onTap: () => NavigationSvc.pushSettings(context, const HandleAuditPanel()),
-                    leading: const SettingsLeadingIcon(
-                      iosIcon: CupertinoIcons.person_crop_circle_badge_exclam,
-                      materialIcon: Icons.person_search,
-                      containerColor: Colors.deepPurpleAccent,
                     ),
-                    title: "Audit Handles",
-                    subtitle: "Scans local handles for a missing originalROWID (the server-side ID used to link "
-                        "messages to their sender) and lets you try to repair the affected ones.",
-                    trailing: const NextButton(),
                   ),
-                ]),
-                SettingsHeader(iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Memory"),
-                SettingsSection(backgroundColor: tileColor, children: [
+                if (kIsDesktop) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
+                if (kIsDesktop)
                   SettingsTile(
-                    onTap: () => NavigationSvc.pushSettings(context, const CacheTuningPanel()),
                     leading: const SettingsLeadingIcon(
-                      iosIcon: CupertinoIcons.memories,
-                      materialIcon: Icons.memory,
-                      containerColor: Colors.teal,
+                      iosIcon: CupertinoIcons.doc,
+                      materialIcon: Icons.file_open,
+                      containerColor: Colors.blueGrey,
                     ),
-                    title: "Cache Tuning",
-                    subtitle: kIsDesktop
-                        ? "Purge caches by hand and watch what each purge frees."
-                        : "Choose how much the app releases when it goes to the background, purge caches by hand, "
-                            "and watch what each purge frees.",
-                    trailing: const NextButton(),
+                    title: "Open Logs",
+                    subtitle: Logger.logDir,
+                    onTap: () async {
+                      final File logFile = File(Logger.logDir);
+                      if (logFile.existsSync()) {
+                        logFile.createSync(recursive: true);
+                      }
+                      await launchUrl(Uri.file(logFile.path));
+                    },
                   ),
-                ]),
-                if (kIsDesktop) const SizedBox(height: 100),
+                const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
+                SettingsTile(
+                  leading: const SettingsLeadingIcon(
+                    iosIcon: CupertinoIcons.trash,
+                    materialIcon: Icons.delete,
+                    containerColor: Colors.redAccent,
+                  ),
+                  title: "Clear Logs",
+                  subtitle: "Deletes all stored log files.",
+                  onTap: () async {
+                    Logger.clearLogs();
+                    showSnackbar("Logs Cleared", "All logs have been deleted.", type: SnackbarType.success);
+                    _refreshLogStats();
+                  },
+                ),
+                if (kIsDesktop) const SettingsDivider(),
+                if (kIsDesktop)
+                  SettingsTile(
+                    leading: const SettingsLeadingIcon(
+                      iosIcon: CupertinoIcons.folder,
+                      materialIcon: Icons.folder,
+                      containerColor: Colors.purple,
+                    ),
+                    title: "Open App Data Location",
+                    subtitle: FilesystemSvc.appDocDir.path,
+                    onTap: () async => await launchUrl(Uri.file(FilesystemSvc.appDocDir.path)),
+                  ),
               ],
             ),
-          ),
-        ]);
+            if (Platform.isAndroid)
+              SettingsHeader(iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Optimizations"),
+            if (Platform.isAndroid)
+              SettingsSection(
+                backgroundColor: tileColor,
+                children: [
+                  Obx(
+                    () => SettingsTile(
+                      onTap: () async {
+                        // Android exposes no API to revoke the exemption — the system
+                        // prompt only ever grants it. To turn optimizations back on the
+                        // user has to do it themselves, so send them to app settings and
+                        // pick the status back up on resume.
+                        if (optimizationsDisabled.value) {
+                          await openAppSettings();
+                          return;
+                        }
+
+                        final optsDisabled = await disableBatteryOptimizations();
+                        await _refreshBatteryOptimizationStatus();
+                        if (!optsDisabled) {
+                          showSnackbar(
+                            "Error",
+                            "Battery optimizations were not disabled. Please try again.",
+                            type: SnackbarType.error,
+                          );
+                        }
+                      },
+                      leading: SettingsLeadingIcon(
+                        iosIcon: CupertinoIcons.battery_25,
+                        materialIcon: Icons.battery_5_bar,
+                        containerColor: optimizationsDisabled.value ? Colors.green : Colors.redAccent,
+                      ),
+                      title: "Battery Optimizations",
+                      isThreeLine: true,
+                      subtitle: optimizationsDisabled.value
+                          ? "Disabled — the OS lets BlueBubbles run in the background. Tap to open system settings if you want to turn optimizations back on."
+                          : "Enabled — the OS may stop BlueBubbles in the background. Tap to allow it to keep running. This may not do anything on some devices.",
+                      trailing: !optimizationsDisabled.value
+                          ? const NextButton()
+                          : Icon(Icons.check, color: context.theme.colorScheme.outline),
+                    ),
+                  ),
+                ],
+              ),
+            SettingsHeader(iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Troubleshooting"),
+            SettingsSection(
+              backgroundColor: tileColor,
+              children: [
+                SettingsTile(
+                  onTap: _runServerV2Migrations,
+                  leading: const SettingsLeadingIcon(
+                    iosIcon: CupertinoIcons.arrow_2_circlepath,
+                    materialIcon: Icons.sync_alt,
+                    containerColor: Colors.blueAccent,
+                  ),
+                  title: "Run v2 Server Migrations",
+                  subtitle: "Refetch data that servers before v2 didn't send, like emoji tapbacks.",
+                ),
+                const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
+                SettingsTile(
+                  onTap: () => NavigationSvc.pushSettings(context, const SoftDeletedChatsPanel()),
+                  leading: const SettingsLeadingIcon(
+                    iosIcon: CupertinoIcons.trash_slash,
+                    materialIcon: Icons.restore_from_trash,
+                    containerColor: Colors.orangeAccent,
+                  ),
+                  title: "View Soft-Deleted Chats",
+                  subtitle: "Shows only soft-deleted chats. Allows restoring them back to the main chat list.",
+                  trailing: const NextButton(),
+                ),
+                const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
+                SettingsTile(
+                  onTap: () async {
+                    NavigationSvc.pushSettings(
+                      context,
+                      ChatSelectorView(
+                        onSelect: (Chat chat) async {
+                          final bool? confirmed = await showBBDialog<bool>(
+                            context: context,
+                            title: "Delete Chat?",
+                            body:
+                                "This will permanently delete the chat, all of its messages, and all of its participants (handles). This cannot be undone.",
+                            actions: [
+                              BBDialogAction(
+                                text: "Cancel",
+                                onPressed: () => Navigator.of(context, rootNavigator: true).pop(false),
+                              ),
+                              BBDialogAction(
+                                text: "Delete",
+                                isDestructive: true,
+                                color: Colors.redAccent,
+                                onPressed: () => Navigator.of(context, rootNavigator: true).pop(true),
+                              ),
+                            ],
+                          );
+
+                          if (confirmed != true) return;
+
+                          try {
+                            await ChatsSvc.deleteChat(chat, deleteHandles: true);
+                            showSnackbar(
+                              "Chat Deleted",
+                              "Successfully deleted chat and all associated data.",
+                              type: SnackbarType.success,
+                            );
+                          } catch (ex, stacktrace) {
+                            Logger.error("Failed to delete chat!", error: ex, trace: stacktrace);
+                            showSnackbar(
+                              "Failed to Delete Chat",
+                              "Failed to delete chat: ${ex.toString()}",
+                              type: SnackbarType.error,
+                            );
+                          }
+                        },
+                      ),
+                    );
+                  },
+                  leading: const SettingsLeadingIcon(
+                    iosIcon: CupertinoIcons.chat_bubble_2,
+                    materialIcon: Icons.delete_forever,
+                    containerColor: Colors.redAccent,
+                  ),
+                  title: "Delete a Chat",
+                  subtitle:
+                      "Permanently deletes a selected chat, all its messages, and all its participants. Use this to simulate a brand-new chat arrival.",
+                ),
+                const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
+                SettingsTile(
+                  onTap: () async {
+                    final bool? confirmed = await showBBDialog<bool>(
+                      context: context,
+                      title: "Delete All Messaging Data?",
+                      body:
+                          "This will permanently delete ALL messages, attachments, chats, "
+                          "participants (handles), and contacts from this device. This includes "
+                          "attachment files, custom chat avatars/backgrounds, contact avatars, "
+                          "and message caches. Your settings and themes will not be affected. "
+                          "This cannot be undone.",
+                      bodyTextAlign: TextAlign.center,
+                      actions: [
+                        BBDialogAction(
+                          text: "Cancel",
+                          onPressed: () => Navigator.of(context, rootNavigator: true).pop(false),
+                        ),
+                        BBDialogAction(
+                          text: "Delete All",
+                          isDestructive: true,
+                          color: Colors.redAccent,
+                          onPressed: () => Navigator.of(context, rootNavigator: true).pop(true),
+                        ),
+                      ],
+                    );
+
+                    if (confirmed != true) return;
+
+                    try {
+                      await ChatsSvc.deleteAllMessagingData();
+                      showSnackbar(
+                        "Messaging Data Deleted",
+                        "Successfully deleted all messages, chats, attachments, participants, and contacts.",
+                        type: SnackbarType.success,
+                      );
+                    } catch (ex, stacktrace) {
+                      Logger.error("Failed to delete all messaging data!", error: ex, trace: stacktrace);
+                      showSnackbar(
+                        "Failed to Delete Messaging Data",
+                        "Failed to delete messaging data: ${ex.toString()}",
+                        type: SnackbarType.error,
+                      );
+                      return;
+                    }
+
+                    if (!context.mounted) return;
+                    await showAreYouSure(
+                      context,
+                      title: "Sync Messages Now?",
+                      content: const Text(
+                        "Would you like to sync messages from the server now? You can also do this later.",
+                      ),
+                      noText: "Not Now",
+                      yesText: "Sync Now",
+                      onNo: () => Navigator.of(context, rootNavigator: true).pop(),
+                      onYes: () async {
+                        Navigator.of(context, rootNavigator: true).pop();
+                        if (!context.mounted) return;
+                        final range = await showSyncTimeRangeDialog(context);
+                        if (range == null) return;
+
+                        // Same mechanism as "Manually Sync Messages" on the Server
+                        // Management page: a single global message query bounded by
+                        // start/end, which discovers and creates any chats referenced
+                        // by the synced messages.
+                        final mgr = IncrementalSyncManager(
+                          startTimestamp: range.start.millisecondsSinceEpoch,
+                          endTimestamp: range.end.millisecondsSinceEpoch,
+                        );
+                        if (!context.mounted) return;
+                        showDialog(
+                          context: context,
+                          builder: (context) => SyncDialog(manager: mgr),
+                        );
+                        await mgr.start();
+                      },
+                    );
+                  },
+                  leading: const SettingsLeadingIcon(
+                    iosIcon: CupertinoIcons.trash,
+                    materialIcon: Icons.delete_forever,
+                    containerColor: Colors.redAccent,
+                  ),
+                  title: "Delete All Messaging Data",
+                  subtitle:
+                      "Permanently deletes ALL messages, chats, attachments, participants, and contacts on this device.",
+                ),
+              ],
+            ),
+            SettingsHeader(iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Subscription"),
+            SettingsSection(
+              backgroundColor: tileColor,
+              children: [
+                Obx(
+                  () => SettingsSwitch(
+                    onChanged: (bool val) => SubscriptionSvc.debugDisabled.value = val,
+                    initialVal: SubscriptionSvc.debugDisabled.value,
+                    title: "Disable Subscription Features",
+                    subtitle:
+                        "Acts as if your server had no subscription, to see how games, stickers and Genmoji "
+                        "look without one. Turns off again when the app restarts.",
+                    isThreeLine: true,
+                    backgroundColor: tileColor,
+                    leading: const SettingsLeadingIcon(
+                      iosIcon: CupertinoIcons.lock,
+                      materialIcon: Icons.lock_outline,
+                      containerColor: Colors.orange,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            SettingsHeader(iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Audit"),
+            SettingsSection(
+              backgroundColor: tileColor,
+              children: [
+                SettingsTile(
+                  onTap: () => NavigationSvc.pushSettings(context, const HandleAuditPanel()),
+                  leading: const SettingsLeadingIcon(
+                    iosIcon: CupertinoIcons.person_crop_circle_badge_exclam,
+                    materialIcon: Icons.person_search,
+                    containerColor: Colors.deepPurpleAccent,
+                  ),
+                  title: "Audit Handles",
+                  subtitle:
+                      "Scans local handles for a missing originalROWID (the server-side ID used to link "
+                      "messages to their sender) and lets you try to repair the affected ones.",
+                  trailing: const NextButton(),
+                ),
+              ],
+            ),
+            SettingsHeader(iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Memory"),
+            SettingsSection(
+              backgroundColor: tileColor,
+              children: [
+                SettingsTile(
+                  onTap: () => NavigationSvc.pushSettings(context, const CacheTuningPanel()),
+                  leading: const SettingsLeadingIcon(
+                    iosIcon: CupertinoIcons.memories,
+                    materialIcon: Icons.memory,
+                    containerColor: Colors.teal,
+                  ),
+                  title: "Cache Tuning",
+                  subtitle: kIsDesktop
+                      ? "Purge caches by hand and watch what each purge frees."
+                      : "Choose how much the app releases when it goes to the background, purge caches by hand, "
+                            "and watch what each purge frees.",
+                  trailing: const NextButton(),
+                ),
+              ],
+            ),
+            if (!kIsWeb)
+              Obx(() {
+                if (!hasLegacyBackup.value) return const SizedBox.shrink();
+                final String sizeLabel = _formatBackupSize(legacyBackupSizeBytes.value);
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SettingsHeader(iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Storage"),
+                    SettingsSection(
+                      backgroundColor: tileColor,
+                      children: [
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SettingsTile(
+                              onTap: deletingLegacyBackup.value ? null : _deleteLegacyBackup,
+                              leading: const SettingsLeadingIcon(
+                                iosIcon: CupertinoIcons.archivebox_fill,
+                                materialIcon: Icons.storage,
+                                containerColor: Colors.orangeAccent,
+                              ),
+                              title: "Legacy ObjectBox Backup ($sizeLabel)",
+                              subtitle:
+                                  "Pre-migration database backup (objectbox.bak) kept after upgrading to SQLite. "
+                                  "Safe to delete once your messages look right.",
+                              isThreeLine: true,
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.only(left: 16, right: 16, bottom: 12),
+                              child: Align(
+                                alignment: Alignment.centerRight,
+                                child: OutlinedButton.icon(
+                                  onPressed: deletingLegacyBackup.value ? null : _deleteLegacyBackup,
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: context.theme.colorScheme.error,
+                                    side: BorderSide(color: context.theme.colorScheme.error.withValues(alpha: 0.5)),
+                                  ),
+                                  icon: deletingLegacyBackup.value
+                                      ? const SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(strokeWidth: 2),
+                                        )
+                                      : const Icon(Icons.delete_outline, size: 18),
+                                  label: Text(deletingLegacyBackup.value ? "Deleting..." : "Delete Legacy Backup"),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ],
+                );
+              }),
+            if (kIsDesktop) const SizedBox(height: 100),
+          ]),
+        ),
+      ],
+    );
   }
 }

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:bluebubbles/env.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/database.dart';
+import 'package:bluebubbles/database/migration/objectbox_to_drift_migrator.dart';
 import 'package:bluebubbles/services/isolates/global_isolate.dart';
 import 'package:bluebubbles/services/isolates/incremental_sync_isolate.dart';
 import 'package:bluebubbles/services/backend/interfaces/prefs_interface.dart';
@@ -21,6 +22,14 @@ import 'package:get_it/get_it.dart';
 
 class StartupTasks {
   static final Completer<void> uiReady = Completer<void>();
+
+  /// True when a legacy ObjectBox database was detected on native startup and
+  /// the user has not yet chosen "Migrate My Data" or "Start Fresh".
+  static bool pendingDatabaseMigration = false;
+
+  /// True when the user chose "Start Fresh" from [DatabaseMigrationScreen],
+  /// routing directly into `SetupView(resyncOnly: true)` while keeping settings.
+  static bool startFreshResyncOnly = false;
 
   /// User-facing description of the current startup phase, surfaced by the
   /// desktop splash screen while services initialize. Updated by
@@ -186,6 +195,25 @@ class StartupTasks {
     debugPrint("Initializing startup services...");
     await _initCoreServices(headless: false);
 
+    // Check for legacy ObjectBox store before opening Drift (which would create bluebubbles.sqlite).
+    if (!kIsWeb && !isBubble) {
+      final needsMigration = await ObjectBoxToDriftMigrator.needsMigration(
+        FilesystemSvc.appDocDir.path,
+        driftMigrationMarkedComplete: PrefsSvc.database.getDriftMigrationComplete(),
+      );
+      if (needsMigration) {
+        Logger.info("Legacy ObjectBox store detected — deferring startup for migration prompt.");
+        pendingDatabaseMigration = true;
+        return;
+      }
+    }
+
+    await completeStartupAfterMigration(isBubble: isBubble);
+  }
+
+  /// Completes normal service startup after either confirming no ObjectBox migration
+  /// is needed, migrating into Drift, or choosing "Start Fresh".
+  static Future<void> completeStartupAfterMigration({bool isBubble = false}) async {
     final startupInteropReady = _preRegisterInteropServices(
       headless: false,
       isBubble: isBubble,
@@ -195,6 +223,9 @@ class StartupTasks {
     // If the database is not initialized, we cannot do anything.
     await _step("Opening database...");
     await Database.init();
+    if (!PrefsSvc.database.getDriftMigrationComplete()) {
+      await PrefsSvc.database.setDriftMigrationComplete(true);
+    }
     Logger.info("Database initialized");
     startupInteropReady.complete();
 
