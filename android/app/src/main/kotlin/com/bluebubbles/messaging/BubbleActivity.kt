@@ -126,6 +126,7 @@ class BubbleActivity : FlutterFragmentActivity() {
             keptEngineAttachedTo = this
             cancelIdleTimeout()
             // open_filex drops its channel handler when a bubble detaches and never sets it again.
+            // Not needed once this is released: https://github.com/javaherisaber/open_filex/pull/32
             flutterEngine.plugins.remove(OpenFilePlugin::class.java)
             flutterEngine.plugins.add(OpenFilePlugin())
         }
