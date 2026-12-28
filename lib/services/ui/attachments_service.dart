@@ -436,7 +436,7 @@ class AttachmentsService extends GetxService {
     }
 
     final bytes = file.bytes != null && file.bytes!.isNotEmpty ? file.bytes! : await File(file.path!).readAsBytes();
-    // A custom save location may not exist yet, and writeAsBytes won't create it
+    // The documents folder may have been deleted, or come from another device's settings backup
     await Directory(savePath).create(recursive: true);
     // Same-named attachments in one batch would otherwise overwrite each other
     await File(_availablePath(savePath, file.name)).writeAsBytes(bytes);
