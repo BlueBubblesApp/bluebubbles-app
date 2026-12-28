@@ -26,7 +26,7 @@ class _ChatInfoState extends State<ChatInfo> with ThemeHelpers {
 
   @override
   Widget build(BuildContext context) {
-    final chatState = ChatsSvc.getChatState(chat.guid);
+    final chatState = ChatsSvc.getOrCreateChatState(chat);
 
     bool canCall =
         Capabilities.isMobileOs &&
@@ -55,7 +55,7 @@ class _ChatInfoState extends State<ChatInfo> with ThemeHelpers {
                     child: ContactAvatarGroupWidget(size: 100, editable: !chat.isGroup),
                   ),
                   Obx(
-                    () => chat.customAvatarPath != null
+                    () => chatState.customAvatarPath.value != null
                         ? Positioned(
                             right: -5,
                             top: -5,
@@ -101,7 +101,7 @@ class _ChatInfoState extends State<ChatInfo> with ThemeHelpers {
                         color: context.theme.colorScheme.onSurface,
                       ),
                       children: MessageHelper.buildEmojiText(
-                        chatState?.title.value ?? chat.getTitle(),
+                        chatState.title.value ?? chat.getTitle(),
                         context.theme.textTheme.headlineMedium!.copyWith(
                           fontWeight: FontWeight.bold,
                           color: context.theme.colorScheme.onSurface,
@@ -112,7 +112,7 @@ class _ChatInfoState extends State<ChatInfo> with ThemeHelpers {
                 ),
               ),
             ),
-          if (!chat.isGroup && iOS && chatState != null && chatState.participants.isNotEmpty)
+          if (!chat.isGroup && iOS && chatState.participants.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 4.0, left: 20.0, right: 20.0),
               child: Center(

@@ -39,6 +39,7 @@ class _CupertinoConversationTileState extends CustomState<CupertinoConversationT
       child: InkWell(
         mouseCursor: MouseCursor.defer,
         onTap: () => controller.onTap(context),
+        onSecondaryTapDown: controller.onSecondaryTapDown,
         onSecondaryTapUp: (details) => controller.onSecondaryTap(Get.context!, details),
         onLongPress: AppLayout.usesDesktopUi(context)
             ? null
@@ -116,6 +117,7 @@ class _CupertinoConversationTileState extends CustomState<CupertinoConversationT
               ? InkWell(
                   mouseCursor: MouseCursor.defer,
                   onTap: () => controller.onTap(context),
+                  onSecondaryTapDown: controller.onSecondaryTapDown,
                   onSecondaryTapUp: (details) => controller.onSecondaryTap(Get.context!, details),
                   onLongPress: AppLayout.usesDesktopUi(context)
                       ? null

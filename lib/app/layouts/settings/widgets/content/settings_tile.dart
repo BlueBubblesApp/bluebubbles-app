@@ -51,6 +51,11 @@ class SettingsTile extends StatelessWidget {
         splashColor: context.theme.colorScheme.surfaceVariant,
         splashFactory: context.theme.splashFactory,
         child: GestureDetector(
+          onSecondaryTapDown: (_) {
+            if (Capabilities.isWeb) {
+              suppressNextContextMenu();
+            }
+          },
           onSecondaryTapUp: (details) {
             if (Capabilities.isWeb) {
               suppressNextContextMenu();

@@ -55,14 +55,26 @@ class ConversationTileController extends StatefulController {
     }
   }
 
+  void onSecondaryTapDown(TapDownDetails details) {
+    // Suppress the browser's native context menu on pointer-down because macOS
+    // browsers fire `contextmenu` on mousedown (before pointer-up), which
+    // otherwise steals pointer-up and leaves InkWell's pressed highlight stuck.
+    if (Capabilities.isWeb) {
+      suppressNextContextMenu();
+    }
+  }
+
   Future<void> onSecondaryTap(BuildContext context, TapUpDetails details) async {
     if (Capabilities.isWeb) {
       suppressNextContextMenu();
     }
     shouldPartialHighlight.value = true;
-    if (!context.mounted) return;
-    await showConversationTileMenu(context, this, chat, details.globalPosition, context.textTheme);
-    shouldPartialHighlight.value = false;
+    try {
+      if (!context.mounted) return;
+      await showConversationTileMenu(context, this, chat, details.globalPosition, context.textTheme);
+    } finally {
+      shouldPartialHighlight.value = false;
+    }
   }
 
   void onLongPress() {

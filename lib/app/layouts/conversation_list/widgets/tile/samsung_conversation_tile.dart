@@ -36,6 +36,7 @@ class _SamsungConversationTileState extends CustomState<SamsungConversationTile,
       child: InkWell(
         mouseCursor: MouseCursor.defer,
         onTap: () => controller.onTap(context),
+        onSecondaryTapDown: controller.onSecondaryTapDown,
         onSecondaryTapUp: (details) => controller.onSecondaryTap(Get.context!, details),
         onLongPress: controller.onLongPress,
         child: Obx(() => ListTile(
@@ -85,6 +86,7 @@ class _SamsungConversationTileState extends CustomState<SamsungConversationTile,
               ? InkWell(
                   mouseCursor: MouseCursor.defer,
                   onTap: () => controller.onTap(context),
+                  onSecondaryTapDown: controller.onSecondaryTapDown,
                   onSecondaryTapUp: (details) => controller.onSecondaryTap(Get.context!, details),
                   onLongPress: controller.onLongPress,
                   child: Padding(

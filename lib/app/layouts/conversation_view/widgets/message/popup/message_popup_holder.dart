@@ -196,6 +196,13 @@ class _MessagePopupHolderState extends State<MessagePopupHolder> with ThemeHelpe
                   !isTempMessage
             ? () => sendTapback(null, widget.part.part)
             : () => openPopup(),
+        onSecondaryTapDown: disabled
+            ? null
+            : (_) {
+                if (Capabilities.isWeb) {
+                  suppressNextContextMenu();
+                }
+              },
         onSecondaryTapUp: disabled
             ? null
             : (details) {

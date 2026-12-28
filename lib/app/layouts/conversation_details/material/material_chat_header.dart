@@ -35,7 +35,7 @@ class ExpressiveChatHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final chatState = ChatsSvc.getChatState(chat.guid);
+    final chatState = ChatsSvc.getOrCreateChatState(chat);
     final colorScheme = context.theme.colorScheme;
 
     return DeferredPointerHandler(
@@ -82,7 +82,7 @@ class ExpressiveChatHeader extends StatelessWidget {
                               onTap: () => hideMenu().then((_) => photo_actions.updatePhoto(overlayContext, chat)),
                             ),
                             Obx(
-                              () => chat.customAvatarPath != null
+                              () => chatState.customAvatarPath.value != null
                                   ? MenuItemRow(
                                       icon: Icons.close,
                                       label: "Remove photo",
@@ -115,7 +115,7 @@ class ExpressiveChatHeader extends StatelessWidget {
                       color: colorScheme.onSurface,
                     ),
                     children: MessageHelper.buildEmojiText(
-                      chatState?.title.value ?? chat.getTitle(),
+                      chatState.title.value ?? chat.getTitle(),
                       context.theme.textTheme.headlineMedium!.copyWith(
                         fontWeight: FontWeight.w700,
                         color: colorScheme.onSurface,

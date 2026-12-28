@@ -168,10 +168,12 @@ class _PinnedConversationTileState extends CustomState<PinnedConversationTile, v
               onPointerDown: (event) => longPressPosition = event.position,
               child: InkWell(
                 borderRadius: BorderRadius.circular(8),
+                highlightColor: Colors.transparent,
                 onTap: () => _selectable && listController.selectedChats.isNotEmpty
                     ? _toggleSelected()
                     : controller.onTap(context),
                 onLongPress: _touch && !holdHandledByDrag ? _onHold : null,
+                onSecondaryTapDown: controller.onSecondaryTapDown,
                 onSecondaryTapUp: (details) => controller.onSecondaryTap(context, details),
                 child: Padding(
                   padding: const EdgeInsets.only(top: 4, left: 8, right: 8, bottom: 2),
@@ -319,8 +321,8 @@ class _MuteIconState extends CustomState<MuteIcon, void, ConversationTileControl
   @override
   Widget build(BuildContext context) {
     return Obx(() {
-      final muteType = controller.chat.muteType;
-      final unread = ChatsSvc.getChatState(controller.chat.guid)?.hasUnreadMessage.value ?? false;
+      final muteType = controller.chatState.muteType.value;
+      final unread = controller.chatState.hasUnreadMessage.value;
 
       return muteType == "mute"
           ? Positioned(
@@ -511,8 +513,8 @@ class _ReactionIconState extends CustomState<ReactionIcon, void, ConversationTil
   @override
   Widget build(BuildContext context) {
     return Obx(() {
-      final unread = ChatsSvc.getChatState(controller.chat.guid)?.hasUnreadMessage.value ?? false;
-      final latestMsg = controller.chat.latestMessage;
+      final unread = controller.chatState.hasUnreadMessage.value;
+      final latestMsg = controller.chatState.latestMessage.value;
       final isReaction = latestMsg?.isReaction ?? false;
       // Null-safe isFromMe: treat null as "from me" so we don't show the icon
       // for messages with unknown sender, mirroring the text-bubble behavior.
