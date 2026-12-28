@@ -56,9 +56,13 @@ class TabletModeWrapper extends StatefulWidget {
 class _TabletModeWrapperState extends State<TabletModeWrapper> with ThemeHelpers {
   //from 0-1
   late final RxDouble _ratio;
+  final RxBool _dividerHover = false.obs;
+  final RxBool _dividerDragging = false.obs;
   double? _maxWidth;
   StreamSubscription? _eventSub;
   bool _suppressNextPersist = false;
+
+  static const double _hairlineWidth = 1.0;
 
   double get _width1 => max(
       min(_ratio * _maxWidth!, widget.maxWidthLeft ?? double.infinity), widget.minWidthLeft ?? double.negativeInfinity);
@@ -136,79 +140,120 @@ class _TabletModeWrapperState extends State<TabletModeWrapper> with ThemeHelpers
     }
     return LayoutBuilder(
       builder: (context, BoxConstraints constraints) {
-        _maxWidth = constraints.maxWidth - widget.dividerWidth;
+        _maxWidth = constraints.maxWidth - _hairlineWidth;
+        final double hitWidth = max(widget.dividerWidth, 10.0);
         return TitleBarWrapper(
           child: SizedBox(
             width: constraints.maxWidth,
-            child: Obx(() => Row(
-                  children: <Widget>[
-                    SizedBox(
-                      width: _width1,
-                      child: widget.left,
-                    ),
-                    (widget.allowResize)
-                        ? MouseRegion(
-                            cursor: SystemMouseCursors.resizeLeftRight,
-                            child: GestureDetector(
-                              behavior: HitTestBehavior.translucent,
-                              child: Container(
-                                color: context.theme.colorScheme.surfaceContainerHighest,
-                                width: widget.dividerWidth,
+            child: Obx(() {
+              final leftWidth = _width1;
+              return Stack(
+                children: [
+                  Row(
+                    children: <Widget>[
+                      SizedBox(
+                        width: leftWidth,
+                        child: widget.left,
+                      ),
+                      Container(
+                        width: _hairlineWidth,
+                        height: constraints.maxHeight,
+                        color: context.theme.colorScheme.outline.withValues(alpha: 0.4),
+                      ),
+                      SizedBox(
+                        width: _width2,
+                        child: widget.right,
+                      ),
+                    ],
+                  ),
+                  if (widget.allowResize)
+                    Positioned(
+                      left: leftWidth - (hitWidth - _hairlineWidth) / 2,
+                      top: 0,
+                      bottom: 0,
+                      width: hitWidth,
+                      child: MouseRegion(
+                        cursor: SystemMouseCursors.resizeLeftRight,
+                        onEnter: (_) => _dividerHover.value = true,
+                        onExit: (_) => _dividerHover.value = false,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.translucent,
+                          onPanStart: (_) => _dividerDragging.value = true,
+                          onPanEnd: (_) => _dividerDragging.value = false,
+                          onPanCancel: () => _dividerDragging.value = false,
+                          onPanUpdate: (DragUpdateDetails details) {
+                            _suppressNextPersist = false;
+                            final double minRatio = widget.minWidthLeft != null && _maxWidth! > 0
+                                ? max(widget.minRatio, (widget.minWidthLeft! / _maxWidth!).clamp(0.0, widget.maxRatio))
+                                : widget.minRatio;
+                            final double maxRatio = widget.maxWidthLeft != null && _maxWidth! > 0
+                                ? min(widget.maxRatio, (widget.maxWidthLeft! / _maxWidth!).clamp(minRatio, 1.0))
+                                : widget.maxRatio;
+                            final double currentRatio = (_width1 / _maxWidth!).clamp(minRatio, maxRatio);
+                            _ratio.value = (currentRatio + (details.delta.dx / _maxWidth!)).clamp(minRatio, maxRatio);
+                            NavigationSvc.listener.refresh();
+                          },
+                          child: Obx(() {
+                            final active = _dividerHover.value || _dividerDragging.value;
+                            return Center(
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 120),
+                                curve: Curves.easeOut,
+                                width: active ? widget.dividerWidth : _hairlineWidth,
                                 height: constraints.maxHeight,
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.center,
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Container(
-                                        height: 4,
-                                        width: 4,
-                                        decoration: BoxDecoration(
-                                          borderRadius: BorderRadius.circular(25),
-                                          color: context.theme.colorScheme.onSurfaceVariant,
-                                        )),
-                                    const SizedBox(height: 20),
-                                    Container(
-                                        height: 4,
-                                        width: 4,
-                                        decoration: BoxDecoration(
-                                          borderRadius: BorderRadius.circular(25),
-                                          color: context.theme.colorScheme.onSurfaceVariant,
-                                        )),
-                                    const SizedBox(height: 20),
-                                    Container(
-                                        height: 4,
-                                        width: 4,
-                                        decoration: BoxDecoration(
-                                          borderRadius: BorderRadius.circular(25),
-                                          color: context.theme.colorScheme.onSurfaceVariant,
-                                        )),
-                                  ],
+                                clipBehavior: Clip.hardEdge,
+                                decoration: BoxDecoration(
+                                  color: active ? context.theme.colorScheme.surfaceContainerHighest : Colors.transparent,
+                                ),
+                                child: OverflowBox(
+                                  maxWidth: widget.dividerWidth,
+                                  child: AnimatedOpacity(
+                                    duration: const Duration(milliseconds: 120),
+                                    curve: Curves.easeOut,
+                                    opacity: active ? 1.0 : 0.0,
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.center,
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      children: [
+                                        Container(
+                                          height: 4,
+                                          width: 4,
+                                          decoration: BoxDecoration(
+                                            borderRadius: BorderRadius.circular(25),
+                                            color: context.theme.colorScheme.onSurfaceVariant,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 20),
+                                        Container(
+                                          height: 4,
+                                          width: 4,
+                                          decoration: BoxDecoration(
+                                            borderRadius: BorderRadius.circular(25),
+                                            color: context.theme.colorScheme.onSurfaceVariant,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 20),
+                                        Container(
+                                          height: 4,
+                                          width: 4,
+                                          decoration: BoxDecoration(
+                                            borderRadius: BorderRadius.circular(25),
+                                            color: context.theme.colorScheme.onSurfaceVariant,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                                 ),
                               ),
-                              onPanUpdate: (DragUpdateDetails details) {
-                                _suppressNextPersist = false;
-                                final double minRatio = widget.minWidthLeft != null && _maxWidth! > 0
-                                    ? max(widget.minRatio, (widget.minWidthLeft! / _maxWidth!).clamp(0.0, widget.maxRatio))
-                                    : widget.minRatio;
-                                final double maxRatio = widget.maxWidthLeft != null && _maxWidth! > 0
-                                    ? min(widget.maxRatio, (widget.maxWidthLeft! / _maxWidth!).clamp(minRatio, 1.0))
-                                    : widget.maxRatio;
-                                final double currentRatio = (_width1 / _maxWidth!).clamp(minRatio, maxRatio);
-                                _ratio.value = (currentRatio + (details.delta.dx / _maxWidth!)).clamp(minRatio, maxRatio);
-                                NavigationSvc.listener.refresh();
-                              },
-                            ),
-                          )
-                        : Container(
-                            width: widget.dividerWidth,
-                            height: constraints.maxHeight,
-                            color: context.theme.colorScheme.surfaceContainerHighest),
-                    SizedBox(
-                      width: _width2,
-                      child: widget.right,
+                            );
+                          }),
+                        ),
+                      ),
                     ),
-                  ],
-                )),
+                ],
+              );
+            }),
           ),
         );
       },
