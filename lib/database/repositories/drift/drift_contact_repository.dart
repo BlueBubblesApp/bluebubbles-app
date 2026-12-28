@@ -1,22 +1,20 @@
 import 'package:bluebubbles/database/drift/app_database.dart';
 import 'package:bluebubbles/database/entities/contact_v2_entity.dart';
 import 'package:bluebubbles/database/entities/handle_entity.dart';
+import 'package:bluebubbles/database/repositories/interfaces/contact_repository.dart';
 import 'package:bluebubbles/database/repositories/mappers/people_config_mappers.dart';
 import 'package:drift/drift.dart';
 
-/// Repository for querying and persisting [ContactV2] rows and managing their
-/// N:M links with handles in `contact_handles`.
-class ContactRepository {
-  ContactRepository(this._db);
+/// Drift/SQLite repository for querying and persisting [ContactV2] rows and managing
+/// their N:M links with handles in `contact_handles`.
+class DriftContactRepository implements ContactRepository {
+  DriftContactRepository(this._db);
 
   final AppDatabase _db;
 
   static const int _sqlChunkSize = 500;
 
-  /// Returns all contacts ordered by `display_name ASC, id ASC`.
-  ///
-  /// Always batch-hydrates `handleIds`; when [hydrateHandles] is `true`, also
-  /// batch-hydrates full [Handle] objects onto `contact.handles`.
+  @override
   Future<List<ContactV2>> getAll({bool hydrateHandles = false}) async {
     final rows = await (_db.select(
       _db.contactsV2Table,
@@ -28,14 +26,14 @@ class ContactRepository {
     return contacts;
   }
 
-  /// Returns the total number of persisted contacts.
+  @override
   Future<int> count() async {
     final countExp = _db.contactsV2Table.id.count();
     final row = await (_db.selectOnly(_db.contactsV2Table)..addColumns([countExp])).getSingle();
     return row.read(countExp) ?? 0;
   }
 
-  /// Finds a contact by primary key [id].
+  @override
   Future<ContactV2?> findById(int id, {bool hydrateHandles = false}) async {
     final row = await (_db.select(_db.contactsV2Table)..where((t) => t.id.equals(id))).getSingleOrNull();
     if (row == null) return null;
@@ -44,7 +42,7 @@ class ContactRepository {
     return contact;
   }
 
-  /// Finds a contact by its unique [nativeContactId].
+  @override
   Future<ContactV2?> findByNativeId(String nativeContactId, {bool hydrateHandles = false}) async {
     final row = await (_db.select(
       _db.contactsV2Table,
@@ -55,11 +53,7 @@ class ContactRepository {
     return contact;
   }
 
-  /// Finds the first contact containing an address matching [normalizedAddress].
-  ///
-  /// Prefers native contacts (`is_native DESC, id ASC`). Uses a LIKE pre-filter
-  /// against `addresses_json` and verifies with [ContactV2.hasMatchingAddress],
-  /// falling back to a full scan so unnormalized persisted phone formatting still matches.
+  @override
   Future<ContactV2?> findByAddress(String normalizedAddress, {bool hydrateHandles = false}) async {
     final normalized = normalizedAddress.contains('@')
         ? ContactV2.normalizeEmail(normalizedAddress)
@@ -114,8 +108,7 @@ class ContactRepository {
     return null;
   }
 
-  /// Batch-fetches all linked [ContactV2] records for the given [handleIds],
-  /// returning a map keyed by `handleId` (zero N+1).
+  @override
   Future<Map<int, List<ContactV2>>> getContactsForHandleIds(List<int> handleIds) async {
     final uniqueHandleIds = handleIds.toSet().toList();
     if (uniqueHandleIds.isEmpty) return {};
@@ -143,18 +136,14 @@ class ContactRepository {
     return result;
   }
 
-  /// Upserts a single [contact], resolving conflicts on `native_contact_id`.
-  ///
-  /// Preserves the existing primary key `id` on conflict so existing
-  /// `contact_handles` links are not cascade-deleted.
+  @override
   Future<ContactV2> upsertContact(ContactV2 contact) async {
     final row = await _upsertContactRow(contact);
     contact.id = row.id;
     return contactV2FromRow(row, handleIds: List<int>.of(contact.handleIds), handles: List<Handle>.of(contact.handles));
   }
 
-  /// Bulk-upserts [contacts] inside a single transaction, resolving conflicts
-  /// on `native_contact_id`.
+  @override
   Future<List<ContactV2>> bulkUpsertContacts(List<ContactV2> contacts) async {
     if (contacts.isEmpty) return [];
 
@@ -171,7 +160,7 @@ class ContactRepository {
     });
   }
 
-  /// Replaces all `contact_handles` links for [contactId] with [handleIds] atomically.
+  @override
   Future<void> replaceHandleLinks(int contactId, List<int> handleIds) async {
     final deduped = handleIds.toSet().toList();
     await _db.transaction(() async {
@@ -185,8 +174,7 @@ class ContactRepository {
     });
   }
 
-  /// Bulk-replaces `contact_handles` links for every `contactId -> handleIds` entry in [links]
-  /// within a single transaction.
+  @override
   Future<void> bulkReplaceContactHandleLinks(Map<int, List<int>> links) async {
     if (links.isEmpty) return;
 
@@ -214,7 +202,7 @@ class ContactRepository {
     });
   }
 
-  /// Deletes contacts matching any primary key in [ids].
+  @override
   Future<int> deleteByIds(List<int> ids) async {
     final uniqueIds = ids.toSet().toList();
     if (uniqueIds.isEmpty) return 0;
@@ -229,7 +217,7 @@ class ContactRepository {
     });
   }
 
-  /// Deletes contacts matching any `native_contact_id` in [nativeIds].
+  @override
   Future<int> deleteByNativeIds(List<String> nativeIds) async {
     final uniqueNativeIds = nativeIds.toSet().toList();
     if (uniqueNativeIds.isEmpty) return 0;
@@ -247,12 +235,12 @@ class ContactRepository {
     });
   }
 
-  /// Deletes all server-synced (non-native) contacts (`is_native = 0`).
+  @override
   Future<int> deleteNonNative() {
     return (_db.delete(_db.contactsV2Table)..where((t) => t.isNative.equals(false))).go();
   }
 
-  /// Deletes all contacts.
+  @override
   Future<int> deleteAll() {
     return _db.delete(_db.contactsV2Table).go();
   }

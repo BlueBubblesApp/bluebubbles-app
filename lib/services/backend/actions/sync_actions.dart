@@ -1,3 +1,4 @@
+import 'package:bluebubbles/database/database.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/backend/actions/attachment_actions.dart';
@@ -65,7 +66,7 @@ class SyncActions {
     // Single write transaction
     // -------------------------------------------------------------------------
     final moves = <RekeyedFileMove>[];
-    final result = await AppDb.transaction(() async {
+    final result = await Database.runInTransaction(() async {
       // Build lookup for message→handle wiring (by originalROWID).
       final allHandles = await HandleRepo.getAll(hydrateContacts: false);
       final handlesByRowId = <int, Handle>{};

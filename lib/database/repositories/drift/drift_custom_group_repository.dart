@@ -1,19 +1,19 @@
 import 'package:bluebubbles/database/drift/app_database.dart';
 import 'package:bluebubbles/database/entities/custom_group_entity.dart';
+import 'package:bluebubbles/database/repositories/interfaces/custom_group_repository.dart';
 import 'package:bluebubbles/database/repositories/mappers/people_config_mappers.dart';
 import 'package:drift/drift.dart';
 
-/// Repository for managing user-defined [CustomGroup] filter groups and their
+/// Drift/SQLite repository for managing user-defined [CustomGroup] filter groups and their
 /// N:M membership links in `custom_group_chats`.
-class CustomGroupRepository {
-  CustomGroupRepository(this._db);
+class DriftCustomGroupRepository implements CustomGroupRepository {
+  DriftCustomGroupRepository(this._db);
 
   final AppDatabase _db;
 
   static const int _sqlChunkSize = 500;
 
-  /// Returns all custom groups ordered by `sort_order ASC, id ASC`, with each
-  /// group's `chatIds` batch-hydrated in a single query per chunk (zero N+1).
+  @override
   Future<List<CustomGroup>> getAll() async {
     final rows = await (_db.select(
       _db.customGroupsTable,
@@ -25,7 +25,7 @@ class CustomGroupRepository {
     return groups;
   }
 
-  /// Finds a custom group by primary key [id], with `chatIds` hydrated.
+  @override
   Future<CustomGroup?> findById(int id) async {
     final row = await (_db.select(_db.customGroupsTable)..where((t) => t.id.equals(id))).getSingleOrNull();
     if (row == null) return null;
@@ -34,7 +34,7 @@ class CustomGroupRepository {
     return group;
   }
 
-  /// Finds a custom group by its unique [name], with `chatIds` hydrated.
+  @override
   Future<CustomGroup?> findByName(String name) async {
     final row = await (_db.select(_db.customGroupsTable)..where((t) => t.name.equals(name))).getSingleOrNull();
     if (row == null) return null;
@@ -43,14 +43,7 @@ class CustomGroupRepository {
     return group;
   }
 
-  /// Upserts [group] and optionally syncs its `chatIds` links inside a single transaction.
-  ///
-  /// When [group.id] is set and matches an existing row, updates that row by ID
-  /// (supporting group renames). Otherwise upserts with conflict resolution on `name`.
-  ///
-  /// If [group.chatIds] is non-empty or [replaceChats] is `true`, replaces the group's
-  /// `custom_group_chats` links with [group.chatIds]. Existing links are preserved when
-  /// [group.chatIds] is empty and [replaceChats] is `false`.
+  @override
   Future<CustomGroup> upsertGroup(CustomGroup group, {bool replaceChats = false}) {
     return _db.transaction(() async {
       final companion = customGroupToCompanion(group);
@@ -84,12 +77,12 @@ class CustomGroupRepository {
     });
   }
 
-  /// Replaces all chat links for [groupId] with [chatIds] atomically.
+  @override
   Future<void> setChats(int groupId, List<int> chatIds) {
     return _db.transaction(() => _replaceChatsInTx(groupId, chatIds));
   }
 
-  /// Adds [chatId] to [groupId] (idempotent if already linked).
+  @override
   Future<void> addChat(int groupId, int chatId) async {
     await _db
         .into(_db.customGroupChatsTable)
@@ -99,15 +92,14 @@ class CustomGroupRepository {
         );
   }
 
-  /// Removes [chatId] from [groupId].
+  @override
   Future<int> removeChat(int groupId, int chatId) {
     return (_db.delete(
       _db.customGroupChatsTable,
     )..where((t) => t.groupId.equals(groupId) & t.chatId.equals(chatId))).go();
   }
 
-  /// Persists a new manual ordering by setting `sort_order` to each ID's index
-  /// in [orderedGroupIds] within a single transaction.
+  @override
   Future<void> reorder(List<int> orderedGroupIds) async {
     if (orderedGroupIds.isEmpty) return;
 
@@ -120,7 +112,7 @@ class CustomGroupRepository {
     });
   }
 
-  /// Deletes a custom group by [id]. Cascading FKs remove its `custom_group_chats` rows.
+  @override
   Future<int> deleteById(int id) {
     return (_db.delete(_db.customGroupsTable)..where((t) => t.id.equals(id))).go();
   }

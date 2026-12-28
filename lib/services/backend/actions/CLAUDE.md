@@ -24,7 +24,7 @@ Actions perform Drift repository reads/writes and heavy backend processing (sync
 ## Rules
 - Isolate-dispatched actions accept a single `Map<String, dynamic> data` parameter (serializable across isolate boundary)
 - Isolate-dispatched return types must be primitive or JSON-serializable: `int?`, `bool`, `Map`, `List<int>`, etc.
-- All DB reads/writes use Drift repositories (`ChatRepo`, `MessageRepo`, `AttachmentRepo`, `HandleRepo`, `ContactRepo`, `CustomGroupRepo`, `StatsRepo`) and `AppDb.transaction(() async { ... })`
+- All DB reads/writes use repository interfaces (`ChatRepo`, `MessageRepo`, `AttachmentRepo`, `HandleRepo`, `ContactRepo`, `CustomGroupRepo`, `StatsRepo`) and `Database.runInTransaction(() async { ... })`
 - Actions are registered in `isolate_actions.dart` → `IsolateActons.actions`
 
 ## Adding a New Action

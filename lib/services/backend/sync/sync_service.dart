@@ -155,16 +155,7 @@ class SyncService {
       if (syncedMessages.isNotEmpty) {
         final chatIds = <int>{for (final m in syncedMessages) ?m.chatId}.toList();
         if (chatIds.isNotEmpty) {
-          final chatRows =
-              await (AppDb.selectOnly(AppDb.chatsTable)
-                    ..addColumns([AppDb.chatsTable.id, AppDb.chatsTable.guid])
-                    ..where(AppDb.chatsTable.id.isIn(chatIds)))
-                  .get();
-          for (final row in chatRows) {
-            final id = row.read(AppDb.chatsTable.id);
-            final guid = row.read(AppDb.chatsTable.guid);
-            if (id != null && guid != null) chatGuidById[id] = guid;
-          }
+          chatGuidById.addAll(await ChatRepo.findGuidsByIds(chatIds));
         }
 
         // latestMessageIdPerChat is keyed by chat GUID, so syncedMessages already contains

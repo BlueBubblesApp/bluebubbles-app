@@ -1,3 +1,4 @@
+import 'package:bluebubbles/database/database.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/backend/actions/attachment_actions.dart';
@@ -5,7 +6,6 @@ import 'package:bluebubbles/services/backend/actions/message_actions.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:collection/collection.dart';
-import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 
 class ChatActions {
@@ -31,9 +31,9 @@ class ChatActions {
         SettingsSvc.settings.enablePrivateAPI.value &&
         SettingsSvc.settings.privateMarkChatAsRead.value &&
         chatIds.isNotEmpty) {
-      final rows = await (AppDb.select(AppDb.chatsTable)..where((t) => t.id.isIn(chatIds))).get();
-      for (final row in rows) {
-        await HttpSvc.chat.markRead(row.guid);
+      final guidsById = await ChatRepo.findGuidsByIds(chatIds);
+      for (final guid in guidsById.values) {
+        await HttpSvc.chat.markRead(guid);
       }
     }
   }
@@ -76,7 +76,7 @@ class ChatActions {
     final messageIds = (data['messageIds'] as List).cast<int>();
     final handleIds = (data['handleIds'] as List? ?? []).cast<int>();
 
-    await AppDb.transaction(() async {
+    await Database.runInTransaction(() async {
       await ChatRepo.deleteChat(chatId);
       if (messageIds.isNotEmpty) {
         await MessageRepo.deleteManyByIds(messageIds);
@@ -91,16 +91,7 @@ class ChatActions {
     final chatData = data['chatData'] as Map<String, dynamic>;
     final inputChat = Chat.fromMap(chatData);
 
-    await (AppDb.update(AppDb.chatsTable)..where((t) => t.guid.equals(inputChat.guid))).write(
-      ChatsTableCompanion(
-        dateDeleted: Value(DateTime.now().toUtc().millisecondsSinceEpoch),
-        hasUnreadMessage: const Value(false),
-        // The row stays, so its draft would come back with the chat
-        textFieldText: const Value(null),
-        textFieldRuns: const Value(null),
-        textFieldAttachmentsJson: const Value('[]'),
-      ),
-    );
+    await ChatRepo.softDeleteAndMarkRead(inputChat.guid, DateTime.now().toUtc());
   }
 
   static Future<void> unDeleteChat(dynamic data) async {
@@ -144,7 +135,7 @@ class ChatActions {
     required bool checkForMessageText,
   }) async {
     final moves = <RekeyedFileMove>[];
-    final result = await AppDb.transaction(() async {
+    final result = await Database.runInTransaction(() async {
       final existing = inputMessage.guid != null ? await MessageRepo.findByGuid(inputMessage.guid!) : null;
 
       // Saved by another engine meanwhile, and since sent or canceled
@@ -365,7 +356,7 @@ class ChatActions {
       await handle.updateFormattedAddress();
     }
 
-    final chatIds = await AppDb.transaction(() async {
+    final chatIds = await Database.runInTransaction(() async {
       // 3. Sync Handles
       final existingHandles = await HandleRepo.getAll(hydrateContacts: false);
       final Map<String, Handle> existingHandlesMap = {for (final h in existingHandles) h.uniqueAddressAndService: h};
@@ -487,61 +478,14 @@ class ChatActions {
     int? searchAround,
     int? since,
   }) async {
-    final messageIds = <int>[];
-
-    if (searchAround == null) {
-      final query = AppDb.selectOnly(AppDb.messagesTable)
-        ..addColumns([AppDb.messagesTable.id])
-        ..where(
-          AppDb.messagesTable.chatId.equals(chatId) &
-              AppDb.messagesTable.dateCreated.isNotNull() &
-              (includeDeleted ? const Constant(true) : AppDb.messagesTable.dateDeleted.isNull()) &
-              (since != null ? AppDb.messagesTable.dateCreated.isBiggerOrEqualValue(since) : const Constant(true)),
-        )
-        ..orderBy([OrderingTerm.desc(AppDb.messagesTable.dateCreated)]);
-      if (since == null) {
-        query.limit(limit, offset: offset);
-      } else if (offset > 0) {
-        query.limit(-1, offset: offset);
-      }
-      final rows = await query.get();
-      for (final row in rows) {
-        final id = row.read(AppDb.messagesTable.id);
-        if (id != null) messageIds.add(id);
-      }
-    } else {
-      final beforeQuery = AppDb.selectOnly(AppDb.messagesTable)
-        ..addColumns([AppDb.messagesTable.id])
-        ..where(
-          AppDb.messagesTable.chatId.equals(chatId) &
-              AppDb.messagesTable.dateCreated.isNotNull() &
-              AppDb.messagesTable.dateCreated.isSmallerThanValue(searchAround) &
-              (includeDeleted ? const Constant(true) : AppDb.messagesTable.dateDeleted.isNull()),
-        )
-        ..orderBy([OrderingTerm.desc(AppDb.messagesTable.dateCreated)])
-        ..limit(limit);
-      final beforeRows = await beforeQuery.get();
-      for (final row in beforeRows) {
-        final id = row.read(AppDb.messagesTable.id);
-        if (id != null) messageIds.add(id);
-      }
-
-      final afterQuery = AppDb.selectOnly(AppDb.messagesTable)
-        ..addColumns([AppDb.messagesTable.id])
-        ..where(
-          AppDb.messagesTable.chatId.equals(chatId) &
-              AppDb.messagesTable.dateCreated.isNotNull() &
-              AppDb.messagesTable.dateCreated.isBiggerThanValue(searchAround) &
-              (includeDeleted ? const Constant(true) : AppDb.messagesTable.dateDeleted.isNull()),
-        )
-        ..orderBy([OrderingTerm.asc(AppDb.messagesTable.dateCreated)])
-        ..limit(limit);
-      final afterRows = await afterQuery.get();
-      for (final row in afterRows) {
-        final id = row.read(AppDb.messagesTable.id);
-        if (id != null) messageIds.add(id);
-      }
-    }
+    final messageIds = await MessageRepo.findIdsForChat(
+      chatId,
+      offset: offset,
+      limit: limit,
+      includeDeleted: includeDeleted,
+      since: since,
+      searchAround: searchAround,
+    );
 
     if (messageIds.isEmpty) return const [];
 
@@ -590,21 +534,6 @@ class ChatActions {
     final offset = data['offset'] as int? ?? 0;
     final ids = (data['ids'] as List?)?.cast<int>() ?? const <int>[];
 
-    if (ids.isNotEmpty) {
-      final query = AppDb.selectOnly(AppDb.chatsTable)
-        ..addColumns([AppDb.chatsTable.id])
-        ..where(AppDb.chatsTable.id.isIn(ids))
-        ..limit(limit, offset: offset);
-      final rows = await query.get();
-      return [for (final r in rows) ?r.read(AppDb.chatsTable.id)];
-    }
-
-    final query = AppDb.selectOnly(AppDb.chatsTable)
-      ..addColumns([AppDb.chatsTable.id])
-      ..where(AppDb.chatsTable.dateDeleted.isNull())
-      ..orderBy([OrderingTerm.desc(AppDb.chatsTable.latestMessageDate)])
-      ..limit(limit, offset: offset);
-    final rows = await query.get();
-    return [for (final r in rows) ?r.read(AppDb.chatsTable.id)];
+    return ChatRepo.findChatIds(ids: ids.isNotEmpty ? ids : null, limit: limit, offset: offset);
   }
 }

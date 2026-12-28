@@ -1,11 +1,13 @@
 import 'dart:isolate';
 
-import 'package:bluebubbles/database/drift/app_database.dart';
-import 'package:bluebubbles/database/repositories/stats_repository.dart';
+import 'package:bluebubbles/database/database.dart';
+import 'package:bluebubbles/database/entities/chat_entity.dart';
+import 'package:bluebubbles/database/repositories/repositories.dart';
 import 'package:bluebubbles/services/execution/task_runner.dart';
 import 'package:bluebubbles/services/execution/task_runner_web.dart' show WebTaskRunner;
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get_it/get_it.dart';
 
 void main() {
   late AppDatabase db;
@@ -13,7 +15,7 @@ void main() {
 
   setUp(() {
     db = AppDatabase.inMemory();
-    stats = StatsRepository(db);
+    stats = DriftStatsRepository(db);
   });
 
   tearDown(() async {
@@ -520,6 +522,148 @@ void main() {
       Future<void>.microtask(() => order.add('microtask'));
       await yieldFuture;
       expect(order, ['microtask', 'after-yield']);
+    });
+  });
+
+  group('StatsRepository ChatStats projections & Database.runInTransaction', () {
+    test('ChatStats projection methods match real-message filtering and aggregations', () async {
+      final chatId = await insertChat('chat-stats-proj');
+      final h1 = await insertHandle('+15551112222');
+      final h2 = await insertHandle('+15553334444');
+
+      // Outgoing message (read, with text & effect)
+      final m1 = await db
+          .into(db.messagesTable)
+          .insert(
+            MessagesTableCompanion.insert(
+              guid: const Value('cs-m1'),
+              chatId: Value(chatId),
+              isFromMe: const Value(true),
+              dateCreated: const Value(1000),
+              dateRead: const Value(1500),
+              messageText: const Value('Hello world'),
+              expressiveSendStyleId: const Value('com.apple.MobileSMS.expressivesend.impact'),
+              hasAttachments: const Value(true),
+            ),
+          );
+      await db
+          .into(db.attachmentsTable)
+          .insert(
+            AttachmentsTableCompanion.insert(
+              guid: const Value('cs-a1'),
+              messageId: Value(m1),
+              mimeType: const Value('audio/mpeg'),
+            ),
+          );
+
+      // Incoming message from h1 (edited, played audio)
+      final m2 = await db
+          .into(db.messagesTable)
+          .insert(
+            MessagesTableCompanion.insert(
+              guid: const Value('cs-m2'),
+              chatId: Value(chatId),
+              handleFk: Value(h1),
+              isFromMe: const Value(false),
+              dateCreated: const Value(2000),
+              dateEdited: const Value(2500),
+              datePlayed: const Value(2600),
+              messageText: const Value('Hi'),
+              hasAttachments: const Value(true),
+              messageSummaryInfoJson: const Value('[{"rp":[0]}]'),
+            ),
+          );
+      await db
+          .into(db.attachmentsTable)
+          .insert(
+            AttachmentsTableCompanion.insert(
+              guid: const Value('cs-a2'),
+              messageId: Value(m2),
+              mimeType: const Value('audio/mp4'),
+            ),
+          );
+
+      // Unattributed incoming message
+      await insertMessage(guid: 'cs-m3', chatId: chatId, handleFk: null, isFromMe: false, dateCreated: 3000);
+
+      // Reaction (excluded from real messages, included in raw reactions & matrix)
+      await insertMessage(
+        guid: 'cs-rxn',
+        chatId: chatId,
+        handleFk: h2,
+        isFromMe: false,
+        dateCreated: 3500,
+        associatedMessageGuid: 'cs-m1',
+        associatedMessageType: 'love',
+      );
+
+      // Group event (excluded from real messages, included in group events)
+      await db
+          .into(db.messagesTable)
+          .insert(
+            MessagesTableCompanion.insert(
+              guid: const Value('cs-evt'),
+              chatId: Value(chatId),
+              handleFk: Value(h1),
+              isFromMe: const Value(false),
+              dateCreated: const Value(4000),
+              itemType: const Value(2),
+              groupTitle: const Value('Squad'),
+            ),
+          );
+
+      expect(await stats.getRealMessageCount(chatId), 3);
+      expect(await stats.getSentMessageCount(chatId), 1);
+      expect(await stats.getReceivedMessageCount(chatId), 2);
+      expect(await stats.getReceivedMessageCount(chatId, handleIds: [h1]), 1);
+      expect(await stats.getUnattributedMessageCount(chatId), 1);
+      expect(await stats.getDistinctIncomingHandleIds(chatId), [h1]);
+      expect(await stats.getReadTimestamps(chatId), [1500]);
+      expect(await stats.getAttachmentMessageCount(chatId), 2);
+      expect(await stats.getEditedMessageCount(chatId), 1);
+      expect(await stats.getUnsentMessageCount(chatId), 1);
+      expect(await stats.getAttachmentMimeTypes(chatId), unorderedEquals(['audio/mpeg', 'audio/mp4']));
+      expect(await stats.getExpressiveSendStyleIds(chatId), ['com.apple.MobileSMS.expressivesend.impact']);
+      expect(await stats.getRecentMessageTexts(chatId, fromMe: true), ['Hello world']);
+      expect(await stats.getRecentMessageTexts(chatId, fromMe: false, handleIds: [h1]), ['Hi']);
+      expect(await stats.getTextCoverage(chatId), closeTo(2 / 3, 1e-9));
+      expect((await stats.getRealMessageTimestamps(chatId)).map((r) => r.dateCreated), [1000, 2000, 3000]);
+      expect((await stats.getMessageTextLengths(chatId)).map((r) => r.textLength), [2, 11]);
+      expect((await stats.getRawReactionRows(chatId)).single.type, 'love');
+
+      final audio = await stats.getAudioStats(chatId);
+      expect(audio.sent, 1);
+      expect(audio.received, 1);
+      expect(audio.playedOfReceived, 1.0);
+
+      final events = await stats.getGroupEventRows(chatId);
+      expect(events.length, 1);
+      expect(events.single.groupTitle, 'Squad');
+
+      final matrix = await stats.getReactionMatrixRawData(chatId, sinceMillis: 500);
+      expect(matrix.messages.length, 3);
+      expect(matrix.reactions.single.targetGuid, 'cs-m1');
+
+      expect(await stats.getFirstRealMessageMillis(chatId), 1000);
+      expect(await stats.getChatStatsCacheKey(chatId), (count: 3, latestMillis: 3000));
+    });
+
+    test('registerDriftRepositories registers DatabaseTransactionRunner for Database.runInTransaction', () async {
+      registerDriftRepositories(db);
+      addTearDown(() async {
+        await unregisterDriftRepositories(closeDb: false);
+        if (GetIt.I.isRegistered<TaskRunner>()) {
+          GetIt.I.unregister<TaskRunner>();
+        }
+      });
+
+      final chatId = await Database.runInTransaction(() async {
+        final chat = await ChatRepo.upsertChat(
+          Chat(guid: 'tx-chat-1'),
+        );
+        return chat.id!;
+      });
+      expect((await ChatRepo.findById(chatId))?.guid, 'tx-chat-1');
     });
   });
 }

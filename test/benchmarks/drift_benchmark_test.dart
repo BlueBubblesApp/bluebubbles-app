@@ -3,17 +3,12 @@
 import 'dart:io';
 import 'dart:math';
 
-import 'package:bluebubbles/database/drift/app_database.dart';
 import 'package:bluebubbles/database/drift/converters/json_converters.dart';
 import 'package:bluebubbles/database/entities/attachment_entity.dart';
 import 'package:bluebubbles/database/entities/chat_entity.dart';
 import 'package:bluebubbles/database/entities/handle_entity.dart';
 import 'package:bluebubbles/database/entities/message_entity.dart';
-import 'package:bluebubbles/database/repositories/attachment_repository.dart';
-import 'package:bluebubbles/database/repositories/chat_repository.dart';
-import 'package:bluebubbles/database/repositories/handle_repository.dart';
-import 'package:bluebubbles/database/repositories/message_repository.dart';
-import 'package:bluebubbles/database/repositories/stats_repository.dart';
+import 'package:bluebubbles/database/repositories/repositories.dart';
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:flutter_test/flutter_test.dart';
 
@@ -544,9 +539,9 @@ void main() {
     rootTempDir = Directory.systemTemp.createTempSync('bb_drift_bench_');
     final mainDir = Directory('${rootTempDir!.path}/main')..createSync(recursive: true);
     mainDb = await _openTempDb(mainDir);
-    mainChatRepo = ChatRepository(mainDb!);
-    mainMessageRepo = MessageRepository(mainDb!);
-    mainStatsRepo = StatsRepository(mainDb!);
+    mainChatRepo = DriftChatRepository(mainDb!);
+    mainMessageRepo = DriftMessageRepository(mainDb!);
+    mainStatsRepo = DriftStatsRepository(mainDb!);
     seed = await _seedBaselineDataset(mainDb!);
   });
 
@@ -619,10 +614,10 @@ void main() {
       body: (_, measure) async {
         final dir = Directory('${rootTempDir!.path}/w1a_${iterSeq++}')..createSync(recursive: true);
         final db = await _openTempDb(dir);
-        final handleRepo = HandleRepository(db);
-        final chatRepo = ChatRepository(db);
-        final messageRepo = MessageRepository(db);
-        final attachmentRepo = AttachmentRepository(db);
+        final handleRepo = DriftHandleRepository(db);
+        final chatRepo = DriftChatRepository(db);
+        final messageRepo = DriftMessageRepository(db);
+        final attachmentRepo = DriftAttachmentRepository(db);
         try {
           // Pre-seed 10 existing handles + 1 chat to mirror real incremental sync upsert.
           final preHandles = [
@@ -724,9 +719,9 @@ void main() {
       body: (_, measure) async {
         final dir = Directory('${rootTempDir!.path}/w1b_${iterSeq++}')..createSync(recursive: true);
         final db = await _openTempDb(dir);
-        final handleRepo = HandleRepository(db);
-        final chatRepo = ChatRepository(db);
-        final messageRepo = MessageRepository(db);
+        final handleRepo = DriftHandleRepository(db);
+        final chatRepo = DriftChatRepository(db);
+        final messageRepo = DriftMessageRepository(db);
         try {
           final handles = await handleRepo.bulkUpsertHandles([
             for (var i = 0; i < 20; i++)

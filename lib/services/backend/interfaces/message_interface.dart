@@ -54,9 +54,9 @@ class MessageInterface {
   }
 
   static Future<List<Message>> findAsync({String? conditionJson}) async {
-    final rows = await AppDb.select(AppDb.messagesTable).get();
-    if (rows.isEmpty) return const [];
-    return MessageRepo.findManyByIds(rows.map((r) => r.id).toList());
+    final ids = await MessageRepo.findAllIds();
+    if (ids.isEmpty) return const [];
+    return MessageRepo.findManyByIds(ids);
   }
 
   /// Re-links any message whose `handleId` matches [handleId] (the sender's

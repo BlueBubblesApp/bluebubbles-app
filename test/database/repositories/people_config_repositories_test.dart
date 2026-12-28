@@ -1,17 +1,12 @@
 import 'dart:ui';
 
-import 'package:bluebubbles/database/drift/app_database.dart';
 import 'package:bluebubbles/database/entities/contact_v2_entity.dart';
 import 'package:bluebubbles/database/entities/custom_group_entity.dart';
 import 'package:bluebubbles/database/entities/fcm_data_entity.dart';
 import 'package:bluebubbles/database/entities/handle_entity.dart';
 import 'package:bluebubbles/database/entities/theme_entity.dart';
-import 'package:bluebubbles/database/repositories/contact_repository.dart';
-import 'package:bluebubbles/database/repositories/custom_group_repository.dart';
-import 'package:bluebubbles/database/repositories/fcm_repository.dart';
-import 'package:bluebubbles/database/repositories/handle_repository.dart';
 import 'package:bluebubbles/database/repositories/mappers/people_config_mappers.dart';
-import 'package:bluebubbles/database/repositories/theme_repository.dart';
+import 'package:bluebubbles/database/repositories/repositories.dart';
 import 'package:bluebubbles/helpers/ui/theme_helpers.dart' show BubbleColors, BubbleText;
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:flutter_test/flutter_test.dart';
@@ -26,11 +21,11 @@ void main() {
 
   setUp(() {
     db = AppDatabase.inMemory();
-    handleRepo = HandleRepository(db);
-    contactRepo = ContactRepository(db);
-    groupRepo = CustomGroupRepository(db);
-    themeRepo = ThemeRepository(db);
-    fcmRepo = FcmRepository(db);
+    handleRepo = DriftHandleRepository(db);
+    contactRepo = DriftContactRepository(db);
+    groupRepo = DriftCustomGroupRepository(db);
+    themeRepo = DriftThemeRepository(db);
+    fcmRepo = DriftFcmRepository(db);
   });
 
   tearDown(() async {

@@ -4,14 +4,15 @@ import 'package:bluebubbles/database/entities/attachment_entity.dart';
 import 'package:bluebubbles/database/entities/chat_entity.dart';
 import 'package:bluebubbles/database/entities/contact_v2_entity.dart';
 import 'package:bluebubbles/database/entities/handle_entity.dart';
+import 'package:bluebubbles/database/repositories/interfaces/chat_repository.dart';
 import 'package:bluebubbles/database/repositories/mappers/messaging_mappers.dart';
 import 'package:drift/drift.dart';
 
-/// Drift repository for persisted [Chat] conversations and their participant handles.
-class ChatRepository {
+/// Drift/SQLite repository for persisted [Chat] conversations and their participant handles.
+class DriftChatRepository implements ChatRepository {
   final AppDatabase _db;
 
-  ChatRepository(this._db);
+  DriftChatRepository(this._db);
 
   List<OrderingTerm> _activeOrdering($ChatsTableTable t) => [
     OrderingTerm.desc(t.isPinned),
@@ -19,9 +20,7 @@ class ChatRepository {
     OrderingTerm.desc(t.latestMessageDate),
   ];
 
-  /// Returns non-deleted chats ordered by `isPinned DESC, pinIndex ASC, latestMessageDate DESC`,
-  /// batch-hydrated with [Chat.latestMessage], ordered [Chat.handles] (with each handle's [Handle.contacts]),
-  /// and [Chat.customGroupIds] without N+1 queries.
+  @override
   Future<List<Chat>> getActiveChats({int? limit, int? offset}) async {
     final query = _db.select(_db.chatsTable)
       ..where((t) => t.dateDeleted.isNull())
@@ -33,7 +32,7 @@ class ChatRepository {
     return _hydrateChats(rows);
   }
 
-  /// Returns all soft-deleted chats ordered by `dateDeleted DESC`, hydrated.
+  @override
   Future<List<Chat>> getDeletedChats() async {
     final rows =
         await (_db.select(_db.chatsTable)
@@ -43,7 +42,7 @@ class ChatRepository {
     return _hydrateChats(rows);
   }
 
-  /// Returns every chat (active and soft-deleted), hydrated.
+  @override
   Future<List<Chat>> getAllChats() async {
     final rows = await (_db.select(
       _db.chatsTable,
@@ -51,7 +50,7 @@ class ChatRepository {
     return _hydrateChats(rows);
   }
 
-  /// Returns the count of active (non-deleted) chats.
+  @override
   Future<int> countActiveChats() async {
     final countExp = _db.chatsTable.id.count();
     final query = _db.selectOnly(_db.chatsTable)
@@ -61,7 +60,7 @@ class ChatRepository {
     return row.read(countExp) ?? 0;
   }
 
-  /// Streams the live count of active (non-deleted) chats.
+  @override
   Stream<int> watchActiveChatCount() {
     final countExp = _db.chatsTable.id.count();
     final query = _db.selectOnly(_db.chatsTable)
@@ -70,7 +69,7 @@ class ChatRepository {
     return query.watchSingle().map((row) => row.read(countExp) ?? 0);
   }
 
-  /// Streams the most recently created active chat (highest `id` where `dateDeleted IS NULL`), hydrated.
+  @override
   Stream<Chat?> watchNewestActiveChat() {
     final query = _db.select(_db.chatsTable)
       ..where((t) => t.dateDeleted.isNull())
@@ -83,7 +82,7 @@ class ChatRepository {
     });
   }
 
-  /// Looks up a single hydrated chat by primary key [id].
+  @override
   Future<Chat?> findById(int id) async {
     final row = await (_db.select(_db.chatsTable)..where((t) => t.id.equals(id))).getSingleOrNull();
     if (row == null) return null;
@@ -91,7 +90,68 @@ class ChatRepository {
     return hydrated.firstOrNull;
   }
 
-  /// Looks up a single hydrated chat by unique [guid].
+  @override
+  Future<List<Chat>> findByIds(List<int> ids) async {
+    if (ids.isEmpty) return const [];
+    final rows = <ChatRow>[];
+    for (final chunk in chunkList(ids.toSet().toList())) {
+      final chunkRows = await (_db.select(_db.chatsTable)..where((t) => t.id.isIn(chunk))).get();
+      rows.addAll(chunkRows);
+    }
+    if (rows.isEmpty) return const [];
+    final hydrated = await _hydrateChats(rows);
+    final byId = {
+      for (final c in hydrated)
+        if (c.id != null) c.id!: c,
+    };
+    return [
+      for (final id in ids)
+        if (byId.containsKey(id)) byId[id]!,
+    ];
+  }
+
+  @override
+  Future<Map<int, String>> findGuidsByIds(List<int> ids) async {
+    if (ids.isEmpty) return const {};
+    final guidsById = <int, String>{};
+    for (final chunk in chunkList(ids.toSet().toList())) {
+      final rows =
+          await (_db.selectOnly(_db.chatsTable)
+                ..addColumns([_db.chatsTable.id, _db.chatsTable.guid])
+                ..where(_db.chatsTable.id.isIn(chunk)))
+              .get();
+      for (final row in rows) {
+        final id = row.read(_db.chatsTable.id);
+        final guid = row.read(_db.chatsTable.guid);
+        if (id != null && guid != null) {
+          guidsById[id] = guid;
+        }
+      }
+    }
+    return guidsById;
+  }
+
+  @override
+  Future<List<int>> findChatIds({List<int>? ids, int limit = 15, int offset = 0}) async {
+    if (ids != null && ids.isNotEmpty) {
+      final query = _db.selectOnly(_db.chatsTable)
+        ..addColumns([_db.chatsTable.id])
+        ..where(_db.chatsTable.id.isIn(ids))
+        ..limit(limit, offset: offset);
+      final rows = await query.get();
+      return [for (final r in rows) ?r.read(_db.chatsTable.id)];
+    }
+
+    final query = _db.selectOnly(_db.chatsTable)
+      ..addColumns([_db.chatsTable.id])
+      ..where(_db.chatsTable.dateDeleted.isNull())
+      ..orderBy([OrderingTerm.desc(_db.chatsTable.latestMessageDate)])
+      ..limit(limit, offset: offset);
+    final rows = await query.get();
+    return [for (final r in rows) ?r.read(_db.chatsTable.id)];
+  }
+
+  @override
   Future<Chat?> findByGuid(String guid) async {
     final row = await (_db.select(_db.chatsTable)..where((t) => t.guid.equals(guid))).getSingleOrNull();
     if (row == null) return null;
@@ -99,7 +159,7 @@ class ChatRepository {
     return hydrated.firstOrNull;
   }
 
-  /// Looks up a single hydrated chat by [chatIdentifier].
+  @override
   Future<Chat?> findByChatIdentifier(String identifier) async {
     final row =
         await (_db.select(_db.chatsTable)
@@ -111,7 +171,7 @@ class ChatRepository {
     return hydrated.firstOrNull;
   }
 
-  /// Batch-fetches hydrated chats matching any guid in [guids].
+  @override
   Future<List<Chat>> findByGuids(List<String> guids) async {
     if (guids.isEmpty) return const [];
     final rows = <ChatRow>[];
@@ -122,7 +182,7 @@ class ChatRepository {
     return _hydrateChats(rows);
   }
 
-  /// Returns hydrated chats linked to any handle with [address].
+  @override
   Future<List<Chat>> findByHandleAddress(String address, {bool includeDeleted = false}) async {
     final joinQuery = _db.select(_db.chatsTable).join([
       innerJoin(_db.chatHandlesTable, _db.chatHandlesTable.chatId.equalsExp(_db.chatsTable.id)),
@@ -151,12 +211,7 @@ class ChatRepository {
     return _hydrateChats(uniqueChats);
   }
 
-  /// Inserts or updates [chat] by `guid` and returns the saved hydrated [Chat] with its assigned `id`.
-  ///
-  /// When [updateFlags] is provided and an existing row is found, only fields whose corresponding flag is `true`
-  /// are updated on the existing row; all other columns are preserved.
-  /// When [syncHandles] is `true`, replaces `chat_handles` with [chat.handles] in order (upserting any handle
-  /// that lacks a local `id`).
+  @override
   Future<Chat> upsertChat(Chat chat, {Map<String, bool>? updateFlags, bool syncHandles = false}) async {
     final savedId = await _db.transaction(() async {
       final existing = await (_db.select(_db.chatsTable)..where((t) => t.guid.equals(chat.guid))).getSingleOrNull();
@@ -190,7 +245,7 @@ class ChatRepository {
     return (await findById(savedId))!;
   }
 
-  /// Upserts [chats] in a single transaction, assigning each chat's persisted `id`.
+  @override
   Future<List<Chat>> bulkUpsertChats(List<Chat> chats) async {
     if (chats.isEmpty) return const [];
 
@@ -230,7 +285,7 @@ class ChatRepository {
     return chats;
   }
 
-  /// Updates the denormalized `latestMessageId` and `latestMessageDate` columns on [chatId].
+  @override
   Future<void> updateLatestMessage(int chatId, int? messageId, DateTime? latestDate) async {
     await (_db.update(_db.chatsTable)..where((t) => t.id.equals(chatId))).write(
       ChatsTableCompanion(
@@ -240,7 +295,7 @@ class ChatRepository {
     );
   }
 
-  /// Updates `pinIndex` for each entry in [pinIndexesByChatId] within a single transaction.
+  @override
   Future<void> updatePinOrder(Map<int, int?> pinIndexesByChatId) async {
     if (pinIndexesByChatId.isEmpty) return;
     await _db.transaction(() async {
@@ -252,7 +307,7 @@ class ChatRepository {
     });
   }
 
-  /// Clears `hasUnreadMessage` on every chat in [chatIds].
+  @override
   Future<void> markAllRead(List<int> chatIds) async {
     if (chatIds.isEmpty) return;
     await _db.transaction(() async {
@@ -264,26 +319,40 @@ class ChatRepository {
     });
   }
 
-  /// Soft-deletes the chat identified by [guid] by setting `dateDeleted`.
+  @override
   Future<void> softDelete(String guid, DateTime deletedAt) async {
     await (_db.update(_db.chatsTable)..where((t) => t.guid.equals(guid))).write(
       ChatsTableCompanion(dateDeleted: Value(dateTimeToEpochMillis(deletedAt))),
     );
   }
 
-  /// Restores a soft-deleted chat identified by [guid] by clearing `dateDeleted`.
+  @override
+  Future<void> softDeleteAndMarkRead(String guid, DateTime deletedAt) async {
+    await (_db.update(_db.chatsTable)..where((t) => t.guid.equals(guid))).write(
+      ChatsTableCompanion(
+        dateDeleted: Value(dateTimeToEpochMillis(deletedAt)),
+        hasUnreadMessage: const Value(false),
+        // The row stays, so its draft would come back with the chat
+        textFieldText: const Value(null),
+        textFieldRuns: const Value(null),
+        textFieldAttachmentsJson: const Value('[]'),
+      ),
+    );
+  }
+
+  @override
   Future<void> unDelete(String guid) async {
     await (_db.update(
       _db.chatsTable,
     )..where((t) => t.guid.equals(guid))).write(const ChatsTableCompanion(dateDeleted: Value(null)));
   }
 
-  /// Permanently deletes [chatId] (cascading messages, attachments, chat_handles, and custom_group_chats).
+  @override
   Future<void> deleteChat(int chatId) async {
     await (_db.delete(_db.chatsTable)..where((t) => t.id.equals(chatId))).go();
   }
 
-  /// Soft-deletes all non-deleted messages belonging to [chatId].
+  @override
   Future<void> clearTranscript(int chatId, {DateTime? deletedAt}) async {
     final timestamp = dateTimeToEpochMillis(deletedAt ?? DateTime.now().toUtc());
     await (_db.update(_db.messagesTable)..where((m) => m.chatId.equals(chatId) & m.dateDeleted.isNull())).write(
@@ -291,9 +360,27 @@ class ChatRepository {
     );
   }
 
-  /// Replaces the `chat_handles` rows for [chatId] with [handleIds], preserving order via `sortOrder`.
+  @override
   Future<void> setHandles(int chatId, List<int> handleIds) async {
     await _db.transaction(() => _replaceHandlesInTx(chatId, handleIds));
+  }
+
+  @override
+  Future<int> linkHandleToEmptyChats(int handleId, String address) async {
+    final matchingChatRows = await (_db.select(
+      _db.chatsTable,
+    )..where((t) => t.guid.contains(';-;$address'))).get();
+    int updatedChatCount = 0;
+    for (final row in matchingChatRows) {
+      final existingLinks = await (_db.select(
+        _db.chatHandlesTable,
+      )..where((t) => t.chatId.equals(row.id))).get();
+      if (existingLinks.isEmpty) {
+        await setHandles(row.id, [handleId]);
+        updatedChatCount++;
+      }
+    }
+    return updatedChatCount;
   }
 
   Future<void> _replaceHandlesInTx(int chatId, List<int> handleIds) async {

@@ -517,10 +517,7 @@ class StartupTasks {
   static Future<void> _repairChatlessMessages() async {
     if (PrefsSvc.database.getChatlessMessageRepairDone()) return;
 
-    final rows = await AppDb.customSelect(
-      "SELECT id FROM messages WHERE chat_id IS NULL AND (metadata_json LIKE '%FetchedAt%' OR metadata_json LIKE '%Md5%')",
-    ).get();
-    final ids = rows.map((r) => r.read<int>('id')).toList();
+    final ids = await MessageRepo.findChatlessMetadataMessageIds();
     final messages = await MessageRepo.findManyByIds(ids);
 
     var retry = false;

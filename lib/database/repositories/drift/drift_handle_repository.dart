@@ -1,19 +1,20 @@
 import 'package:bluebubbles/database/drift/app_database.dart';
 import 'package:bluebubbles/database/entities/contact_v2_entity.dart';
 import 'package:bluebubbles/database/entities/handle_entity.dart';
+import 'package:bluebubbles/database/repositories/interfaces/handle_repository.dart';
 import 'package:bluebubbles/database/repositories/mappers/people_config_mappers.dart';
 import 'package:drift/drift.dart';
 
-/// Repository for querying and persisting [Handle] rows and hydrating their
-/// linked [ContactV2] records from `contact_handles` + `contacts_v2`.
-class HandleRepository {
-  HandleRepository(this._db);
+/// Drift/SQLite repository for querying and persisting [Handle] rows and hydrating
+/// their linked [ContactV2] records from `contact_handles` + `contacts_v2`.
+class DriftHandleRepository implements HandleRepository {
+  DriftHandleRepository(this._db);
 
   final AppDatabase _db;
 
   static const int _sqlChunkSize = 500;
 
-  /// Returns all handles ordered by ID ascending.
+  @override
   Future<List<Handle>> getAll({bool hydrateContacts = true}) async {
     final rows = await (_db.select(_db.handlesTable)..orderBy([(t) => OrderingTerm.asc(t.id)])).get();
     final handles = rows.map(handleFromRow).toList();
@@ -23,14 +24,14 @@ class HandleRepository {
     return handles;
   }
 
-  /// Returns the total number of persisted handle rows.
+  @override
   Future<int> count() async {
     final countExp = _db.handlesTable.id.count();
     final row = await (_db.selectOnly(_db.handlesTable)..addColumns([countExp])).getSingle();
     return row.read(countExp) ?? 0;
   }
 
-  /// Finds a handle by primary key [id].
+  @override
   Future<Handle?> findById(int id, {bool hydrateContacts = true}) async {
     final row = await (_db.select(_db.handlesTable)..where((t) => t.id.equals(id))).getSingleOrNull();
     if (row == null) return null;
@@ -41,7 +42,7 @@ class HandleRepository {
     return handle;
   }
 
-  /// Finds all handles matching any ID in [ids], batched to stay under SQLite bind limits.
+  @override
   Future<List<Handle>> findManyByIds(List<int> ids, {bool hydrateContacts = true}) async {
     final uniqueIds = ids.toSet().toList();
     if (uniqueIds.isEmpty) return [];
@@ -63,7 +64,7 @@ class HandleRepository {
     return handles;
   }
 
-  /// Finds the first handle matching [address] (ordered by ID ascending).
+  @override
   Future<Handle?> findByAddress(String address, {bool hydrateContacts = true}) async {
     final row =
         await (_db.select(_db.handlesTable)
@@ -79,7 +80,7 @@ class HandleRepository {
     return handle;
   }
 
-  /// Finds all handles whose `address` is in [addresses].
+  @override
   Future<List<Handle>> findByAddresses(List<String> addresses, {bool hydrateContacts = true}) async {
     final uniqueAddresses = addresses.toSet().toList();
     if (uniqueAddresses.isEmpty) return [];
@@ -104,7 +105,7 @@ class HandleRepository {
     return handles;
   }
 
-  /// Finds a handle by its unique composite key `address/service`.
+  @override
   Future<Handle?> findByUniqueKey(String uniqueAddressAndService, {bool hydrateContacts = true}) async {
     final row = await (_db.select(
       _db.handlesTable,
@@ -117,7 +118,7 @@ class HandleRepository {
     return handle;
   }
 
-  /// Finds a handle by its macOS server `original_rowid`.
+  @override
   Future<Handle?> findByOriginalRowId(int rowId, {bool hydrateContacts = true}) async {
     final row =
         await (_db.select(_db.handlesTable)
@@ -133,7 +134,7 @@ class HandleRepository {
     return handle;
   }
 
-  /// Returns handles missing a server `original_rowid` (used by the Handle Audit panel).
+  @override
   Future<List<Handle>> findMissingOriginalRowId({bool hydrateContacts = true}) async {
     final rows =
         await (_db.select(_db.handlesTable)
@@ -147,19 +148,14 @@ class HandleRepository {
     return handles;
   }
 
-  /// Upserts a single [handle], resolving conflicts on `unique_address_and_service`.
-  ///
-  /// Preserves existing non-null metadata (`originalRowid`, `color`, `formattedAddress`,
-  /// `country`, `defaultEmail`, `defaultPhone`) when incoming fields are `null`, and
-  /// preserves the existing primary key `id` so foreign key links stay intact.
+  @override
   Future<Handle> upsertHandle(Handle handle) async {
     final row = await _upsertHandleRow(handle);
     handle.id = row.id;
     return handleFromRow(row, contacts: List<ContactV2>.of(handle.contacts));
   }
 
-  /// Bulk-upserts [handles] inside a single transaction, resolving conflicts on
-  /// `unique_address_and_service`.
+  @override
   Future<List<Handle>> bulkUpsertHandles(List<Handle> handles) async {
     if (handles.isEmpty) return [];
 
@@ -174,16 +170,14 @@ class HandleRepository {
     });
   }
 
-  /// Updates (or clears when [color] is `null`) the avatar color for [handleId].
+  @override
   Future<void> updateColor(int handleId, String? color) async {
     await (_db.update(
       _db.handlesTable,
     )..where((t) => t.id.equals(handleId))).write(HandlesTableCompanion(color: Value(color)));
   }
 
-  /// Updates [defaultEmail] and/or [defaultPhone] for [handleId].
-  ///
-  /// Only non-null arguments are written so updating one default does not clear the other.
+  @override
   Future<void> updateDefaults(int handleId, {String? defaultEmail, String? defaultPhone}) async {
     if (defaultEmail == null && defaultPhone == null) return;
     await (_db.update(_db.handlesTable)..where((t) => t.id.equals(handleId))).write(
@@ -194,18 +188,17 @@ class HandleRepository {
     );
   }
 
-  /// Deletes a single handle by [id]. Cascading FKs remove related junction rows.
+  @override
   Future<int> deleteById(int id) {
     return (_db.delete(_db.handlesTable)..where((t) => t.id.equals(id))).go();
   }
 
-  /// Deletes all handle rows.
+  @override
   Future<int> deleteAll() {
     return _db.delete(_db.handlesTable).go();
   }
 
-  /// Batch-hydrates `handle.contacts` for every handle in [handles] using a single
-  /// joined query per chunk over `contact_handles` + `contacts_v2` (zero N+1).
+  @override
   Future<List<Handle>> hydrateContactsForHandles(List<Handle> handles) async {
     final handleIds = handles.map((h) => h.id).whereType<int>().toSet().toList();
     if (handleIds.isEmpty) {

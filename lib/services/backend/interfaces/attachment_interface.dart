@@ -1,5 +1,4 @@
 import 'package:bluebubbles/database/models.dart';
-import 'package:bluebubbles/database/repositories/mappers/messaging_mappers.dart';
 import 'package:bluebubbles/services/backend/actions/attachment_actions.dart';
 import 'package:bluebubbles/services/backend/descriptors/attachment_query_descriptor.dart';
 import 'package:bluebubbles/services/services.dart';
@@ -112,16 +111,7 @@ class AttachmentInterface {
     AttachmentQueryDescriptor? queryDescriptor,
     bool hydrateMessage = true,
   }) async {
-    final query = AppDb.select(AppDb.attachmentsTable);
-    if (queryDescriptor != null) {
-      final expr = queryDescriptor.buildExpression(AppDb.attachmentsTable);
-      if (expr != null) {
-        query.where((_) => expr);
-      }
-    }
-
-    final rows = await query.get();
-    final attachments = [for (final row in rows) attachmentFromRow(row)];
+    final attachments = await AttachmentRepo.findByDescriptor(queryDescriptor);
 
     if (hydrateMessage && attachments.isNotEmpty) {
       final messageIds = <int>{for (final a in attachments) ?a.messageId}.toList();

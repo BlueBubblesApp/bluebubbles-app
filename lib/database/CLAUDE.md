@@ -11,7 +11,7 @@ All platforms (Android, Desktop, and Web) share a single SQLite persistence stac
 | `entities/` | Plain Dart domain entities (`Chat`, `Message`, `Attachment`, `Handle`, `ContactV2`, `CustomGroup`, `ThemeStruct`, `FCMData`) — zero DB or GetX dependencies |
 | `extensions/` | Service-dependent runtime extensions on entities (`entity_extensions.dart`), kept outside `entities/` so DTOs stay pure Dart |
 | `drift/` | `AppDatabase` (`app_database.dart`, generated `app_database.g.dart`), 11 table definitions (`tables/`), JSON/epoch converters (`converters/`), FTS5 SQL & query sanitizer (`fts/messages_fts.dart`), and native/web connections (`connection/`) |
-| `repositories/` | 9 async repositories + row/entity mappers (`mappers/`) and GetIt registration (`repositories.dart`) |
+| `repositories/` | Backend-agnostic repository interfaces (`interfaces/`), Drift SQLite adapters (`drift/`), row/entity mappers (`mappers/`), and GetIt registration (`repositories.dart`) |
 | `global/` | Shared platform-agnostic DTOs (`settings.dart`, `message_part.dart`, `attributed_body.dart`, `payload_data.dart`, `server_payload.dart`, `scheduled_message.dart`, `queue_items.dart`, etc.) → `global/CLAUDE.md` |
 | `migration/` | One-time first-launch ObjectBox → Drift migrator (`objectbox_to_drift_migrator.dart`, `migration_progress.dart`, and isolated `objectbox/` reader) |
 | `io/` | **Legacy read-only** ObjectBox `@Entity` definitions retained solely for reading pre-existing `objectbox/data.mdb` stores during migration, plus non-entity native helpers (`launch_at_startup.dart`, `klipy.dart`) → `io/CLAUDE.md` |
@@ -28,9 +28,12 @@ All platforms (Android, Desktop, and Web) share a single SQLite persistence stac
 
 ## Repositories (`repositories/`)
 
+- **`interfaces/`**: Pure-Dart `abstract interface class` contracts (`ChatRepository`, `MessageRepository`, `AttachmentRepository`, `HandleRepository`, `ContactRepository`, `CustomGroupRepository`, `ThemeRepository`, `FcmRepository`, `StatsRepository`, `DatabaseTransactionRunner`) with zero Drift or SQLite imports.
+- **`drift/`**: Concrete `Drift*Repository` and `DriftTransactionRunner` implementations backed by `AppDatabase`.
+
 Registered in GetIt by `registerDriftRepositories()` with shorthand getters exported from `repositories/repositories.dart`:
 
-- `AppDb` (`AppDatabase`)
+- `AppDb` (`AppDatabase` — internal to `lib/database/` only; never reference outside `lib/database/`)
 - `ChatRepo` (`ChatRepository`)
 - `MessageRepo` (`MessageRepository`)
 - `AttachmentRepo` (`AttachmentRepository`)
@@ -41,6 +44,8 @@ Registered in GetIt by `registerDriftRepositories()` with shorthand getters expo
 - `FcmRepo` (`FcmRepository`)
 - `StatsRepo` (`StatsRepository`)
 - `TaskRunnerSvc` (`TaskRunner`)
+
+Use `Database.runInTransaction(() async { ... })` for multi-repository atomic transactions outside `lib/database/`.
 
 ## Code Generation
 

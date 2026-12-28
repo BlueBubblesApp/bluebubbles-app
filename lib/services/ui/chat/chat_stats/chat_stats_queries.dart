@@ -1,40 +1,14 @@
-import 'package:bluebubbles/database/drift/converters/json_converters.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/services/ui/chat/chat_stats/chat_stats_models.dart';
 import 'package:collection/collection.dart';
-import 'package:drift/drift.dart';
 
-/// Drift/SQLite query layer backing the Chat Stats page.
+/// Query facade backing the Chat Stats page.
 ///
-/// Runs projections and aggregations directly in SQLite via [AppDb] and resolves
-/// merged iMessage/SMS handles via [HandleRepo] — zero ObjectBox dependencies
-/// and identical behavior across Android, Desktop, and Web.
+/// Delegates database projections and aggregations to [StatsRepo] and resolves
+/// merged iMessage/SMS handles via [HandleRepo] — completely backend-agnostic
+/// across Drift and ObjectBox adapters.
 class ChatStatsQueries {
-  /// SQL predicate matching "real" messages:
-  /// - non-deleted (`date_deleted IS NULL`)
-  /// - has a timestamp (`date_created IS NOT NULL`)
-  /// - excludes group events (`item_type IS NULL OR item_type = 0`)
-  /// - excludes reactions, stickers, and poll votes (`associated_message_type`)
-  static const String _realMessageWhereSql = '''
-    m.date_deleted IS NULL
-    AND m.date_created IS NOT NULL
-    AND (m.item_type IS NULL OR m.item_type = 0)
-    AND (
-      m.associated_message_guid IS NULL
-      OR m.associated_message_type IS NULL
-      OR m.associated_message_type NOT IN (
-        'love', 'like', 'dislike', 'laugh', 'emphasize', 'question',
-        '-love', '-like', '-dislike', '-laugh', '-emphasize', '-question',
-        '2000', '2001', '2002', '2003', '2004', '2005', '2006', '2007',
-        '3000', '3001', '3002', '3003', '3004', '3005', '3006', '3007',
-        'sticker', '1000', '4000', '4001'
-      )
-    )
-  ''';
-
-  static String _placeholders(int count) => List.filled(count, '?').join(', ');
-
   static int _senderId(int? handleFk, ParticipantResolver resolver) {
     if (handleFk == null || handleFk <= 0) return kUnattributedParticipantId;
     return resolver.participantOf(handleFk);
@@ -55,44 +29,24 @@ class ChatStatsQueries {
     final chatId = chat.id;
     if (chatId == null) return result;
 
-    final where = StringBuffer('m.chat_id = ? AND $_realMessageWhereSql');
-    final variables = <Variable<Object>>[Variable.withInt(chatId)];
-    if (sinceMillis != null) {
-      where.write(' AND m.date_created >= ?');
-      variables.add(Variable.withInt(sinceMillis));
-    }
-
-    final rows = await AppDb.customSelect(
-      '''
-      SELECT m.is_from_me AS is_from_me, m.handle_fk AS handle_fk, m.date_created AS date_created
-      FROM messages m
-      WHERE $where
-      ORDER BY m.date_created ASC
-      ''',
-      variables: variables,
-      readsFrom: {AppDb.messagesTable},
-    ).get();
+    final rows = await StatsRepo.getRealMessageTimestamps(chatId, sinceMillis: sinceMillis);
 
     final incomingHandleIds = <int>{};
     for (final row in rows) {
-      if (row.read<int>('is_from_me') == 0) {
-        final handleFk = row.readNullable<int>('handle_fk');
-        if (handleFk != null && handleFk > 0) {
-          incomingHandleIds.add(handleFk);
-        }
+      if (!row.isFromMe && row.handleFk != null && row.handleFk! > 0) {
+        incomingHandleIds.add(row.handleFk!);
       }
     }
     await resolver.resolve(incomingHandleIds);
 
     for (final row in rows) {
-      final ts = row.read<int>('date_created');
-      if (row.read<int>('is_from_me') != 0) {
-        result[kMeParticipantId]!.add(ts);
+      if (row.isFromMe) {
+        result[kMeParticipantId]!.add(row.dateCreated);
       } else {
-        final handleFk = row.readNullable<int>('handle_fk');
+        final handleFk = row.handleFk;
         if (handleFk != null && handleFk > 0) {
           final pid = resolver.participantOf(handleFk);
-          (result[pid] ??= <int>[]).add(ts);
+          (result[pid] ??= <int>[]).add(row.dateCreated);
         }
       }
     }
@@ -106,22 +60,7 @@ class ChatStatsQueries {
     final chatId = chat.id;
     if (chatId == null) return const [];
 
-    final where = StringBuffer(
-      'm.chat_id = ? AND $_realMessageWhereSql AND m.is_from_me = 0 AND m.handle_fk IS NOT NULL AND m.handle_fk > 0',
-    );
-    final variables = <Variable<Object>>[Variable.withInt(chatId)];
-    if (sinceMillis != null) {
-      where.write(' AND m.date_created >= ?');
-      variables.add(Variable.withInt(sinceMillis));
-    }
-
-    final rows = await AppDb.customSelect(
-      'SELECT DISTINCT m.handle_fk AS handle_fk FROM messages m WHERE $where',
-      variables: variables,
-      readsFrom: {AppDb.messagesTable},
-    ).get();
-
-    final rawIds = rows.map((r) => r.read<int>('handle_fk')).toList();
+    final rawIds = await StatsRepo.getDistinctIncomingHandleIds(chatId, sinceMillis: sinceMillis);
     await resolver.resolve(rawIds);
     return rawIds.map(resolver.participantOf).toSet().toList();
   }
@@ -130,68 +69,26 @@ class ChatStatsQueries {
   static Future<int> unattributedCount(Chat chat, {int? sinceMillis}) async {
     final chatId = chat.id;
     if (chatId == null) return 0;
-
-    final where = StringBuffer(
-      'm.chat_id = ? AND $_realMessageWhereSql AND m.is_from_me = 0 AND (m.handle_fk IS NULL OR m.handle_fk <= 0)',
-    );
-    final variables = <Variable<Object>>[Variable.withInt(chatId)];
-    if (sinceMillis != null) {
-      where.write(' AND m.date_created >= ?');
-      variables.add(Variable.withInt(sinceMillis));
-    }
-
-    final row = await AppDb.customSelect(
-      'SELECT COUNT(*) AS c FROM messages m WHERE $where',
-      variables: variables,
-      readsFrom: {AppDb.messagesTable},
-    ).getSingle();
-    return row.read<int>('c');
+    return StatsRepo.getUnattributedMessageCount(chatId, sinceMillis: sinceMillis);
   }
 
   /// Ascending `dateRead` millis for outgoing messages that were read (1:1 only).
   static Future<List<int>> readTimestamps(Chat chat, {int? sinceMillis}) async {
     final chatId = chat.id;
     if (chatId == null) return const [];
-
-    final where = StringBuffer(
-      'm.chat_id = ? AND $_realMessageWhereSql AND m.is_from_me = 1 AND m.date_read IS NOT NULL',
-    );
-    final variables = <Variable<Object>>[Variable.withInt(chatId)];
-    if (sinceMillis != null) {
-      where.write(' AND m.date_created >= ?');
-      variables.add(Variable.withInt(sinceMillis));
-    }
-
-    final rows = await AppDb.customSelect(
-      'SELECT m.date_read AS date_read FROM messages m WHERE $where ORDER BY m.date_read ASC',
-      variables: variables,
-      readsFrom: {AppDb.messagesTable},
-    ).get();
-    return rows.map((r) => r.read<int>('date_read')).toList();
+    return StatsRepo.getReadTimestamps(chatId, sinceMillis: sinceMillis);
   }
 
   static Future<int> totalMessages(Chat chat) async {
     final chatId = chat.id;
     if (chatId == null) return 0;
-
-    final row = await AppDb.customSelect(
-      'SELECT COUNT(*) AS c FROM messages m WHERE m.chat_id = ? AND $_realMessageWhereSql',
-      variables: [Variable.withInt(chatId)],
-      readsFrom: {AppDb.messagesTable},
-    ).getSingle();
-    return row.read<int>('c');
+    return StatsRepo.getRealMessageCount(chatId);
   }
 
   static Future<int> sentCount(Chat chat) async {
     final chatId = chat.id;
     if (chatId == null) return 0;
-
-    final row = await AppDb.customSelect(
-      'SELECT COUNT(*) AS c FROM messages m WHERE m.chat_id = ? AND $_realMessageWhereSql AND m.is_from_me = 1',
-      variables: [Variable.withInt(chatId)],
-      readsFrom: {AppDb.messagesTable},
-    ).getSingle();
-    return row.read<int>('c');
+    return StatsRepo.getSentMessageCount(chatId);
   }
 
   /// Incoming real message count, optionally narrowed to a single [participantId].
@@ -199,41 +96,19 @@ class ChatStatsQueries {
     final chatId = chat.id;
     if (chatId == null) return 0;
 
-    final where = StringBuffer('m.chat_id = ? AND $_realMessageWhereSql AND m.is_from_me = 0');
-    final variables = <Variable<Object>>[Variable.withInt(chatId)];
-
+    List<int>? handles;
     if (participantId != null) {
-      final handles = await resolver.handlesOfAsync(participantId);
+      handles = await resolver.handlesOfAsync(participantId);
       if (handles.isEmpty) return 0;
-      where.write(' AND m.handle_fk IN (${_placeholders(handles.length)})');
-      variables.addAll(handles.map(Variable.withInt));
     }
 
-    final row = await AppDb.customSelect(
-      'SELECT COUNT(*) AS c FROM messages m WHERE $where',
-      variables: variables,
-      readsFrom: {AppDb.messagesTable},
-    ).getSingle();
-    return row.read<int>('c');
+    return StatsRepo.getReceivedMessageCount(chatId, handleIds: handles);
   }
 
   static Future<int> attachmentMessageCount(Chat chat, {int? sinceMillis}) async {
     final chatId = chat.id;
     if (chatId == null) return 0;
-
-    final where = StringBuffer('m.chat_id = ? AND $_realMessageWhereSql AND m.has_attachments = 1');
-    final variables = <Variable<Object>>[Variable.withInt(chatId)];
-    if (sinceMillis != null) {
-      where.write(' AND m.date_created >= ?');
-      variables.add(Variable.withInt(sinceMillis));
-    }
-
-    final row = await AppDb.customSelect(
-      'SELECT COUNT(*) AS c FROM messages m WHERE $where',
-      variables: variables,
-      readsFrom: {AppDb.messagesTable},
-    ).getSingle();
-    return row.read<int>('c');
+    return StatsRepo.getAttachmentMessageCount(chatId, sinceMillis: sinceMillis);
   }
 
   /// Count of edited real messages, optionally scoped to [fromMe] and/or [participantId].
@@ -241,26 +116,13 @@ class ChatStatsQueries {
     final chatId = chat.id;
     if (chatId == null) return 0;
 
-    final where = StringBuffer('m.chat_id = ? AND $_realMessageWhereSql AND m.date_edited IS NOT NULL');
-    final variables = <Variable<Object>>[Variable.withInt(chatId)];
-
-    if (fromMe != null) {
-      where.write(' AND m.is_from_me = ?');
-      variables.add(Variable.withInt(fromMe ? 1 : 0));
-    }
+    List<int>? handles;
     if (fromMe == false && participantId != null) {
-      final handles = await resolver.handlesOfAsync(participantId);
+      handles = await resolver.handlesOfAsync(participantId);
       if (handles.isEmpty) return 0;
-      where.write(' AND m.handle_fk IN (${_placeholders(handles.length)})');
-      variables.addAll(handles.map(Variable.withInt));
     }
 
-    final row = await AppDb.customSelect(
-      'SELECT COUNT(*) AS c FROM messages m WHERE $where',
-      variables: variables,
-      readsFrom: {AppDb.messagesTable},
-    ).getSingle();
-    return row.read<int>('c');
+    return StatsRepo.getEditedMessageCount(chatId, fromMe: fromMe, handleIds: handles);
   }
 
   /// Raw reaction rows (deliberately includes removals; normalization happens in the computer).
@@ -268,21 +130,12 @@ class ChatStatsQueries {
     final chatId = chat.id;
     if (chatId == null) return const [];
 
-    final rows = await AppDb.customSelect(
-      '''
-      SELECT m.associated_message_type AS assoc_type, m.is_from_me AS is_from_me, m.handle_fk AS handle_fk
-      FROM messages m
-      WHERE m.chat_id = ? AND m.date_deleted IS NULL AND m.associated_message_type IS NOT NULL
-      ''',
-      variables: [Variable.withInt(chatId)],
-      readsFrom: {AppDb.messagesTable},
-    ).get();
+    final rows = await StatsRepo.getRawReactionRows(chatId);
 
     final incomingHandleIds = <int>{};
     for (final row in rows) {
-      if (row.read<int>('is_from_me') == 0) {
-        final handleFk = row.readNullable<int>('handle_fk');
-        if (handleFk != null && handleFk > 0) incomingHandleIds.add(handleFk);
+      if (!row.isFromMe && row.handleFk != null && row.handleFk! > 0) {
+        incomingHandleIds.add(row.handleFk!);
       }
     }
     await resolver.resolve(incomingHandleIds);
@@ -290,10 +143,8 @@ class ChatStatsQueries {
     return rows
         .map(
           (row) => (
-            type: row.read<String>('assoc_type'),
-            participantId: row.read<int>('is_from_me') != 0
-                ? kMeParticipantId
-                : _senderId(row.readNullable<int>('handle_fk'), resolver),
+            type: row.type,
+            participantId: row.isFromMe ? kMeParticipantId : _senderId(row.handleFk, resolver),
           ),
         )
         .toList();
@@ -303,19 +154,7 @@ class ChatStatsQueries {
   static Future<List<String>> attachmentMimeTypes(Chat chat) async {
     final chatId = chat.id;
     if (chatId == null) return const [];
-
-    final rows = await AppDb.customSelect(
-      '''
-      SELECT a.mime_type AS mime_type
-      FROM attachments a
-      INNER JOIN messages m ON a.message_id = m.id
-      WHERE m.chat_id = ? AND $_realMessageWhereSql AND m.has_attachments = 1 AND a.mime_type IS NOT NULL
-      ''',
-      variables: [Variable.withInt(chatId)],
-      readsFrom: {AppDb.attachmentsTable, AppDb.messagesTable},
-    ).get();
-
-    return rows.map((r) => r.read<String>('mime_type')).toList();
+    return StatsRepo.getAttachmentMimeTypes(chatId);
   }
 
   /// Cheap size probe — drives the adaptive detail tier.
@@ -325,22 +164,7 @@ class ChatStatsQueries {
   static Future<double> textCoverage(Chat chat) async {
     final chatId = chat.id;
     if (chatId == null) return 1.0;
-
-    final row = await AppDb.customSelect(
-      '''
-      SELECT
-        COUNT(*) AS total,
-        COALESCE(SUM(CASE WHEN m.text IS NOT NULL THEN 1 ELSE 0 END), 0) AS with_text
-      FROM messages m
-      WHERE m.chat_id = ? AND $_realMessageWhereSql
-      ''',
-      variables: [Variable.withInt(chatId)],
-      readsFrom: {AppDb.messagesTable},
-    ).getSingle();
-
-    final total = row.read<int>('total');
-    if (total == 0) return 1.0;
-    return row.read<int>('with_text') / total;
+    return StatsRepo.getTextCoverage(chatId);
   }
 
   /// Most recent [limit] message texts for one side of the conversation, newest first.
@@ -354,28 +178,13 @@ class ChatStatsQueries {
     final chatId = chat.id;
     if (chatId == null) return const [];
 
-    final where = StringBuffer('m.chat_id = ? AND $_realMessageWhereSql AND m.is_from_me = ? AND m.text IS NOT NULL');
-    final variables = <Variable<Object>>[Variable.withInt(chatId), Variable.withInt(fromMe ? 1 : 0)];
-
+    List<int>? handles;
     if (!fromMe && participantId != null) {
-      final handles = await resolver.handlesOfAsync(participantId);
+      handles = await resolver.handlesOfAsync(participantId);
       if (handles.isEmpty) return const [];
-      where.write(' AND m.handle_fk IN (${_placeholders(handles.length)})');
-      variables.addAll(handles.map(Variable.withInt));
     }
 
-    final limitClause = limit != null ? ' LIMIT ?' : '';
-    if (limit != null) {
-      variables.add(Variable.withInt(limit));
-    }
-
-    final rows = await AppDb.customSelect(
-      'SELECT m.text AS msg_text FROM messages m WHERE $where ORDER BY m.date_created DESC$limitClause',
-      variables: variables,
-      readsFrom: {AppDb.messagesTable},
-    ).get();
-
-    return rows.map((r) => r.read<String>('msg_text')).toList();
+    return StatsRepo.getRecentMessageTexts(chatId, fromMe: fromMe, limit: limit, handleIds: handles);
   }
 
   /// Text lengths (characters) for every participant in the chat, newest first
@@ -390,47 +199,29 @@ class ChatStatsQueries {
     final chatId = chat.id;
     if (chatId == null) return result;
 
-    final where = StringBuffer('m.chat_id = ? AND $_realMessageWhereSql AND m.text IS NOT NULL');
-    final variables = <Variable<Object>>[Variable.withInt(chatId)];
-    if (sinceMillis != null) {
-      where.write(' AND m.date_created >= ?');
-      variables.add(Variable.withInt(sinceMillis));
-    }
-
-    final rows = await AppDb.customSelect(
-      '''
-      SELECT m.is_from_me AS is_from_me, m.handle_fk AS handle_fk, LENGTH(m.text) AS text_len
-      FROM messages m
-      WHERE $where
-      ORDER BY m.date_created DESC
-      ''',
-      variables: variables,
-      readsFrom: {AppDb.messagesTable},
-    ).get();
+    final rows = await StatsRepo.getMessageTextLengths(chatId, sinceMillis: sinceMillis);
 
     final incomingHandleIds = <int>{};
     for (final row in rows) {
-      if (row.read<int>('is_from_me') == 0) {
-        final handleFk = row.readNullable<int>('handle_fk');
-        if (handleFk != null && handleFk > 0) incomingHandleIds.add(handleFk);
+      if (!row.isFromMe && row.handleFk != null && row.handleFk! > 0) {
+        incomingHandleIds.add(row.handleFk!);
       }
     }
     await resolver.resolve(incomingHandleIds);
 
     for (final row in rows) {
-      final length = row.read<int>('text_len');
-      if (row.read<int>('is_from_me') != 0) {
+      if (row.isFromMe) {
         final list = result[kMeParticipantId]!;
         if (limitPerParticipant == null || list.length < limitPerParticipant) {
-          list.add(length);
+          list.add(row.textLength);
         }
       } else {
-        final handleFk = row.readNullable<int>('handle_fk');
+        final handleFk = row.handleFk;
         if (handleFk != null && handleFk > 0) {
           final pid = resolver.participantOf(handleFk);
           final list = result[pid] ??= <int>[];
           if (limitPerParticipant == null || list.length < limitPerParticipant) {
-            list.add(length);
+            list.add(row.textLength);
           }
         }
       }
@@ -443,18 +234,7 @@ class ChatStatsQueries {
   static Future<List<String>> expressiveSendStyleIds(Chat chat) async {
     final chatId = chat.id;
     if (chatId == null) return const [];
-
-    final rows = await AppDb.customSelect(
-      '''
-      SELECT m.expressive_send_style_id AS style_id
-      FROM messages m
-      WHERE m.chat_id = ? AND $_realMessageWhereSql AND m.expressive_send_style_id IS NOT NULL
-      ''',
-      variables: [Variable.withInt(chatId)],
-      readsFrom: {AppDb.messagesTable},
-    ).get();
-
-    return rows.map((r) => r.read<String>('style_id')).toList();
+    return StatsRepo.getExpressiveSendStyleIds(chatId);
   }
 
   /// Edited messages whose `messageSummaryInfo` reports at least one retracted part.
@@ -462,70 +242,20 @@ class ChatStatsQueries {
     final chatId = chat.id;
     if (chatId == null) return 0;
 
-    final where = StringBuffer(
-      'm.chat_id = ? AND $_realMessageWhereSql AND m.date_edited IS NOT NULL AND m.message_summary_info_json IS NOT NULL',
-    );
-    final variables = <Variable<Object>>[Variable.withInt(chatId)];
-
-    if (fromMe != null) {
-      where.write(' AND m.is_from_me = ?');
-      variables.add(Variable.withInt(fromMe ? 1 : 0));
-    }
+    List<int>? handles;
     if (fromMe == false && participantId != null) {
-      final handles = await resolver.handlesOfAsync(participantId);
+      handles = await resolver.handlesOfAsync(participantId);
       if (handles.isEmpty) return 0;
-      where.write(' AND m.handle_fk IN (${_placeholders(handles.length)})');
-      variables.addAll(handles.map(Variable.withInt));
     }
 
-    final rows = await AppDb.customSelect(
-      'SELECT m.message_summary_info_json AS summary_json FROM messages m WHERE $where',
-      variables: variables,
-      readsFrom: {AppDb.messagesTable},
-    ).get();
-
-    var unsent = 0;
-    for (final row in rows) {
-      final infos = decodeMessageSummaryInfos(row.readNullable<String>('summary_json'));
-      if (infos.firstOrNull?.retractedParts.isNotEmpty ?? false) {
-        unsent++;
-      }
-    }
-    return unsent;
+    return StatsRepo.getUnsentMessageCount(chatId, fromMe: fromMe, handleIds: handles);
   }
 
   /// Sent vs. received audio-attachment counts, plus what share of received audio was played.
   static Future<({int sent, int received, double? playedOfReceived})> audioStats(Chat chat) async {
     final chatId = chat.id;
     if (chatId == null) return (sent: 0, received: 0, playedOfReceived: null);
-
-    final countsRow = await AppDb.customSelect(
-      '''
-      SELECT
-        COALESCE(SUM(CASE WHEN m.is_from_me = 1 THEN 1 ELSE 0 END), 0) AS sent,
-        COALESCE(SUM(CASE WHEN m.is_from_me = 0 THEN 1 ELSE 0 END), 0) AS received
-      FROM attachments a
-      INNER JOIN messages m ON a.message_id = m.id
-      WHERE m.chat_id = ? AND $_realMessageWhereSql AND m.has_attachments = 1 AND a.mime_type LIKE 'audio%'
-      ''',
-      variables: [Variable.withInt(chatId)],
-      readsFrom: {AppDb.attachmentsTable, AppDb.messagesTable},
-    ).getSingle();
-
-    final playedRow = await AppDb.customSelect(
-      '''
-      SELECT COUNT(*) AS c
-      FROM messages m
-      WHERE m.chat_id = ? AND $_realMessageWhereSql AND m.is_from_me = 0 AND m.date_played IS NOT NULL
-      ''',
-      variables: [Variable.withInt(chatId)],
-      readsFrom: {AppDb.messagesTable},
-    ).getSingle();
-
-    final sent = countsRow.read<int>('sent');
-    final received = countsRow.read<int>('received');
-    final played = playedRow.read<int>('c');
-    return (sent: sent, received: received, playedOfReceived: received == 0 ? null : played / received);
+    return StatsRepo.getAudioStats(chatId);
   }
 
   /// Group-membership/name/photo events (`item_type != 0`), ascending by date.
@@ -533,32 +263,12 @@ class ChatStatsQueries {
     final chatId = chat.id;
     if (chatId == null) return const [];
 
-    final rows = await AppDb.customSelect(
-      '''
-      SELECT
-        m.item_type AS item_type,
-        m.group_action_type AS group_action_type,
-        m.group_title AS group_title,
-        m.date_created AS date_created,
-        m.is_from_me AS is_from_me,
-        m.handle_fk AS handle_fk
-      FROM messages m
-      WHERE m.chat_id = ?
-        AND m.date_deleted IS NULL
-        AND m.item_type IS NOT NULL
-        AND m.item_type != 0
-        AND m.date_created IS NOT NULL
-      ORDER BY m.date_created ASC
-      ''',
-      variables: [Variable.withInt(chatId)],
-      readsFrom: {AppDb.messagesTable},
-    ).get();
+    final rows = await StatsRepo.getGroupEventRows(chatId);
 
     final incomingHandleIds = <int>{};
     for (final row in rows) {
-      if (row.read<int>('is_from_me') == 0) {
-        final handleFk = row.readNullable<int>('handle_fk');
-        if (handleFk != null && handleFk > 0) incomingHandleIds.add(handleFk);
+      if (!row.isFromMe && row.handleFk != null && row.handleFk! > 0) {
+        incomingHandleIds.add(row.handleFk!);
       }
     }
     await resolver.resolve(incomingHandleIds);
@@ -566,13 +276,11 @@ class ChatStatsQueries {
     return rows
         .map(
           (row) => GroupEventRecord(
-            itemType: row.readNullable<int>('item_type') ?? 0,
-            groupActionType: row.readNullable<int>('group_action_type') ?? 0,
-            groupTitle: row.readNullable<String>('group_title'),
-            dateMillis: row.read<int>('date_created'),
-            senderId: row.read<int>('is_from_me') != 0
-                ? kMeParticipantId
-                : _senderId(row.readNullable<int>('handle_fk'), resolver),
+            itemType: row.itemType,
+            groupActionType: row.groupActionType,
+            groupTitle: row.groupTitle,
+            dateMillis: row.dateMillis,
+            senderId: row.isFromMe ? kMeParticipantId : _senderId(row.handleFk, resolver),
           ),
         )
         .toList();
@@ -589,66 +297,34 @@ class ChatStatsQueries {
       return (reactionRows: const <ReactionMatrixRow>[], guidToSender: const <String, int>{});
     }
 
-    final messageRows = await AppDb.customSelect(
-      '''
-      SELECT m.guid AS guid, m.is_from_me AS is_from_me, m.handle_fk AS handle_fk
-      FROM messages m
-      WHERE m.chat_id = ? AND $_realMessageWhereSql AND m.date_created > ?
-      ''',
-      variables: [Variable.withInt(chatId), Variable.withInt(sinceMillis)],
-      readsFrom: {AppDb.messagesTable},
-    ).get();
-
-    final reactionQueryRows = await AppDb.customSelect(
-      '''
-      SELECT
-        m.associated_message_guid AS assoc_guid,
-        m.associated_message_type AS assoc_type,
-        m.is_from_me AS is_from_me,
-        m.handle_fk AS handle_fk
-      FROM messages m
-      WHERE m.chat_id = ?
-        AND m.date_deleted IS NULL
-        AND m.associated_message_type IS NOT NULL
-        AND m.date_created > ?
-      ''',
-      variables: [Variable.withInt(chatId), Variable.withInt(sinceMillis)],
-      readsFrom: {AppDb.messagesTable},
-    ).get();
+    final raw = await StatsRepo.getReactionMatrixRawData(chatId, sinceMillis: sinceMillis);
 
     final incomingHandleIds = <int>{};
-    for (final row in [...messageRows, ...reactionQueryRows]) {
-      if (row.read<int>('is_from_me') == 0) {
-        final handleFk = row.readNullable<int>('handle_fk');
-        if (handleFk != null && handleFk > 0) incomingHandleIds.add(handleFk);
+    for (final row in raw.messages) {
+      if (!row.isFromMe && row.handleFk != null && row.handleFk! > 0) {
+        incomingHandleIds.add(row.handleFk!);
+      }
+    }
+    for (final row in raw.reactions) {
+      if (!row.isFromMe && row.handleFk != null && row.handleFk! > 0) {
+        incomingHandleIds.add(row.handleFk!);
       }
     }
     await resolver.resolve(incomingHandleIds);
 
     final guidToSender = <String, int>{};
-    for (final row in messageRows) {
-      final guid = row.readNullable<String>('guid');
-      if (guid == null) continue;
-      guidToSender[guid] = row.read<int>('is_from_me') != 0
-          ? kMeParticipantId
-          : _senderId(row.readNullable<int>('handle_fk'), resolver);
+    for (final row in raw.messages) {
+      guidToSender[row.guid] = row.isFromMe ? kMeParticipantId : _senderId(row.handleFk, resolver);
     }
 
-    final reactionRows = <ReactionMatrixRow>[];
-    for (final row in reactionQueryRows) {
-      final targetGuid = row.readNullable<String>('assoc_guid');
-      final type = row.readNullable<String>('assoc_type');
-      if (targetGuid == null || type == null) continue;
-      reactionRows.add(
+    final reactionRows = <ReactionMatrixRow>[
+      for (final row in raw.reactions)
         ReactionMatrixRow(
-          targetGuid: targetGuid,
-          reactorId: row.read<int>('is_from_me') != 0
-              ? kMeParticipantId
-              : _senderId(row.readNullable<int>('handle_fk'), resolver),
-          type: type,
+          targetGuid: row.targetGuid,
+          reactorId: row.isFromMe ? kMeParticipantId : _senderId(row.handleFk, resolver),
+          type: row.type,
         ),
-      );
-    }
+    ];
 
     return (reactionRows: reactionRows, guidToSender: guidToSender);
   }
@@ -657,32 +333,14 @@ class ChatStatsQueries {
   static Future<int?> firstMessageMillis(Chat chat) async {
     final chatId = chat.id;
     if (chatId == null) return null;
-
-    final row = await AppDb.customSelect(
-      'SELECT MIN(m.date_created) AS first_ms FROM messages m WHERE m.chat_id = ? AND $_realMessageWhereSql',
-      variables: [Variable.withInt(chatId)],
-      readsFrom: {AppDb.messagesTable},
-    ).getSingle();
-    return row.readNullable<int>('first_ms');
+    return StatsRepo.getFirstRealMessageMillis(chatId);
   }
 
   /// Cache key input — changes whenever the chat gains or loses real messages.
   static Future<({int count, int latestMillis})> cacheKey(Chat chat) async {
     final chatId = chat.id;
     if (chatId == null) return (count: 0, latestMillis: 0);
-
-    final row = await AppDb.customSelect(
-      '''
-      SELECT
-        COUNT(*) AS total,
-        COALESCE(MAX(m.date_created), 0) AS latest_ms
-      FROM messages m
-      WHERE m.chat_id = ? AND $_realMessageWhereSql
-      ''',
-      variables: [Variable.withInt(chatId)],
-      readsFrom: {AppDb.messagesTable},
-    ).getSingle();
-    return (count: row.read<int>('total'), latestMillis: row.read<int>('latest_ms'));
+    return StatsRepo.getChatStatsCacheKey(chatId);
   }
 }
 

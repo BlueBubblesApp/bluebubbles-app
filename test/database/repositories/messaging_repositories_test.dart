@@ -1,4 +1,3 @@
-import 'package:bluebubbles/database/drift/app_database.dart';
 import 'package:bluebubbles/database/entities/attachment_entity.dart';
 import 'package:bluebubbles/database/entities/chat_entity.dart';
 import 'package:bluebubbles/database/entities/handle_entity.dart';
@@ -6,10 +5,9 @@ import 'package:bluebubbles/database/entities/message_entity.dart';
 import 'package:bluebubbles/database/global/attributed_body.dart';
 import 'package:bluebubbles/database/global/message_summary_info.dart';
 import 'package:bluebubbles/database/global/payload_data.dart';
-import 'package:bluebubbles/database/repositories/attachment_repository.dart';
-import 'package:bluebubbles/database/repositories/chat_repository.dart';
-import 'package:bluebubbles/database/repositories/message_repository.dart';
+import 'package:bluebubbles/database/repositories/repositories.dart';
 import 'package:bluebubbles/helpers/types/constants.dart' show PayloadType;
+import 'package:bluebubbles/services/backend/descriptors/attachment_query_descriptor.dart';
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:flutter_test/flutter_test.dart';
 
@@ -21,9 +19,9 @@ void main() {
 
   setUp(() {
     db = AppDatabase.inMemory();
-    chatRepo = ChatRepository(db);
-    messageRepo = MessageRepository(db);
-    attachmentRepo = AttachmentRepository(db);
+    chatRepo = DriftChatRepository(db);
+    messageRepo = DriftMessageRepository(db);
+    attachmentRepo = DriftAttachmentRepository(db);
   });
 
   tearDown(() async {
@@ -945,6 +943,186 @@ void main() {
       await attachmentRepo.deleteByIds([a2.id!, a3.id!]);
       expect(await attachmentRepo.findByGuids(['del-a2', 'del-a3']), isEmpty);
       expect(a1.id, isNotNull);
+    });
+
+    test('findByDescriptor and findIdsByDescriptor evaluate AND/OR conditions cleanly', () async {
+      final a1 = await attachmentRepo.upsertAttachment(
+        Attachment(guid: 'desc-1', mimeType: 'image/jpeg', totalBytes: 500, isOutgoing: true, transferName: 'pic.jpg'),
+      );
+      final a2 = await attachmentRepo.upsertAttachment(
+        Attachment(guid: 'desc-2', mimeType: 'video/mp4', totalBytes: 2000, isOutgoing: false, transferName: 'vid.mp4'),
+      );
+      final a3 = await attachmentRepo.upsertAttachment(
+        Attachment(guid: 'desc-3', mimeType: 'image/png', totalBytes: 1500, isOutgoing: true, transferName: 'shot.png'),
+      );
+
+      final all = await attachmentRepo.findByDescriptor(null);
+      expect(all.map((a) => a.id), containsAll([a1.id, a2.id, a3.id]));
+
+      final andDesc = AttachmentQueryDescriptor(
+        logic: AttachmentQueryLogic.and,
+        conditions: [
+          AttachmentQueryCondition(
+            field: AttachmentQueryField.mimeType,
+            operator: AttachmentQueryOperator.startsWith,
+            value: 'image/',
+          ),
+          AttachmentQueryCondition(
+            field: AttachmentQueryField.totalBytes,
+            operator: AttachmentQueryOperator.greaterOrEqual,
+            value: 1000,
+          ),
+        ],
+      );
+      expect((await attachmentRepo.findByDescriptor(andDesc)).map((a) => a.guid), ['desc-3']);
+      expect(await attachmentRepo.findIdsByDescriptor(andDesc), [a3.id]);
+
+      final orDesc = AttachmentQueryDescriptor(
+        logic: AttachmentQueryLogic.or,
+        conditions: [
+          AttachmentQueryCondition(
+            field: AttachmentQueryField.guid,
+            operator: AttachmentQueryOperator.equals,
+            value: 'DESC-1',
+          ),
+          AttachmentQueryCondition(
+            field: AttachmentQueryField.isOutgoing,
+            operator: AttachmentQueryOperator.equals,
+            value: false,
+          ),
+        ],
+      );
+      expect((await attachmentRepo.findIdsByDescriptor(orDesc)).toSet(), {a1.id, a2.id});
+    });
+  });
+
+  group('Stage 1 Repository Contract Extensions', () {
+    test('ChatRepository findByIds, findGuidsByIds, findChatIds, softDeleteAndMarkRead, linkHandleToEmptyChats', () async {
+      final c1 = await chatRepo.upsertChat(
+        Chat(
+          guid: 'iMessage;-;+15551234567',
+          hasUnreadMessage: true,
+          textFieldText: 'unsent draft',
+          textFieldAttachments: ['a.jpg'],
+          latestMessageDate: DateTime.utc(2025, 1, 1),
+        ),
+      );
+      final c2 = await chatRepo.upsertChat(
+        Chat(guid: 'iMessage;-;+15559999999', latestMessageDate: DateTime.utc(2025, 1, 2)),
+      );
+
+      // findByIds preserves input order
+      final ordered = await chatRepo.findByIds([c2.id!, c1.id!, 99999]);
+      expect(ordered.map((c) => c.id), [c2.id, c1.id]);
+
+      // findGuidsByIds returns id -> guid map
+      expect(await chatRepo.findGuidsByIds([c1.id!, c2.id!]), {
+        c1.id!: 'iMessage;-;+15551234567',
+        c2.id!: 'iMessage;-;+15559999999',
+      });
+
+      // findChatIds active ordering + explicit ids
+      expect(await chatRepo.findChatIds(limit: 10), [c2.id, c1.id]);
+      expect(await chatRepo.findChatIds(ids: [c1.id!]), [c1.id]);
+
+      // linkHandleToEmptyChats links handle only to chats with no handles
+      final hId = await insertHandle(address: '+15551234567');
+      expect(await chatRepo.linkHandleToEmptyChats(hId, '+15551234567'), 1);
+      expect((await chatRepo.findById(c1.id!))!.handles.map((h) => h.id), [hId]);
+      // Second call is a no-op since chat now has a handle
+      expect(await chatRepo.linkHandleToEmptyChats(hId, '+15551234567'), 0);
+
+      // softDeleteAndMarkRead clears unread + draft + sets dateDeleted
+      final deletedAt = DateTime.utc(2025, 2, 1);
+      await chatRepo.softDeleteAndMarkRead(c1.guid, deletedAt);
+      final deleted = await chatRepo.findById(c1.id!);
+      expect(deleted!.dateDeleted?.toUtc(), deletedAt);
+      expect(deleted.hasUnreadMessage, isFalse);
+      expect(deleted.textFieldText, isNull);
+      expect(deleted.textFieldAttachments, isEmpty);
+    });
+
+    test('MessageRepository Stage 1 query helpers', () async {
+      final chat = await chatRepo.upsertChat(Chat(guid: 'chat-stage1-msgs'));
+      final hId = await insertHandle(address: '+15550001111', originalRowid: 77);
+      final t0 = DateTime.utc(2025, 3, 1, 12, 0, 0);
+
+      final m1 = await messageRepo.upsertMessage(
+        Message(guid: 's1-m1', chatId: chat.id, dateCreated: t0, handleId: 77, isFromMe: false),
+      );
+      final m2 = await messageRepo.upsertMessage(
+        Message(guid: 's1-m2', chatId: chat.id, dateCreated: t0.add(const Duration(minutes: 1)), isFromMe: true),
+      );
+      final m3 = await messageRepo.upsertMessage(
+        Message(
+          guid: 's1-m3',
+          chatId: chat.id,
+          dateCreated: t0.add(const Duration(minutes: 2)),
+          associatedMessageType: 'sticker',
+          balloonBundleId: 'com.apple.messages.MSMessageExtensionBalloonPlugin:abc',
+        ),
+      );
+      final m4 = await messageRepo.upsertMessage(
+        Message(
+          guid: 's1-m4',
+          chatId: chat.id,
+          dateCreated: t0.add(const Duration(minutes: 3)),
+          associatedMessageType: '2006',
+          associatedMessageEmoji: null,
+        ),
+      );
+      final chatless = await messageRepo.upsertMessage(
+        Message(guid: 's1-chatless', metadata: {'FetchedAt': 12345}),
+      );
+
+      // countNewerInChat
+      expect(await messageRepo.countNewerInChat(chat.id!, t0), 3);
+      expect(await messageRepo.countNewerInChat(chat.id!, t0.add(const Duration(minutes: 2))), 1);
+
+      // relinkHandleByRowId
+      final relinked = await messageRepo.relinkHandleByRowId(hId, 77);
+      expect(relinked, 1);
+      expect((await messageRepo.findById(m1.id!))!.handleFk, hId);
+
+      // findChatlessMetadataMessageIds
+      expect(await messageRepo.findChatlessMetadataMessageIds(), [chatless.id]);
+
+      // findIdsForChat (paginated, since, searchAround)
+      expect(await messageRepo.findIdsForChat(chat.id!, limit: 2), [m4.id, m3.id]);
+      expect(
+        await messageRepo.findIdsForChat(chat.id!, since: t0.add(const Duration(minutes: 2)).millisecondsSinceEpoch),
+        [m4.id, m3.id],
+      );
+      expect(
+        await messageRepo.findIdsForChat(
+          chat.id!,
+          limit: 2,
+          searchAround: t0.add(const Duration(minutes: 1)).millisecondsSinceEpoch,
+        ),
+        [m1.id, m3.id, m4.id],
+      );
+
+      // findAroundTimestamp
+      final around = await messageRepo.findAroundTimestamp(
+        chat.id!,
+        t0.add(const Duration(minutes: 1)),
+        before: 1,
+        after: 1,
+      );
+      expect(around.map((m) => m.id).toSet(), {m1.id, m3.id});
+
+      // findAllIds & findAllNonNullGuids & findCreatedAfter
+      expect(await messageRepo.findAllIds(), containsAll([m1.id, m2.id, m3.id, m4.id, chatless.id]));
+      expect(await messageRepo.findAllNonNullGuids(), containsAll(['s1-m1', 's1-m2', 's1-m3', 's1-m4', 's1-chatless']));
+      expect((await messageRepo.findCreatedAfter(t0.add(const Duration(minutes: 2)))).map((m) => m.id), [m4.id]);
+
+      // findIdsByBalloonBundleSubstring, findPlacedStickerIds, findEmojiReactionIdsMissingEmoji
+      expect(
+        await messageRepo.findIdsByBalloonBundleSubstring('MSMessageExtensionBalloonPlugin', requireGuid: true),
+        [m3.id],
+      );
+      expect(await messageRepo.findPlacedStickerIds(), [m3.id]);
+      expect(await messageRepo.findEmojiReactionIdsMissingEmoji(), [m4.id]);
     });
   });
 }

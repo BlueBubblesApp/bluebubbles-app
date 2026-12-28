@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:bluebubbles/database/drift/app_database.dart';
 import 'package:bluebubbles/database/drift/connection/connection.dart';
 import 'package:bluebubbles/database/entities/contact_v2_entity.dart' as domain;
 import 'package:bluebubbles/database/entities/theme_entity.dart' as domain;
@@ -18,15 +17,7 @@ import 'package:bluebubbles/database/io/theme.dart' as obx_io;
 import 'package:bluebubbles/database/io/theme_entry.dart' as obx_io;
 import 'package:bluebubbles/database/io/theme_object.dart' as obx_io;
 import 'package:bluebubbles/database/migration/objectbox_to_drift_migrator.dart';
-import 'package:bluebubbles/database/repositories/attachment_repository.dart';
-import 'package:bluebubbles/database/repositories/chat_repository.dart';
-import 'package:bluebubbles/database/repositories/contact_repository.dart';
-import 'package:bluebubbles/database/repositories/custom_group_repository.dart';
-import 'package:bluebubbles/database/repositories/fcm_repository.dart';
-import 'package:bluebubbles/database/repositories/handle_repository.dart';
-import 'package:bluebubbles/database/repositories/message_repository.dart';
-import 'package:bluebubbles/database/repositories/stats_repository.dart';
-import 'package:bluebubbles/database/repositories/theme_repository.dart';
+import 'package:bluebubbles/database/repositories/repositories.dart';
 import 'package:bluebubbles/generated/objectbox.g.dart' as obx;
 import 'package:bluebubbles/helpers/types/constants.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -575,15 +566,15 @@ void main() {
     // Open produced Drift DB and validate through Repositories
     final db = await AppDatabase.open(dbPath: finalDbPath, enableIsolateSharing: false);
     try {
-      final fcmRepo = FcmRepository(db);
-      final themeRepo = ThemeRepository(db);
-      final handleRepo = HandleRepository(db);
-      final contactRepo = ContactRepository(db);
-      final chatRepo = ChatRepository(db);
-      final messageRepo = MessageRepository(db);
-      final attachmentRepo = AttachmentRepository(db);
-      final customGroupRepo = CustomGroupRepository(db);
-      final statsRepo = StatsRepository(db);
+      final fcmRepo = DriftFcmRepository(db);
+      final themeRepo = DriftThemeRepository(db);
+      final handleRepo = DriftHandleRepository(db);
+      final contactRepo = DriftContactRepository(db);
+      final chatRepo = DriftChatRepository(db);
+      final messageRepo = DriftMessageRepository(db);
+      final attachmentRepo = DriftAttachmentRepository(db);
+      final customGroupRepo = DriftCustomGroupRepository(db);
+      final statsRepo = DriftStatsRepository(db);
 
       // Global counts (StatsRepository counts non-deleted chats & messages)
       final globalCounts = await statsRepo.getGlobalCounts();

@@ -1,13 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:bluebubbles/database/database.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
-import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_contacts/flutter_contacts.dart' as fc;
 import 'package:path/path.dart' as p;
@@ -219,8 +219,8 @@ class ContactV2Actions {
         }
       }
 
-      // Step 2: Process and normalize contacts within a single Drift transaction
-      await AppDb.transaction(() async {
+      // Step 2: Process and normalize contacts within a single database transaction
+      await Database.runInTransaction(() async {
         final allHandles = await HandleRepo.getAll(hydrateContacts: false);
         final existingContactsList = await ContactRepo.getAll(hydrateHandles: false);
         final existingContactsByNativeId = <String, ContactV2>{
@@ -463,18 +463,7 @@ class ContactV2Actions {
           int updatedChatCount = 0;
           for (final handle in handlesForEmptyChats) {
             if (handle.id == null) continue;
-            final matchingChatRows = await (AppDb.select(
-              AppDb.chatsTable,
-            )..where((t) => t.guid.contains(';-;${handle.address}'))).get();
-            for (final row in matchingChatRows) {
-              final existingLinks = await (AppDb.select(
-                AppDb.chatHandlesTable,
-              )..where((t) => t.chatId.equals(row.id))).get();
-              if (existingLinks.isEmpty) {
-                await ChatRepo.setHandles(row.id, [handle.id!]);
-                updatedChatCount++;
-              }
-            }
+            updatedChatCount += await ChatRepo.linkHandleToEmptyChats(handle.id!, handle.address);
           }
           if (updatedChatCount > 0) {
             Logger.info('[ContactV2] Updated $updatedChatCount chats to link matched handles');

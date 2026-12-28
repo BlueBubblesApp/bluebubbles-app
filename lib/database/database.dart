@@ -112,6 +112,21 @@ class Database {
     await initComplete.future;
   }
 
+  /// Executes [action] inside an atomic transaction on the active database backend.
+  ///
+  /// Delegates to the registered [DatabaseTransactionRunner] in GetIt when present,
+  /// falling back to the initialized Drift database instance.
+  static Future<T> runInTransaction<T>(Future<T> Function() action) {
+    if (GetIt.I.isRegistered<DatabaseTransactionRunner>()) {
+      return GetIt.I<DatabaseTransactionRunner>().runInTransaction(action);
+    }
+    final instance = _db;
+    if (instance != null) {
+      return instance.transaction(action);
+    }
+    throw StateError('Database.init() has not completed yet');
+  }
+
   /// Seeds or refreshes built-in preset themes in Drift.
   static Future<void> seedThemes() async {
     try {

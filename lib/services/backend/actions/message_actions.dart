@@ -1,9 +1,9 @@
+import 'package:bluebubbles/database/database.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/types/helpers/message_helper.dart';
 import 'package:bluebubbles/helpers/ui/reaction_helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
-import 'package:drift/drift.dart';
 
 class MessageActions {
   /// Marks the turns of [turn]'s iMessage app session that it replaced as [AppSessionTypes.SUPERSEDED], linked to the
@@ -92,12 +92,8 @@ class MessageActions {
   }
 
   static Future<List<Message>?> getMessages() async {
-    final oneDayAgo = DateTime.now().subtract(const Duration(days: 1)).millisecondsSinceEpoch;
-    final rows = await (AppDb.select(
-      AppDb.messagesTable,
-    )..where((t) => t.dateCreated.isBiggerThanValue(oneDayAgo))).get();
-    if (rows.isEmpty) return null;
-    final messages = await MessageRepo.findManyByIds(rows.map((r) => r.id).toList());
+    final oneDayAgo = DateTime.now().subtract(const Duration(days: 1));
+    final messages = await MessageRepo.findCreatedAfter(oneDayAgo);
     return messages.isNotEmpty ? messages : null;
   }
 
@@ -110,9 +106,9 @@ class MessageActions {
     return replaced.id!;
   }
 
-  /// Hydrated Drift implementation of message replacement (temp -> real GUID swap & live updates).
+  /// Hydrated repository implementation of message replacement (temp -> real GUID swap & live updates).
   static Future<Message> replaceMessageEntity(String? oldGuid, Message inputNewMessage) async {
-    return AppDb.transaction(() async {
+    return Database.runInTransaction(() async {
       final existing = await MessageRepo.findByGuid(oldGuid ?? '');
       if (existing == null) {
         throw Exception("Cannot replace on a null existing message!!");
@@ -225,9 +221,9 @@ class MessageActions {
     return saved.id!;
   }
 
-  /// Direct Drift implementation of saving a single message with handle/chat/reaction wiring.
+  /// Direct repository implementation of saving a single message with handle/chat/reaction wiring.
   static Future<Message> saveMessageEntity(Message inputMessage, {Chat? chat, bool updateIsBookmarked = false}) async {
-    return AppDb.transaction(() async {
+    return Database.runInTransaction(() async {
       final existing = inputMessage.guid != null ? await MessageRepo.findByGuid(inputMessage.guid!) : null;
 
       if (existing != null) {
@@ -311,8 +307,7 @@ class MessageActions {
   }
 
   static Future<List<int>> findAsync(dynamic data) async {
-    final rows = await AppDb.select(AppDb.messagesTable).get();
-    return rows.map((r) => r.id).toList();
+    return MessageRepo.findAllIds();
   }
 
   /// Re-links messages whose `handleId` (the sender's server-side ROWID)
@@ -321,12 +316,6 @@ class MessageActions {
     final serverHandleId = data['handleId'] as int;
     final localHandleId = data['localHandleId'] as int;
 
-    return (AppDb.update(AppDb.messagesTable)..where(
-          (t) =>
-              t.handleId.equals(serverHandleId) &
-              t.isFromMe.equals(false) &
-              (t.handleFk.isNull() | t.handleFk.isNotValue(localHandleId)),
-        ))
-        .write(MessagesTableCompanion(handleFk: Value(localHandleId)));
+    return MessageRepo.relinkHandleByRowId(localHandleId, serverHandleId, onlyUnlinked: false, incomingOnly: true);
   }
 }

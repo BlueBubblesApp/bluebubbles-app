@@ -19,7 +19,6 @@ import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:collection/collection.dart';
 import 'package:defer_pointer/defer_pointer.dart';
 import 'package:desktop_drop/desktop_drop.dart';
-import 'package:drift/drift.dart' show Variable;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -369,12 +368,7 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
       showSnackbar("Error", "Failed to find message!", type: SnackbarType.error);
       return;
     }
-    final countRow = await AppDb.customSelect(
-      'SELECT COUNT(*) AS pos FROM messages '
-      'WHERE chat_id = ? AND date_deleted IS NULL AND date_created IS NOT NULL AND date_created > ?',
-      variables: [Variable.withInt(chat.id!), Variable.withInt(message.dateCreated!.millisecondsSinceEpoch)],
-    ).getSingle();
-    final pos = countRow.read<int>('pos');
+    final pos = await MessageRepo.countNewerInChat(chat.id!, message.dateCreated!);
     await _loadMoreMessages(limit: pos + 10);
     index = _messages.indexWhere((element) => element.guid == guid);
     if (index != -1) {

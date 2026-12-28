@@ -1,28 +1,30 @@
 import 'package:bluebubbles/database/drift/app_database.dart';
 import 'package:bluebubbles/database/drift/converters/json_converters.dart';
 import 'package:bluebubbles/database/entities/attachment_entity.dart';
+import 'package:bluebubbles/database/repositories/interfaces/attachment_repository.dart';
 import 'package:bluebubbles/database/repositories/mappers/messaging_mappers.dart';
+import 'package:bluebubbles/services/backend/descriptors/attachment_query_descriptor.dart';
 import 'package:drift/drift.dart';
 
-/// Drift repository for persisted [Attachment] rows.
-class AttachmentRepository {
+/// Drift/SQLite repository for persisted [Attachment] rows.
+class DriftAttachmentRepository implements AttachmentRepository {
   final AppDatabase _db;
 
-  AttachmentRepository(this._db);
+  DriftAttachmentRepository(this._db);
 
-  /// Looks up an attachment by primary key [id].
+  @override
   Future<Attachment?> findById(int id) async {
     final row = await (_db.select(_db.attachmentsTable)..where((t) => t.id.equals(id))).getSingleOrNull();
     return row == null ? null : attachmentFromRow(row);
   }
 
-  /// Looks up an attachment by unique [guid].
+  @override
   Future<Attachment?> findByGuid(String guid) async {
     final row = await (_db.select(_db.attachmentsTable)..where((t) => t.guid.equals(guid))).getSingleOrNull();
     return row == null ? null : attachmentFromRow(row);
   }
 
-  /// Batch-fetches attachments matching any guid in [guids].
+  @override
   Future<List<Attachment>> findByGuids(List<String> guids) async {
     if (guids.isEmpty) return const [];
     final results = <Attachment>[];
@@ -35,7 +37,33 @@ class AttachmentRepository {
     return results;
   }
 
-  /// Returns all attachments belonging to [messageId], ordered by `id ASC`.
+  @override
+  Future<List<Attachment>> findByDescriptor(AttachmentQueryDescriptor? descriptor) async {
+    final query = _db.select(_db.attachmentsTable);
+    if (descriptor != null) {
+      final expr = _buildDescriptorExpression(descriptor, _db.attachmentsTable);
+      if (expr != null) {
+        query.where((_) => expr);
+      }
+    }
+    final rows = await query.get();
+    return [for (final row in rows) attachmentFromRow(row)];
+  }
+
+  @override
+  Future<List<int>> findIdsByDescriptor(AttachmentQueryDescriptor? descriptor) async {
+    final query = _db.selectOnly(_db.attachmentsTable)..addColumns([_db.attachmentsTable.id]);
+    if (descriptor != null) {
+      final expr = _buildDescriptorExpression(descriptor, _db.attachmentsTable);
+      if (expr != null) {
+        query.where(expr);
+      }
+    }
+    final rows = await query.get();
+    return [for (final row in rows) ?row.read(_db.attachmentsTable.id)];
+  }
+
+  @override
   Future<List<Attachment>> findByMessageId(int messageId) async {
     final rows =
         await (_db.select(_db.attachmentsTable)
@@ -45,7 +73,7 @@ class AttachmentRepository {
     return [for (final row in rows) attachmentFromRow(row)];
   }
 
-  /// Batch-fetches attachments for [messageIds], grouped by `messageId` and ordered by `id ASC`.
+  @override
   Future<Map<int, List<Attachment>>> findByMessageIds(List<int> messageIds) async {
     if (messageIds.isEmpty) return const {};
     final grouped = <int, List<Attachment>>{};
@@ -65,8 +93,7 @@ class AttachmentRepository {
     return grouped;
   }
 
-  /// Returns attachments belonging to non-deleted messages in [chatId], optionally filtered by
-  /// [mimeTypePrefix] (e.g. `'image/'`, `'video/'`), ordered newest message first, with parent [Attachment.message] hydrated.
+  @override
   Future<List<Attachment>> findForChat(int chatId, {String? mimeTypePrefix, int? limit, int? offset}) async {
     final joinQuery = _db.select(_db.attachmentsTable).join([
       innerJoin(_db.messagesTable, _db.messagesTable.id.equalsExp(_db.attachmentsTable.messageId)),
@@ -92,8 +119,7 @@ class AttachmentRepository {
     ];
   }
 
-  /// Inserts or updates [attachment] (matched by `guid`, or `id` when `guid` is null) and returns
-  /// the saved [Attachment] with its assigned `id`.
+  @override
   Future<Attachment> upsertAttachment(Attachment attachment) async {
     final savedId = await _db.transaction(() async {
       AttachmentRow? existing;
@@ -124,8 +150,7 @@ class AttachmentRepository {
     return (await findById(savedId))!;
   }
 
-  /// Upserts [attachments] inside a single transaction, preserving existing `messageId` links when omitted
-  /// on incoming updates and assigning each attachment's persisted `id`.
+  @override
   Future<List<Attachment>> bulkUpsertAttachments(List<Attachment> attachments) async {
     if (attachments.isEmpty) return const [];
 
@@ -173,12 +198,7 @@ class AttachmentRepository {
     return attachments;
   }
 
-  /// Replaces the persisted attachment row with [oldGuid] (e.g. a `temp-...` guid) in-place with [replacement],
-  /// preserving `id`, `messageId`, local dimensions/metadata, and sticky flags (`hasLivePhoto`, `isOutgoing`, `isDownloaded`).
-  ///
-  /// Handles race conditions where [replacement.guid] was already persisted under another row by merging into
-  /// the existing target row and removing the stale [oldGuid] row.
-  /// Returns `null` if no row with [oldGuid] exists.
+  @override
   Future<Attachment?> replaceAttachment(String oldGuid, Attachment replacement) async {
     final targetId = await _db.transaction(() async {
       final existing = await (_db.select(_db.attachmentsTable)..where((t) => t.guid.equals(oldGuid))).getSingleOrNull();
@@ -208,11 +228,7 @@ class AttachmentRepository {
     return findById(targetId);
   }
 
-  /// Renames persisted attachment rows still stored under an old guid in [oldToNewGuid] to their new guid.
-  ///
-  /// When a row already exists under the new guid, transfers missing `messageId`/downloaded state from the stale
-  /// row and removes the duplicate stale row.
-  /// Returns a map of `oldGuid -> newGuid` entries that were actually adopted in the database.
+  @override
   Future<Map<String, String>> adoptRekeyedGuids(Map<String, String> oldToNewGuid) async {
     final renamed = <String, String>{
       for (final entry in oldToNewGuid.entries)
@@ -272,19 +288,19 @@ class AttachmentRepository {
     });
   }
 
-  /// Marks the attachment identified by [guid] as downloaded or not downloaded.
+  @override
   Future<void> markDownloaded(String guid, bool isDownloaded) async {
     await (_db.update(
       _db.attachmentsTable,
     )..where((t) => t.guid.equals(guid))).write(AttachmentsTableCompanion(isDownloaded: Value(isDownloaded)));
   }
 
-  /// Permanently deletes the attachment identified by [guid].
+  @override
   Future<void> deleteByGuid(String guid) async {
     await (_db.delete(_db.attachmentsTable)..where((t) => t.guid.equals(guid))).go();
   }
 
-  /// Permanently deletes all attachments with primary keys in [ids].
+  @override
   Future<void> deleteByIds(List<int> ids) async {
     if (ids.isEmpty) return;
     await _db.transaction(() async {
@@ -330,4 +346,114 @@ class AttachmentRepository {
       stickerPlacementJson: Value(effectiveStickerJson),
     );
   }
+
+  Expression<bool>? _buildDescriptorExpression(AttachmentQueryDescriptor descriptor, $AttachmentsTableTable t) {
+    if (descriptor.conditions.isEmpty) return null;
+
+    Expression<bool> result = _buildConditionExpression(descriptor.conditions.first, t);
+    for (int i = 1; i < descriptor.conditions.length; i++) {
+      final expr = _buildConditionExpression(descriptor.conditions[i], t);
+      result = descriptor.logic == AttachmentQueryLogic.and ? (result & expr) : (result | expr);
+    }
+    return result;
+  }
+
+  Expression<bool> _buildConditionExpression(AttachmentQueryCondition condition, $AttachmentsTableTable t) {
+    switch (condition.field) {
+      case AttachmentQueryField.id:
+        return _buildIntExpression(t.id, condition.operator, condition.value);
+      case AttachmentQueryField.originalROWID:
+        return _buildIntExpression(t.originalRowid, condition.operator, condition.value);
+      case AttachmentQueryField.guid:
+        return _buildStringExpression(t.guid, condition.operator, condition.value);
+      case AttachmentQueryField.uti:
+        return _buildStringExpression(t.uti, condition.operator, condition.value);
+      case AttachmentQueryField.mimeType:
+        return _buildStringExpression(t.mimeType, condition.operator, condition.value);
+      case AttachmentQueryField.isOutgoing:
+        return _buildBoolExpression(t.isOutgoing, condition.operator, condition.value);
+      case AttachmentQueryField.transferName:
+        return _buildStringExpression(t.transferName, condition.operator, condition.value);
+      case AttachmentQueryField.totalBytes:
+        return _buildIntExpression(t.totalBytes, condition.operator, condition.value);
+      case AttachmentQueryField.height:
+        return _buildIntExpression(t.height, condition.operator, condition.value);
+      case AttachmentQueryField.width:
+        return _buildIntExpression(t.width, condition.operator, condition.value);
+      case AttachmentQueryField.hasLivePhoto:
+        return _buildBoolExpression(t.hasLivePhoto, condition.operator, condition.value);
+    }
+  }
+
+  Expression<bool> _buildIntExpression(
+    GeneratedColumn<int> column,
+    AttachmentQueryOperator operator,
+    dynamic value,
+  ) {
+    switch (operator) {
+      case AttachmentQueryOperator.equals:
+        return column.equals(value as int);
+      case AttachmentQueryOperator.notEquals:
+        return column.isNotValue(value as int);
+      case AttachmentQueryOperator.greaterThan:
+        return column.isBiggerThanValue(value as int);
+      case AttachmentQueryOperator.lessThan:
+        return column.isSmallerThanValue(value as int);
+      case AttachmentQueryOperator.greaterOrEqual:
+        return column.isBiggerOrEqualValue(value as int);
+      case AttachmentQueryOperator.lessOrEqual:
+        return column.isSmallerOrEqualValue(value as int);
+      case AttachmentQueryOperator.between:
+        final values = value as List;
+        return column.isBetweenValues(values[0] as int, values[1] as int);
+      case AttachmentQueryOperator.oneOf:
+        return column.isIn(List<int>.from(value as List));
+      case AttachmentQueryOperator.notOneOf:
+        return column.isNotIn(List<int>.from(value as List));
+      default:
+        throw UnsupportedError('Operator ${operator.name} not supported for int fields');
+    }
+  }
+
+  Expression<bool> _buildStringExpression(
+    GeneratedColumn<String> column,
+    AttachmentQueryOperator operator,
+    dynamic value,
+  ) {
+    final lowered = column.lower();
+    switch (operator) {
+      case AttachmentQueryOperator.equals:
+        return lowered.equals((value as String).toLowerCase());
+      case AttachmentQueryOperator.notEquals:
+        return lowered.equals((value as String).toLowerCase()).not();
+      case AttachmentQueryOperator.contains:
+        return lowered.like('%${_escapeLike((value as String).toLowerCase())}%');
+      case AttachmentQueryOperator.startsWith:
+        return lowered.like('${_escapeLike((value as String).toLowerCase())}%');
+      case AttachmentQueryOperator.endsWith:
+        return lowered.like('%${_escapeLike((value as String).toLowerCase())}');
+      case AttachmentQueryOperator.oneOf:
+        final loweredValues = List<String>.from(value as List).map((e) => e.toLowerCase()).toList();
+        return lowered.isIn(loweredValues);
+      default:
+        throw UnsupportedError('Operator ${operator.name} not supported for string fields');
+    }
+  }
+
+  Expression<bool> _buildBoolExpression(
+    GeneratedColumn<bool> column,
+    AttachmentQueryOperator operator,
+    dynamic value,
+  ) {
+    switch (operator) {
+      case AttachmentQueryOperator.equals:
+        return column.equals(value as bool);
+      case AttachmentQueryOperator.notEquals:
+        return column.isNotValue(value as bool);
+      default:
+        throw UnsupportedError('Operator ${operator.name} not supported for bool fields');
+    }
+  }
+
+  static String _escapeLike(String input) => input.replaceAll('%', r'\%').replaceAll('_', r'\_');
 }

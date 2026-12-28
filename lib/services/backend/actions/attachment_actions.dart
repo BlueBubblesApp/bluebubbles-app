@@ -139,17 +139,7 @@ class AttachmentActions {
   static Future<List<int>> findAttachmentsAsync(dynamic data) async {
     final queryDescriptorMap = data['queryDescriptor'] as Map<String, dynamic>?;
     final descriptor = queryDescriptorMap != null ? AttachmentQueryDescriptor.fromMap(queryDescriptorMap) : null;
-
-    final query = AppDb.select(AppDb.attachmentsTable);
-    if (descriptor != null) {
-      final expr = descriptor.buildExpression(AppDb.attachmentsTable);
-      if (expr != null) {
-        query.where((_) => expr);
-      }
-    }
-
-    final rows = await query.get();
-    return rows.map((r) => r.id).toList();
+    return AttachmentRepo.findIdsByDescriptor(descriptor);
   }
 
   static Future<void> deleteAttachmentAsync(dynamic data) async {

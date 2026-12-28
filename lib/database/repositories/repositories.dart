@@ -1,26 +1,48 @@
 import 'package:bluebubbles/database/drift/app_database.dart';
-import 'package:bluebubbles/database/repositories/attachment_repository.dart';
-import 'package:bluebubbles/database/repositories/chat_repository.dart';
-import 'package:bluebubbles/database/repositories/contact_repository.dart';
-import 'package:bluebubbles/database/repositories/custom_group_repository.dart';
-import 'package:bluebubbles/database/repositories/fcm_repository.dart';
-import 'package:bluebubbles/database/repositories/handle_repository.dart';
-import 'package:bluebubbles/database/repositories/message_repository.dart';
-import 'package:bluebubbles/database/repositories/stats_repository.dart';
-import 'package:bluebubbles/database/repositories/theme_repository.dart';
+import 'package:bluebubbles/database/repositories/drift/drift_attachment_repository.dart';
+import 'package:bluebubbles/database/repositories/drift/drift_chat_repository.dart';
+import 'package:bluebubbles/database/repositories/drift/drift_contact_repository.dart';
+import 'package:bluebubbles/database/repositories/drift/drift_custom_group_repository.dart';
+import 'package:bluebubbles/database/repositories/drift/drift_fcm_repository.dart';
+import 'package:bluebubbles/database/repositories/drift/drift_handle_repository.dart';
+import 'package:bluebubbles/database/repositories/drift/drift_message_repository.dart';
+import 'package:bluebubbles/database/repositories/drift/drift_stats_repository.dart';
+import 'package:bluebubbles/database/repositories/drift/drift_theme_repository.dart';
+import 'package:bluebubbles/database/repositories/drift/drift_transaction_runner.dart';
+import 'package:bluebubbles/database/repositories/interfaces/attachment_repository.dart';
+import 'package:bluebubbles/database/repositories/interfaces/chat_repository.dart';
+import 'package:bluebubbles/database/repositories/interfaces/contact_repository.dart';
+import 'package:bluebubbles/database/repositories/interfaces/custom_group_repository.dart';
+import 'package:bluebubbles/database/repositories/interfaces/fcm_repository.dart';
+import 'package:bluebubbles/database/repositories/interfaces/handle_repository.dart';
+import 'package:bluebubbles/database/repositories/interfaces/message_repository.dart';
+import 'package:bluebubbles/database/repositories/interfaces/stats_repository.dart';
+import 'package:bluebubbles/database/repositories/interfaces/theme_repository.dart';
+import 'package:bluebubbles/database/repositories/interfaces/transaction_runner.dart';
 import 'package:bluebubbles/services/execution/task_runner.dart';
 import 'package:get_it/get_it.dart';
 
 export 'package:bluebubbles/database/drift/app_database.dart';
-export 'package:bluebubbles/database/repositories/attachment_repository.dart';
-export 'package:bluebubbles/database/repositories/chat_repository.dart';
-export 'package:bluebubbles/database/repositories/contact_repository.dart';
-export 'package:bluebubbles/database/repositories/custom_group_repository.dart';
-export 'package:bluebubbles/database/repositories/fcm_repository.dart';
-export 'package:bluebubbles/database/repositories/handle_repository.dart';
-export 'package:bluebubbles/database/repositories/message_repository.dart';
-export 'package:bluebubbles/database/repositories/stats_repository.dart';
-export 'package:bluebubbles/database/repositories/theme_repository.dart';
+export 'package:bluebubbles/database/repositories/drift/drift_attachment_repository.dart';
+export 'package:bluebubbles/database/repositories/drift/drift_chat_repository.dart';
+export 'package:bluebubbles/database/repositories/drift/drift_contact_repository.dart';
+export 'package:bluebubbles/database/repositories/drift/drift_custom_group_repository.dart';
+export 'package:bluebubbles/database/repositories/drift/drift_fcm_repository.dart';
+export 'package:bluebubbles/database/repositories/drift/drift_handle_repository.dart';
+export 'package:bluebubbles/database/repositories/drift/drift_message_repository.dart';
+export 'package:bluebubbles/database/repositories/drift/drift_stats_repository.dart';
+export 'package:bluebubbles/database/repositories/drift/drift_theme_repository.dart';
+export 'package:bluebubbles/database/repositories/drift/drift_transaction_runner.dart';
+export 'package:bluebubbles/database/repositories/interfaces/attachment_repository.dart';
+export 'package:bluebubbles/database/repositories/interfaces/chat_repository.dart';
+export 'package:bluebubbles/database/repositories/interfaces/contact_repository.dart';
+export 'package:bluebubbles/database/repositories/interfaces/custom_group_repository.dart';
+export 'package:bluebubbles/database/repositories/interfaces/fcm_repository.dart';
+export 'package:bluebubbles/database/repositories/interfaces/handle_repository.dart';
+export 'package:bluebubbles/database/repositories/interfaces/message_repository.dart';
+export 'package:bluebubbles/database/repositories/interfaces/stats_repository.dart';
+export 'package:bluebubbles/database/repositories/interfaces/theme_repository.dart';
+export 'package:bluebubbles/database/repositories/interfaces/transaction_runner.dart';
 
 // ignore_for_file: non_constant_identifier_names
 
@@ -36,7 +58,8 @@ FcmRepository get FcmRepo => GetIt.I<FcmRepository>();
 StatsRepository get StatsRepo => GetIt.I<StatsRepository>();
 TaskRunner get TaskRunnerSvc => GetIt.I<TaskRunner>();
 
-/// Registers [AppDatabase], all 9 Drift repositories, and [TaskRunner] in GetIt.
+/// Registers [AppDatabase], all 9 Drift repository adapters, [DatabaseTransactionRunner],
+/// and [TaskRunner] in GetIt.
 /// Safe to call again after a database reset/migration — replaces prior singletons cleanly.
 void registerDriftRepositories(AppDatabase db, {TaskRunner? taskRunner}) {
   final gi = GetIt.I;
@@ -49,15 +72,16 @@ void registerDriftRepositories(AppDatabase db, {TaskRunner? taskRunner}) {
   }
 
   registerOrReplace<AppDatabase>(db);
-  registerOrReplace<ChatRepository>(ChatRepository(db));
-  registerOrReplace<MessageRepository>(MessageRepository(db));
-  registerOrReplace<AttachmentRepository>(AttachmentRepository(db));
-  registerOrReplace<HandleRepository>(HandleRepository(db));
-  registerOrReplace<ContactRepository>(ContactRepository(db));
-  registerOrReplace<CustomGroupRepository>(CustomGroupRepository(db));
-  registerOrReplace<ThemeRepository>(ThemeRepository(db));
-  registerOrReplace<FcmRepository>(FcmRepository(db));
-  registerOrReplace<StatsRepository>(StatsRepository(db));
+  registerOrReplace<DatabaseTransactionRunner>(DriftTransactionRunner(db));
+  registerOrReplace<ChatRepository>(DriftChatRepository(db));
+  registerOrReplace<MessageRepository>(DriftMessageRepository(db));
+  registerOrReplace<AttachmentRepository>(DriftAttachmentRepository(db));
+  registerOrReplace<HandleRepository>(DriftHandleRepository(db));
+  registerOrReplace<ContactRepository>(DriftContactRepository(db));
+  registerOrReplace<CustomGroupRepository>(DriftCustomGroupRepository(db));
+  registerOrReplace<ThemeRepository>(DriftThemeRepository(db));
+  registerOrReplace<FcmRepository>(DriftFcmRepository(db));
+  registerOrReplace<StatsRepository>(DriftStatsRepository(db));
 
   final runner = taskRunner ?? (gi.isRegistered<TaskRunner>() ? gi<TaskRunner>() : createPlatformTaskRunner());
   if (db.connectionInfo?.isolateConnectPort != null) {
@@ -66,7 +90,7 @@ void registerDriftRepositories(AppDatabase db, {TaskRunner? taskRunner}) {
   registerOrReplace<TaskRunner>(runner);
 }
 
-/// Unregisters all Drift repositories and [AppDatabase] from GetIt.
+/// Unregisters all Drift repositories, [DatabaseTransactionRunner], and [AppDatabase] from GetIt.
 Future<void> unregisterDriftRepositories({bool closeDb = false}) async {
   final gi = GetIt.I;
   if (closeDb && gi.isRegistered<AppDatabase>()) {
@@ -82,6 +106,7 @@ Future<void> unregisterDriftRepositories({bool closeDb = false}) async {
     () => gi.isRegistered<AttachmentRepository>() ? gi.unregister<AttachmentRepository>() : null,
     () => gi.isRegistered<MessageRepository>() ? gi.unregister<MessageRepository>() : null,
     () => gi.isRegistered<ChatRepository>() ? gi.unregister<ChatRepository>() : null,
+    () => gi.isRegistered<DatabaseTransactionRunner>() ? gi.unregister<DatabaseTransactionRunner>() : null,
     () => gi.isRegistered<AppDatabase>() ? gi.unregister<AppDatabase>() : null,
   ]) {
     fn();

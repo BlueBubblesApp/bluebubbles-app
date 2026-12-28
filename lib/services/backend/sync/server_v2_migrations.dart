@@ -1,3 +1,4 @@
+import 'package:bluebubbles/database/database.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/backend/actions/attachment_actions.dart';
 import 'package:bluebubbles/services/backend/actions/message_actions.dart';
@@ -6,7 +7,6 @@ import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:collection/collection.dart';
 import 'package:dio/dio.dart';
-import 'package:drift/drift.dart';
 import 'package:get/get.dart' show Rxn;
 
 /// What a migration pass is doing, and how far through it is (0 to 1).
@@ -122,14 +122,8 @@ class ServerV2Migrations {
   /// the regular sync marker. Creation history and normal markers are untouched.
   static Future<int?> _backfillMessageChanges(ServerV2MigrationProgress? onProgress) async {
     onProgress?.call("Updating missed message changes", 0);
-    final rows =
-        await (AppDb.selectOnly(AppDb.messagesTable)
-              ..addColumns([AppDb.messagesTable.guid])
-              ..where(AppDb.messagesTable.guid.isNotNull()))
-            .get();
-    final guids = rows
-        .map((r) => r.read(AppDb.messagesTable.guid))
-        .whereType<String>()
+    final allGuids = await MessageRepo.findAllNonNullGuids();
+    final guids = allGuids
         .where((guid) => guid.isNotEmpty && !guid.startsWith('temp') && !guid.startsWith('error'))
         .toSet()
         .toList();
@@ -160,16 +154,11 @@ class ServerV2Migrations {
   /// its session it replaced. Returns how many were rewritten.
   static Future<int?> _backfillAppTurns(ServerV2MigrationProgress? onProgress) async {
     onProgress?.call("Updating iMessage app turns", 0);
-    return AppDb.transaction(() async {
-      final rows =
-          await (AppDb.selectOnly(AppDb.messagesTable)
-                ..addColumns([AppDb.messagesTable.id])
-                ..where(
-                  AppDb.messagesTable.balloonBundleId.contains(AppSessionTypes.extensionBalloonPlugin) &
-                      AppDb.messagesTable.associatedMessageType.equals(AppSessionTypes.UPDATE),
-                ))
-              .get();
-      final ids = [for (final r in rows) ?r.read(AppDb.messagesTable.id)];
+    return Database.runInTransaction(() async {
+      final ids = await MessageRepo.findIdsByBalloonBundleSubstring(
+        AppSessionTypes.extensionBalloonPlugin,
+        associatedMessageType: AppSessionTypes.UPDATE,
+      );
       if (ids.isEmpty) return 0;
       final turns = await MessageRepo.findManyByIds(ids);
       int retired = 0;
@@ -184,15 +173,10 @@ class ServerV2Migrations {
   /// before sync asked for `appPayload`, whose session our archive decoding misses on some messages (a game's opening
   /// one). Re-fetched and re-parsed whole. A missing icon isn't checked: plenty of apps never send one.
   static Future<int?> _backfillAppPayloads(ServerV2MigrationProgress? onProgress) async {
-    final rows =
-        await (AppDb.selectOnly(AppDb.messagesTable)
-              ..addColumns([AppDb.messagesTable.id])
-              ..where(
-                AppDb.messagesTable.balloonBundleId.contains(AppSessionTypes.extensionBalloonPlugin) &
-                    AppDb.messagesTable.guid.isNotNull(),
-              ))
-            .get();
-    final ids = [for (final r in rows) ?r.read(AppDb.messagesTable.id)];
+    final ids = await MessageRepo.findIdsByBalloonBundleSubstring(
+      AppSessionTypes.extensionBalloonPlugin,
+      requireGuid: true,
+    );
     final candidates = ids.isEmpty ? const <Message>[] : await MessageRepo.findManyByIds(ids);
     final stale = candidates.where(_isOnServer).where((message) {
       final app = message.payloadData?.appData?.firstOrNull;
@@ -236,15 +220,7 @@ class ServerV2Migrations {
 
   /// Fills in `stickerPlacement` on placed stickers synced before the client kept it.
   static Future<int?> _backfillStickerPlacement(ServerV2MigrationProgress? onProgress) async {
-    final rows =
-        await (AppDb.selectOnly(AppDb.messagesTable)
-              ..addColumns([AppDb.messagesTable.id])
-              ..where(
-                AppDb.messagesTable.associatedMessageType.equals(ReactionTypes.PLACED_STICKER) &
-                    AppDb.messagesTable.guid.isNotNull(),
-              ))
-            .get();
-    final ids = [for (final r in rows) ?r.read(AppDb.messagesTable.id)];
+    final ids = await MessageRepo.findPlacedStickerIds();
     final candidates = ids.isEmpty ? const <Message>[] : await MessageRepo.findManyByIds(ids);
     final missing = candidates
         .where(_isOnServer)
@@ -262,7 +238,7 @@ class ServerV2Migrations {
             .toList();
         final moves = <RekeyedFileMove>[];
         var changed = false;
-        final current = await AppDb.transaction(() async {
+        final current = await Database.runInTransaction(() async {
           moves.addAll(await AttachmentActions.adoptRekeyedGuids(remote));
           final current = await MessageRepo.findById(sticker.id!);
           if (current == null) return null;
@@ -317,16 +293,7 @@ class ServerV2Migrations {
   static bool _isOnServer(Message message) => !message.guid!.startsWith("temp") && !message.guid!.startsWith("error");
 
   static Future<int?> _backfillTapbackEmoji(ServerV2MigrationProgress? onProgress) async {
-    final rows =
-        await (AppDb.selectOnly(AppDb.messagesTable)
-              ..addColumns([AppDb.messagesTable.id])
-              ..where(
-                AppDb.messagesTable.associatedMessageType.isIn([ReactionTypes.EMOJI, ReactionTypes.REMOVED_EMOJI]) &
-                    AppDb.messagesTable.associatedMessageEmoji.isNull() &
-                    AppDb.messagesTable.guid.isNotNull(),
-              ))
-            .get();
-    final ids = [for (final r in rows) ?r.read(AppDb.messagesTable.id)];
+    final ids = await MessageRepo.findEmojiReactionIdsMissingEmoji();
     final candidates = ids.isEmpty ? const <Message>[] : await MessageRepo.findManyByIds(ids);
     final missing = candidates.where(_isOnServer).toList();
 
@@ -365,7 +332,7 @@ class ServerV2Migrations {
       if (emoji == null) continue;
 
       // Re-read inside the write, so anything saved to it while the request was out isn't overwritten
-      final updated = await AppDb.transaction(() async {
+      final updated = await Database.runInTransaction(() async {
         final current = await MessageRepo.findById(reaction.id!);
         if (current == null) return null;
         current.associatedMessageEmoji = emoji;

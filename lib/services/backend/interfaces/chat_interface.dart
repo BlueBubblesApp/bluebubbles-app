@@ -373,21 +373,6 @@ class ChatInterface {
 
   static Future<List<Chat>> _hydrateChatsByIds(List<int> chatIds) async {
     if (chatIds.isEmpty) return const [];
-    final rows =
-        await (AppDb.selectOnly(AppDb.chatsTable)
-              ..addColumns([AppDb.chatsTable.id, AppDb.chatsTable.guid])
-              ..where(AppDb.chatsTable.id.isIn(chatIds)))
-            .get();
-    final guids = [for (final r in rows) ?r.read(AppDb.chatsTable.guid)];
-    if (guids.isEmpty) return const [];
-    final hydrated = await ChatRepo.findByGuids(guids);
-    final byId = {
-      for (final c in hydrated)
-        if (c.id != null) c.id!: c,
-    };
-    return [
-      for (final id in chatIds)
-        if (byId.containsKey(id)) byId[id]!,
-    ];
+    return ChatRepo.findByIds(chatIds);
   }
 }

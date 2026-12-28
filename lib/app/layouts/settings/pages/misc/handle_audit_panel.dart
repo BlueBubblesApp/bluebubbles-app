@@ -7,7 +7,6 @@ import 'package:bluebubbles/models/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:dio/dio.dart';
-import 'package:drift/drift.dart' show Variable;
 import 'package:flutter/material.dart';
 import 'package:get/get.dart' hide Response;
 
@@ -129,11 +128,7 @@ class _HandleAuditPanelState extends State<HandleAuditPanel> with ThemeHelpers {
         // Now that this handle has a real originalROWID again, re-attach any
         // message whose handleId points at it but whose handleFk was left null
         // because the lookup failed at save time.
-        final relinked = await AppDb.customUpdate(
-          'UPDATE messages SET handle_fk = ? WHERE handle_id = ? AND handle_fk IS NULL',
-          variables: [Variable.withInt(saved.id!), Variable.withInt(saved.originalROWID!)],
-          updates: {AppDb.messagesTable},
-        );
+        final relinked = await MessageRepo.relinkHandleByRowId(saved.id!, saved.originalROWID!);
 
         repaired++;
         totalRelinked += relinked;

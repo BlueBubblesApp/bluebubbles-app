@@ -10,7 +10,6 @@ import 'package:bluebubbles/services/backend/interfaces/sync_interface.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:collection/collection.dart';
 import 'package:dio/dio.dart';
-import 'package:drift/drift.dart' as drift;
 import 'package:bluebubbles/models/models.dart' show AttachmentUploadProgress, MessageReceiptInfo;
 import 'package:flutter/material.dart';
 import 'package:get/get.dart' hide Response;
@@ -1858,36 +1857,7 @@ class MessagesService extends GetxController {
     List<Message> _messages = [];
     if (method == SearchMethod.local) {
       if (chat.id != null && around.dateCreated != null) {
-        final targetMs = around.dateCreated!.millisecondsSinceEpoch;
-        final beforeRows =
-            await (AppDb.selectOnly(AppDb.messagesTable)
-                  ..addColumns([AppDb.messagesTable.id])
-                  ..where(
-                    AppDb.messagesTable.chatId.equals(chat.id!) &
-                        AppDb.messagesTable.dateDeleted.isNull() &
-                        AppDb.messagesTable.dateCreated.isSmallerThanValue(targetMs),
-                  )
-                  ..orderBy([drift.OrderingTerm.desc(AppDb.messagesTable.dateCreated)])
-                  ..limit(25))
-                .get();
-        final afterRows =
-            await (AppDb.selectOnly(AppDb.messagesTable)
-                  ..addColumns([AppDb.messagesTable.id])
-                  ..where(
-                    AppDb.messagesTable.chatId.equals(chat.id!) &
-                        AppDb.messagesTable.dateDeleted.isNull() &
-                        AppDb.messagesTable.dateCreated.isBiggerThanValue(targetMs),
-                  )
-                  ..orderBy([drift.OrderingTerm.asc(AppDb.messagesTable.dateCreated)])
-                  ..limit(25))
-                .get();
-        final ids = <int>[
-          for (final r in beforeRows) ?r.read(AppDb.messagesTable.id),
-          for (final r in afterRows) ?r.read(AppDb.messagesTable.id),
-        ];
-        if (ids.isNotEmpty) {
-          _messages = await MessageRepo.findManyByIds(ids);
-        }
+        _messages = await MessageRepo.findAroundTimestamp(chat.id!, around.dateCreated!, before: 25, after: 25);
       }
       _messages.add(around);
       _messages.sort(Message.sort);

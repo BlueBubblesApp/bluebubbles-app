@@ -6,18 +6,18 @@ import 'package:bluebubbles/database/entities/chat_entity.dart';
 import 'package:bluebubbles/database/entities/contact_v2_entity.dart';
 import 'package:bluebubbles/database/entities/handle_entity.dart';
 import 'package:bluebubbles/database/entities/message_entity.dart';
+import 'package:bluebubbles/database/repositories/interfaces/message_repository.dart';
 import 'package:bluebubbles/database/repositories/mappers/messaging_mappers.dart';
 import 'package:drift/drift.dart';
 
-/// Drift repository for persisted [Message] rows, full-text search (`messages_fts`),
+/// Drift/SQLite repository for persisted [Message] rows, full-text search (`messages_fts`),
 /// and batched hydration of sender handles, attachments, and chats.
-class MessageRepository {
+class DriftMessageRepository implements MessageRepository {
   final AppDatabase _db;
 
-  MessageRepository(this._db);
+  DriftMessageRepository(this._db);
 
-  /// Returns paginated messages for [chatId] ordered by `dateCreated DESC`,
-  /// batch-hydrated with sender [Message.handle] and [Message.attachments].
+  @override
   Future<List<Message>> getMessagesForChat(
     int chatId, {
     int limit = 25,
@@ -43,7 +43,209 @@ class MessageRepository {
     return _hydrateMessages(rows);
   }
 
-  /// Looks up a single hydrated message by primary key [id].
+  @override
+  Future<List<int>> findIdsForChat(
+    int chatId, {
+    int offset = 0,
+    int limit = 25,
+    bool includeDeleted = false,
+    int? since,
+    int? searchAround,
+  }) async {
+    final messageIds = <int>[];
+
+    if (searchAround == null) {
+      final query = _db.selectOnly(_db.messagesTable)
+        ..addColumns([_db.messagesTable.id])
+        ..where(
+          _db.messagesTable.chatId.equals(chatId) &
+              _db.messagesTable.dateCreated.isNotNull() &
+              (includeDeleted ? const Constant(true) : _db.messagesTable.dateDeleted.isNull()) &
+              (since != null ? _db.messagesTable.dateCreated.isBiggerOrEqualValue(since) : const Constant(true)),
+        )
+        ..orderBy([OrderingTerm.desc(_db.messagesTable.dateCreated)]);
+      if (since == null) {
+        query.limit(limit, offset: offset);
+      } else if (offset > 0) {
+        query.limit(-1, offset: offset);
+      }
+      final rows = await query.get();
+      for (final row in rows) {
+        final id = row.read(_db.messagesTable.id);
+        if (id != null) messageIds.add(id);
+      }
+      return messageIds;
+    }
+
+    final beforeQuery = _db.selectOnly(_db.messagesTable)
+      ..addColumns([_db.messagesTable.id])
+      ..where(
+        _db.messagesTable.chatId.equals(chatId) &
+            _db.messagesTable.dateCreated.isNotNull() &
+            _db.messagesTable.dateCreated.isSmallerThanValue(searchAround) &
+            (includeDeleted ? const Constant(true) : _db.messagesTable.dateDeleted.isNull()),
+      )
+      ..orderBy([OrderingTerm.desc(_db.messagesTable.dateCreated)])
+      ..limit(limit);
+    final beforeRows = await beforeQuery.get();
+    for (final row in beforeRows) {
+      final id = row.read(_db.messagesTable.id);
+      if (id != null) messageIds.add(id);
+    }
+
+    final afterQuery = _db.selectOnly(_db.messagesTable)
+      ..addColumns([_db.messagesTable.id])
+      ..where(
+        _db.messagesTable.chatId.equals(chatId) &
+            _db.messagesTable.dateCreated.isNotNull() &
+            _db.messagesTable.dateCreated.isBiggerThanValue(searchAround) &
+            (includeDeleted ? const Constant(true) : _db.messagesTable.dateDeleted.isNull()),
+      )
+      ..orderBy([OrderingTerm.asc(_db.messagesTable.dateCreated)])
+      ..limit(limit);
+    final afterRows = await afterQuery.get();
+    for (final row in afterRows) {
+      final id = row.read(_db.messagesTable.id);
+      if (id != null) messageIds.add(id);
+    }
+
+    return messageIds;
+  }
+
+  @override
+  Future<List<Message>> findAroundTimestamp(int chatId, DateTime target, {int before = 25, int after = 25}) async {
+    final targetMs = target.millisecondsSinceEpoch;
+    final beforeRows =
+        await (_db.selectOnly(_db.messagesTable)
+              ..addColumns([_db.messagesTable.id])
+              ..where(
+                _db.messagesTable.chatId.equals(chatId) &
+                    _db.messagesTable.dateDeleted.isNull() &
+                    _db.messagesTable.dateCreated.isSmallerThanValue(targetMs),
+              )
+              ..orderBy([OrderingTerm.desc(_db.messagesTable.dateCreated)])
+              ..limit(before))
+            .get();
+    final afterRows =
+        await (_db.selectOnly(_db.messagesTable)
+              ..addColumns([_db.messagesTable.id])
+              ..where(
+                _db.messagesTable.chatId.equals(chatId) &
+                    _db.messagesTable.dateDeleted.isNull() &
+                    _db.messagesTable.dateCreated.isBiggerThanValue(targetMs),
+              )
+              ..orderBy([OrderingTerm.asc(_db.messagesTable.dateCreated)])
+              ..limit(after))
+            .get();
+
+    final ids = <int>[
+      for (final r in beforeRows) ?r.read(_db.messagesTable.id),
+      for (final r in afterRows) ?r.read(_db.messagesTable.id),
+    ];
+    if (ids.isEmpty) return const [];
+    return findManyByIds(ids);
+  }
+
+  @override
+  Future<int> countNewerInChat(int chatId, DateTime after) async {
+    final countRow = await _db
+        .customSelect(
+          'SELECT COUNT(*) AS pos FROM messages '
+          'WHERE chat_id = ? AND date_deleted IS NULL AND date_created IS NOT NULL AND date_created > ?',
+          variables: [Variable.withInt(chatId), Variable.withInt(after.millisecondsSinceEpoch)],
+          readsFrom: {_db.messagesTable},
+        )
+        .getSingle();
+    return countRow.read<int>('pos');
+  }
+
+  @override
+  Future<List<int>> findAllIds() async {
+    final rows = await (_db.selectOnly(_db.messagesTable)..addColumns([_db.messagesTable.id])).get();
+    return [for (final r in rows) ?r.read(_db.messagesTable.id)];
+  }
+
+  @override
+  Future<List<String>> findAllNonNullGuids() async {
+    final rows =
+        await (_db.selectOnly(_db.messagesTable)
+              ..addColumns([_db.messagesTable.guid])
+              ..where(_db.messagesTable.guid.isNotNull()))
+            .get();
+    return [for (final r in rows) ?r.read(_db.messagesTable.guid)];
+  }
+
+  @override
+  Future<List<Message>> findCreatedAfter(DateTime after) async {
+    final rows = await (_db.select(
+      _db.messagesTable,
+    )..where((t) => t.dateCreated.isBiggerThanValue(after.millisecondsSinceEpoch))).get();
+    if (rows.isEmpty) return const [];
+    return _hydrateMessages(rows);
+  }
+
+  @override
+  Future<List<int>> findChatlessMetadataMessageIds() async {
+    final rows = await _db
+        .customSelect(
+          "SELECT id FROM messages WHERE chat_id IS NULL AND (metadata_json LIKE '%FetchedAt%' OR metadata_json LIKE '%Md5%')",
+          readsFrom: {_db.messagesTable},
+        )
+        .get();
+    return rows.map((r) => r.read<int>('id')).toList();
+  }
+
+  @override
+  Future<List<int>> findIdsByBalloonBundleSubstring(
+    String substring, {
+    String? associatedMessageType,
+    bool requireGuid = false,
+  }) async {
+    Expression<bool> predicate = _db.messagesTable.balloonBundleId.contains(substring);
+    if (associatedMessageType != null) {
+      predicate = predicate & _db.messagesTable.associatedMessageType.equals(associatedMessageType);
+    }
+    if (requireGuid) {
+      predicate = predicate & _db.messagesTable.guid.isNotNull();
+    }
+
+    final rows =
+        await (_db.selectOnly(_db.messagesTable)
+              ..addColumns([_db.messagesTable.id])
+              ..where(predicate))
+            .get();
+    return [for (final r in rows) ?r.read(_db.messagesTable.id)];
+  }
+
+  @override
+  Future<List<int>> findPlacedStickerIds() async {
+    // Matches `ReactionTypes.PLACED_STICKER` ('sticker').
+    final rows =
+        await (_db.selectOnly(_db.messagesTable)
+              ..addColumns([_db.messagesTable.id])
+              ..where(
+                _db.messagesTable.associatedMessageType.equals('sticker') & _db.messagesTable.guid.isNotNull(),
+              ))
+            .get();
+    return [for (final r in rows) ?r.read(_db.messagesTable.id)];
+  }
+
+  @override
+  Future<List<int>> findEmojiReactionIdsMissingEmoji() async {
+    // Matches `ReactionTypes.EMOJI` ('2006') and `ReactionTypes.REMOVED_EMOJI` ('3006').
+    final rows =
+        await (_db.selectOnly(_db.messagesTable)
+              ..addColumns([_db.messagesTable.id])
+              ..where(
+                _db.messagesTable.associatedMessageType.isIn(const ['2006', '3006']) &
+                    _db.messagesTable.associatedMessageEmoji.isNull() &
+                    _db.messagesTable.guid.isNotNull(),
+              ))
+            .get();
+    return [for (final r in rows) ?r.read(_db.messagesTable.id)];
+  }
+
+  @override
   Future<Message?> findById(int id) async {
     final row = await (_db.select(_db.messagesTable)..where((t) => t.id.equals(id))).getSingleOrNull();
     if (row == null) return null;
@@ -51,7 +253,7 @@ class MessageRepository {
     return hydrated.firstOrNull;
   }
 
-  /// Batch-fetches hydrated messages for [ids].
+  @override
   Future<List<Message>> findManyByIds(List<int> ids) async {
     if (ids.isEmpty) return const [];
     final rows = <MessageRow>[];
@@ -62,7 +264,7 @@ class MessageRepository {
     return _hydrateMessages(rows);
   }
 
-  /// Looks up a single hydrated message by unique [guid].
+  @override
   Future<Message?> findByGuid(String guid) async {
     final row = await (_db.select(_db.messagesTable)..where((t) => t.guid.equals(guid))).getSingleOrNull();
     if (row == null) return null;
@@ -70,7 +272,7 @@ class MessageRepository {
     return hydrated.firstOrNull;
   }
 
-  /// Batch-fetches hydrated messages matching any guid in [guids].
+  @override
   Future<List<Message>> findByGuids(List<String> guids) async {
     if (guids.isEmpty) return const [];
     final rows = <MessageRow>[];
@@ -81,7 +283,7 @@ class MessageRepository {
     return _hydrateMessages(rows);
   }
 
-  /// Returns the subset of [guids] that already exist in the `messages` table (lightweight, no hydration).
+  @override
   Future<Set<String>> findExistingGuids(List<String> guids) async {
     if (guids.isEmpty) return const {};
     final existing = <String>{};
@@ -98,7 +300,7 @@ class MessageRepository {
     return existing;
   }
 
-  /// Returns the newest non-deleted message for [chatId], excluding Send Later messages when [excludeSendLater] is true.
+  @override
   Future<Message?> findLatestForChat(int chatId, {bool excludeSendLater = true}) async {
     final query = _db.select(_db.messagesTable)
       ..where((t) {
@@ -117,7 +319,7 @@ class MessageRepository {
     return hydrated.firstOrNull;
   }
 
-  /// Returns all hydrated messages whose `associatedMessageGuid` equals [associatedGuid], ordered by `dateCreated ASC`.
+  @override
   Future<List<Message>> findByAssociatedGuid(String associatedGuid) async {
     final rows =
         await (_db.select(_db.messagesTable)
@@ -127,8 +329,7 @@ class MessageRepository {
     return _hydrateMessages(rows);
   }
 
-  /// Batch-fetches associated messages (reactions, tapbacks, stickers, app turns) for all [guids],
-  /// grouped by `associatedMessageGuid` and ordered by `dateCreated ASC`.
+  @override
   Future<Map<String, List<Message>>> findAssociatedMessagesForGuids(List<String> guids) async {
     if (guids.isEmpty) return const {};
     final rows = <MessageRow>[];
@@ -152,12 +353,7 @@ class MessageRepository {
     return grouped;
   }
 
-  /// Returns non-deleted messages belonging to the reply or poll thread rooted at [rootGuid],
-  /// ordered by `dateCreated ASC`.
-  ///
-  /// Matches messages with `threadOriginatorGuid == rootGuid` (reply threads) or
-  /// `associatedMessageGuid == rootGuid` when [includeAssociated] is true, and optionally includes
-  /// the originator message itself when [includeOriginator] is true.
+  @override
   Future<List<Message>> findByThreadOriginator(
     String rootGuid, {
     bool includeOriginator = false,
@@ -180,7 +376,7 @@ class MessageRepository {
     return _hydrateMessages(rows);
   }
 
-  /// Returns non-deleted bookmarked messages, optionally filtered to [chatId], ordered by `dateCreated DESC`.
+  @override
   Future<List<Message>> findBookmarked({int? chatId}) async {
     final rows =
         await (_db.select(_db.messagesTable)
@@ -196,7 +392,7 @@ class MessageRepository {
     return _hydrateMessages(rows);
   }
 
-  /// Returns Send Later messages (`scheduleType == Message.sendLaterType`), ordered by due `dateCreated ASC`.
+  @override
   Future<List<Message>> findSendLaterMessages({bool includeDeleted = false}) async {
     final rows =
         await (_db.select(_db.messagesTable)
@@ -212,8 +408,7 @@ class MessageRepository {
     return _hydrateMessages(rows);
   }
 
-  /// Returns non-deleted messages in [chatId] that contain URL previews or detected links,
-  /// ordered by `dateCreated DESC`.
+  @override
   Future<List<Message>> findMessagesWithLinks(int chatId, {int limit = 50, int offset = 0}) async {
     final rows =
         await (_db.select(_db.messagesTable)
@@ -231,8 +426,7 @@ class MessageRepository {
     return _hydrateMessages(rows);
   }
 
-  /// Full-text searches non-deleted messages via `messages_fts` + [sanitizeFts5Query],
-  /// returning hydrated [Message]s with [Message.chat], [Message.handle], and [Message.attachments].
+  @override
   Future<List<Message>> searchMessages(String query, {int? chatId, int limit = 50, int offset = 0}) async {
     final ftsQuery = sanitizeFts5Query(query);
     if (ftsQuery.isEmpty) return const [];
@@ -257,8 +451,7 @@ class MessageRepository {
     return _hydrateMessages(messageRows, includeChat: true);
   }
 
-  /// Inserts or updates [message] (matched by `guid`, or `id` when `guid` is null) and returns
-  /// the saved hydrated [Message] with its assigned `id`.
+  @override
   Future<Message> upsertMessage(Message message) async {
     final savedId = await _db.transaction(() async {
       MessageRow? existing;
@@ -286,8 +479,7 @@ class MessageRepository {
     return (await findById(savedId))!;
   }
 
-  /// Upserts [messages] inside a single transaction, preserving existing `chatId`/`handleFk` when omitted
-  /// on incoming updates and assigning each message's persisted `id`.
+  @override
   Future<List<Message>> bulkUpsertMessages(List<Message> messages) async {
     if (messages.isEmpty) return const [];
 
@@ -347,12 +539,7 @@ class MessageRepository {
     return messages;
   }
 
-  /// Replaces the persisted row with [oldGuid] (typically a `temp-...` guid) in-place with [replacement],
-  /// preserving its local `id` so attachment and `chats.latest_message_id` foreign keys remain intact.
-  ///
-  /// If a row with [replacement.guid] already exists under a different `id`, merges into the existing target row,
-  /// reparents attachments from the old row, and deletes the stale old row.
-  /// Returns `null` if no row with [oldGuid] exists.
+  @override
   Future<Message?> replaceMessage(String oldGuid, Message replacement) async {
     final targetId = await _db.transaction(() async {
       final existing = await (_db.select(_db.messagesTable)..where((t) => t.guid.equals(oldGuid))).getSingleOrNull();
@@ -408,19 +595,19 @@ class MessageRepository {
     return findById(targetId);
   }
 
-  /// Soft-deletes the message identified by [guid] by setting `dateDeleted`.
+  @override
   Future<void> softDelete(String guid, DateTime deletedAt) async {
     await (_db.update(_db.messagesTable)..where((t) => t.guid.equals(guid))).write(
       MessagesTableCompanion(dateDeleted: Value(dateTimeToEpochMillis(deletedAt))),
     );
   }
 
-  /// Permanently deletes the message identified by [guid] (cascading attachments and updating `messages_fts`).
+  @override
   Future<void> deleteByGuid(String guid) async {
     await (_db.delete(_db.messagesTable)..where((t) => t.guid.equals(guid))).go();
   }
 
-  /// Permanently deletes all messages with primary keys in [ids].
+  @override
   Future<void> deleteManyByIds(List<int> ids) async {
     if (ids.isEmpty) return;
     await _db.transaction(() async {
@@ -430,28 +617,50 @@ class MessageRepository {
     });
   }
 
-  /// Marks `hasEffectPlayed = true` for the message identified by [guid].
+  @override
   Future<void> setEffectPlayed(String guid) async {
     await (_db.update(
       _db.messagesTable,
     )..where((t) => t.guid.equals(guid))).write(const MessagesTableCompanion(hasEffectPlayed: Value(true)));
   }
 
-  /// Updates `datePlayed` for the message identified by [guid].
+  @override
   Future<void> setDatePlayed(String guid, DateTime played) async {
     await (_db.update(_db.messagesTable)..where((t) => t.guid.equals(guid))).write(
       MessagesTableCompanion(datePlayed: Value(dateTimeToEpochMillis(played))),
     );
   }
 
-  /// Reassigns `handleFk` from [oldHandleId] to [newHandleId] and returns the number of updated rows.
+  @override
   Future<int> relinkMessagesToHandle(int oldHandleId, int newHandleId) {
     return (_db.update(
       _db.messagesTable,
     )..where((t) => t.handleFk.equals(oldHandleId))).write(MessagesTableCompanion(handleFk: Value(newHandleId)));
   }
 
-  /// Returns the count of messages for [chatId] (excluding soft-deleted messages by default).
+  @override
+  Future<int> relinkHandleByRowId(
+    int handleId,
+    int originalRowId, {
+    bool onlyUnlinked = true,
+    bool incomingOnly = false,
+  }) {
+    return (_db.update(_db.messagesTable)..where((t) {
+          Expression<bool> expr = t.handleId.equals(originalRowId);
+          if (incomingOnly) {
+            expr = expr & t.isFromMe.equals(false);
+          }
+          if (onlyUnlinked) {
+            expr = expr & t.handleFk.isNull();
+          } else {
+            expr = expr & (t.handleFk.isNull() | t.handleFk.isNotValue(handleId));
+          }
+          return expr;
+        }))
+        .write(MessagesTableCompanion(handleFk: Value(handleId)));
+  }
+
+  @override
   Future<int> countForChat(int chatId, {bool includeDeleted = false}) async {
     final countExp = _db.messagesTable.id.count();
     final query = _db.selectOnly(_db.messagesTable)
