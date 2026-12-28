@@ -5,10 +5,9 @@ import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/backend/interfaces/image_interface.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
+import 'package:bluebubbles/utils/ffmpeg_helper.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:ffmpeg_kit_flutter_new_min/ffmpeg_kit.dart';
-import 'package:ffmpeg_kit_flutter_new_min/return_code.dart';
 import 'package:file_picker/file_picker.dart' hide PlatformFile;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -759,13 +758,11 @@ class AttachmentsService extends GetxService {
           '-vf "$_thumbnailFilter" '
           '-frames:v 1 -q:v 2 -f mjpeg '
           '"${_ffmpegEscapePath(destPath)}"';
-      final session = await FFmpegKit.execute(command);
-      final returnCode = await session.getReturnCode();
-      success = ReturnCode.isSuccess(returnCode);
+      final result = await executeFfmpegCommand(command);
+      success = result.success;
       if (!success) {
-        final logs = await session.getAllLogsAsString();
         Logger.warn(
-          'ffmpeg thumbnail failed for $filePath (rc=$returnCode) command="$command" logs=$logs',
+          'ffmpeg thumbnail failed for $filePath (rc=${result.returnCode}) command="$command" logs=${result.logs}',
           tag: 'VideoThumbnail',
         );
       }

@@ -17,9 +17,9 @@ import 'package:get/get.dart';
 import 'package:bluebubbles/services/backend/notifications/desktop_notification.dart';
 import 'package:bluebubbles/services/backend/notifications/toast_button_images.dart';
 import 'package:path/path.dart';
+import 'package:bluebubbles/helpers/platform/web_browser_helpers.dart';
 import 'package:synchronized/synchronized.dart';
 import 'package:timezone/timezone.dart';
-import 'package:universal_html/html.dart' hide File, Platform, Navigator;
 import 'package:universal_io/io.dart';
 import 'package:get_it/get_it.dart';
 
@@ -237,17 +237,17 @@ class NotificationsService {
     final text = hideContent ? "iMessage" : message.getNotificationText();
     final isReaction = message.isReaction;
 
-    if (Capabilities.hasWebNotifications && Notification.permission == "granted") {
+    if (Capabilities.hasWebNotifications && getWebNotificationPermission() == "granted") {
       final chatIcon = await avatarAsBytes(chat: chat, quality: 256);
-      final notif = Notification(
-        title,
+      showWebNotification(
+        title: title,
         body: text,
-        icon: "data:image/png;base64,${base64Encode(chatIcon)}",
+        iconUrl: "data:image/png;base64,${base64Encode(chatIcon)}",
         tag: message.guid,
+        onClick: () {
+          unawaited(IntentsSvc.openChat(guid, isInitialIntent: false));
+        },
       );
-      notif.onClick.listen((event) async {
-        await IntentsSvc.openChat(guid, isInitialIntent: false);
-      });
     } else if (Capabilities.isDesktopOs) {
       // Avatar loading is deferred to _buildAndShowToast — don't load it here.
       _lock.synchronized(
@@ -346,18 +346,18 @@ class NotificationsService {
     String text = "${callUuid == null ? "Incoming" : "Answer"} FaceTime ${isAudio ? 'Audio' : 'Video'} Call";
     chatIcon ??= (await rootBundle.load("assets/images/person64.png")).buffer.asUint8List();
 
-    if (Capabilities.hasWebNotifications && Notification.permission == "granted") {
-      final notif = Notification(
-        title,
+    if (Capabilities.hasWebNotifications && getWebNotificationPermission() == "granted") {
+      showWebNotification(
+        title: title,
         body: text,
-        icon: "data:image/png;base64,${base64Encode(chatIcon)}",
+        iconUrl: "data:image/png;base64,${base64Encode(chatIcon)}",
         tag: callUuid,
+        onClick: callUuid == null
+            ? null
+            : () {
+                unawaited(IntentsSvc.answerFaceTime(callUuid));
+              },
       );
-      if (callUuid != null) {
-        notif.onClick.listen((event) async {
-          await IntentsSvc.answerFaceTime(callUuid);
-        });
-      }
     } else if (Capabilities.isDesktopOs) {
       _lock.synchronized(() async => await showPersistentDesktopFaceTimeNotif(callUuid, caller, chatIcon, isAudio));
     } else if (Capabilities.hasLocalNotifications) {

@@ -96,10 +96,11 @@ socket_io_client connection to the BlueBubbles server. Don't create additional
 - On resume, `StartupTasks.onAppResume()` rebuilds the socket **before**
   `detectLocalhost()`, then again only if the resolved origin actually moved.
 
-## TLS / Certificates
-- `websocket_adapter.dart` — custom `HttpClientAdapter` for self-signed cert support
+## TLS / Certificates & HTTP Adapter
+- `http_client_adapter_factory.dart` (`_native.dart` / `_web.dart`) — conditional `HttpClientAdapter` factory (`IOHttpClientAdapter` with self-signed & Android user certs on native, `BrowserHttpClientAdapter` on web)
+- `websocket_adapter.dart` (`_native.dart` / `_web.dart`) — custom `HttpClientAdapter` for self-signed cert support on native (bypassed on web)
 - `http_overrides.dart` — global `HttpOverrides` for certificate validation
-- `user_certificates.dart` — user-added certificate management (Android native injection)
+- `user_certificates.dart` (`_native.dart` / `_web.dart`) — user-added certificate management (Android native injection; null on web)
 
 ## Downloads (`downloads_service.dart`)
 Attachment download state machine:

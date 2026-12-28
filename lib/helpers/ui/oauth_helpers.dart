@@ -1,8 +1,7 @@
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
+import 'package:bluebubbles/utils/desktop_oauth_helper.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
-import 'package:desktop_webview_auth/desktop_webview_auth.dart';
-import 'package:desktop_webview_auth/google.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -194,22 +193,18 @@ Future<String?> googleOAuth(
     }
     // desktop implementation
   } else {
-    final args = GoogleSignInArgs(
-      clientId: fdb.getClientId()!,
-      redirectUri: 'http://localhost:8641/oauth/callback',
-      scope: defaultScopes.join(' '),
-    );
     try {
       final width = PrefsSvc.desktop.getWindowWidth()?.toInt();
       final height = PrefsSvc.desktop.getWindowHeight()?.toInt();
       reportStage("Opening Google sign-in window");
-      final result = await DesktopWebviewAuth.signIn(
-        args,
+      token = await desktopGoogleOAuthSignIn(
+        clientId: fdb.getClientId()!,
+        redirectUri: 'http://localhost:8641/oauth/callback',
+        scope: defaultScopes.join(' '),
         width: width != null ? (width * 0.9).ceil() : null,
         height: height != null ? (height * 0.9).ceil() : null,
       );
       Future.delayed(const Duration(milliseconds: 500), () async => await windowManager.show());
-      token = result?.accessToken;
       // error if token is not present
       if (token == null) {
         throw Exception("No access token!");

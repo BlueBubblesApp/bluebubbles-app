@@ -11,10 +11,10 @@ import 'package:bluebubbles/app/wrappers/theme_switcher.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:animated_size_and_fade/animated_size_and_fade.dart';
+import 'package:bluebubbles/helpers/platform/web_browser_helpers.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:universal_html/html.dart' as uh;
 
 class NotificationPanel extends StatefulWidget {
   const NotificationPanel({super.key});
@@ -70,13 +70,13 @@ class _NotificationPanelState extends State<NotificationPanel> with SingleTicker
                 if (Capabilities.hasWebNotifications)
                   SettingsTile(
                     onTap: () async {
-                      String res = await uh.Notification.requestPermission();
+                      final res = await requestWebNotificationPermission();
                       setState(() {});
                       showSnackbar("Notice", "Notification permission $res");
                     },
-                    title: uh.Notification.permission == "granted"
+                    title: getWebNotificationPermission() == "granted"
                         ? "Notifications enabled"
-                        : uh.Notification.permission == "denied"
+                        : getWebNotificationPermission() == "denied"
                         ? "Notifications denied, please update your browser settings to re-enable notifications"
                         : "Click to enable notifications",
                     backgroundColor: tileColor,

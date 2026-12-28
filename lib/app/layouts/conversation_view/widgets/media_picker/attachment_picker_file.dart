@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
@@ -8,16 +6,12 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:mime_type/mime_type.dart';
 import 'package:photo_manager/photo_manager.dart';
+import 'package:universal_io/io.dart';
 
 /// Optimized attachment picker file that uses File-based rendering instead of loading bytes
 /// This significantly reduces memory usage and improves scrolling performance
 class AttachmentPickerFile extends StatefulWidget {
-  const AttachmentPickerFile({
-    super.key,
-    required this.onTap,
-    required this.data,
-    required this.controller,
-  });
+  const AttachmentPickerFile({super.key, required this.onTap, required this.data, required this.controller});
 
   final AssetEntity data;
   final Function() onTap;
@@ -64,10 +58,7 @@ class _AttachmentPickerFileState extends State<AttachmentPickerFile> with ThemeH
           widget.data.mimeType == "image/tiff") {
         // For incompatible formats, use ensureImageCompatibility to get converted path
         // This returns a file path (not bytes), which we can render with Image.file
-        final fakeAttachment = Attachment(
-          transferName: file.path,
-          mimeType: widget.data.mimeType!,
-        );
+        final fakeAttachment = Attachment(transferName: file.path, mimeType: widget.data.mimeType!);
         filePath = await AttachmentsSvc.ensureImageCompatibility(fakeAttachment, actualPath: file.path);
       } else {
         // For regular images, just use the file path directly
@@ -99,9 +90,7 @@ class _AttachmentPickerFileState extends State<AttachmentPickerFile> with ThemeH
       return AnimatedContainer(
         duration: const Duration(milliseconds: 250),
         margin: EdgeInsets.all(containsThis ? 10 : 0),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(10),
-        ),
+        decoration: BoxDecoration(borderRadius: BorderRadius.circular(10)),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           borderRadius: BorderRadius.circular(10),
@@ -149,45 +138,32 @@ class _AttachmentPickerFileState extends State<AttachmentPickerFile> with ThemeH
   }
 
   Widget _buildPlaceholder(BuildContext context) {
-    return Positioned.fill(
-      child: _buildPlaceholderContent(context),
-    );
+    return Positioned.fill(child: _buildPlaceholderContent(context));
   }
 
   Widget _buildPlaceholderContent(BuildContext context) {
     return Container(
       color: context.theme.colorScheme.surfaceContainerHighest,
       alignment: Alignment.center,
-      child: isLoading
-          ? const CupertinoActivityIndicator()
-          : Text(
-              mime(filePath) ?? "",
-              textAlign: TextAlign.center,
-            ),
+      child: isLoading ? const CupertinoActivityIndicator() : Text(mime(filePath) ?? "", textAlign: TextAlign.center),
     );
   }
 
   Widget _buildOverlayIcon(BuildContext context, bool containsThis) {
     return Container(
-      decoration: containsThis
-          ? BoxDecoration(
-              shape: BoxShape.circle,
-              color: context.theme.colorScheme.primary,
-            )
-          : null,
+      decoration: containsThis ? BoxDecoration(shape: BoxShape.circle, color: context.theme.colorScheme.primary) : null,
       child: Padding(
         padding: const EdgeInsets.all(5.0),
         child: Icon(
           containsThis
               ? (SettingsSvc.settings.skin.value == Skins.iOS ? CupertinoIcons.check_mark : Icons.check)
               : (SettingsSvc.settings.skin.value == Skins.iOS
-                  ? CupertinoIcons.play_circle_fill
-                  : Icons.play_circle_filled),
+                    ? CupertinoIcons.play_circle_fill
+                    : Icons.play_circle_filled),
           color: context.theme.colorScheme.onPrimary,
           size: containsThis ? 18 : 50,
         ),
       ),
     );
   }
-
 }

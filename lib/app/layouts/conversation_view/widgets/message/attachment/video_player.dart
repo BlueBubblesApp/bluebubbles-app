@@ -6,6 +6,7 @@ import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/reply/
 import 'package:bluebubbles/app/layouts/fullscreen_media/conversation_fullscreen_holder.dart';
 import 'package:bluebubbles/app/state/chat_state_scope.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
+import 'package:bluebubbles/helpers/platform/web_browser_helpers.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
@@ -16,7 +17,6 @@ import 'package:get/get.dart';
 import 'package:image_size_getter/file_input.dart';
 import 'package:image_size_getter/image_size_getter.dart' as isg;
 import 'package:mime_type/mime_type.dart';
-import 'package:universal_html/html.dart' as html;
 import 'package:universal_io/io.dart';
 
 /// Sizes [child] like [AspectRatio], but never shrinks width to satisfy a
@@ -324,7 +324,7 @@ class _VideoPlayerState extends State<VideoPlayer> with AutomaticKeepAliveClient
     _webPlayingSub?.cancel();
     _webPlayerAdapter?.dispose();
     if (_webObjectUrl != null) {
-      html.Url.revokeObjectUrl(_webObjectUrl!);
+      revokeBlobUrl(_webObjectUrl!);
       _webObjectUrl = null;
     }
     super.dispose();
@@ -383,10 +383,9 @@ class _VideoPlayerState extends State<VideoPlayer> with AutomaticKeepAliveClient
     final bytes = source is MemoryBytesAttachmentSource ? source.bytes : widget.file.bytes;
     if (bytes != null) {
       if (_webObjectUrl != null) {
-        html.Url.revokeObjectUrl(_webObjectUrl!);
+        revokeBlobUrl(_webObjectUrl!);
       }
-      final blob = html.Blob([bytes]);
-      _webObjectUrl = html.Url.createObjectUrlFromBlob(blob);
+      _webObjectUrl = createBlobUrl(bytes, attachment.mimeType ?? mime(widget.file.name) ?? 'video/mp4');
       return _webObjectUrl;
     }
     return widget.file.path;
@@ -427,8 +426,10 @@ class _VideoPlayerState extends State<VideoPlayer> with AutomaticKeepAliveClient
 
     late final Media media;
     if (widget.file.path == null) {
-      final blob = html.Blob([widget.file.bytes]);
-      final url = html.Url.createObjectUrlFromBlob(blob);
+      final bytes = widget.file.bytes;
+      final url = bytes != null
+          ? createBlobUrl(bytes, attachment.mimeType ?? mime(widget.file.name) ?? 'video/mp4')
+          : '';
       media = Media(url);
     } else {
       media = Media(widget.file.path!);

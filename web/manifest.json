@@ -6,7 +6,7 @@
   "background_color": "#4990de",
   "theme_color": "#4990de",
   "description": "Send iMessages on Web using BlueBubbles!",
-  "orientation": "portrait-primary",
+  "orientation": "any",
   "prefer_related_applications": false,
   "icons": [
     {
@@ -18,6 +18,18 @@
       "src": "icons/Icon-256.png",
       "sizes": "256x256",
       "type": "image/png"
+    },
+    {
+      "src": "icons/Icon-maskable-128.png",
+      "sizes": "128x128",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "icons/Icon-maskable-256.png",
+      "sizes": "256x256",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }

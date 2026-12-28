@@ -1,7 +1,11 @@
 class LaunchAtStartup {
-  static Future<void> enable() async => throw Exception('Not supported on Web!');
+  static String? get shortcutPath => null;
 
-  static Future<void> disable() async => throw Exception('Not supported on Web!');
+  static Future<bool> enable() async => false;
 
-  static Never setup(String appName, bool minimized) => throw Exception('Not supported on Web!');
+  static Future<bool> disable() async => false;
+
+  static Future<void> revealShortcut() async {}
+
+  static Future<void> setup(String appName, bool minimized) async {}
 }

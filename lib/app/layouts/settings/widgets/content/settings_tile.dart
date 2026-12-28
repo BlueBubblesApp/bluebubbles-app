@@ -1,8 +1,8 @@
 import 'package:bluebubbles/helpers/helpers.dart';
+import 'package:bluebubbles/helpers/platform/web_browser_helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:universal_html/html.dart' as html;
 
 class SettingsTile extends StatelessWidget {
   const SettingsTile({
@@ -51,9 +51,9 @@ class SettingsTile extends StatelessWidget {
         splashColor: context.theme.colorScheme.surfaceVariant,
         splashFactory: context.theme.splashFactory,
         child: GestureDetector(
-          onSecondaryTapUp: (details) async {
+          onSecondaryTapUp: (details) {
             if (Capabilities.isWeb) {
-              (await html.document.onContextMenu.first).preventDefault();
+              suppressNextContextMenu();
             }
             onLongPress?.call();
           },

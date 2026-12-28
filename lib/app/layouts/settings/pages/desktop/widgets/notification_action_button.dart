@@ -1,10 +1,9 @@
-import 'dart:io';
-
 import 'package:bluebubbles/app/layouts/settings/pages/desktop/widgets/toast_preview_theme.dart';
 import 'package:bluebubbles/services/backend/notifications/toast_button_images.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:universal_io/io.dart';
 
 /// A notification action as its button shows it: the image the Windows notification uses for a tapback or emoji, so
 /// the preview can't drift from it, or the text of "Mark Read"

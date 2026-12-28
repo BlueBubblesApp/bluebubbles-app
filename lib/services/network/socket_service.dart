@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:math';
 
 import 'package:bluebubbles/helpers/backend/settings_helpers.dart';
@@ -11,6 +10,7 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'package:socket_io_client/socket_io_client.dart';
+import 'package:universal_io/io.dart';
 import 'websocket_adapter.dart';
 import 'package:get_it/get_it.dart';
 
@@ -298,9 +298,6 @@ class SocketService {
         .setQuery({"guid": password})
         .setTransports(['websocket', 'polling'])
         .setExtraHeaders(HttpSvc.headers)
-        // WebsocketAdapter allows socket io client
-        // to trust user certificates on Android
-        .setHttpClientAdapter(WebsocketAdapter())
         // Disable so that we can create the listeners first
         .disableAutoConnect()
         // Required for the socket to be restartable at all. Without it, `io()`
@@ -318,6 +315,12 @@ class SocketService {
         .enableReconnection()
         .setReconnectionDelay(_reconnectDelay.inMilliseconds)
         .setReconnectionDelayMax(_reconnectDelayMax.inMilliseconds);
+    // WebsocketAdapter allows socket io client to trust user certificates on Android
+    // and self-signed certs on native; on web, socket_io_client uses the browser WebSocket.
+    if (!kIsWeb) {
+      // ignore: deprecated_member_use
+      options.setHttpClientAdapter(WebsocketAdapter());
+    }
     final s = io(serverAddress, options.build());
     socket = s;
 

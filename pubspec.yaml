@@ -106,7 +106,6 @@ dependencies:
   google_mlkit_smart_reply: ^0.15.1 # mobile only
   google_sign_in: ^7.1.1
   hand_signature: ^3.1.0+2
-  idb_shim: ^2.6.1+7
   image: ^4.5.4
   image_picker: ^1.2.0
   image_size_getter: ^2.4.1
@@ -180,7 +179,6 @@ dependencies:
   supercharged: ^2.1.1
   tray_manager: ^0.9.0
   unicode_emojis: ^0.5.1
-  universal_html: ^2.2.4 # cross-platform dart:html implementation
   universal_io: ^2.2.2 # cross-platform dart:io implementation
   url_launcher: ^6.3.2
   vcf_dart: ^1.0.2

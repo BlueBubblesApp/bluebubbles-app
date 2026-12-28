@@ -15,12 +15,9 @@ import 'package:bluebubbles/services/network/api/sticker_api.dart';
 import 'package:bluebubbles/services/network/api/handle_api.dart';
 import 'package:bluebubbles/services/network/api/message_api.dart';
 import 'package:bluebubbles/services/network/api/server_api.dart';
-import 'package:bluebubbles/services/network/http_overrides.dart';
-import 'package:bluebubbles/services/network/user_certificates.dart';
+import 'package:bluebubbles/services/network/http_client_adapter_factory.dart';
 import 'package:dio/dio.dart';
-import 'package:dio/io.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/foundation.dart';
 import 'package:path/path.dart';
 import 'package:get/get.dart' hide Response, FormData, MultipartFile;
 import 'package:universal_io/io.dart';
@@ -146,23 +143,7 @@ class HttpService implements BaseApi {
         headers: headers,
       ),
     );
-    // Use IOHttpClientAdapter with certificate validation so that:
-    // 1. Self-signed server certs are accepted via shouldAcceptCertificate.
-    // 2. Device-level user-installed certificates (Android) are trusted by
-    //    loading them into the SecurityContext via UserCertificates.
-    // NativeAdapter was removed because it bypasses Dart's HttpOverrides and
-    // therefore the shouldAcceptCertificate callback, breaking self-signed cert support.
-    if (!kIsWeb) {
-      // Pre-fetch user cert context (async; Android only — null on other platforms).
-      final SecurityContext? userCertContext = await UserCertificates().getContext();
-      dio.httpClientAdapter = IOHttpClientAdapter(
-        createHttpClient: () {
-          final client = HttpClient(context: userCertContext);
-          client.badCertificateCallback = shouldAcceptCertificate;
-          return client;
-        },
-      );
-    }
+    dio.httpClientAdapter = await createHttpClientAdapter();
     dio.interceptors.add(ApiInterceptor());
 
     // Initialize sub-services after dio is ready.

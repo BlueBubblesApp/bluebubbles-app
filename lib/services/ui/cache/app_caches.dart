@@ -1,4 +1,3 @@
-import 'dart:io' show Platform;
 import 'dart:math' as math;
 
 import 'package:bluebubbles/helpers/helpers.dart';
@@ -10,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
+import 'package:universal_io/io.dart' show Platform;
 
 /// Event emitted (with the chat GUID as data) after [VideoPlayerCache] disposes
 /// a conversation's inline video players, so widgets holding one can fall back

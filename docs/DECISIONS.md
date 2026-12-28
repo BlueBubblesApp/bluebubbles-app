@@ -24,9 +24,13 @@ Each entry documents a significant design choice: what was decided, why, and wha
 
 ---
 
-## ADR-002: Actions Return IDs; Interfaces Hydrate
+## ADR-002: (Superseded) Actions Return IDs; Interfaces Hydrate
 
-**Decision:** Action methods (inside the isolate) return only primitive IDs. Interface methods (on the main thread) convert those IDs back into full model objects via ObjectBox's O(1) `get(id)` lookup.
+**Status:** Superseded by [ADR-014](#adr-014-unified-persistence-on-drift-sqlite-wal-on-native-sqlite3wasm-opfsindexeddb-on-web-with-plain-dart-domain-entities) and [ADR-015](#adr-015-hybrid-execution-model--direct-async-drift-repositories--taskrunner-for-heavy-dart-orchestration).
+
+With the migration off ObjectBox to Drift and plain Dart domain entities (`lib/database/entities/`), entities no longer carry ORM-managed lazy `ToOne`/`ToMany` proxies tied to a native store context. Standard CRUD and queries run directly through async Drift repositories (`ChatRepo`, `MessageRepo`, etc.) — off the UI thread via `DriftIsolate` (native) or `drift_worker.js` (Web) — and return hydrated domain entities directly. Legacy actions that remain for heavy native orchestration via `TaskRunner` no longer require an ObjectBox `get(id)` hydration roundtrip. Kept below for historical context.
+
+**Original decision:** Action methods (inside the isolate) return only primitive IDs. Interface methods (on the main thread) convert those IDs back into full model objects via ObjectBox's O(1) `get(id)` lookup.
 
 **Context:** Dart isolates communicate via message passing. Complex objects with circular references, ObjectBox-managed lazy relations, or non-serializable fields cannot be sent across isolate boundaries.
 
@@ -120,7 +124,7 @@ return chat;
 
 **Consequences:**
 - Every field that a widget renders must exist as an `Rx*` in the corresponding state class.
-- Adding a new displayable property means adding it to both the entity (`database/io/`) and the state class (`app/state/`).
+- Adding a new displayable property means adding it to the plain entity (`lib/database/entities/`), the Drift table/mapper (`lib/database/drift/` & `lib/database/repositories/mappers/`), and the state class (`lib/app/state/`).
 - `*Internal` methods are the only write path to state fields — UI widgets must never assign to `chatState.someField.value` (or the `handleState`/`attachmentState` equivalent) directly.
 - Services are responsible for calling `updateXxxInternal()` after confirmed DB writes: `HandleState` mutations must go through `HandleService`; `AttachmentState` mutations go through `MessagesService`, `OutgoingMessageHandler`, or `IncomingMessageHandler`.
 
@@ -176,9 +180,13 @@ Obx(() => Column(children: [
 
 ---
 
-## ADR-008: Platform DB Abstraction via `io/` and `html/` Directories
+## ADR-008: (Superseded) Platform DB Abstraction via `io/` and `html/` Directories
 
-**Decision:** ObjectBox entity classes are duplicated into `lib/database/io/` (native/desktop) and `lib/database/html/` (web stub). Conditional imports in `lib/database/models.dart` select the right one at compile time.
+**Status:** Superseded by [ADR-014](#adr-014-unified-persistence-on-drift-sqlite-wal-on-native-sqlite3wasm-opfsindexeddb-on-web-with-plain-dart-domain-entities).
+
+Drift runs SQLite natively on Android/Desktop and via `sqlite3.wasm` (OPFS/IndexedDB) on Web, eliminating the need to maintain duplicated entity classes in `io/` and stub classes in `html/`. All platforms now share a single set of plain Dart domain entities in `lib/database/entities/` and async repositories in `lib/database/repositories/`. `lib/database/io/` is frozen as a read-only legacy store definition used exclusively by `lib/database/migration/objectbox/objectbox_reader_io.dart`, and `lib/database/html/` holds only minimal non-DB stubs (`launch_at_startup.dart`, `media_kit.dart`, `network_tools.dart`). Kept below for historical context.
+
+**Original decision:** ObjectBox entity classes are duplicated into `lib/database/io/` (native/desktop) and `lib/database/html/` (web stub). Conditional imports in `lib/database/models.dart` select the right one at compile time.
 
 **Context:** ObjectBox does not support web. The web platform needs some form of the same API surface so service and UI code can compile without `#if` scattered everywhere.
 
@@ -248,9 +256,13 @@ Obx(() => Column(children: [
 
 ---
 
-## ADR-012: Web Platform Is Deprecated; Target Android and Desktop Only
+## ADR-012: (Superseded) Web Platform Is Deprecated; Target Android and Desktop Only
 
-**Decision:** The app officially targets Android, macOS, Windows, and Linux. iOS support exists but is secondary (the server-side component does not run on iOS). Web support exists in the codebase but is actively being deprecated and must not be a design constraint for new features.
+**Status:** Superseded by [ADR-014](#adr-014-unified-persistence-on-drift-sqlite-wal-on-native-sqlite3wasm-opfsindexeddb-on-web-with-plain-dart-domain-entities), [ADR-015](#adr-015-hybrid-execution-model--direct-async-drift-repositories--taskrunner-for-heavy-dart-orchestration), and [ADR-017](#adr-017-orthogonal-platformcapabilities-responsive-applayout-and-cross-platform-mediastore).
+
+Web is now a first-class unified target alongside Android and Desktop (Windows, Linux). Moving persistence to Drift (`sqlite3.wasm` OPFS/IndexedDB), abstracting heavy execution via `TaskRunner`, replacing platform checks with `PlatformCapabilities` + responsive `AppLayout`, and abstracting media storage behind `MediaStore` removed the original maintenance compromises that forced web deprecation. (iOS and macOS clients remain unsupported because BlueBubbles Server runs on macOS.) Kept below for historical context.
+
+**Original decision:** The app officially targets Android, macOS, Windows, and Linux. iOS support exists but is secondary (the server-side component does not run on iOS). Web support exists in the codebase but is actively being deprecated and must not be a design constraint for new features.
 
 **Context:** The web platform required significant compromises: ObjectBox is unavailable (replaced by stub implementations in `database/html/`), many native APIs are inaccessible, and the real-time WebSocket + notification stack behaves differently in a browser context. Maintaining full parity is not worth the ongoing cost.
 
@@ -301,3 +313,84 @@ Obx(() => Column(children: [
 - New UI features must be built as small composable widgets from the start — retrofitting decomposition is expensive.
 - Prefer creating a new file per logical widget over adding private classes to an existing large file.
 - The `lib/app/layouts/conversation_view/widgets/message/` directory is the canonical example of correct decomposition: 54+ files, each handling one narrow responsibility.
+
+---
+
+## ADR-014: Unified Persistence on Drift (SQLite WAL on Native, `sqlite3.wasm` OPFS/IndexedDB on Web) with Plain Dart Domain Entities
+
+**Decision:** Replace ObjectBox with Drift (`AppDatabase`) backed by SQLite across all platforms — native SQLite in WAL mode (`busy_timeout = 5000`) on Android and Desktop, and `sqlite3.wasm` + `drift_worker.js` (OPFS/IndexedDB) on Web — while separating persistence rows from pure-Dart domain entities in `lib/database/entities/`.
+
+**Context:** ObjectBox lacked Web support, forcing a duplicated `io/` vs. `html/` model split, ubiquitous `if (kIsWeb)` guards, ORM-coupled lazy `ToOne`/`ToMany` proxies that could not cross isolate boundaries, and brittle full-text search workarounds.
+
+**Rationale:**
+- One SQLite schema (`AppDatabase`: 11 tables, 17 secondary indexes, and external-content `messages_fts` FTS5 virtual table with sync triggers) runs identically across Android, Windows, Linux, and Web.
+- Plain Dart entities in `lib/database/entities/` have zero DB annotations, zero `Rx*` fields, and explicit hydrated relation fields, making them trivial to pass across layers, test in isolation, and serialize.
+- SQLite FTS5 (`messages_fts` + `sanitizeFts5Query()`) delivers fast indexed message search on every platform, and SQLite aggregate queries power `StatsRepository` directly.
+- Native WAL mode inside a persistent `DriftIsolate` lets background isolates (`GlobalIsolate`, `IncrementalSyncIsolate`) share one database isolate via `SendPort` without blocking the UI thread or hitting lock contention.
+
+**Consequences:**
+- All active data access goes through the 9 async repositories in `lib/database/repositories/` (`ChatRepo`, `MessageRepo`, `AttachmentRepo`, `HandleRepo`, `ContactRepo`, `CustomGroupRepo`, `ThemeRepo`, `FcmRepo`, `StatsRepo`).
+- Schema changes require updating `lib/database/drift/tables/` + `app_database.dart` (`schemaVersion` / `MigrationStrategy`) and running `dart run build_runner build --delete-conflicting-outputs`.
+- Deprecated `ThemeObject` and `ThemeEntry` are dropped from Drift and `lib/database/entities/`.
+- Legacy ObjectBox entity definitions in `lib/database/io/` are frozen and read-only, imported solely by `lib/database/migration/objectbox/objectbox_reader_io.dart`.
+
+**Key files:** `lib/database/drift/app_database.dart`, `lib/database/drift/connection/`, `lib/database/drift/fts/messages_fts.dart`, `lib/database/entities/`, `lib/database/repositories/`
+
+---
+
+## ADR-015: Hybrid Execution Model — Direct Async Drift Repositories + `TaskRunner` for Heavy Dart Orchestration
+
+**Decision:** Execute standard database reads and writes directly through async Drift repositories on every platform, and route heavy multi-step Dart orchestration (sync, contact matching, image/EXIF processing, storage analysis) through a platform-aware `TaskRunner` (`NativeTaskRunner` / `WebTaskRunner`).
+
+**Context:** Under ObjectBox, even simple queries were synchronous and had to be wrapped in `GlobalIsolate` actions returning primitive IDs (ADR-002). On Web, `dart:isolate` is unavailable, so routing every DB call through an isolate abstraction added ceremony without working on browsers.
+
+**Rationale:**
+- Drift already executes SQLite statements off the UI thread on both native (`DriftIsolate`) and Web (`drift_worker.js` Web Worker), so calling `ChatRepo` / `MessageRepo` directly is non-blocking everywhere.
+- Heavy Dart CPU/network orchestration still benefits from background isolates on native (`GlobalIsolate`, `IncrementalSyncIsolate`, `Isolate.run`), while Web runs the exact same pipeline inline and cooperatively yields via `TaskRunner.yieldIfNeeded()` between chunks to preserve 60 fps rendering.
+- `NativeTaskRunner` shares `driftIsolateConnectPort` so spawned native isolates attach to the main `DriftIsolate` rather than opening competing connections.
+
+**Consequences:**
+- New CRUD and query logic should be added to Drift repositories and called directly from services — do not invent new ID-only `GlobalIsolate` actions for ordinary DB access.
+- Heavy multi-step pipelines should use `TaskRunnerSvc.runHeavy()` / `compute()` and call `TaskRunnerSvc.yieldIfNeeded()` inside tight loops so Web stays jank-free.
+- `GlobalIsolate` and `IncrementalSyncIsolate` remain active on native (with a pure-Dart inline implementation in `global_isolate_web.dart` on Web) for existing orchestrated workflows.
+
+**Key files:** `lib/services/execution/task_runner.dart`, `task_runner_native.dart`, `task_runner_web.dart`, `lib/services/isolates/`
+
+---
+
+## ADR-016: First-Launch ObjectBox-to-Drift Migration & "Start Fresh" Resync Flow
+
+**Decision:** Detect pre-existing native ObjectBox stores (`objectbox/data.mdb`) on startup before opening Drift, pause normal initialization to present `DatabaseMigrationScreen`, and offer users two safe paths: streaming in-place migration into Drift or a "Start Fresh" server resync that preserves server connection and settings.
+
+**Context:** Existing Android and Desktop installs hold gigabytes of chat history, custom themes, and settings in ObjectBox. A silent or unrecoverable upgrade could block startup indefinitely, corrupt data on crash, or trap users with a corrupted legacy store.
+
+**Rationale:**
+- Running `ObjectBoxToDriftMigrator.needsMigration()` before `Database.init()` avoids creating an empty `bluebubbles.sqlite` that would mask a pending migration.
+- Streaming migration writes into `bluebubbles.sqlite.tmp`, drops FTS5 triggers for bulk throughput, migrates all 8 active entity types and 3 join tables in FK order (skipping deprecated `ThemeObject`/`ThemeEntry`) while preserving primary keys, rebuilds `messages_fts`, verifies row counts, checkpoints WAL, atomically renames `bluebubbles.sqlite.tmp` → `bluebubbles.sqlite`, and archives `objectbox/` → `objectbox.bak`.
+- Any failure cleans up temp files and leaves `objectbox/` untouched so users can retry or choose "Start Fresh".
+- "Start Fresh" archives `objectbox/` → `objectbox.bak`, preserves server URL/credentials/settings, and routes directly into `SetupView(resyncOnly: true)` for a clean server sync.
+
+**Consequences:**
+- Users retain `objectbox.bak` as a safety net until they explicitly delete it via Settings to reclaim disk space (`ObjectBoxToDriftMigrator.deleteLegacyBackup()`).
+- ObjectBox dependencies remain in the native build only until the legacy migration window is retired, strictly isolated behind `lib/database/migration/objectbox/objectbox_reader_io.dart` (stubbed on Web).
+
+**Key files:** `lib/database/migration/objectbox_to_drift_migrator.dart`, `lib/database/migration/objectbox/objectbox_reader_io.dart`, `lib/app/layouts/startup/database_migration_screen.dart`, `lib/helpers/backend/startup_tasks.dart`, `lib/main.dart`
+
+---
+
+## ADR-017: Orthogonal `PlatformCapabilities`, Responsive `AppLayout`, and Cross-Platform `MediaStore`
+
+**Decision:** Replace scattered `kIsWeb` / `kIsDesktop` / `Platform.is*` checks with three orthogonal abstractions: `PlatformCapabilities` (feature capability flags), `AppLayout` (viewport-driven responsive layout), and `MediaStore` (cross-platform attachment resolution, small-asset caching, and downloads).
+
+**Context:** Historically, `kIsDesktop` conflated OS capabilities (window controls, system tray, local filesystem, FFmpeg) with UI form factor (split-pane layout, hover bars, keyboard shortcuts), while attachment widgets assumed `dart:io` `File` paths on disk. Supporting Web alongside Desktop and Android required untangling OS features from viewport geometry and file storage.
+
+**Rationale:**
+- `PlatformCapabilities` (`Capabilities` global getter, overridable via `setCapabilitiesForTesting()`) gates each feature on what the runtime actually supports (e.g., `hasWindowControls`, `hasLocalFileSystem`, `hasDragAndDrop`, `prefersDesktopInteractions`) instead of platform identity.
+- `AppLayout` (`compactBreakpoint = 600`, `wideBreakpoint = 900`, `usesDesktopUi()`) gives desktop browsers the unified Desktop UI while automatically adapting narrow Web viewports (such as portrait mobile browsers) to the compact single-pane layout.
+- `MediaStore` (`MediaStoreSvc`, backed by `NativeMediaStore` and `WebMediaStore`) provides a single API for resolving `AttachmentSource` / `ImageProvider`, caching small assets (local disk on native; browser Cache API + bounded in-memory LRU fallback on Web), and saving/downloading files.
+
+**Consequences:**
+- New feature gating should check `Capabilities.has*`, layout decisions should use `AppLayout.*`, and attachment/asset I/O should go through `MediaStoreSvc` rather than `dart:io` `File` or raw `kIsWeb` / `kIsDesktop` checks.
+- Platform behavior is unit- and widget-testable on any host OS by calling `setCapabilitiesForTesting()` with synthetic capability matrices.
+
+**Key files:** `lib/helpers/platform/platform_capabilities.dart`, `lib/helpers/platform/app_layout.dart`, `lib/services/media/media_store.dart`, `media_store_native.dart`, `media_store_web.dart`

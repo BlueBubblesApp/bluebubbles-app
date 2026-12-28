@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/typing/typing_indicator.dart';
 import 'package:bluebubbles/app/state/chat_state.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
+import 'package:bluebubbles/helpers/platform/web_browser_helpers.dart';
 import 'package:bluebubbles/helpers/ui/message_run_spans.dart';
 import 'package:bluebubbles/app/layouts/conversation_list/pages/conversation_list.dart';
 import 'package:bluebubbles/app/layouts/conversation_list/widgets/tile/cupertino_conversation_tile.dart';
@@ -18,7 +19,6 @@ import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
-import 'package:universal_html/html.dart' as html;
 
 class ConversationTileController extends StatefulController {
   final RxBool shouldHighlight = false.obs;
@@ -57,7 +57,7 @@ class ConversationTileController extends StatefulController {
 
   Future<void> onSecondaryTap(BuildContext context, TapUpDetails details) async {
     if (Capabilities.isWeb) {
-      (await html.document.onContextMenu.first).preventDefault();
+      suppressNextContextMenu();
     }
     shouldPartialHighlight.value = true;
     if (!context.mounted) return;

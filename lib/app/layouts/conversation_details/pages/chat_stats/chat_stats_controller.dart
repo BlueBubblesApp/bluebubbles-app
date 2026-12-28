@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:isolate';
 
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
@@ -442,14 +441,15 @@ class ChatStatsController extends GetxController {
   // ── Isolate entry points ──────────────────────────────────────────────
   //
   // Each of these MUST be `static` with no instance-field access anywhere in
-  // its body. `Isolate.run(() => ...)` closures created inside an *instance*
-  // method share a compiler-generated context with every other closure in
-  // that method — including ones that read `this.chat` / `this._byParticipant`
-  // — so the isolate closure ends up transitively holding a reference to
-  // `this` (a GetxController, full of unsendable listeners) even though it
-  // never reads it. That fails at the isolate boundary with "object is
-  // unsendable". Keeping these as static methods with only value parameters
-  // is what keeps the closures actually isolate-safe.
+  // its body. `TaskRunnerSvc.compute(() => ...)` (backed by `Isolate.run` on
+  // native) closures created inside an *instance* method share a
+  // compiler-generated context with every other closure in that method —
+  // including ones that read `this.chat` / `this._byParticipant` — so the
+  // isolate closure ends up transitively holding a reference to `this` (a
+  // GetxController, full of unsendable listeners) even though it never reads
+  // it. That fails at the isolate boundary with "object is unsendable".
+  // Keeping these as static methods with only value parameters is what keeps
+  // the closures actually isolate-safe.
 
   static Future<OverviewStats> _isolateOverview({
     required Map<int, List<int>> byParticipant,
@@ -457,7 +457,7 @@ class ChatStatsController extends GetxController {
     required int unattributedCount,
     int? firstTrackedMessageMillis,
   }) {
-    return Isolate.run(
+    return TaskRunnerSvc.compute(
       () => computeOverview(
         byParticipant: byParticipant,
         attachments: attachments,
@@ -468,7 +468,7 @@ class ChatStatsController extends GetxController {
   }
 
   static Future<ActivityStats> _isolateActivity({required Map<int, List<int>> byParticipant}) {
-    return Isolate.run(() => computeActivity(byParticipant: byParticipant));
+    return TaskRunnerSvc.compute(() => computeActivity(byParticipant: byParticipant));
   }
 
   static Future<EngagementStats> _isolateEngagement({
@@ -476,7 +476,9 @@ class ChatStatsController extends GetxController {
     required List<int> readMillis,
     required bool isGroup,
   }) {
-    return Isolate.run(() => computeEngagement(byParticipant: byParticipant, readMillis: readMillis, isGroup: isGroup));
+    return TaskRunnerSvc.compute(
+      () => computeEngagement(byParticipant: byParticipant, readMillis: readMillis, isGroup: isGroup),
+    );
   }
 
   static Future<ContentStats> _isolateContent({
@@ -501,7 +503,7 @@ class ChatStatsController extends GetxController {
     required bool windowed,
     int? comparisonParticipantId,
   }) {
-    return Isolate.run(
+    return TaskRunnerSvc.compute(
       () => computeContent(
         myTexts: myTexts,
         theirTexts: theirTexts,
@@ -533,7 +535,7 @@ class ChatStatsController extends GetxController {
     required List<int> participantIds,
     required int windowMonths,
   }) {
-    return Isolate.run(
+    return TaskRunnerSvc.compute(
       () => computeReactionMatrix(
         reactionRows: reactionRows,
         guidToSender: guidToSender,

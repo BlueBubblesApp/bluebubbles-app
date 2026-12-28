@@ -1,4 +1,4 @@
-import 'dart:io' as io;
+import 'package:universal_io/io.dart' as io;
 import 'package:bluebubbles/helpers/backend/settings_helpers.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:bluebubbles/helpers/helpers.dart';

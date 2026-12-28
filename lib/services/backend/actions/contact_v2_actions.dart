@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
@@ -12,6 +11,7 @@ import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_contacts/flutter_contacts.dart' as fc;
 import 'package:path/path.dart' as p;
+import 'package:universal_io/io.dart';
 
 /// ContactV2Actions - Isolate-side logic for the new contact service
 /// All operations here run in the GlobalIsolate to prevent UI jank

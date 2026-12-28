@@ -1,10 +1,10 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:get/get.dart';
 import 'package:bluebubbles/services/backend/filesystem/filesystem_service.dart';
 import 'package:path/path.dart' as p;
+import 'package:universal_io/io.dart';
 
 class SyncLogEntry {
   final LogLevel level;

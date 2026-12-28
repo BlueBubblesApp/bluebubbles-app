@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:bluebubbles/app/layouts/chat_creator/chat_creator.dart';
@@ -10,6 +9,7 @@ import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/models/models.dart' show MessageReplyContext;
+import 'package:universal_io/io.dart';
 
 void reply(MessagePopupActionContext ctx) {
   ctx.popDetails();

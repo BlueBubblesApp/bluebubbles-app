@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'dart:math';
 
 import 'package:bluebubbles/database/models.dart';
@@ -8,6 +7,7 @@ import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart' hide Response, FormData, MultipartFile;
+import 'package:universal_io/io.dart';
 
 class MessageApi {
   final BaseApi _svc;

@@ -2,13 +2,13 @@ import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/
 import 'package:bluebubbles/app/state/chat_state_scope.dart';
 import 'package:bluebubbles/app/state/message_state.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
+import 'package:bluebubbles/helpers/platform/web_browser_helpers.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
-import 'package:universal_html/html.dart' as html;
 
 class MessagePopupHolder extends StatefulWidget {
   const MessagePopupHolder({
@@ -198,10 +198,10 @@ class _MessagePopupHolderState extends State<MessagePopupHolder> with ThemeHelpe
             : () => openPopup(),
         onSecondaryTapUp: disabled
             ? null
-            : (details) async {
+            : (details) {
                 if (!Capabilities.prefersDesktopInteractions) return;
                 if (Capabilities.isWeb) {
-                  (await html.document.onContextMenu.first).preventDefault();
+                  suppressNextContextMenu();
                 }
                 openPopup();
               },

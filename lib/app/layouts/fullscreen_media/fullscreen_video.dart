@@ -4,6 +4,7 @@ import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:bluebubbles/app/layouts/fullscreen_media/dialogs/metadata_dialog.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
+import 'package:bluebubbles/helpers/platform/web_browser_helpers.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 
@@ -14,7 +15,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:media_kit_video/media_kit_video_controls/media_kit_video_controls.dart' as media_kit_video_controls;
-import 'package:universal_html/html.dart' as html;
 
 class FullscreenVideo extends StatefulWidget {
   const FullscreenVideo({
@@ -88,10 +88,9 @@ class _FullscreenVideoState extends State<FullscreenVideo> with AutomaticKeepAli
     final bytes = source is MemoryBytesAttachmentSource ? source.bytes : file.bytes;
     if (bytes != null) {
       if (_webObjectUrl != null) {
-        html.Url.revokeObjectUrl(_webObjectUrl!);
+        revokeBlobUrl(_webObjectUrl!);
       }
-      final blob = html.Blob([bytes]);
-      _webObjectUrl = html.Url.createObjectUrlFromBlob(blob);
+      _webObjectUrl = createBlobUrl(bytes, widget.attachment.mimeType ?? 'video/mp4');
       return _webObjectUrl;
     }
     return file.path;
@@ -141,8 +140,8 @@ class _FullscreenVideoState extends State<FullscreenVideo> with AutomaticKeepAli
 
       late final Media media;
       if (widget.file.path == null) {
-        final blob = html.Blob([widget.file.bytes]);
-        final url = html.Url.createObjectUrlFromBlob(blob);
+        final bytes = widget.file.bytes;
+        final url = bytes != null ? createBlobUrl(bytes, widget.attachment.mimeType ?? 'video/mp4') : '';
         media = Media(url);
       } else {
         media = Media(widget.file.path!);
@@ -278,7 +277,7 @@ class _FullscreenVideoState extends State<FullscreenVideo> with AutomaticKeepAli
       _webPlayingSub?.cancel();
       _webPlayerAdapter?.dispose();
       if (_webObjectUrl != null) {
-        html.Url.revokeObjectUrl(_webObjectUrl!);
+        revokeBlobUrl(_webObjectUrl!);
         _webObjectUrl = null;
       }
     } else if (widget.videoController == null) {
@@ -300,8 +299,8 @@ class _FullscreenVideoState extends State<FullscreenVideo> with AutomaticKeepAli
         hasListener = false;
         late final Media media;
         if (widget.file.path == null) {
-          final blob = html.Blob([widget.file.bytes]);
-          final url = html.Url.createObjectUrlFromBlob(blob);
+          final bytes = widget.file.bytes;
+          final url = bytes != null ? createBlobUrl(bytes, widget.attachment.mimeType ?? 'video/mp4') : '';
           media = Media(url);
         } else {
           media = Media(widget.file.path!);

@@ -1537,14 +1537,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.1.0"
-  idb_shim:
-    dependency: "direct main"
-    description:
-      name: idb_shim
-      sha256: "923c92ef88569de4ec1b257b6a6d10360dc3407179f61d0c73329701a7d7b12e"
-      url: "https://pub.dev"
-    source: hosted
-    version: "2.11.1"
   image:
     dependency: "direct main"
     description:
@@ -2731,14 +2723,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "4.1.0"
-  sembast:
-    dependency: transitive
-    description:
-      name: sembast
-      sha256: "05da81104e6d4a1ecbeb9aa92062231620d360c8bd9303b82495842c4d92632b"
-      url: "https://pub.dev"
-    source: hosted
-    version: "3.9.0"
   share_plus:
     dependency: "direct main"
     description:
@@ -3104,14 +3088,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.5.1"
-  universal_html:
-    dependency: "direct main"
-    description:
-      name: universal_html
-      sha256: c0bcae5c733c60f26c7dfc88b10b0fd27cbcc45cb7492311cdaa6067e21c9cd4
-      url: "https://pub.dev"
-    source: hosted
-    version: "2.3.0"
   universal_io:
     dependency: "direct main"
     description:

@@ -1,9 +1,10 @@
-import 'dart:io';
-
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
+import 'package:bluebubbles/utils/window_effects_setter_native.dart'
+    if (dart.library.js_interop) 'package:bluebubbles/utils/window_effects_setter_web.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_acrylic/flutter_acrylic.dart';
+import 'package:flutter_acrylic/window_effect.dart';
+import 'package:universal_io/io.dart';
 
 class WindowsVersionRange {
   final int? min;
@@ -28,7 +29,7 @@ class WindowEffects {
     WindowEffect.aero,
     WindowEffect.acrylic,
     WindowEffect.transparent,
-    WindowEffect.disabled
+    WindowEffect.disabled,
   ];
 
   static final Map<WindowEffect, WindowsVersionRange> _versions = {
@@ -41,18 +42,21 @@ class WindowEffects {
   };
 
   static List<WindowEffect> get effects => _effects.where((effect) {
-        int version = parsedWindowsVersion();
-        return version >= _versions[effect]!.min! &&
-            (_versions[effect]!.max == null || (version <= _versions[effect]!.max!));
-      }).toList();
+    int version = parsedWindowsVersion();
+    return version >= _versions[effect]!.min! &&
+        (_versions[effect]!.max == null || (version <= _versions[effect]!.max!));
+  }).toList();
 
   static final _descriptions = {
-    WindowEffect.tabbed: "Tabbed is a Mica-like material that incorporates theme and desktop wallpaper, but is more "
+    WindowEffect.tabbed:
+        "Tabbed is a Mica-like material that incorporates theme and desktop wallpaper, but is more "
         "sensitive to desktop wallpaper color. Works only on later Windows 11 versions (build 22523 or higher).",
-    WindowEffect.mica: "Mica is an opaque, dynamic material that incorporates theme and desktop wallpaper to paint "
+    WindowEffect.mica:
+        "Mica is an opaque, dynamic material that incorporates theme and desktop wallpaper to paint "
         "the background of long-lived windows. Works only on Windows 11 or greater (build 22000 or higher).",
     WindowEffect.aero: "Aero glass effect. Windows Vista & Windows 7 like glossy blur effect.",
-    WindowEffect.acrylic: "Acrylic is a type of brush that creates a translucent texture. You can apply acrylic to "
+    WindowEffect.acrylic:
+        "Acrylic is a type of brush that creates a translucent texture. You can apply acrylic to "
         "app surfaces to add depth and help establish a visual hierarchy. Works only on Windows 10 version 1803 or "
         "higher (build 17134 or higher).",
     WindowEffect.transparent: "Transparent window background.",
@@ -112,12 +116,19 @@ class WindowEffects {
     if (_dependencies[effect]?.contains(EffectDependencies.brightness) ?? false) {
       _dark = isDark(color: color);
     }
-    await Window.setEffect(effect: effect, color: color.withValues(alpha: addOpacity ? _extra : 0), dark: _dark);
+    await applyPlatformWindowEffect(
+      effect: effect,
+      color: color.withValues(alpha: addOpacity ? _extra : 0),
+      dark: _dark,
+    );
     await SettingsSvc.settings.saveOneAsync('windowEffect');
   }
 }
 
 int parsedWindowsVersion() {
+  if (!Platform.isWindows) return 0;
   String raw = Platform.operatingSystemVersion;
-  return int.tryParse(raw.substring(raw.indexOf("Build") + 6, raw.length - 1)) ?? 0;
+  final buildIndex = raw.indexOf("Build");
+  if (buildIndex < 0 || buildIndex + 6 >= raw.length) return 0;
+  return int.tryParse(raw.substring(buildIndex + 6, raw.length - 1)) ?? 0;
 }

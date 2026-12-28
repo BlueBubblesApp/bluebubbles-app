@@ -1,8 +1,8 @@
-import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:universal_io/io.dart';
 
 /// A widget that renders an image with a blurred fill background.
 ///
@@ -20,11 +20,8 @@ import 'package:flutter/material.dart';
 /// - [ImageDisplay] in the media gallery (square card background + foreground)
 /// - [ImageViewer] when rendering image previews inside a reply bubble
 class ImageBlurCanvas extends StatelessWidget {
-  const ImageBlurCanvas({
-    super.key,
-    this.filePath,
-    this.bytes,
-  }) : assert(filePath != null || bytes != null, 'Either filePath or bytes must be provided');
+  const ImageBlurCanvas({super.key, this.filePath, this.bytes})
+    : assert(filePath != null || bytes != null, 'Either filePath or bytes must be provided');
 
   final String? filePath;
   final Uint8List? bytes;

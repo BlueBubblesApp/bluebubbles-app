@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:bluebubbles/env.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
@@ -19,6 +18,7 @@ import 'package:in_app_review/in_app_review.dart';
 import 'package:app_install_date/app_install_date.dart';
 import 'package:dio/dio.dart';
 import 'package:get_it/get_it.dart';
+import 'package:universal_io/io.dart';
 
 class StartupTasks {
   static final Completer<void> uiReady = Completer<void>();
@@ -218,10 +218,7 @@ class StartupTasks {
   /// Completes normal service startup after either confirming no ObjectBox migration
   /// is needed, migrating into Drift, or choosing "Start Fresh".
   static Future<void> completeStartupAfterMigration({bool isBubble = false}) async {
-    final startupInteropReady = _preRegisterInteropServices(
-      headless: false,
-      isBubble: isBubble,
-    );
+    final startupInteropReady = _preRegisterInteropServices(headless: false, isBubble: isBubble);
 
     // The next thing we need to do is initialize the database.
     // If the database is not initialized, we cannot do anything.
@@ -253,10 +250,7 @@ class StartupTasks {
     await _waitForInterop(lifecycle: true);
 
     Logger.info("Registering IncomingMessageHandler...");
-    GetIt.I.registerSingleton<IncomingMessageHandler>(
-      IncomingMessageHandler(),
-      dispose: (svc) => svc.dispose(),
-    );
+    GetIt.I.registerSingleton<IncomingMessageHandler>(IncomingMessageHandler(), dispose: (svc) => svc.dispose());
 
     // We then have to initialize all the services that the app will use.
     // Order matters here as some services may rely on others. For instance,
@@ -291,11 +285,7 @@ class StartupTasks {
 
     // Parallelize independent services for faster startup
     await _step("Loading themes and contacts...", log: "Waiting for parallel services...");
-    await Future.wait([
-      ThemeSvc.init(),
-      IntentsSvc.init(),
-      GetIt.I.isReady<ContactServiceV2>(),
-    ]);
+    await Future.wait([ThemeSvc.init(), IntentsSvc.init(), GetIt.I.isReady<ContactServiceV2>()]);
     Logger.info("All parallel services ready");
 
     Logger.info("Registering NavigatorService...");
@@ -326,14 +316,12 @@ class StartupTasks {
     await CustomGroupsSvc.init();
 
     Logger.info("Registering OutgoingMessageHandler...");
-    GetIt.I.registerSingleton<OutgoingMessageHandler>(
-      OutgoingMessageHandler(),
-      dispose: (svc) => svc.dispose(),
-    );
+    GetIt.I.registerSingleton<OutgoingMessageHandler>(OutgoingMessageHandler(), dispose: (svc) => svc.dispose());
 
     await setSplashStatus("Finishing up...");
     Logger.info(
-        "Startup services initialization complete! Running localhost detection then starting incremental sync...");
+      "Startup services initialization complete! Running localhost detection then starting incremental sync...",
+    );
 
     // Release any notification click that started the app. Deferred to the first frame
     // because opening the chat needs a widget tree, which doesn't exist yet here.
@@ -346,19 +334,21 @@ class StartupTasks {
     // if there is no network connection. The cause is not 100% known, but it likely
     // has to do with processing pressure, stale ports, or port binding exhaustion.
     if (SettingsSvc.settings.finishedSetup.value) {
-      unawaited(NetworkTasks.detectLocalhost().then((_) async {
-        // One-time: relink messages that a link preview save left without a chat (Desktop 2.1.4/2.1.5 only)
-        if (kIsDesktop) {
-          await _repairChatlessMessages().catchError((e, s) {
-            Logger.warn("Failed to repair chatless messages!", error: e, trace: s);
+      unawaited(
+        NetworkTasks.detectLocalhost().then((_) async {
+          // One-time: relink messages that a link preview save left without a chat (Desktop 2.1.4/2.1.5 only)
+          if (kIsDesktop) {
+            await _repairChatlessMessages().catchError((e, s) {
+              Logger.warn("Failed to repair chatless messages!", error: e, trace: s);
+            });
+          }
+          await SyncSvc.startIncrementalSync();
+          // After sync, which would otherwise wait out a request per backfilled message
+          await ServerV2Migrations.runOnce().catchError((e, s) {
+            Logger.warn("Failed to run v2 server migrations!", error: e, trace: s);
           });
-        }
-        await SyncSvc.startIncrementalSync();
-        // After sync, which would otherwise wait out a request per backfilled message
-        await ServerV2Migrations.runOnce().catchError((e, s) {
-          Logger.warn("Failed to run v2 server migrations!", error: e, trace: s);
-        });
-      }));
+        }),
+      );
     }
   }
 
@@ -377,11 +367,7 @@ class StartupTasks {
 
     await _initCoreServices(headless: true);
 
-    final globalInteropReady = _preRegisterInteropServices(
-      headless: true,
-      isBubble: false,
-      binaryMessenger: messenger,
-    );
+    final globalInteropReady = _preRegisterInteropServices(headless: true, isBubble: false, binaryMessenger: messenger);
 
     Logger.info("Initializing database...");
     await Database.init(driftIsolateConnectPort: driftIsolateConnectPort);
@@ -411,11 +397,7 @@ class StartupTasks {
 
     await _initCoreServices(headless: true);
 
-    final syncInteropReady = _preRegisterInteropServices(
-      headless: true,
-      isBubble: false,
-      binaryMessenger: messenger,
-    );
+    final syncInteropReady = _preRegisterInteropServices(headless: true, isBubble: false, binaryMessenger: messenger);
 
     Logger.info("Initializing database...");
     await Database.init(driftIsolateConnectPort: driftIsolateConnectPort);
@@ -441,10 +423,7 @@ class StartupTasks {
 
     await _initCoreServices(headless: true);
 
-    final backgroundInteropReady = _preRegisterInteropServices(
-      headless: true,
-      isBubble: false,
-    );
+    final backgroundInteropReady = _preRegisterInteropServices(headless: true, isBubble: false);
 
     Logger.info("Initializing database...");
     await Database.init();
@@ -457,20 +436,14 @@ class StartupTasks {
     await _waitForInterop(notifications: true);
 
     Logger.info("Registering IncomingMessageHandler...");
-    GetIt.I.registerSingleton<IncomingMessageHandler>(
-      IncomingMessageHandler(),
-      dispose: (svc) => svc.dispose(),
-    );
+    GetIt.I.registerSingleton<IncomingMessageHandler>(IncomingMessageHandler(), dispose: (svc) => svc.dispose());
 
     // Required for any send initiated while the app is killed — notably replying
     // from a notification, which routes through OutgoingMsgHandler.queue(). Without
     // it the send throws "OutgoingMessageHandler is not registered inside GetIt"
     // and the reply is silently lost.
     Logger.info("Registering OutgoingMessageHandler...");
-    GetIt.I.registerSingleton<OutgoingMessageHandler>(
-      OutgoingMessageHandler(),
-      dispose: (svc) => svc.dispose(),
-    );
+    GetIt.I.registerSingleton<OutgoingMessageHandler>(OutgoingMessageHandler(), dispose: (svc) => svc.dispose());
 
     await _waitForInterop(methodChannel: true);
 
@@ -586,8 +559,8 @@ class StartupTasks {
     if (GetIt.I.isRegistered<SubscriptionService>()) unawaited(SubscriptionSvc.refresh());
     final LifecycleService? lifecycle =
         (GetIt.I.isRegistered<LifecycleService>() && GetIt.I.isReadySync<LifecycleService>())
-            ? GetIt.I<LifecycleService>()
-            : null;
+        ? GetIt.I<LifecycleService>()
+        : null;
 
     if (GetIt.I.isRegistered<ChatsService>()) {
       // Observer is permanently registered in init() and should never be removed

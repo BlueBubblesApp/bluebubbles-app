@@ -1,4 +1,3 @@
-import 'dart:isolate';
 import 'dart:ui' as ui;
 
 import 'package:bluebubbles/app/components/bb_slider.dart';
@@ -117,12 +116,13 @@ class _BackgroundCropState extends State<BackgroundCrop> with ThemeHelpers {
   Future<void> _saveImage() async {
     _showSavingDialog();
     final Uint8List cropped = _croppedData!;
-    final Uint8List capped = await Isolate.run(() => _capResolution(cropped));
+    final Uint8List capped = await TaskRunnerSvc.compute(() => _capResolution(cropped));
     final Uint8List blurred = await _applyBlurToImage(capped, _blurSigma);
-    final Uint8List finalData = await Isolate.run(() => _encodeFinal(blurred));
+    final Uint8List finalData = await TaskRunnerSvc.compute(() => _encodeFinal(blurred));
     final String sanitizedGuid = FilesystemService.sanitizeGuid(chat.guid);
-    final File file =
-        File(p.join(FilesystemSvc.customBackgroundsPath, sanitizedGuid, "background-${finalData.length}.jpg"));
+    final File file = File(
+      p.join(FilesystemSvc.customBackgroundsPath, sanitizedGuid, "background-${finalData.length}.jpg"),
+    );
 
     if (!(await file.exists())) {
       await file.create(recursive: true);
@@ -162,20 +162,20 @@ class _BackgroundCropState extends State<BackgroundCrop> with ThemeHelpers {
   PreferredSizeWidget _buildAppBar(BuildContext context, double screenAspectRatio) {
     switch (_currentStep) {
       case _EditStep.selectImage:
-        return BBAppBar(
-          titleText: "Set Custom Background",
-          leading: buildBackButton(context),
-        );
+        return BBAppBar(titleText: "Set Custom Background", leading: buildBackButton(context));
       case _EditStep.crop:
         return BBAppBar(
           titleText: "Crop Image",
-          leading: buildBackButton(context, callback: () {
-            setState(() {
-              _currentStep = _EditStep.selectImage;
-              _isLoading = false;
-            });
-            return false;
-          }),
+          leading: buildBackButton(
+            context,
+            callback: () {
+              setState(() {
+                _currentStep = _EditStep.selectImage;
+                _isLoading = false;
+              });
+              return false;
+            },
+          ),
           actions: [
             IconButton(
               tooltip: _isLocked ? "Switch to free-form crop" : "Lock to screen ratio",
@@ -208,22 +208,23 @@ class _BackgroundCropState extends State<BackgroundCrop> with ThemeHelpers {
       case _EditStep.blur:
         return BBAppBar(
           titleText: "Adjust Blur",
-          leading: buildBackButton(context, callback: () {
-            setState(() {
-              _currentStep = _EditStep.crop;
-              _croppedData = null;
-              _isLoading = true;
-            });
-            return false;
-          }),
+          leading: buildBackButton(
+            context,
+            callback: () {
+              setState(() {
+                _currentStep = _EditStep.crop;
+                _croppedData = null;
+                _isLoading = true;
+              });
+              return false;
+            },
+          ),
           actions: [
             TextButton(
               onPressed: _saveImage,
               child: Text(
                 "SAVE",
-                style: context.theme.textTheme.bodyLarge!.apply(
-                  color: context.theme.colorScheme.primary,
-                ),
+                style: context.theme.textTheme.bodyLarge!.apply(color: context.theme.colorScheme.primary),
               ),
             ),
           ],
@@ -266,10 +267,7 @@ class _BackgroundCropState extends State<BackgroundCrop> with ThemeHelpers {
             backgroundColor: context.theme.colorScheme.primaryContainer,
           ),
           onPressed: () async {
-            final res = await FilePicker.pickFile(
-              type: FileType.custom,
-              allowedExtensions: ['png', 'jpg', 'jpeg'],
-            );
+            final res = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: ['png', 'jpg', 'jpeg']);
             if (res == null) return;
             final bytes = await res.readAsBytes();
             setState(() {
@@ -331,17 +329,8 @@ class _BackgroundCropState extends State<BackgroundCrop> with ThemeHelpers {
       children: [
         Expanded(
           child: ImageFiltered(
-            imageFilter: ui.ImageFilter.blur(
-              sigmaX: _blurSigma,
-              sigmaY: _blurSigma,
-              tileMode: TileMode.decal,
-            ),
-            child: Image.memory(
-              _croppedData!,
-              fit: BoxFit.contain,
-              width: double.infinity,
-              height: double.infinity,
-            ),
+            imageFilter: ui.ImageFilter.blur(sigmaX: _blurSigma, sigmaY: _blurSigma, tileMode: TileMode.decal),
+            child: Image.memory(_croppedData!, fit: BoxFit.contain, width: double.infinity, height: double.infinity),
           ),
         ),
         ..._buildBlurSlider(context),
@@ -378,9 +367,7 @@ class _BackgroundCropState extends State<BackgroundCrop> with ThemeHelpers {
               width: 60,
               child: Text(
                 _blurSigma == 0 ? "No blur" : _blurSigma.toStringAsFixed(1),
-                style: context.theme.textTheme.bodySmall?.copyWith(
-                  color: context.theme.colorScheme.onSurfaceVariant,
-                ),
+                style: context.theme.textTheme.bodySmall?.copyWith(color: context.theme.colorScheme.onSurfaceVariant),
                 textAlign: TextAlign.end,
               ),
             ),
@@ -395,10 +382,7 @@ class _BackgroundCropState extends State<BackgroundCrop> with ThemeHelpers {
       context: context,
       builder: (context) => AlertDialog(
         title: Text("Processing image...", style: context.theme.textTheme.titleLarge),
-        content: SizedBox(
-          height: 70,
-          child: Center(child: buildProgressIndicator(context)),
-        ),
+        content: SizedBox(height: 70, child: Center(child: buildProgressIndicator(context))),
         backgroundColor: context.theme.colorScheme.surfaceContainerHighest,
       ),
       barrierDismissible: false,
