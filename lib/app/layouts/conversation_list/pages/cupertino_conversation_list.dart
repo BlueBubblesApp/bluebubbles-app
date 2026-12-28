@@ -149,37 +149,25 @@ class CupertinoConversationListState extends State<CupertinoConversationList> wi
                               // No need for Obx here - ConversationTile handles its own reactivity
                               final child = ConversationTile(key: Key(chat.guid), chat: chat, controller: controller);
 
-                              final separator = Obx(
-                                () => !SettingsSvc.settings.hideDividers.value
-                                    ? Padding(
-                                        padding: EdgeInsets.only(
-                                          left: SettingsSvc.settings.denseChatTiles.value ? 70 : 82,
-                                        ),
-                                        child: Divider(
-                                          color: context.theme.colorScheme.outline.withValues(alpha: 0.4),
-                                          thickness: 0.5,
-                                          height: 0.5,
-                                        ),
-                                      )
-                                    : const SizedBox.shrink(),
-                              );
+                              Widget buildRowDivider() => Obx(() {
+                                NavigationSvc.listener.value;
+                                if (SettingsSvc.settings.hideDividers.value || NavigationSvc.isAvatarOnly(context)) {
+                                  return const SizedBox.shrink();
+                                }
+                                return Padding(
+                                  padding: EdgeInsets.only(
+                                    left: SettingsSvc.settings.denseChatTiles.value ? 70 : 82,
+                                  ),
+                                  child: Divider(
+                                    color: context.theme.colorScheme.outline.withValues(alpha: 0.4),
+                                    thickness: 0.5,
+                                    height: 0.5,
+                                  ),
+                                );
+                              });
 
-                              final topDivider = index == 0
-                                  ? const SizedBox.shrink()
-                                  : Obx(
-                                      () => !SettingsSvc.settings.hideDividers.value
-                                          ? Padding(
-                                              padding: EdgeInsets.only(
-                                                left: SettingsSvc.settings.denseChatTiles.value ? 70 : 82,
-                                              ),
-                                              child: Divider(
-                                                color: context.theme.colorScheme.outline.withValues(alpha: 0.4),
-                                                thickness: 0.5,
-                                                height: 0.5,
-                                              ),
-                                            )
-                                          : const SizedBox.shrink(),
-                                    );
+                              final separator = buildRowDivider();
+                              final topDivider = index == 0 ? const SizedBox.shrink() : buildRowDivider();
 
                               // The dividers are inside the drag source so they collapse with the row when its chat
                               // is dragged to the pins, rather than stacking up where it was.
