@@ -22,8 +22,7 @@ class AttachmentApi {
   /// Download the attachment data for the specified [guid].
   /// If [savePath] is provided, downloads directly to that file path (more efficient, avoids loading into memory).
   /// Otherwise returns bytes in response data (legacy behavior for web).
-  /// With a [width], the server resizes an image to it and sends a PNG. It ignores it for GIFs and other files.
-  /// With [maxBytes] and a [savePath], returns once it has that much of the file. Cancel the [cancelToken] to stop the rest.
+  /// With a [width], the server resizes an image to it. It ignores it for GIFs and other files.
   Future<Response> download(
     String guid, {
     void Function(int, int)? onReceiveProgress,
@@ -31,7 +30,6 @@ class AttachmentApi {
     CancelToken? cancelToken,
     String? savePath,
     int? width,
-    int? maxBytes,
   }) async {
     return _svc.runApiGuarded(() async {
       final response = await _svc.dio.get(
@@ -55,7 +53,6 @@ class AttachmentApi {
         try {
           await for (final chunk in response.data.stream) {
             await raf.writeFrom(chunk);
-            if (maxBytes != null && await raf.position() >= maxBytes) break;
           }
         } finally {
           await raf.close();

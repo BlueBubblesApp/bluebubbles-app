@@ -2,9 +2,6 @@ package com.bluebubbles.messaging.services.notifications
 
 import android.app.NotificationManager
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Matrix
 import androidx.core.app.NotificationCompat
 import androidx.core.content.FileProvider
 import com.bluebubbles.messaging.R
@@ -30,15 +27,7 @@ class AddNotificationPhotoHandler: MethodCallHandlerImpl() {
         val style = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(active.notification)
         val message = style?.messages?.lastOrNull { it.timestamp == messageDate } ?: return result.success(null)
 
-        val photo = File(call.argument<String>("path")!!)
-        val rotation: Int = call.argument("rotation")!!
-        if (rotation != 0) {
-            val bitmap = BitmapFactory.decodeFile(photo.path)
-            val matrix = Matrix().apply { postRotate(rotation.toFloat()) }
-            val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
-            photo.outputStream().use { rotated.compress(Bitmap.CompressFormat.JPEG, 90, it) }
-        }
-        val uri = FileProvider.getUriForFile(context, context.getString(R.string.file_provider), photo)
+        val uri = FileProvider.getUriForFile(context, context.getString(R.string.file_provider), File(call.argument<String>("path")!!))
         message.setData("image/*", uri)
         val notification = NotificationCompat.Builder(context, active.notification)
             .setStyle(style)

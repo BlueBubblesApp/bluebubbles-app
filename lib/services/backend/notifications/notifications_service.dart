@@ -8,7 +8,6 @@ import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/helpers/ui/facetime_helpers.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:bluebubbles/database/models.dart';
-import 'package:bluebubbles/services/backend/interfaces/image_interface.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:collection/collection.dart';
 import 'package:dio/dio.dart' hide Response;
@@ -294,6 +293,8 @@ class NotificationsService {
 
   /// Adds the first photo of [message] to its notification, which is already showing.
   Future<void> _addPhoto(Chat chat, Message message) async {
+    // A v1 server's small copy loses the photo's rotation
+    if (!SettingsSvc.serverDetails.isV2Server) return;
     final settings = SettingsSvc.settings;
     // The server can't shrink GIFs
     final photo = message.dbAttachments.firstWhereOrNull((a) =>
@@ -303,31 +304,16 @@ class NotificationsService {
     if (message.expressiveSendStyleId == effectMap["invisible ink"]) return;
 
     final cancelToken = CancelToken();
-    final startToken = CancelToken();
-    final timeout = Timer(const Duration(seconds: 20), () {
-      startToken.cancel();
-      cancelToken.cancel();
-    });
+    final timeout = Timer(const Duration(seconds: 20), cancelToken.cancel);
     try {
       if (!await AttachmentsSvc.canAutoDownload(requestStoragePermission: false)) return;
       // Not to the attachment's own path, or the chat would show the small copy
       final path = join(FilesystemSvc.sysTempPath, "notification_photos", photo!.guid!.replaceAll("/", "_"));
-      int? orientation;
-      if (!SettingsSvc.serverDetails.isV2Server) {
-        // A v1 server drops the orientation from the small copy, so get it from the start of the photo
-        await HttpSvc.attachment.download(photo.guid!, savePath: path, maxBytes: 64 * 1024, cancelToken: startToken);
-        // Or the rest would still come in
-        startToken.cancel();
-        orientation = (await ImageInterface.readExifOrientation(path))?['orientation'];
-      }
       await HttpSvc.attachment.download(photo.guid!, savePath: path, width: 400, cancelToken: cancelToken);
-      // What a v1 server sends for a WebP
-      if (await File(path).length() == 0) return;
       await MethodChannelSvc.actions.addNotificationPhoto(
         chatId: chat.id!,
         messageDate: message.dateCreated!.millisecondsSinceEpoch,
         path: path,
-        rotation: const {3: 180, 6: 90, 8: 270}[orientation] ?? 0,
       );
     } catch (e, s) {
       Logger.warn("No photo in the notification for ${message.guid}", error: e, trace: s, tag: "NotificationsService");
