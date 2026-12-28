@@ -153,14 +153,10 @@ class _PinnedConversationTileState extends CustomState<PinnedConversationTile, v
           decoration: BoxDecoration(
             color: selected
                 ? context.theme.colorScheme.primaryContainer.withValues(alpha: 0.5)
-                : controller.shouldPartialHighlight.value
-                ? context.theme.colorScheme.surfaceContainerHighest.lightenOrDarken(10)
                 : controller.shouldHighlight.value
                 ? context.theme.colorScheme.bubble(context, controller.chat.isIMessage)
                 : Colors.transparent,
-            borderRadius: BorderRadius.circular(
-              selected || controller.shouldHighlight.value || controller.shouldPartialHighlight.value ? 8 : 0,
-            ),
+            borderRadius: BorderRadius.circular(selected || controller.shouldHighlight.value ? 8 : 0),
           ),
           child: Material(
             type: MaterialType.transparency,
@@ -168,6 +164,8 @@ class _PinnedConversationTileState extends CustomState<PinnedConversationTile, v
               onPointerDown: (event) => longPressPosition = event.position,
               child: InkWell(
                 borderRadius: BorderRadius.circular(8),
+                hoverColor: Colors.transparent,
+                focusColor: Colors.transparent,
                 highlightColor: Colors.transparent,
                 onTap: () => _selectable && listController.selectedChats.isNotEmpty
                     ? _toggleSelected()
