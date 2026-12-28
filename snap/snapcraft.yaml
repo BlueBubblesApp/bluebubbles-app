@@ -141,6 +141,7 @@ parts:
       - -Dcplayer=false
       - -Dmanpage-build=disabled
       - -Dalsa=disabled
+      - -Dstrip=true
       # Without this, mpv aborts on rotated videos when rendering in software
       - -Db_ndebug=true
     build-packages:
