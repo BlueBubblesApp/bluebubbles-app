@@ -350,8 +350,8 @@ packages:
     dependency: "direct overridden"
     description:
       path: "bindings/dart/cnativeapi"
-      ref: "30f442ef66eb80c32d60adeae14ba301ba28b389"
-      resolved-ref: "30f442ef66eb80c32d60adeae14ba301ba28b389"
+      ref: "3504f37b8c79497018f6e7ba02d28e4324e2495c"
+      resolved-ref: "3504f37b8c79497018f6e7ba02d28e4324e2495c"
       url: "https://github.com/jjoelj/nativeapi.git"
     source: git
     version: "0.6.1"
