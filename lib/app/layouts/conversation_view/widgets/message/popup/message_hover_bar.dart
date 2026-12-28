@@ -320,6 +320,14 @@ class _MessageHoverBarState extends State<MessageHoverBar> with ThemeHelpers {
         : Image.file(StickerLibrarySvc.thumbnailFile(sticker.identifier), fit: BoxFit.contain);
   }
 
+  /// Returns to the text field last typed in, unless it still has the focus. Runs before the button's own action.
+  void _focusTextField() {
+    final controller = widget.cvController;
+    final editing = controller.editing.map((e) => e.controller.focusNode).nonNulls;
+    if ([...editing, controller.focusNode, controller.subjectFocusNode].any((node) => node.hasFocus)) return;
+    (editing.lastOrNull ?? controller.lastFocusedNode).requestFocus();
+  }
+
   void _openPopup() {
     _hide();
     widget.popupKey.currentState?.openPopup();
@@ -543,7 +551,13 @@ class _MessageHoverBarState extends State<MessageHoverBar> with ThemeHelpers {
                     // The tapbacks open where the mouse is, on Add Tapback
                     alignment: _isFromMe && !_pickingTapback ? Alignment.centerRight : Alignment.centerLeft,
                     heightFactor: 1,
-                    child: _popIn(context, HoverBarSurface(buttons: buttons)),
+                    // Clicks count as in the text field, so it keeps the focus, or gets it back once a dialog closes
+                    child: TextFieldTapRegion(
+                      child: Listener(
+                        onPointerUp: (_) => _focusTextField(),
+                        child: _popIn(context, HoverBarSurface(buttons: buttons)),
+                      ),
+                    ),
                   ),
                 ),
               ),

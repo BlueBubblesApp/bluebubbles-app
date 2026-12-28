@@ -124,7 +124,7 @@ class MessagePopupHolderState extends State<MessagePopupHolder> with ThemeHelper
     if (kIsDesktop || kIsWeb) {
       widget.cvController.showingOverlays = false;
       if (widget.cvController.editing.isEmpty) {
-        widget.cvController.focusNode.requestFocus();
+        widget.cvController.lastFocusedNode.requestFocus();
       } else {
         // This delay is necessary because there is a second instance of the focus node in the popup which gets focused otherwise
         // The autofocus doesn't seem to work on desktop
