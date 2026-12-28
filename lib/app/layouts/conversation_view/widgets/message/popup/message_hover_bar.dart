@@ -65,6 +65,9 @@ class _MessageHoverBarState extends State<MessageHoverBar> with ThemeHelpers {
   /// How far the mouse can stray from straight out of the bubble on its way to the bar.
   static const double _drift = 16;
 
+  /// How far above and below the bar the mouse can miss it, as long as it's still beside the bubble.
+  static const double _verticalSlack = 48;
+
   /// The one bar showing, so moving to another message never shows two.
   static _MessageHoverBarState? _current;
 
@@ -75,7 +78,7 @@ class _MessageHoverBarState extends State<MessageHoverBar> with ThemeHelpers {
   /// Windows engine floods with errors, and stalls on, when they scroll.
   OverlayEntry? _entry;
 
-  /// The bar and its gap.
+  /// The bar, its gap and the slack above and below.
   final _barKey = GlobalKey();
   Timer? _hideTimer;
   Timer? _showTimer;
@@ -547,6 +550,7 @@ class _MessageHoverBarState extends State<MessageHoverBar> with ThemeHelpers {
       // A shorter bar keeps the space, or the mouse could end up off it
       final space = max(width, _fullWidth);
       const height = _buttonSize + 2 * _padding;
+      final slack = max(0.0, min(_verticalSlack, (bubble.height - height) / 2));
       return Stack(
         children: [
           Positioned(
@@ -554,11 +558,11 @@ class _MessageHoverBarState extends State<MessageHoverBar> with ThemeHelpers {
             left: _isFromMe
                 ? max(HoverBarFit.margin, bubble.left - gap - space)
                 : min(bubble.right, overlayBox.size.width - HoverBarFit.margin - space - gap),
-            top: bubble.center.dy - height / 2,
+            top: bubble.center.dy - height / 2 - slack,
             width: space + gap,
             child: Listener(
               onPointerSignal: _onPointerSignal,
-              // The gap counts as the bar, so crossing it doesn't hide it, but clicks go through to a tapback there
+              // The gap and slack count as the bar, so crossing them doesn't hide it, but clicks go through them
               child: MouseRegion(
                 key: _barKey,
                 opaque: false,
@@ -572,7 +576,7 @@ class _MessageHoverBarState extends State<MessageHoverBar> with ThemeHelpers {
                   if (!_hovering) _hideSoon();
                 },
                 child: Padding(
-                  padding: EdgeInsets.only(left: _isFromMe ? 0 : gap, right: _isFromMe ? gap : 0),
+                  padding: EdgeInsets.fromLTRB(_isFromMe ? 0 : gap, slack, _isFromMe ? gap : 0, slack),
                   child: Align(
                     // The tapbacks open where the mouse is, on Add Tapback
                     alignment: _isFromMe && !_pickingTapback ? Alignment.centerRight : Alignment.centerLeft,
