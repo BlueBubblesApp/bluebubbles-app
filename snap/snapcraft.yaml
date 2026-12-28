@@ -106,6 +106,10 @@ parts:
       - -usr/lib/*/libflite_cmu_time_awb*
       - -usr/lib/*/libflite_cmu_grapheme*
       - -usr/lib/*/libflite_cmu_indic*
+      - -usr/lib/*/liblua5.2*
+      - -usr/lib/*/libmujs*
+      - -usr/lib/*/libsixel*
+      - -usr/lib/*/libuchardet*
       - -usr/lib/*/libpsl*
       - -usr/lib/*/libpixman-1*
       - -usr/lib/*/libfftw3_threads*
