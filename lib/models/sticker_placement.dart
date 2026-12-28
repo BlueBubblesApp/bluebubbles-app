@@ -38,12 +38,12 @@ class StickerPlacement {
   }
 
   Map<String, dynamic> toMap() => {
-        'xScalar': xScalar,
-        'yScalar': yScalar,
-        'scale': scale,
-        'rotation': rotation,
-        'parentPreviewWidth': parentPreviewWidth,
-      };
+    'xScalar': xScalar,
+    'yScalar': yScalar,
+    'scale': scale,
+    'rotation': rotation,
+    'parentPreviewWidth': parentPreviewWidth,
+  };
 
   @override
   bool operator ==(Object other) =>

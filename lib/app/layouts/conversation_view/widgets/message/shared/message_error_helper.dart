@@ -69,16 +69,20 @@ class MessageErrorDialog extends StatelessWidget {
       actions: <Widget>[
         if (onRetry != null)
           TextButton(
-            child: Text("Retry",
-                style: context.theme.textTheme.bodyLarge!.copyWith(color: Get.context!.theme.colorScheme.primary)),
+            child: Text(
+              "Retry",
+              style: context.theme.textTheme.bodyLarge!.copyWith(color: Get.context!.theme.colorScheme.primary),
+            ),
             onPressed: () async {
               Navigator.of(context).pop();
               onRetry!();
             },
           ),
         TextButton(
-          child: Text(removeLabel,
-              style: context.theme.textTheme.bodyLarge!.copyWith(color: Get.context!.theme.colorScheme.primary)),
+          child: Text(
+            removeLabel,
+            style: context.theme.textTheme.bodyLarge!.copyWith(color: Get.context!.theme.colorScheme.primary),
+          ),
           onPressed: () async {
             Navigator.of(context).pop();
             onRemove();
@@ -86,28 +90,24 @@ class MessageErrorDialog extends StatelessWidget {
           },
         ),
         TextButton(
-          child: Text("Cancel",
-              style: context.theme.textTheme.bodyLarge!.copyWith(color: Get.context!.theme.colorScheme.primary)),
+          child: Text(
+            "Cancel",
+            style: context.theme.textTheme.bodyLarge!.copyWith(color: Get.context!.theme.colorScheme.primary),
+          ),
           onPressed: () async {
             Navigator.of(context).pop();
             await NotificationsSvc.clearFailedToSend(chatId);
           },
-        )
+        ),
       ],
     );
   }
 }
 
 /// Shared retry logic for reactions
-Future<void> retryReaction({
-  required Message reaction,
-  required Chat chat,
-  required Message selected,
-}) async {
+Future<void> retryReaction({required Message reaction, required Chat chat, required Message selected}) async {
   // A sticker is re-sent with its image, read before the failed one (and its file) goes
-  final sticker = ReactionTypes.sendsSticker(reaction.associatedMessageType)
-      ? reaction.dbAttachments.firstOrNull
-      : null;
+  final sticker = ReactionTypes.sendsSticker(reaction.associatedMessageType) ? reaction.attachments.firstOrNull : null;
   final stickerFile = sticker == null || kIsWeb ? null : File(sticker.path);
   final stickerBytes = stickerFile != null && await stickerFile.exists() ? await stickerFile.readAsBytes() : null;
 
@@ -165,10 +165,7 @@ Future<void> retryReaction({
 }
 
 /// Shared remove logic for reactions
-Future<void> removeReaction({
-  required Message reaction,
-  required Chat chat,
-}) async {
+Future<void> removeReaction({required Message reaction, required Chat chat}) async {
   // Delete the message from DB and service
   await MessagesSvc(chat.guid).deleteMessage(reaction);
 
@@ -180,9 +177,13 @@ Future<void> removeReaction({
 
   await NotificationsSvc.clearFailedToSend(chat.id!);
   // Get the "new" latest info
-  List<Message> latest = await Chat.getMessagesAsync(chat, limit: 1);
-  ChatsSvc.setChatLatestMessage(chat, latest.first);
-  await chat.saveAsync();
+  final latest = chat.id != null ? await MessageRepo.findLatestForChat(chat.id!) : null;
+  if (latest != null) {
+    ChatsSvc.setChatLatestMessage(chat, latest);
+    if (chat.id != null) {
+      await ChatRepo.updateLatestMessage(chat.id!, latest.id, latest.dateCreated);
+    }
+  }
 }
 
 /// Shared retry logic for regular messages

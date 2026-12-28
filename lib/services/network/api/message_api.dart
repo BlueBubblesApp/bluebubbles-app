@@ -35,7 +35,11 @@ class MessageApi {
     if (before != null) params['before'] = before.millisecondsSinceEpoch;
     return _svc.runApiGuarded(() async {
       final response = await _svc.dio.get(
-        "${_svc.apiRoot}/message/count${updated ? "/updated" : onlyMe ? "/me" : ""}",
+        "${_svc.apiRoot}/message/count${updated
+            ? "/updated"
+            : onlyMe
+            ? "/me"
+            : ""}",
         queryParameters: _svc.buildQueryParams(params),
         cancelToken: cancelToken,
       );
@@ -271,7 +275,7 @@ class MessageApi {
         await raf.setPosition(start);
         final bytes = await raf.read(min(attachmentChunkSize, total - start));
         final isLast = i == totalChunks - 1;
-        for (var attempt = 1;; attempt++) {
+        for (var attempt = 1; ; attempt++) {
           try {
             response = await _svc.runApiGuarded(() async {
               final formData = FormData.fromMap({
@@ -300,8 +304,11 @@ class MessageApi {
             // A resent slice overwrites the stored one, but retrying the last could send the message twice
             final status = e is Response ? e.statusCode ?? 0 : 0;
             if (isLast || (status >= 400 && status < 500) || attempt == maxChunkAttempts) rethrow;
-            Logger.warn("Attachment slice ${i + 1}/$totalChunks failed (attempt $attempt), retrying",
-                error: e, tag: "MessageApi");
+            Logger.warn(
+              "Attachment slice ${i + 1}/$totalChunks failed (attempt $attempt), retrying",
+              error: e,
+              tag: "MessageApi",
+            );
             await Future.delayed(Duration(seconds: attempt));
           }
         }

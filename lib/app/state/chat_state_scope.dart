@@ -23,11 +23,7 @@ import 'package:flutter/widgets.dart';
 /// final chat = ChatStateScope.readChatOnce(context);
 /// ```
 class ChatStateScope extends InheritedWidget {
-  const ChatStateScope({
-    super.key,
-    required this.chatState,
-    required super.child,
-  });
+  const ChatStateScope({super.key, required this.chatState, required super.child});
 
   final ChatState chatState;
 
@@ -46,10 +42,7 @@ class ChatStateScope extends InheritedWidget {
   /// Must not be called from [State.dispose].
   static ChatState of(BuildContext context) {
     final scope = context.dependOnInheritedWidgetOfExactType<ChatStateScope>();
-    assert(
-      scope != null,
-      'No ChatStateScope found in context. Ensure the widget is placed inside ConversationView.',
-    );
+    assert(scope != null, 'No ChatStateScope found in context. Ensure the widget is placed inside ConversationView.');
     return scope!.chatState;
   }
 
@@ -70,10 +63,7 @@ class ChatStateScope extends InheritedWidget {
   /// [State.didChangeDependencies] instead.
   static Chat readChatOnce(BuildContext context) {
     final scope = context.findAncestorWidgetOfExactType<ChatStateScope>();
-    assert(
-      scope != null,
-      'No ChatStateScope found in context. Ensure the widget is placed inside ConversationView.',
-    );
+    assert(scope != null, 'No ChatStateScope found in context. Ensure the widget is placed inside ConversationView.');
     return scope!.chatState.chat;
   }
 

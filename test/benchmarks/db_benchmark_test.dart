@@ -3,8 +3,14 @@
 import 'dart:io';
 import 'dart:math';
 
-import 'package:bluebubbles/database/models.dart';
+import 'package:bluebubbles/database/io/attachment.dart';
+import 'package:bluebubbles/database/io/chat.dart';
+import 'package:bluebubbles/database/io/contact_v2.dart';
+import 'package:bluebubbles/database/io/handle.dart';
+import 'package:bluebubbles/database/io/message.dart';
+import 'package:bluebubbles/generated/objectbox.g.dart';
 import 'package:bluebubbles/helpers/types/helpers/pin_order_helpers.dart';
+import 'package:bluebubbles/helpers/ui/reaction_helpers.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const int _seed = 42;
@@ -814,10 +820,16 @@ void main() {
             final messageBox = store.box<Message>();
             final attachmentBox = store.box<Attachment>();
 
+            final notReactionCondition = Message_.associatedMessageGuid.isNull() |
+                Message_.associatedMessageType.isNull() |
+                ReactionTypes.associatedTypes
+                    .map((type) => Message_.associatedMessageType.notEquals(type))
+                    .reduce((a, b) => a & b);
+
             final realCond = Message_.dateDeleted
                 .isNull()
                 .and(Message_.dateCreated.notNull())
-                .and(Message.notReactionCondition)
+                .and(notReactionCondition)
                 .and(Message_.itemType.equals(0));
 
             // 1. Count messages per sender handle (0 = me, else handleRelation.targetId).

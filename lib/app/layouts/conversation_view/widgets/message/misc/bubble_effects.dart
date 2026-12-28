@@ -28,6 +28,7 @@ class BubbleEffects extends StatefulWidget {
   final Widget child;
   final int part;
   final GlobalKey? globalKey;
+
   /// The bubble's shape, which the invisible ink overlay is clipped to.
   final BubbleStyle style;
   final MessageState messageState;
@@ -65,11 +66,7 @@ class _BubbleEffectsState extends State<BubbleEffects> with SingleTickerProvider
   @override
   void initState() {
     super.initState();
-    _fadeController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 400),
-      value: 1.0,
-    );
+    _fadeController = AnimationController(vsync: this, duration: const Duration(milliseconds: 400), value: 1.0);
     _fadeAnimation = _fadeController;
 
     // Invisible ink always covers its bubble on first appearance — it is a
@@ -165,57 +162,72 @@ class _BubbleEffectsState extends State<BubbleEffects> with SingleTickerProvider
   void getTween(Message message, MessageEffect effect) {
     if (effect == MessageEffect.gentle) {
       tween = MovieTween()
-        ..scene(begin: Duration.zero, duration: const Duration(milliseconds: 1), curve: Curves.easeInOut)
-            .tween("size", 1.0.tweenTo(1.0))
         ..scene(
-                begin: const Duration(milliseconds: 1),
-                duration: const Duration(milliseconds: 500),
-                curve: Curves.easeInOut)
-            .tween("size", 0.0.tweenTo(1.2))
+          begin: Duration.zero,
+          duration: const Duration(milliseconds: 1),
+          curve: Curves.easeInOut,
+        ).tween("size", 1.0.tweenTo(1.0))
         ..scene(
-                begin: const Duration(milliseconds: 1000),
-                duration: const Duration(milliseconds: 800),
-                curve: Curves.easeInOut)
-            .tween("size", 1.2.tweenTo(1.0));
+          begin: const Duration(milliseconds: 1),
+          duration: const Duration(milliseconds: 500),
+          curve: Curves.easeInOut,
+        ).tween("size", 0.0.tweenTo(1.2))
+        ..scene(
+          begin: const Duration(milliseconds: 1000),
+          duration: const Duration(milliseconds: 800),
+          curve: Curves.easeInOut,
+        ).tween("size", 1.2.tweenTo(1.0));
     } else if (effect == MessageEffect.loud) {
       tween = MovieTween()
-        ..scene(begin: Duration.zero, duration: const Duration(milliseconds: 300), curve: Curves.easeIn)
-            .tween("size", 1.0.tweenTo(3.0))
         ..scene(
-                begin: const Duration(milliseconds: 200),
-                duration: const Duration(milliseconds: 400),
-                curve: Curves.linear)
-            .tween("rotation", 0.0.tweenTo(2.0))
+          begin: Duration.zero,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeIn,
+        ).tween("size", 1.0.tweenTo(3.0))
         ..scene(
-                begin: const Duration(milliseconds: 400),
-                duration: const Duration(milliseconds: 500),
-                curve: Curves.easeIn)
-            .tween("size", 3.0.tweenTo(1.0));
+          begin: const Duration(milliseconds: 200),
+          duration: const Duration(milliseconds: 400),
+          curve: Curves.linear,
+        ).tween("rotation", 0.0.tweenTo(2.0))
+        ..scene(
+          begin: const Duration(milliseconds: 400),
+          duration: const Duration(milliseconds: 500),
+          curve: Curves.easeIn,
+        ).tween("size", 3.0.tweenTo(1.0));
     } else if (effect == MessageEffect.slam) {
       tween = MovieTween()
-        ..scene(begin: Duration.zero, duration: const Duration(milliseconds: 200), curve: Curves.easeIn)
-            .tween("size", 1.0.tweenTo(5.0))
-        ..scene(begin: Duration.zero, duration: const Duration(milliseconds: 200), curve: Curves.easeIn)
-            .tween("rotation", 0.0.tweenTo(pi / 16 * (message.isFromMe! ? 1 : -1)))
         ..scene(
-                begin: const Duration(milliseconds: 250),
-                duration: const Duration(milliseconds: 150),
-                curve: Curves.easeIn)
-            .tween("size", 5.0.tweenTo(0.8))
+          begin: Duration.zero,
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeIn,
+        ).tween("size", 1.0.tweenTo(5.0))
         ..scene(
-                begin: const Duration(milliseconds: 250),
-                duration: const Duration(milliseconds: 150),
-                curve: Curves.easeIn)
-            .tween("rotation", (pi / 16 * (message.isFromMe! ? 1 : -1)).tweenTo(0))
+          begin: Duration.zero,
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeIn,
+        ).tween("rotation", 0.0.tweenTo(pi / 16 * (message.isFromMe! ? 1 : -1)))
         ..scene(
-                begin: const Duration(milliseconds: 400),
-                duration: const Duration(milliseconds: 100),
-                curve: Curves.easeIn)
-            .tween("size", 0.8.tweenTo(1.0));
+          begin: const Duration(milliseconds: 250),
+          duration: const Duration(milliseconds: 150),
+          curve: Curves.easeIn,
+        ).tween("size", 5.0.tweenTo(0.8))
+        ..scene(
+          begin: const Duration(milliseconds: 250),
+          duration: const Duration(milliseconds: 150),
+          curve: Curves.easeIn,
+        ).tween("rotation", (pi / 16 * (message.isFromMe! ? 1 : -1)).tweenTo(0))
+        ..scene(
+          begin: const Duration(milliseconds: 400),
+          duration: const Duration(milliseconds: 100),
+          curve: Curves.easeIn,
+        ).tween("size", 0.8.tweenTo(1.0));
     } else {
       tween = MovieTween()
-        ..scene(begin: Duration.zero, duration: const Duration(milliseconds: 500), curve: Curves.easeInOut)
-            .tween("size", 1.0.tweenTo(1.0));
+        ..scene(
+          begin: Duration.zero,
+          duration: const Duration(milliseconds: 500),
+          curve: Curves.easeInOut,
+        ).tween("size", 1.0.tweenTo(1.0));
     }
   }
 
@@ -236,118 +248,129 @@ class _BubbleEffectsState extends State<BubbleEffects> with SingleTickerProvider
           }
           return false;
         },
-        child: Obx(() => GestureDetector(
-              onHorizontalDragUpdate: rxControl.value == Control.stop
-                  ? null
-                  : (DragUpdateDetails details) {
-                      if (effect != MessageEffect.invisibleInk) return;
-                      if ((details.primaryDelta ?? 0).abs() > 1) {
-                        message.setPlayedDate();
-                        // Fade out, then mark stopped once the animation finishes.
-                        _fadeController.animateTo(0.0).then((_) {
-                          if (mounted) rxControl.value = Control.stop;
-                        });
+        child: Obx(
+          () => GestureDetector(
+            onHorizontalDragUpdate: rxControl.value == Control.stop
+                ? null
+                : (DragUpdateDetails details) {
+                    if (effect != MessageEffect.invisibleInk) return;
+                    if ((details.primaryDelta ?? 0).abs() > 1) {
+                      final playedAt = DateTime.now().toUtc();
+                      message.datePlayed = playedAt;
+                      if (message.guid != null) {
+                        MessageRepo.setDatePlayed(message.guid!, playedAt);
                       }
-                    },
-              child: AbsorbPointer(
-                absorbing: rxControl.value != Control.stop,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    SizeChangedLayoutNotifier(child: widget.child),
-                    if (rxControl.value != Control.stop)
-                      FadeTransition(
-                        opacity: _fadeAnimation,
-                        child: ClipPath(
-                          clipper: TailClipper(widget.style),
-                          child: BackdropFilter(
-                            filter: ImageFilter.blur(sigmaX: 5, sigmaY: 5),
-                            child: Particles(
-                              key: UniqueKey(),
-                              height: _size.value.height,
-                              width: _size.value.width,
-                              interaction: ParticleInteraction.none(),
-                              particles: List.generate(
-                                  _size.value.height * _size.value.width ~/ 25,
-                                  (index) => CircularParticle(
-                                        color: Colors.white.withAlpha(150),
-                                        radius: Random().nextDouble() * (_size.value.height / 75).clamp(0.5, 1),
-                                        velocity: Offset(Random().nextDouble() * 10, Random().nextDouble() * 10),
-                                      )),
+                      // Fade out, then mark stopped once the animation finishes.
+                      _fadeController.animateTo(0.0).then((_) {
+                        if (mounted) rxControl.value = Control.stop;
+                      });
+                    }
+                  },
+            child: AbsorbPointer(
+              absorbing: rxControl.value != Control.stop,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  SizeChangedLayoutNotifier(child: widget.child),
+                  if (rxControl.value != Control.stop)
+                    FadeTransition(
+                      opacity: _fadeAnimation,
+                      child: ClipPath(
+                        clipper: TailClipper(widget.style),
+                        child: BackdropFilter(
+                          filter: ImageFilter.blur(sigmaX: 5, sigmaY: 5),
+                          child: Particles(
+                            key: UniqueKey(),
+                            height: _size.value.height,
+                            width: _size.value.width,
+                            interaction: ParticleInteraction.none(),
+                            particles: List.generate(
+                              _size.value.height * _size.value.width ~/ 25,
+                              (index) => CircularParticle(
+                                color: Colors.white.withAlpha(150),
+                                radius: Random().nextDouble() * (_size.value.height / 75).clamp(0.5, 1),
+                                velocity: Offset(Random().nextDouble() * 10, Random().nextDouble() * 10),
+                              ),
                             ),
                           ),
                         ),
                       ),
-                  ],
-                ),
+                    ),
+                ],
               ),
-            )),
+            ),
+          ),
+        ),
       );
     }
     getTween(message, effect);
-    return Obx(() => CustomAnimationBuilder<Movie>(
-          control: rxControl.value,
-          tween: tween,
-          duration: Duration(
-              milliseconds: effect == MessageEffect.loud
-                  ? 900
-                  : effect == MessageEffect.slam
-                      ? 500
-                      : 1800),
-          animationStatusListener: (status) {
-            if (status == AnimationStatus.completed) {
-              rxControl.value = Control.stop;
-              if (_pendingAutoPlay) {
-                _pendingAutoPlay = false;
-                if (!widget.isPreview) widget.messageState.markEffectPlayed();
-              }
+    return Obx(
+      () => CustomAnimationBuilder<Movie>(
+        control: rxControl.value,
+        tween: tween,
+        duration: Duration(
+          milliseconds: effect == MessageEffect.loud
+              ? 900
+              : effect == MessageEffect.slam
+              ? 500
+              : 1800,
+        ),
+        animationStatusListener: (status) {
+          if (status == AnimationStatus.completed) {
+            rxControl.value = Control.stop;
+            if (_pendingAutoPlay) {
+              _pendingAutoPlay = false;
+              if (!widget.isPreview) widget.messageState.markEffectPlayed();
             }
-          },
-          builder: (context, anim, child) {
-            double value1 = 1;
-            double value2 = 0;
-            if (effect == MessageEffect.gentle) {
-              value1 = anim.get("size");
-            } else if (effect == MessageEffect.loud || effect == MessageEffect.slam) {
-              value1 = anim.get("size");
-              value2 = anim.get("rotation");
-            }
-            if (effect == MessageEffect.gentle) {
-              return Padding(
-                padding: EdgeInsets.only(top: _size.value.height * (value1.clamp(1, 1.2) - 1)),
-                child: Transform.scale(
-                    scale: rxControl.value == Control.stop ? 1 : value1,
-                    alignment: message.isFromMe! ? Alignment.bottomRight : Alignment.bottomLeft,
-                    child: child),
-              );
-            }
-            if (effect == MessageEffect.loud) {
-              return SizedBox(
-                width: value1 == 1 ? null : _size.value.width * value1,
-                height: value1 == 1 ? null : _size.value.height * value1,
-                child: FittedBox(
-                  alignment: Alignment.bottomLeft,
-                  child: Transform.rotate(
-                    angle: sin(value2 * pi * 4) * pi / 24,
-                    alignment: Alignment.bottomCenter,
-                    child: child,
-                  ),
+          }
+        },
+        builder: (context, anim, child) {
+          double value1 = 1;
+          double value2 = 0;
+          if (effect == MessageEffect.gentle) {
+            value1 = anim.get("size");
+          } else if (effect == MessageEffect.loud || effect == MessageEffect.slam) {
+            value1 = anim.get("size");
+            value2 = anim.get("rotation");
+          }
+          if (effect == MessageEffect.gentle) {
+            return Padding(
+              padding: EdgeInsets.only(top: _size.value.height * (value1.clamp(1, 1.2) - 1)),
+              child: Transform.scale(
+                scale: rxControl.value == Control.stop ? 1 : value1,
+                alignment: message.isFromMe! ? Alignment.bottomRight : Alignment.bottomLeft,
+                child: child,
+              ),
+            );
+          }
+          if (effect == MessageEffect.loud) {
+            return SizedBox(
+              width: value1 == 1 ? null : _size.value.width * value1,
+              height: value1 == 1 ? null : _size.value.height * value1,
+              child: FittedBox(
+                alignment: Alignment.bottomLeft,
+                child: Transform.rotate(
+                  angle: sin(value2 * pi * 4) * pi / 24,
+                  alignment: Alignment.bottomCenter,
+                  child: child,
                 ),
-              );
-            }
-            if (effect == MessageEffect.slam) {
-              return SizedBox(
-                width: value1 == 1 ? null : _size.value.width * value1,
-                height: value1 == 1 ? null : _size.value.height * value1,
-                child: FittedBox(
-                  alignment: message.isFromMe! ? Alignment.centerRight : Alignment.centerLeft,
-                  child: Transform.rotate(angle: value2, alignment: Alignment.bottomCenter, child: child),
-                ),
-              );
-            }
-            return child!;
-          },
-          child: widget.child,
-        ));
+              ),
+            );
+          }
+          if (effect == MessageEffect.slam) {
+            return SizedBox(
+              width: value1 == 1 ? null : _size.value.width * value1,
+              height: value1 == 1 ? null : _size.value.height * value1,
+              child: FittedBox(
+                alignment: message.isFromMe! ? Alignment.centerRight : Alignment.centerLeft,
+                child: Transform.rotate(angle: value2, alignment: Alignment.bottomCenter, child: child),
+              ),
+            );
+          }
+          return child!;
+        },
+        child: widget.child,
+      ),
+    );
   }
 }

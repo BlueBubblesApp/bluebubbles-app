@@ -108,8 +108,9 @@ class SharedPreferencesService {
     if (await xmlPrefs.getBool(migrationKey) ?? false) return;
 
     // Default Android options = the DataStore backend.
-    final SharedPreferencesAsync dataStorePrefs =
-        SharedPreferencesAsync(options: const SharedPreferencesAsyncAndroidOptions());
+    final SharedPreferencesAsync dataStorePrefs = SharedPreferencesAsync(
+      options: const SharedPreferencesAsyncAndroidOptions(),
+    );
     final Map<String, Object?> values = await dataStorePrefs.getAll();
     for (final entry in values.entries) {
       final Object? value = entry.value;

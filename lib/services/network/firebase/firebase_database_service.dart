@@ -20,13 +20,7 @@ class FirebaseDatabaseService extends GetxService {
   void onInit() {
     super.onInit();
     if (kIsDesktop || kIsWeb) {
-      FirebaseDart.setup(
-        platform: Platform.web(
-          currentUrl: Uri.base.toString(),
-          isMobile: false,
-          isOnline: true,
-        ),
-      );
+      FirebaseDart.setup(platform: Platform.web(currentUrl: Uri.base.toString(), isMobile: false, isOnline: true));
     }
   }
 
@@ -52,12 +46,12 @@ class FirebaseDatabaseService extends GetxService {
       Map<String, dynamic>? data = response.data["data"];
       if (!isNullOrEmpty(data)) {
         FCMData newData = FCMData.fromMap(data!);
-        await SettingsSvc.saveFCMData(newData);
+        await SettingsSvc.saveFcmData(newData, wait: true);
       }
     } catch (e, s) {
       Logger.error("Failed to fetch Firebase Config!", error: e, trace: s);
       if (e is Response && e.statusCode == 404) {
-        await FCMData.deleteFcmData();
+        await SettingsSvc.deleteFcmData();
       }
 
       return false;
@@ -120,8 +114,11 @@ class FirebaseDatabaseService extends GetxService {
         url = sanitizeServerAddress(address: await MethodChannelSvc.actions.getServerUrl());
       }
 
-      await saveNewServerUrl(url ?? SettingsSvc.settings.serverAddress.value,
-          force: true, restartSocket: restartSocket);
+      await saveNewServerUrl(
+        url ?? SettingsSvc.settings.serverAddress.value,
+        force: true,
+        restartSocket: restartSocket,
+      );
       return url;
     } catch (e, s) {
       Logger.error("Failed to fetch URL!", error: e, trace: s);

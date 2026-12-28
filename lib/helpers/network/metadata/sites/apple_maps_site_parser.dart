@@ -28,13 +28,12 @@ class AppleMapsSiteParser extends SiteMetadataParser {
 
   @override
   UrlMetadata refine(UrlMetadata base, MetadataParseContext context) {
-    return base
-        .copyWith(
-          title: _placeTitle(context) ?? base.title,
-          siteName: base.siteName ?? _siteName,
-          canonicalUrl: _placeLink(context) ?? base.canonicalUrl,
-          sources: {...base.sources, MetadataSource.siteParser},
-        );
+    return base.copyWith(
+      title: _placeTitle(context) ?? base.title,
+      siteName: base.siteName ?? _siteName,
+      canonicalUrl: _placeLink(context) ?? base.canonicalUrl,
+      sources: {...base.sources, MetadataSource.siteParser},
+    );
   }
 
   /// The place name, with Apple's `" - Apple Maps"`-style suffix removed.

@@ -108,6 +108,7 @@ class Settings {
   final RxBool colorsFromMedia = false.obs;
   final RxString globalTextDetection = "".obs;
   final RxBool filterUnknownSenders = false.obs;
+
   /// Dimension name -> enum name (e.g. `{"read": "unread", "type": "group"}`).
   final Rx<Map<String, String>> savedChatFilters = Rx<Map<String, String>>(<String, String>{});
   final RxBool tabletMode = true.obs;
@@ -126,10 +127,12 @@ class Settings {
   final RxnString receiveSoundPath = RxnString();
   final RxInt soundVolume = 100.obs;
   final RxBool syncContactsAutomatically = false.obs;
+
   /// Device account to sync contacts from, e.g. "user@gmail.com" (Android's
   /// `Account.name`). Null means "all accounts" — the default, unfiltered
   /// behavior. Must be set together with [contactSyncAccountType].
   final RxnString contactSyncAccountName = RxnString();
+
   /// Device account type to sync contacts from, e.g. "com.google" (Android's
   /// `Account.type`). Null means "all accounts". Must be set together with
   /// [contactSyncAccountName].
@@ -200,10 +203,8 @@ class Settings {
   final Rx<Skins> skin = Skins.iOS.obs;
   final Rx<ThemeMode> theme = ThemeMode.system.obs;
   final Rx<SwipeDirection> fullscreenViewerSwipeDir = SwipeDirection.RIGHT.obs;
-  final Rx<MediaCollectionLayout> mediaCollectionLayoutSmall =
-      MediaCollectionLayout.skinDefault.obs;
-  final Rx<MediaCollectionLayout> mediaCollectionLayoutLarge =
-      MediaCollectionLayout.skinDefault.obs;
+  final Rx<MediaCollectionLayout> mediaCollectionLayoutSmall = MediaCollectionLayout.skinDefault.obs;
+  final Rx<MediaCollectionLayout> mediaCollectionLayoutLarge = MediaCollectionLayout.skinDefault.obs;
 
   // Pin settings
   final RxInt pinRowsPortrait = RxInt(3);
@@ -556,8 +557,9 @@ class Settings {
     // RangeError on an index this build doesn't have, and skips the legacy
     // `fetchUrlPreviews` migration entirely.
     final hasLinkPreviewPolicy = map.containsKey('linkPreviewPolicy') || map.containsKey('fetchUrlPreviews');
-    SettingsSvc.settings.linkPreviewPolicy.value =
-        hasLinkPreviewPolicy ? _readLinkPreviewPolicy(map) : SettingsSvc.settings.linkPreviewPolicy.value;
+    SettingsSvc.settings.linkPreviewPolicy.value = hasLinkPreviewPolicy
+        ? _readLinkPreviewPolicy(map)
+        : SettingsSvc.settings.linkPreviewPolicy.value;
     SettingsSvc.settings.showIncrementalSync.value =
         map['showIncrementalSync'] ?? SettingsSvc.settings.showIncrementalSync.value;
     SettingsSvc.settings.highPerfMode.value = map['highPerfMode'] ?? SettingsSvc.settings.highPerfMode.value;
@@ -692,9 +694,8 @@ class Settings {
     SettingsSvc.settings.editLastSentMessageOnUpArrow.value =
         map['editLastSentMessageOnUpArrow'] ?? SettingsSvc.settings.editLastSentMessageOnUpArrow.value;
     SettingsSvc.settings.redactedMode.value = map['redactedMode'] ?? SettingsSvc.settings.redactedMode.value;
-    SettingsSvc.settings.hideMessageContent.value = map['hideMessageContent'] ??
-        map['generateFakeMessageContent'] ??
-        SettingsSvc.settings.hideMessageContent.value;
+    SettingsSvc.settings.hideMessageContent.value =
+        map['hideMessageContent'] ?? map['generateFakeMessageContent'] ?? SettingsSvc.settings.hideMessageContent.value;
     SettingsSvc.settings.hideAttachments.value = map['hideAttachments'] ?? SettingsSvc.settings.hideAttachments.value;
     SettingsSvc.settings.hideContactInfo.value = map['hideContactInfo'] ?? SettingsSvc.settings.hideContactInfo.value;
     SettingsSvc.settings.generateFakeAvatars.value =
@@ -735,8 +736,9 @@ class Settings {
     SettingsSvc.settings.incognitoKeyboard.value =
         map['incognitoKeyboard'] ?? SettingsSvc.settings.incognitoKeyboard.value;
     SettingsSvc.settings.skin.value = map['skin'] != null ? Skins.values[map['skin']] : SettingsSvc.settings.skin.value;
-    SettingsSvc.settings.theme.value =
-        map['theme'] != null ? ThemeMode.values[map['theme']] : SettingsSvc.settings.theme.value;
+    SettingsSvc.settings.theme.value = map['theme'] != null
+        ? ThemeMode.values[map['theme']]
+        : SettingsSvc.settings.theme.value;
     SettingsSvc.settings.fullscreenViewerSwipeDir.value = map['fullscreenViewerSwipeDir'] != null
         ? SwipeDirection.values[map['fullscreenViewerSwipeDir']]
         : SettingsSvc.settings.fullscreenViewerSwipeDir.value;
@@ -758,19 +760,26 @@ class Settings {
     SettingsSvc.settings.titleBarStyle.value = map['titleBarStyle'] != null
         ? BBTitleBarStyle.values[map['titleBarStyle']]
         : map['useCustomTitleBar'] == false
-            ? BBTitleBarStyle.native
-            : SettingsSvc.settings.titleBarStyle.value;
+        ? BBTitleBarStyle.native
+        : SettingsSvc.settings.titleBarStyle.value;
 
     SettingsSvc.settings.showReplyField.value = map['showReplyField'] ?? SettingsSvc.settings.showReplyField.value;
     if (map.containsKey('actionList')) {
       SettingsSvc.settings.actionList.value = _processActionList(
-          map['actionList'], map['selectedActionIndices'], SettingsSvc.settings.showReplyField.value);
-      SettingsSvc.settings.selectedActionIndices.value =
-          List.generate(SettingsSvc.settings.actionList.length, (i) => i);
+        map['actionList'],
+        map['selectedActionIndices'],
+        SettingsSvc.settings.showReplyField.value,
+      );
+      SettingsSvc.settings.selectedActionIndices.value = List.generate(
+        SettingsSvc.settings.actionList.length,
+        (i) => i,
+      );
     }
     if (map.containsKey('detailsMenuActions')) {
-      SettingsSvc.settings._detailsMenuActions.value =
-          _processDetailsMenuActions(map['detailsMenuActions'], SettingsSvc.settings.detailsMenuActions);
+      SettingsSvc.settings._detailsMenuActions.value = _processDetailsMenuActions(
+        map['detailsMenuActions'],
+        SettingsSvc.settings.detailsMenuActions,
+      );
     }
     if (map.containsKey('textFieldButtons')) {
       SettingsSvc.settings.textFieldButtons.value = _processTextFieldButtons(map['textFieldButtons']);
@@ -778,7 +787,7 @@ class Settings {
 
     SettingsSvc.settings.windowEffect.value = kIsDesktop && Platform.isWindows
         ? WindowEffect.values.firstWhereOrNull((e) => e.name == map['windowEffect']) ??
-            SettingsSvc.settings.windowEffect.value
+              SettingsSvc.settings.windowEffect.value
         : SettingsSvc.settings.windowEffect.value;
     SettingsSvc.settings.windowEffectCustomOpacityLight.value =
         map['windowEffectCustomOpacityLight']?.toDouble() ?? SettingsSvc.settings.windowEffectCustomOpacityLight.value;
@@ -796,8 +805,9 @@ class Settings {
         map['useDesktopAccent'] ?? map['useWindowsAccent'] ?? SettingsSvc.settings.useDesktopAccent.value;
     SettingsSvc.settings.firstFcmRegisterDate.value =
         map['firstFcmRegisterDate'] ?? SettingsSvc.settings.firstFcmRegisterDate.value;
-    SettingsSvc.settings.logLevel.value =
-        map['logLevel'] != null ? Level.values[map['logLevel']] : SettingsSvc.settings.logLevel.value;
+    SettingsSvc.settings.logLevel.value = map['logLevel'] != null
+        ? Level.values[map['logLevel']]
+        : SettingsSvc.settings.logLevel.value;
     SettingsSvc.settings.hideNamesForReactions.value =
         map['hideNamesForReactions'] ?? SettingsSvc.settings.hideNamesForReactions.value;
     SettingsSvc.settings.replaceEmoticonsWithEmoji.value =
@@ -918,8 +928,9 @@ class Settings {
     s.hideContactInfo.value = map['hideContactInfo'] ?? true;
     s.generateFakeAvatars.value = map['generateFakeAvatars'] ?? false;
     s.autoUpdateCheckEnabled.value = map['autoUpdateCheckEnabled'] ?? true;
-    s.updateChannel.value =
-        map['updateChannel'] != null ? AppUpdateChannel.values[map['updateChannel']] : AppUpdateChannel.stable;
+    s.updateChannel.value = map['updateChannel'] != null
+        ? AppUpdateChannel.values[map['updateChannel']]
+        : AppUpdateChannel.stable;
     s.updateCheckInterval.value = map['updateCheckInterval'] != null
         ? AppUpdateCheckInterval.values[map['updateCheckInterval']]
         : AppUpdateCheckInterval.daily;
@@ -938,8 +949,9 @@ class Settings {
         ? MaterialSwipeAction.values[map['materialLeftAction']]
         : MaterialSwipeAction.archive;
     s.shouldSecure.value = map['shouldSecure'] ?? false;
-    s.securityLevel.value =
-        map['securityLevel'] != null ? SecurityLevel.values[map['securityLevel']] : SecurityLevel.locked;
+    s.securityLevel.value = map['securityLevel'] != null
+        ? SecurityLevel.values[map['securityLevel']]
+        : SecurityLevel.locked;
     s.incognitoKeyboard.value = map['incognitoKeyboard'] ?? false;
     s.skin.value = map['skin'] != null ? Skins.values[map['skin']] : Skins.iOS;
     s.theme.value = map['theme'] != null ? ThemeMode.values[map['theme']] : ThemeMode.system;
@@ -960,8 +972,8 @@ class Settings {
     s.titleBarStyle.value = map['titleBarStyle'] != null
         ? BBTitleBarStyle.values[map['titleBarStyle']]
         : map['useCustomTitleBar'] == false
-            ? BBTitleBarStyle.native
-            : BBTitleBarStyle.custom;
+        ? BBTitleBarStyle.native
+        : BBTitleBarStyle.custom;
 
     s.showReplyField.value = map['showReplyField'] ?? true;
     s.actionList.value = _processActionList(map['actionList'], map['selectedActionIndices'], s.showReplyField.value);
@@ -989,8 +1001,10 @@ class Settings {
 
   /// function to set detailsMenuActions from a subset of allActions
   void setDetailsMenuActions(List<DetailsMenuAction> actions) {
-    SettingsSvc.settings._detailsMenuActions.value =
-        _filterDetailsMenuActions(actions, SettingsSvc.settings.detailsMenuActions);
+    SettingsSvc.settings._detailsMenuActions.value = _filterDetailsMenuActions(
+      actions,
+      SettingsSvc.settings.detailsMenuActions,
+    );
     // saveOneAsync (not save()) so the GlobalIsolate's copy is synced too, else it
     // overwrites this on its next background settings write.
     unawaited(SettingsSvc.settings.saveOneAsync('detailsMenuActions'));
@@ -1049,8 +1063,9 @@ List<String> _processActionList(dynamic rawActions, dynamic rawIndices, bool sho
     final actions = (rawActions is List ? rawActions : jsonDecode(rawActions) as List).cast<String>().toList();
     List<int>? indices;
     try {
-      indices =
-          rawIndices == null ? null : (rawIndices is List ? rawIndices : jsonDecode(rawIndices) as List).cast<int>();
+      indices = rawIndices == null
+          ? null
+          : (rawIndices is List ? rawIndices : jsonDecode(rawIndices) as List).cast<int>();
     } catch (_) {}
     final chosen = indices == null
         ? actions
@@ -1093,8 +1108,10 @@ List<DetailsMenuAction> _processDetailsMenuActions(dynamic rawJson, List<Details
 
 List<DetailsMenuAction> _filterDetailsMenuActions(List<DetailsMenuAction> actions, List<DetailsMenuAction> allActions) {
   // Keep existing order of other keys
-  List<(DetailsMenuAction, int)> remainingIndexed =
-      allActions.mapIndexed((i, action) => (action, i)).whereNot((mapEntry) => actions.contains(mapEntry.$1)).toList();
+  List<(DetailsMenuAction, int)> remainingIndexed = allActions
+      .mapIndexed((i, action) => (action, i))
+      .whereNot((mapEntry) => actions.contains(mapEntry.$1))
+      .toList();
 
   for ((DetailsMenuAction, int) item in remainingIndexed) {
     actions.insert(item.$2, item.$1);

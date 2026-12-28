@@ -13,8 +13,10 @@ class AppInterface {
     if (isIsolate) {
       response = await AppActions.checkForUpdate(data);
     } else {
-      response =
-          await GetIt.I<GlobalIsolate>().send<Map<String, dynamic>>(IsolateRequestType.checkForUpdate, input: data);
+      response = await GetIt.I<GlobalIsolate>().send<Map<String, dynamic>>(
+        IsolateRequestType.checkForUpdate,
+        input: data,
+      );
     }
 
     return AppUpdateInfo.fromMap(response);

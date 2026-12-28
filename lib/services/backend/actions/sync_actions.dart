@@ -1,11 +1,9 @@
-import 'package:bluebubbles/database/database.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/backend/actions/attachment_actions.dart';
 import 'package:bluebubbles/services/backend/actions/message_actions.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
-import 'package:flutter/foundation.dart';
 
 class SyncActions {
   // ---------------------------------------------------------------------------
@@ -16,19 +14,16 @@ class SyncActions {
   /// atomic write transaction.
   ///
   /// [data] keys:
-  ///   - `chatData`               Map<String,dynamic>?  — top-level chat (optional)
-  ///   - `messagesData`           List<Map<String,dynamic>> — raw server message maps
+  ///   - `chatData`: `Map<String, dynamic>?` — top-level chat (optional)
+  ///   - `messagesData`: `List<Map<String, dynamic>>` — raw server message maps
   ///
-  /// Returns a map with `messageIds` (List<int>) and `chatIds` (List<int>) of updated chats.
+  /// Returns a map with `messageIds` (`List<int>`) and `chatIds` (`List<int>`) of updated chats.
   static Future<Map<String, dynamic>> bulkSyncData(dynamic data) async {
-    if (kIsWeb) return {'messageIds': <int>[], 'chatIds': <int>[]};
-
     final chatData = data['chatData'] as Map<String, dynamic>?;
     final messagesData = (data['messagesData'] as List).cast<Map<String, dynamic>>();
 
     // -------------------------------------------------------------------------
     // Pre-transaction: collect all unique handle maps and format addresses.
-    // (async I/O cannot happen inside a DB transaction)
     // -------------------------------------------------------------------------
     final Map<String, Map<String, dynamic>> uniqueHandleMapsByKey = {};
 
@@ -45,18 +40,12 @@ class SyncActions {
     }
 
     for (final msgData in messagesData) {
-      // Persist each message's own sender handle. For multi-handle iMessage
-      // contacts (e.g. phone + email both registered), a received message can
-      // come from a handle that is not a chat participant; without saving it,
-      // the message's handle is unresolvable and it gets culled at display
-      // time by the participant-match filter in ChatActions.getMessagesAsync.
       collectParticipants([msgData['handle']]);
       for (final chat in (msgData['chats'] as List? ?? const []).whereType<Map>()) {
         collectParticipants(chat.cast<String, dynamic>()['participants'] as List?);
       }
     }
 
-    // Build a guid→map for all unique chats so we can look them up inside the tx.
     final Map<String, Map<String, dynamic>> chatDataByGuid = {};
     if (chatData != null) {
       chatDataByGuid[chatData['guid'] as String] = chatData;
@@ -69,42 +58,35 @@ class SyncActions {
       }
     }
 
-    // Sync handles (async: address formatting cannot run inside a DB transaction).
+    // Sync handles (format addresses before transaction).
     final handlesMap = await _syncHandles(uniqueHandleMapsByKey.values.toList());
 
     // -------------------------------------------------------------------------
     // Single write transaction
     // -------------------------------------------------------------------------
     final moves = <RekeyedFileMove>[];
-    final result = Database.runInTransaction(TxMode.write, () {
-      final handleBox = Database.handles;
-      final chatBox = Database.chats;
-      final messageBox = Database.messages;
-      final attachmentBox = Database.attachments;
-
+    final result = await AppDb.transaction(() async {
       // Build lookup for message→handle wiring (by originalROWID).
-      // Fetch all DB handles so we don't miss handles from previous syncs.
-      final allHandles = handleBox.getAll();
+      final allHandles = await HandleRepo.getAll(hydrateContacts: false);
       final handlesByRowId = <int, Handle>{};
       for (final h in allHandles) {
         if (h.originalROWID != null) handlesByRowId[h.originalROWID!] = h;
       }
 
       // Step 1 – Sync chats → Map<chatGuid, Chat>
-      final chatsMap = _syncChatsInTx(chatDataByGuid, handlesMap, chatBox);
+      final chatsMap = await _syncChatsInTx(chatDataByGuid, handlesMap);
 
       // Step 2 – Sync messages → (savedMessages, messagesByGuid)
-      final (savedMessages, messagesByGuid) =
-          _syncMessagesInTx(messagesData, chatData, chatsMap, handlesByRowId, messageBox);
+      final (savedMessages, messagesByGuid) = await _syncMessagesInTx(messagesData, chatData, chatsMap, handlesByRowId);
 
-      // Step 3 – Sync attachments (via Attachment.message.target — no applyToDb needed)
-      moves.addAll(_syncAttachmentsInTx(messagesData, messagesByGuid, attachmentBox, messageBox));
+      // Step 3 – Sync attachments
+      moves.addAll(await _syncAttachmentsInTx(messagesData, messagesByGuid));
 
       // Step 4 – Update each chat's latestMessage
-      final updatedChatIds = _updateLatestMessages(chatsMap, chatBox);
+      final updatedChatIds = await _updateLatestMessages(chatsMap);
 
       return {
-        'messageIds': savedMessages.map((m) => m.id!).toList(),
+        'messageIds': [for (final m in savedMessages) ?m.id],
         'chatIds': updatedChatIds,
       };
     });
@@ -113,7 +95,7 @@ class SyncActions {
   }
 
   // ---------------------------------------------------------------------------
-  // Private helpers (all run inside the transaction)
+  // Private helpers (run inside the transaction)
   // ---------------------------------------------------------------------------
 
   static String _handleKey(Map<String, dynamic> h) {
@@ -122,12 +104,8 @@ class SyncActions {
     return '$addr/$svc';
   }
 
-  /// Upsert handles.  Returns a map keyed by `uniqueAddressAndService`.
-  /// Converts raw maps → Handle objects, formats addresses (async), then
-  /// upserts in its own write transaction.
-  static Future<Map<String, Handle>> _syncHandles(
-    List<Map<String, dynamic>> rawHandleMaps,
-  ) async {
+  /// Upsert handles. Returns a map keyed by `uniqueAddressAndService`.
+  static Future<Map<String, Handle>> _syncHandles(List<Map<String, dynamic>> rawHandleMaps) async {
     if (rawHandleMaps.isEmpty) return {};
 
     final inputHandles = rawHandleMaps.map((h) => Handle.fromMap(h)).toList();
@@ -135,50 +113,25 @@ class SyncActions {
       await h.updateFormattedAddress();
     }
 
-    return Database.runInTransaction(TxMode.write, () {
-      final handleBox = Database.handles;
-      final inputKeys = inputHandles.map((h) => h.uniqueAddressAndService).toList();
-      final existingQuery = handleBox.query(Handle_.uniqueAddressAndService.oneOf(inputKeys)).build();
-      final existingHandles = existingQuery.find();
-      existingQuery.close();
-
-      final existingMap = <String, Handle>{
-        for (final h in existingHandles) h.uniqueAddressAndService: h,
-      };
-
-      final newHandles = inputHandles.where((h) => !existingMap.containsKey(h.uniqueAddressAndService)).toList();
-      if (newHandles.isNotEmpty) {
-        handleBox.putMany(newHandles);
-      }
-
-      return {
-        ...existingMap,
-        for (final h in newHandles) h.uniqueAddressAndService: h,
-      };
-    });
+    final saved = await HandleRepo.bulkUpsertHandles(inputHandles);
+    return {for (final h in saved) h.uniqueAddressAndService: h};
   }
 
-  /// Upsert chats and link their participants.  Returns a map keyed by chat GUID.
-  static Map<String, Chat> _syncChatsInTx(
+  /// Upsert chats and link their participants. Returns a map keyed by chat GUID.
+  static Future<Map<String, Chat>> _syncChatsInTx(
     Map<String, Map<String, dynamic>> chatDataByGuid,
     Map<String, Handle> handlesMap,
-    Box<Chat> chatBox,
-  ) {
+  ) async {
     if (chatDataByGuid.isEmpty) return {};
 
     final inputChats = chatDataByGuid.values.map((c) => Chat.fromMap(c)).toList();
     final inputGuids = inputChats.map((c) => c.guid).toList();
 
-    final existingQuery = chatBox.query(Chat_.guid.oneOf(inputGuids)).build();
-    final existingChats = existingQuery.find();
-    existingQuery.close();
-
-    final existingMap = <String, Chat>{
-      for (final c in existingChats) c.guid: c,
-    };
+    final existingChats = await ChatRepo.findByGuids(inputGuids);
+    final existingMap = <String, Chat>{for (final c in existingChats) c.guid: c};
 
     final chatsToSave = <Chat>[];
-    final chatHandlesMap = <String, List<Handle>>{};
+    final chatHandleIdsMap = <String, List<int>>{};
 
     for (final inputChat in inputChats) {
       final existing = existingMap[inputChat.guid];
@@ -193,29 +146,26 @@ class SyncActions {
         if (inputChat.isArchived == true) chatToSave.isArchived = true;
       }
 
-      // Collect handles to link from the raw participants list.
       final rawChat = chatDataByGuid[inputChat.guid]!;
-      final participantMaps =
-          ((rawChat['participants'] as List?) ?? const []).whereType<Map>().map((p) => p.cast<String, dynamic>());
-      final handlesToLink = <Handle>[];
+      final participantMaps = ((rawChat['participants'] as List?) ?? const []).whereType<Map>().map(
+        (p) => p.cast<String, dynamic>(),
+      );
+      final handleIdsToLink = <int>[];
       for (final pm in participantMaps) {
         final h = handlesMap[_handleKey(pm)];
-        if (h != null && h.id != null) handlesToLink.add(h);
+        if (h?.id != null) handleIdsToLink.add(h!.id!);
       }
 
-      chatHandlesMap[inputChat.guid] = handlesToLink;
+      chatHandleIdsMap[inputChat.guid] = handleIdsToLink;
       chatsToSave.add(chatToSave);
     }
 
-    chatBox.putMany(chatsToSave);
+    await ChatRepo.bulkUpsertChats(chatsToSave);
 
-    // Link handles after put so the chat has a valid id.
     for (final chat in chatsToSave) {
-      final handles = chatHandlesMap[chat.guid];
-      if (handles != null && handles.isNotEmpty) {
-        chat.handles.clear();
-        chat.handles.addAll(handles);
-        chat.handles.applyToDb();
+      final handleIds = chatHandleIdsMap[chat.guid];
+      if (chat.id != null && handleIds != null && handleIds.isNotEmpty) {
+        await ChatRepo.setHandles(chat.id!, handleIds);
       }
     }
 
@@ -224,14 +174,13 @@ class SyncActions {
 
   /// Upsert messages, wire them to chats and handles, and update hasReactions.
   /// Returns the saved message list and a guid→Message map.
-  static (List<Message>, Map<String, Message>) _syncMessagesInTx(
+  static Future<(List<Message>, Map<String, Message>)> _syncMessagesInTx(
     List<Map<String, dynamic>> messagesData,
     Map<String, dynamic>? topLevelChatData,
     Map<String, Chat> chatsMap,
     Map<int, Handle> handlesByRowId,
-    Box<Message> messageBox,
-  ) {
-    if (messagesData.isEmpty) return ([], {});
+  ) async {
+    if (messagesData.isEmpty) return (<Message>[], <String, Message>{});
 
     final inputMessages = messagesData.map((m) {
       final msg = Message.fromMap(m);
@@ -239,16 +188,13 @@ class SyncActions {
       return msg;
     }).toList();
 
-    final inputGuids = inputMessages.map((m) => m.guid!).toList();
-    final existingQuery = messageBox.query(Message_.guid.oneOf(inputGuids)).build();
-    final existingMessages = existingQuery.find();
-    existingQuery.close();
-
+    final inputGuids = [for (final m in inputMessages) ?m.guid];
+    final existingMessages = await MessageRepo.findByGuids(inputGuids);
     final existingMap = <String, Message>{
-      for (final m in existingMessages) m.guid!: m,
+      for (final m in existingMessages)
+        if (m.guid != null) m.guid!: m,
     };
 
-    // When a single top-level chat is provided all messages belong to it.
     final singleChat = topLevelChatData != null ? chatsMap[topLevelChatData['guid'] as String?] : null;
 
     final messagesToSave = <Message>[];
@@ -271,23 +217,24 @@ class SyncActions {
           }
         }
       }
-      if (chat != null) msgToSave.chat.target = chat;
+      if (chat != null) {
+        msgToSave.chat = chat;
+        msgToSave.chatId = chat.id;
+      }
 
       // Wire to handle (by server originalROWID).
-      if (!msgToSave.handleRelation.hasValue && msgToSave.handleId != null && msgToSave.handleId! > 0) {
+      if (msgToSave.handleFk == null && msgToSave.handleId != null && msgToSave.handleId! > 0) {
         final handle = handlesByRowId[msgToSave.handleId];
         if (handle != null) {
-          msgToSave.handleRelation.target = handle;
           msgToSave.handle = handle;
+          msgToSave.handleFk = handle.id;
         }
-      } else if (msgToSave.handleRelation.hasValue && msgToSave.handle == null) {
-        msgToSave.handle = msgToSave.handleRelation.target;
       }
 
       messagesToSave.add(msgToSave);
     }
 
-    messageBox.putMany(messagesToSave);
+    await MessageRepo.bulkUpsertMessages(messagesToSave);
 
     final messagesByGuid = <String, Message>{
       for (final m in messagesToSave)
@@ -295,36 +242,47 @@ class SyncActions {
     };
 
     // Update hasReactions on associated messages.
+    final missingAssociatedGuids = <String>{};
+    for (final msg in messagesToSave) {
+      final associatedGuid = msg.associatedMessageGuid;
+      if ((associatedGuid ?? '').isEmpty || !msg.isReaction) continue;
+      if (!messagesByGuid.containsKey(associatedGuid)) {
+        missingAssociatedGuids.add(associatedGuid!);
+      }
+    }
+
+    final fetchedAssociated = missingAssociatedGuids.isEmpty
+        ? const <Message>[]
+        : await MessageRepo.findByGuids(missingAssociatedGuids.toList());
+    final associatedByGuid = <String, Message>{
+      for (final m in fetchedAssociated)
+        if (m.guid != null) m.guid!: m,
+    };
+
     final reactionsUpdate = <String, Message>{};
     for (final msg in messagesToSave) {
       final associatedGuid = msg.associatedMessageGuid;
-      // An iMessage app turn points at its session's first message without being a reaction to it
       if ((associatedGuid ?? '').isEmpty || !msg.isReaction) continue;
 
-      Message? associated = messagesByGuid[associatedGuid];
-      if (associated == null) {
-        final q = messageBox.query(Message_.guid.equals(associatedGuid!)).build();
-        q.limit = 1;
-        associated = q.findFirst();
-        q.close();
-      }
+      final associated = messagesByGuid[associatedGuid] ?? associatedByGuid[associatedGuid];
       if (associated != null && !associated.hasReactions) {
         associated.hasReactions = true;
-        reactionsUpdate[associated.guid!] = associated;
+        if (associated.guid != null) {
+          reactionsUpdate[associated.guid!] = associated;
+        }
       }
     }
     if (reactionsUpdate.isNotEmpty) {
       try {
-        messageBox.putMany(reactionsUpdate.values.toList());
+        await MessageRepo.bulkUpsertMessages(reactionsUpdate.values.toList());
       } catch (ex) {
         Logger.warn('Failed to update hasReactions: $ex', tag: 'SyncActions');
       }
     }
 
-    // Last, so no later put in this batch writes back a turn it replaced. The batch's own copies of those turns are
-    // updated to match, as the attachment pass may save them again.
+    // Last, so no later put in this batch writes back a turn it replaced.
     for (final turn in messagesToSave) {
-      for (final retired in MessageActions.retireEarlierTurns(turn)) {
+      for (final retired in await MessageActions.retireEarlierTurns(turn)) {
         messagesByGuid[retired.guid]
           ?..associatedMessageType = retired.associatedMessageType
           ..associatedMessageGuid = retired.associatedMessageGuid;
@@ -334,18 +292,13 @@ class SyncActions {
     return (messagesToSave, messagesByGuid);
   }
 
-  /// Upsert attachments and link them to their owner message via
-  /// `Attachment.message.target` (the owning ToOne side of the backlink).
+  /// Upsert attachments and link them to their owner message via `messageId`.
   /// Also ensures [Message.hasAttachments] is set to `true` on any owner message
   /// that received at least one attachment in this sync.
-  /// Returns the files of renamed attachments, to move once the transaction commits.
-  static List<RekeyedFileMove> _syncAttachmentsInTx(
+  static Future<List<RekeyedFileMove>> _syncAttachmentsInTx(
     List<Map<String, dynamic>> messagesData,
     Map<String, Message> messagesByGuid,
-    Box<Attachment> attachmentBox,
-    Box<Message> messageBox,
-  ) {
-    // Collect all attachment maps and their owner message GUID.
+  ) async {
     final attachmentMaps = <Map<String, dynamic>>[];
     final ownerGuidByAttachmentGuid = <String, String>{};
 
@@ -364,15 +317,13 @@ class SyncActions {
     if (attachmentMaps.isEmpty) return const [];
 
     final inputAttachments = attachmentMaps.map((a) => Attachment.fromMap(a)).toList();
-    final moves = AttachmentActions.adoptRekeyedGuids(inputAttachments);
-    final inputGuids = inputAttachments.map((a) => a.guid!).toList();
+    final moves = await AttachmentActions.adoptRekeyedGuids(inputAttachments);
+    final inputGuids = [for (final a in inputAttachments) ?a.guid];
 
-    final existingQuery = attachmentBox.query(Attachment_.guid.oneOf(inputGuids)).build();
-    final existingAttachments = existingQuery.find();
-    existingQuery.close();
-
+    final existingAttachments = await AttachmentRepo.findByGuids(inputGuids);
     final existingMap = <String, Attachment>{
-      for (final a in existingAttachments) a.guid!: a,
+      for (final a in existingAttachments)
+        if (a.guid != null) a.guid!: a,
     };
 
     final attachmentsToSave = <Attachment>[];
@@ -386,8 +337,9 @@ class SyncActions {
       if (ownerGuid != null) {
         final msg = messagesByGuid[ownerGuid];
         if (msg?.id != null) {
-          toSave.message.target = msg;
-          if (!msg!.hasAttachments) {
+          toSave.message = msg;
+          toSave.messageId = msg!.id;
+          if (!msg.hasAttachments) {
             msg.hasAttachments = true;
             messagesNeedingFlagUpdate.add(msg);
           }
@@ -396,43 +348,29 @@ class SyncActions {
       attachmentsToSave.add(toSave);
     }
 
-    attachmentBox.putMany(attachmentsToSave);
+    await AttachmentRepo.bulkUpsertAttachments(attachmentsToSave);
 
     if (messagesNeedingFlagUpdate.isNotEmpty) {
-      messageBox.putMany(messagesNeedingFlagUpdate.toList());
+      await MessageRepo.bulkUpsertMessages(messagesNeedingFlagUpdate.toList());
     }
     return moves;
   }
 
   /// Query the DB for each chat's true latest message and persist it.
   /// Returns the IDs of updated chats.
-  static List<int> _updateLatestMessages(
-    Map<String, Chat> chatsMap,
-    Box<Chat> chatBox,
-  ) {
-    final chatsToUpdate = <Chat>[];
+  static Future<List<int>> _updateLatestMessages(Map<String, Chat> chatsMap) async {
+    final updatedChatIds = <int>[];
 
     for (final chat in chatsMap.values) {
       if (chat.id == null) continue;
-      final q = (Database.messages.query(Message_.dateDeleted.isNull().and(Message.notSendLaterCondition))
-            ..link(Message_.chat, Chat_.id.equals(chat.id!))
-            ..order(Message_.dateCreated, flags: Order.descending))
-          .build();
-      q.limit = 1;
-      final latest = q.findFirst();
-      q.close();
-
+      final latest = await MessageRepo.findLatestForChat(chat.id!, excludeSendLater: true);
       if (latest != null) {
-        chat.setLatestMessage(latest);
-        chatsToUpdate.add(chat);
+        await ChatRepo.updateLatestMessage(chat.id!, latest.id, latest.dateCreated);
+        updatedChatIds.add(chat.id!);
       }
     }
 
-    if (chatsToUpdate.isNotEmpty) {
-      chatBox.putMany(chatsToUpdate);
-    }
-
-    return chatsToUpdate.map((c) => c.id!).toList();
+    return updatedChatIds;
   }
 
   // ---------------------------------------------------------------------------
@@ -445,8 +383,11 @@ class SyncActions {
       int syncStart = SettingsSvc.settings.lastIncrementalSync.value;
       int startRowId = SettingsSvc.settings.lastIncrementalSyncRowId.value;
 
-      final incrementalSyncManager =
-          IncrementalSyncManager(startTimestamp: syncStart, startRowId: startRowId, saveMarker: true);
+      final incrementalSyncManager = IncrementalSyncManager(
+        startTimestamp: syncStart,
+        startRowId: startRowId,
+        saveMarker: true,
+      );
 
       await incrementalSyncManager.start();
       return incrementalSyncManager.latestMessageIdPerChat.values.toList();

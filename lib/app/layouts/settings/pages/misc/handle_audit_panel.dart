@@ -1,13 +1,13 @@
 import 'package:bluebubbles/app/wrappers/bb_app_bar.dart';
 import 'package:bluebubbles/app/wrappers/bb_scaffold.dart';
 import 'package:bluebubbles/app/wrappers/theme_switcher.dart';
-import 'package:bluebubbles/database/database.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/models/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:dio/dio.dart';
+import 'package:drift/drift.dart' show Variable;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart' hide Response;
@@ -33,9 +33,13 @@ class _HandleAuditPanelState extends State<HandleAuditPanel> with ThemeHelpers {
 
   double get _missingPercent => _totalHandles == 0 ? 0 : (_missingCount / _totalHandles) * 100;
 
-  bool get _hasRemediableEntries =>
-      _results.any((r) => r.status == HandleAuditStatus.pending || r.status == HandleAuditStatus.stillMissing ||
-          r.status == HandleAuditStatus.notFoundOnServer || r.status == HandleAuditStatus.error);
+  bool get _hasRemediableEntries => _results.any(
+    (r) =>
+        r.status == HandleAuditStatus.pending ||
+        r.status == HandleAuditStatus.stillMissing ||
+        r.status == HandleAuditStatus.notFoundOnServer ||
+        r.status == HandleAuditStatus.error,
+  );
 
   /// Keeps anything still needing attention above already-repaired entries,
   /// so a lone unresolved handle never ends up buried below a long list of
@@ -63,26 +67,26 @@ class _HandleAuditPanelState extends State<HandleAuditPanel> with ThemeHelpers {
 
     if (mounted) setState(() => _loading = true);
 
-    final total = await runAsync(() => Database.handles.count());
-    final query = Database.handles.query(Handle_.originalROWID.isNull()).build();
-    final missing = await runAsync(() => query.find());
-    query.close();
+    final total = await HandleRepo.count();
+    final missing = await HandleRepo.findMissingOriginalRowId();
 
     final results = missing
-        .map((h) => HandleAuditResult(
-              handleId: h.id!,
-              address: h.address,
-              service: h.service,
-              // Handle.displayName can resolve to an empty string (e.g. an
-              // unformatted, empty, or otherwise unresolvable address with no
-              // matched contact) — never let a row render with nothing
-              // identifying it.
-              displayLabel: !isNullOrEmpty(h.displayName)
-                  ? h.displayName
-                  : (!isNullOrEmpty(h.address) ? h.address : "Handle #${h.id}"),
-              hasContact: h.contactsV2.isNotEmpty,
-              country: h.country,
-            ))
+        .map(
+          (h) => HandleAuditResult(
+            handleId: h.id!,
+            address: h.address,
+            service: h.service,
+            // Handle.displayName can resolve to an empty string (e.g. an
+            // unformatted, empty, or otherwise unresolvable address with no
+            // matched contact) — never let a row render with nothing
+            // identifying it.
+            displayLabel: !isNullOrEmpty(h.displayName)
+                ? h.displayName
+                : (!isNullOrEmpty(h.address) ? h.address : "Handle #${h.id}"),
+            hasContact: h.contacts.isNotEmpty,
+            country: h.country,
+          ),
+        )
         .toList();
 
     if (!mounted) return;
@@ -122,19 +126,19 @@ class _HandleAuditPanelState extends State<HandleAuditPanel> with ThemeHelpers {
           continue;
         }
 
-        final saved = await serverHandle.saveAsync(matchOnOriginalROWID: false);
+        final saved = await HandleRepo.upsertHandle(serverHandle);
         if (saved.originalROWID == null) {
           if (mounted) setState(() => result.status = HandleAuditStatus.stillMissing);
           continue;
         }
 
-        // Mirror MessageHandleRelationshipMigration: now that this handle has a
-        // real originalROWID again, re-attach any message whose handleId points
-        // at it but whose handleRelation was left unset because the lookup
-        // failed at save time.
-        final relinked = await Message.relinkMessagesToHandle(
-          handleId: saved.originalROWID!,
-          localHandleId: saved.id!,
+        // Now that this handle has a real originalROWID again, re-attach any
+        // message whose handleId points at it but whose handleFk was left null
+        // because the lookup failed at save time.
+        final relinked = await AppDb.customUpdate(
+          'UPDATE messages SET handle_fk = ? WHERE handle_id = ? AND handle_fk IS NULL',
+          variables: [Variable.withInt(saved.id!), Variable.withInt(saved.originalROWID!)],
+          updates: {AppDb.messagesTable},
         );
 
         repaired++;
@@ -174,13 +178,11 @@ class _HandleAuditPanelState extends State<HandleAuditPanel> with ThemeHelpers {
     final bool? confirmed = await showBBDialog<bool>(
       context: context,
       title: "Delete Handle?",
-      body: "This will permanently delete \"${result.displayLabel}\" (${result.address}) from this device. "
+      body:
+          "This will permanently delete \"${result.displayLabel}\" (${result.address}) from this device. "
           "Any messages already linked to it will no longer show a sender for it. This cannot be undone.",
       actions: [
-        BBDialogAction(
-          text: "Cancel",
-          onPressed: () => Navigator.of(context, rootNavigator: true).pop(false),
-        ),
+        BBDialogAction(text: "Cancel", onPressed: () => Navigator.of(context, rootNavigator: true).pop(false)),
         BBDialogAction(
           text: "Delete",
           isDestructive: true,
@@ -193,14 +195,17 @@ class _HandleAuditPanelState extends State<HandleAuditPanel> with ThemeHelpers {
     if (confirmed != true) return;
 
     try {
-      Handle.delete(result.handleId);
+      await HandleRepo.deleteById(result.handleId);
       if (!mounted) return;
       setState(() {
         _results.remove(result);
         if (_totalHandles > 0) _totalHandles -= 1;
       });
-      showSnackbar("Handle Deleted", "Removed \"${result.displayLabel}\" from this device.",
-          type: SnackbarType.success);
+      showSnackbar(
+        "Handle Deleted",
+        "Removed \"${result.displayLabel}\" from this device.",
+        type: SnackbarType.success,
+      );
     } catch (e, s) {
       Logger.error("Failed to delete handle ${result.address}", error: e, trace: s);
       showSnackbar("Error", "Failed to delete handle: ${e.toString()}", type: SnackbarType.error);
@@ -271,7 +276,7 @@ class _HandleAuditPanelState extends State<HandleAuditPanel> with ThemeHelpers {
             _missingCount == 0
                 ? "All $_totalHandles handle(s) have an originalROWID."
                 : "$_missingCount of $_totalHandles handle(s) are missing an originalROWID "
-                    "(${_missingPercent.toStringAsFixed(1)}%).",
+                      "(${_missingPercent.toStringAsFixed(1)}%).",
             style: context.theme.textTheme.titleMedium,
           ),
           const SizedBox(height: 4),
@@ -325,78 +330,75 @@ class _HandleAuditPanelState extends State<HandleAuditPanel> with ThemeHelpers {
                   )
                 else
                   SliverList(
-                    delegate: SliverChildBuilderDelegate(
-                      (context, index) {
-                        final result = _results[index];
-                        final needsAttention = result.status != HandleAuditStatus.repaired;
-                        final addressLabel = !isNullOrEmpty(result.address) ? result.address : "(no address on file)";
+                    delegate: SliverChildBuilderDelegate((context, index) {
+                      final result = _results[index];
+                      final needsAttention = result.status != HandleAuditStatus.repaired;
+                      final addressLabel = !isNullOrEmpty(result.address) ? result.address : "(no address on file)";
 
-                        // Extra context, packed into one compact line so the
-                        // list stays scannable even with many faulty handles.
-                        final metaLine = [
-                          result.service == 'iMessage' ? addressLabel : "$addressLabel (${result.service})",
-                          "#${result.handleId}",
-                          if (!isNullOrEmpty(result.country)) result.country!,
-                          if (!result.hasContact) "No Contact",
-                        ].join(' • ');
+                      // Extra context, packed into one compact line so the
+                      // list stays scannable even with many faulty handles.
+                      final metaLine = [
+                        result.service == 'iMessage' ? addressLabel : "$addressLabel (${result.service})",
+                        "#${result.handleId}",
+                        if (!isNullOrEmpty(result.country)) result.country!,
+                        if (!result.hasContact) "No Contact",
+                      ].join(' • ');
 
-                        return Container(
-                          // Unresolved rows get a subtle tint so a single flagged
-                          // handle doesn't get lost/overlooked in an otherwise-empty list.
-                          color: needsAttention ? _statusColor(result.status).withValues(alpha: 0.08) : null,
-                          child: ListTile(
-                            dense: true,
-                            visualDensity: VisualDensity.compact,
-                            leading: Icon(_statusIcon(result.status), color: _statusColor(result.status)),
-                            title: Text(result.displayLabel, maxLines: 1, overflow: TextOverflow.ellipsis),
-                            subtitle: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
+                      return Container(
+                        // Unresolved rows get a subtle tint so a single flagged
+                        // handle doesn't get lost/overlooked in an otherwise-empty list.
+                        color: needsAttention ? _statusColor(result.status).withValues(alpha: 0.08) : null,
+                        child: ListTile(
+                          dense: true,
+                          visualDensity: VisualDensity.compact,
+                          leading: Icon(_statusIcon(result.status), color: _statusColor(result.status)),
+                          title: Text(result.displayLabel, maxLines: 1, overflow: TextOverflow.ellipsis),
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                metaLine,
+                                style: context.theme.textTheme.bodySmall,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              if ((result.relinkedMessageCount ?? 0) > 0)
                                 Text(
-                                  metaLine,
-                                  style: context.theme.textTheme.bodySmall,
+                                  "Relinked ${result.relinkedMessageCount} orphaned message(s)",
+                                  style: context.theme.textTheme.bodySmall?.copyWith(color: Colors.green),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
-                                if ((result.relinkedMessageCount ?? 0) > 0)
-                                  Text(
-                                    "Relinked ${result.relinkedMessageCount} orphaned message(s)",
-                                    style: context.theme.textTheme.bodySmall?.copyWith(color: Colors.green),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                              ],
-                            ),
-                            trailing: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                Text(
-                                  _statusLabel(result.status),
-                                  style: context.theme.textTheme.bodySmall?.copyWith(
-                                    color: _statusColor(result.status),
-                                    fontWeight: needsAttention ? FontWeight.bold : FontWeight.normal,
-                                  ),
-                                ),
-                                IconButton(
-                                  icon: const Icon(Icons.delete_outline, size: 20),
-                                  tooltip: "Delete Handle",
-                                  color: Colors.redAccent,
-                                  padding: EdgeInsets.zero,
-                                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                                  visualDensity: VisualDensity.compact,
-                                  onPressed: result.status == HandleAuditStatus.remediating || _remediating
-                                      ? null
-                                      : () => _confirmDeleteHandle(result),
-                                ),
-                              ],
-                            ),
+                            ],
                           ),
-                        );
-                      },
-                      childCount: _results.length,
-                    ),
+                          trailing: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Text(
+                                _statusLabel(result.status),
+                                style: context.theme.textTheme.bodySmall?.copyWith(
+                                  color: _statusColor(result.status),
+                                  fontWeight: needsAttention ? FontWeight.bold : FontWeight.normal,
+                                ),
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.delete_outline, size: 20),
+                                tooltip: "Delete Handle",
+                                color: Colors.redAccent,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                visualDensity: VisualDensity.compact,
+                                onPressed: result.status == HandleAuditStatus.remediating || _remediating
+                                    ? null
+                                    : () => _confirmDeleteHandle(result),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }, childCount: _results.length),
                   ),
                 if (kIsDesktop) const SliverToBoxAdapter(child: SizedBox(height: 100)),
               ],

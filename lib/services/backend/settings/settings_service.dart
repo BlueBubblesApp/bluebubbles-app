@@ -30,7 +30,7 @@ SettingsService get SettingsSvc => GetIt.I<SettingsService>();
 
 class SettingsService {
   late Settings settings;
-  late FCMData fcmData;
+  FCMData fcmData = FCMData();
   bool _canAuthenticate = false;
   bool _showingPapiPopup = false;
   Completer<void> initCompleted = Completer<void>();
@@ -67,8 +67,12 @@ class SettingsService {
           }),
         ]);
       } catch (e, s) {
-        Logger.warn("Failed to apply display mode or biometric check at startup",
-            error: e, trace: s, tag: 'SettingsService');
+        Logger.warn(
+          "Failed to apply display mode or biometric check at startup",
+          error: e,
+          trace: s,
+          tag: 'SettingsService',
+        );
       }
       // system appearance
       if (settings.immersiveMode.value) {
@@ -90,8 +94,10 @@ class SettingsService {
             _canAuthenticate = await LocalAuthentication().isDeviceSupported();
           } catch (_) {}
         }
-        settings.launchAtStartup.value =
-            await setupLaunchAtStartup(settings.launchAtStartup.value, settings.launchAtStartupMinimized.value);
+        settings.launchAtStartup.value = await setupLaunchAtStartup(
+          settings.launchAtStartup.value,
+          settings.launchAtStartupMinimized.value,
+        );
       });
     }
 
@@ -113,8 +119,21 @@ class SettingsService {
     return false;
   }
 
-  void loadFcmDataFromDatabase() {
-    fcmData = FCMData.getFCM();
+  Future<void> loadFcmDataFromDatabase() async {
+    final stored = await FcmRepo.getFcmData();
+    if (stored != null && !stored.isNull) {
+      fcmData = stored;
+      return;
+    }
+
+    fcmData = FCMData(
+      projectID: PrefsSvc.firebase.getProjectID(),
+      storageBucket: PrefsSvc.firebase.getStorageBucket(),
+      apiKey: PrefsSvc.firebase.getApiKey(),
+      firebaseURL: PrefsSvc.firebase.getFirebaseURL(),
+      clientID: PrefsSvc.firebase.getClientID(),
+      applicationID: PrefsSvc.firebase.getApplicationID(),
+    );
   }
 
   Future<void> updateDisplayMode() async {
@@ -128,9 +147,33 @@ class SettingsService {
     }
   }
 
-  Future<void> saveFCMData(FCMData data) async {
-    fcmData = data;
-    await fcmData.save(wait: true);
+  Future<FCMData> saveFcmData(FCMData data, {bool wait = false}) async {
+    final saved = await FcmRepo.saveFcmData(data);
+    fcmData = saved;
+
+    final prefsFuture = PrefsSvc.firebase.saveConfig(
+      projectID: saved.projectID,
+      storageBucket: saved.storageBucket,
+      apiKey: saved.apiKey,
+      firebaseURL: saved.firebaseURL,
+      clientID: saved.clientID,
+      applicationID: saved.applicationID,
+    );
+    if (wait) {
+      await prefsFuture;
+    } else {
+      unawaited(prefsFuture);
+    }
+
+    return saved;
+  }
+
+  Future<FCMData> saveFCMData(FCMData data) => saveFcmData(data, wait: true);
+
+  Future<void> deleteFcmData() async {
+    await FcmRepo.clearFcmData();
+    await PrefsSvc.firebase.clearConfig();
+    fcmData = FCMData();
   }
 
   Future<Map<String, dynamic>> getServerDetailsDict() async {
@@ -283,10 +326,7 @@ class SettingsService {
                   },
                   child: const Padding(
                     padding: EdgeInsets.symmetric(vertical: 8),
-                    child: Text(
-                      "Enable Private API Features",
-                      textScaler: TextScaler.linear(1.2),
-                    ),
+                    child: Text("Enable Private API Features", textScaler: TextScaler.linear(1.2)),
                   ),
                 ),
               ),
@@ -301,7 +341,7 @@ class SettingsService {
                   },
                   child: const Text("Don't ask again"),
                 ),
-              )
+              ),
             ],
           ),
         ],
@@ -341,16 +381,10 @@ class SettingsService {
       bool available = response.data['data']['available'] ?? false;
       Map<String, dynamic> metadata = response.data['data']['metadata'] ?? {};
 
-      return {
-        'available': available,
-        'metadata': metadata,
-      };
+      return {'available': available, 'metadata': metadata};
     }
 
-    return {
-      'available': false,
-      'metadata': <String, dynamic>{},
-    };
+    return {'available': false, 'metadata': <String, dynamic>{}};
   }
 
   Future<ServerUpdateInfo> checkForServerUpdate() async {
@@ -391,7 +425,7 @@ class SettingsService {
           if (updateInfo.version != null)
             Text(
               "Version: ${updateInfo.version ?? "Unknown"}\nRelease Date: ${updateInfo.releaseDate ?? "Unknown"}\nRelease Name: ${updateInfo.releaseName ?? "Unknown"}\n\nWarning: Installing the update will briefly disconnect you.",
-            )
+            ),
         ],
       ),
       actions: [
@@ -426,13 +460,16 @@ class SettingsService {
 
   Future<Map<String, dynamic>> _getDesktopUpdateDict() async {
     // Platform-only tags (v2.1.3+desktop.93, v2.1.5+android.95) are skipped by the other platform.
-    final release = await _findAppRelease((release) =>
-        !(release.isPrerelease ?? false) && !(kIsDesktop && release.tagName!.split('+').last.contains('android')));
+    final release = await _findAppRelease(
+      (release) =>
+          !(release.isPrerelease ?? false) && !(kIsDesktop && release.tagName!.split('+').last.contains('android')),
+    );
     if (release == null) return _updateDict(available: false);
 
     final tag = _parseReleaseTag(release.tagName!);
     final latest = _parseVersion(tag.version);
-    final available = _parseVersion(FilesystemSvc.packageInfo.version) < latest &&
+    final available =
+        _parseVersion(FilesystemSvc.packageInfo.version) < latest &&
         PrefsSvc.server.getClientUpdateCheckCode() != tag.code &&
         await _isReleaseInStore(latest);
     return _updateDict(available: available, release: release, tag: tag);
@@ -508,11 +545,7 @@ class SettingsService {
       'latestRelease': release,
       'isDesktopRelease': tag?.isDesktopRelease ?? false,
       'channel': channel?.index,
-      'parsedVersion': {
-        'version': tag?.version ?? "",
-        'code': tag?.code ?? "",
-        'build': buildNumber,
-      },
+      'parsedVersion': {'version': tag?.version ?? "", 'code': tag?.code ?? "", 'build': buildNumber},
       'apkDownloadUrl': apk?.browserDownloadUrl,
       'apkAssetName': apk?.name,
       'apkSizeBytes': apk?.size,
@@ -526,10 +559,12 @@ class SettingsService {
       final dio = Dio();
       String? storeVersion;
       if (isSnap) {
-        final res = await dio.get("https://api.snapcraft.io/v2/snaps/info/bluebubbles?fields=version",
-            options: Options(headers: {'Snap-Device-Series': '16'}));
-        storeVersion = (res.data['channel-map'] as List)
-            .firstWhere((e) => e['channel']['name'] == 'stable')['version'] as String;
+        final res = await dio.get(
+          "https://api.snapcraft.io/v2/snaps/info/bluebubbles?fields=version",
+          options: Options(headers: {'Snap-Device-Series': '16'}),
+        );
+        storeVersion =
+            (res.data['channel-map'] as List).firstWhere((e) => e['channel']['name'] == 'stable')['version'] as String;
       } else {
         final res = await dio.get("https://flathub.org/api/v2/appstream/app.bluebubbles.BlueBubbles");
         storeVersion = res.data['releases'][0]['version'] as String;

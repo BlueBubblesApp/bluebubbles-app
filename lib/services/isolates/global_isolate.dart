@@ -3,11 +3,13 @@ import 'dart:isolate';
 import 'dart:ui';
 
 import 'package:bluebubbles/env.dart';
-import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:bluebubbles/helpers/backend/startup_tasks.dart';
+import 'package:bluebubbles/services/services.dart';
+import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:bluebubbles/services/isolates/isolate_actions.dart';
 import 'package:bluebubbles/services/isolates/isolate_event.dart';
 import 'package:flutter/foundation.dart';
+import 'package:get_it/get_it.dart';
 import 'package:uuid/uuid.dart';
 
 /// A base isolate manager for handling background tasks
@@ -156,9 +158,10 @@ class GlobalIsolate {
       // action map via the defaultActionMap parameter inside the spawned isolate,
       // which avoids any cross-isolate serialization of function closures/typedefs.
       final rootToken = RootIsolateToken.instance;
+      final driftConnectPort = GetIt.I.isRegistered<TaskRunner>() ? TaskRunnerSvc.driftIsolateConnectPort : null;
       _isolate = await Isolate.spawn(
         getIsolateEntryPoint as void Function(List<dynamic>),
-        [_receivePort!.sendPort, rootToken],
+        [_receivePort!.sendPort, rootToken, driftConnectPort],
         // Globals aren't copied into the new isolate, so the bubble engine's prefix travels in its name.
         debugName: '${logNamePrefix ?? ''}$isolateDebugName',
         onExit: _exitPort!.sendPort,
@@ -624,11 +627,12 @@ class GlobalIsolate {
   /// Accepts a custom initialization function to allow specialized isolates to load different services
   static Future<void> sharedIsolateEntryPoint(
     List<dynamic> args,
-    Future<void> Function(RootIsolateToken?) initServices,
+    Future<void> Function(RootIsolateToken?, {Object? driftIsolateConnectPort}) initServices,
     Map<IsolateRequestType, IsolateAction> defaultActionMap,
   ) async {
     final SendPort sendPort = args[0];
     final RootIsolateToken? rootIsolateToken = args.length > 1 ? args[1] : null;
+    final Object? driftConnectPort = args.length > 2 ? args[2] : null;
     // Use the action map supplied directly by the entry point (defaultActionMap).
     // This intentionally ignores args[2] — the action map is never passed across the
     // isolate boundary because serializing generic Map<K, typedef> values is fragile
@@ -647,7 +651,7 @@ class GlobalIsolate {
     final receivePort = ReceivePort();
     sendPort.send(receivePort.sendPort);
 
-    await initServices(rootIsolateToken);
+    await initServices(rootIsolateToken, driftIsolateConnectPort: driftConnectPort);
 
     // Tell the manager init is done and no plugin calls are left in flight, so it is
     // now safe to kill this isolate. See [_initCompleter].

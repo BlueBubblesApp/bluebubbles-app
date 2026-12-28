@@ -1,10 +1,10 @@
 import 'package:bluebubbles/database/models.dart';
-import 'package:bluebubbles/database/database.dart';
-import 'package:bluebubbles/env.dart';
+import 'package:bluebubbles/database/repositories/mappers/messaging_mappers.dart';
 import 'package:bluebubbles/services/backend/actions/attachment_actions.dart';
 import 'package:bluebubbles/services/backend/descriptors/attachment_query_descriptor.dart';
-import 'package:bluebubbles/services/isolates/global_isolate.dart';
-import 'package:get_it/get_it.dart';
+import 'package:bluebubbles/services/services.dart';
+import 'package:flutter/foundation.dart';
+import 'package:universal_io/io.dart';
 
 class AttachmentInterface {
   static Future<Attachment> saveAttachmentAsync({
@@ -12,39 +12,30 @@ class AttachmentInterface {
     Map<String, dynamic>? messageData,
     bool hydrateMessage = true,
   }) async {
-    final data = {
-      'attachmentData': attachmentData,
-      'messageData': messageData,
-    };
+    final attachment = Attachment.fromMap(attachmentData);
+    final moves = await AttachmentActions.adoptRekeyedGuids([attachment]);
 
-    late int attachmentId;
-    if (isIsolate) {
-      attachmentId = await AttachmentActions.saveAttachmentAsync(data);
-    } else {
-      attachmentId = await GetIt.I<GlobalIsolate>().send<int>(IsolateRequestType.saveAttachmentAsync, input: data);
+    if (messageData != null) {
+      final message = Message.fromMap(messageData);
+      if (message.id != null) {
+        attachment.messageId = message.id;
+      }
     }
 
-    // Fetch attachment by ID using get
-    final attachment = Database.attachments.get(attachmentId);
-    if (attachment == null) {
-      throw Exception('Failed to fetch attachment with ID $attachmentId after save');
+    final saved = await AttachmentRepo.upsertAttachment(attachment);
+    AttachmentActions.moveRekeyedFiles(moves);
+
+    if (hydrateMessage && saved.messageId != null && saved.message == null) {
+      saved.message = await MessageRepo.findById(saved.messageId!);
     }
 
-    return attachment;
+    return saved;
   }
 
   static Future<void> bulkSaveAttachmentsAsync({
     required Map<Map<String, dynamic>, List<Map<String, dynamic>>> mapData,
-  }) async {
-    final data = {
-      'mapData': mapData,
-    };
-
-    if (isIsolate) {
-      return await AttachmentActions.bulkSaveAttachmentsAsync(data);
-    } else {
-      return await GetIt.I<GlobalIsolate>().send<void>(IsolateRequestType.bulkSaveAttachmentsAsync, input: data);
-    }
+  }) {
+    return AttachmentActions.bulkSaveAttachmentsAsync({'mapData': mapData});
   }
 
   static Future<Attachment> replaceAttachmentAsync({
@@ -52,46 +43,68 @@ class AttachmentInterface {
     required Map<String, dynamic> newAttachmentData,
     bool hydrateMessage = true,
   }) async {
-    final data = {
-      'oldGuid': oldGuid,
-      'newAttachmentData': newAttachmentData,
-    };
-
-    late int attachmentId;
-    if (isIsolate) {
-      attachmentId = await AttachmentActions.replaceAttachmentAsync(data);
-    } else {
-      attachmentId = await GetIt.I<GlobalIsolate>().send<int>(IsolateRequestType.replaceAttachmentAsync, input: data);
+    final newAttachment = Attachment.fromMap(newAttachmentData);
+    final replaced = await AttachmentRepo.replaceAttachment(oldGuid, newAttachment);
+    if (replaced == null) {
+      throw Exception('Old GUID ($oldGuid) does not exist!');
     }
 
-    // Fetch attachment by ID using get
-    final attachment = Database.attachments.get(attachmentId);
-    if (attachment == null) {
-      throw Exception('Failed to fetch attachment with ID $attachmentId after replace');
+    if (hydrateMessage && replaced.messageId != null && replaced.message == null) {
+      replaced.message = await MessageRepo.findById(replaced.messageId!);
     }
 
-    return attachment;
+    return replaced;
   }
 
-  static Future<Attachment?> findOneAttachmentAsync({
-    required String guid,
-    bool hydrateMessage = true,
-  }) async {
-    final data = {
-      'guid': guid,
-    };
-
-    late int? attachmentId;
-    if (isIsolate) {
-      attachmentId = await AttachmentActions.findOneAttachmentAsync(data);
-    } else {
-      attachmentId = await GetIt.I<GlobalIsolate>().send<int?>(IsolateRequestType.findOneAttachmentAsync, input: data);
+  /// Replaces a temp attachment with the server-confirmed [newAttachment] in Drift
+  /// and renames its on-disk directory (and inner file if `transferName` changed).
+  static Future<Attachment> replaceAttachmentWithDiskRename(String oldGuid, Attachment newAttachment) async {
+    final existing = await AttachmentRepo.findByGuid(oldGuid);
+    if (existing == null) {
+      throw Exception('Old GUID ($oldGuid) does not exist!');
     }
 
-    if (attachmentId == null) return null;
+    final updated = await AttachmentRepo.replaceAttachment(oldGuid, newAttachment);
+    if (updated == null) {
+      throw Exception('Old GUID ($oldGuid) does not exist!');
+    }
 
-    // Fetch attachment by ID using get
-    final attachment = Database.attachments.get(attachmentId);
+    if (!kIsWeb && newAttachment.guid != null && oldGuid != newAttachment.guid) {
+      final oldDir = Directory('${FilesystemSvc.attachmentsPath}/$oldGuid');
+      if (oldDir.existsSync()) {
+        final newDirPath = '${FilesystemSvc.attachmentsPath}/${newAttachment.guid}';
+        if (!Directory(newDirPath).existsSync()) {
+          await oldDir.rename(newDirPath);
+        }
+        if (newAttachment.transferName != null) {
+          final expectedPath = newAttachment.path;
+          if (!File(expectedPath).existsSync()) {
+            final files = Directory(newDirPath).listSync().whereType<File>().toList();
+            if (files.isNotEmpty) {
+              await files.first.rename(expectedPath);
+            }
+          }
+        }
+      }
+    }
+
+    newAttachment.id = updated.id;
+    newAttachment.width = updated.width;
+    newAttachment.height = updated.height;
+    newAttachment.metadata = updated.metadata;
+    newAttachment.exif = updated.exif;
+    newAttachment.isDownloaded = updated.isDownloaded;
+    return newAttachment;
+  }
+
+  static Future<Attachment?> findOneAttachmentAsync({required String guid, bool hydrateMessage = true}) async {
+    final attachment = await AttachmentRepo.findByGuid(guid);
+    if (attachment == null) return null;
+
+    if (hydrateMessage && attachment.messageId != null && attachment.message == null) {
+      attachment.message = await MessageRepo.findById(attachment.messageId!);
+    }
+
     return attachment;
   }
 
@@ -99,34 +112,37 @@ class AttachmentInterface {
     AttachmentQueryDescriptor? queryDescriptor,
     bool hydrateMessage = true,
   }) async {
-    final data = {
-      'queryDescriptor': queryDescriptor?.toMap(),
-    };
-
-    late List<int> attachmentIds;
-    if (isIsolate) {
-      attachmentIds = await AttachmentActions.findAttachmentsAsync(data);
-    } else {
-      attachmentIds =
-          await GetIt.I<GlobalIsolate>().send<List<int>>(IsolateRequestType.findAttachmentsAsync, input: data);
+    final query = AppDb.select(AppDb.attachmentsTable);
+    if (queryDescriptor != null) {
+      final expr = queryDescriptor.buildExpression(AppDb.attachmentsTable);
+      if (expr != null) {
+        query.where((_) => expr);
+      }
     }
 
-    // Fetch attachments by ID using getMany for efficiency
-    final attachments = Database.attachments.getMany(attachmentIds).whereType<Attachment>().toList();
+    final rows = await query.get();
+    final attachments = [for (final row in rows) attachmentFromRow(row)];
+
+    if (hydrateMessage && attachments.isNotEmpty) {
+      final messageIds = <int>{for (final a in attachments) ?a.messageId}.toList();
+      if (messageIds.isNotEmpty) {
+        final messages = await MessageRepo.findManyByIds(messageIds);
+        final byId = {
+          for (final m in messages)
+            if (m.id != null) m.id!: m,
+        };
+        for (final a in attachments) {
+          if (a.messageId != null) {
+            a.message = byId[a.messageId!];
+          }
+        }
+      }
+    }
+
     return attachments;
   }
 
-  static Future<void> deleteAttachmentAsync({
-    required String guid,
-  }) async {
-    final data = {
-      'guid': guid,
-    };
-
-    if (isIsolate) {
-      return await AttachmentActions.deleteAttachmentAsync(data);
-    } else {
-      return await GetIt.I<GlobalIsolate>().send<void>(IsolateRequestType.deleteAttachmentAsync, input: data);
-    }
+  static Future<void> deleteAttachmentAsync({required String guid}) {
+    return AttachmentRepo.deleteByGuid(guid);
   }
 }

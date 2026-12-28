@@ -105,7 +105,12 @@ class StickerHolder extends StatefulWidget {
   /// Room [StickerSpace] adds around a [bubble] so it covers all of its placed [stickers]. On the column-edge side
   /// this moves the bubble inward (as Messages does), as far as the column allows.
   static EdgeInsets space(
-      Iterable<PlacedSticker> stickers, Size bubble, bool isFromMe, bool tailGutter, double columnWidth) {
+    Iterable<PlacedSticker> stickers,
+    Size bubble,
+    bool isFromMe,
+    bool tailGutter,
+    double columnWidth,
+  ) {
     double left = 0, top = 0, right = 0, bottom = 0;
     for (final sticker in stickers) {
       final rect = placedRect(sticker, bubble, isFromMe, tailGutter);
@@ -192,7 +197,7 @@ class _StickerHolderState extends State<StickerHolder> {
     // one; each key draws one widget.
     _stickers = <int, Attachment>{
       for (final message in messages)
-        for (final attachment in message.dbAttachments)
+        for (final attachment in message.attachments)
           if (attachment.id != null &&
               attachment.guid != null &&
               (!widget.placed || StickerPlacement.tryParse(attachment.stickerPlacement) != null))
@@ -240,26 +245,23 @@ class _StickerHolderState extends State<StickerHolder> {
     if (!widget.placed || state == null || guid == null || !_measured.add(guid)) return;
     final stream = _provider(attachment, StickerHolder._stickerPixelRatio).resolve(ImageConfiguration.empty);
     late final ImageStreamListener listener;
-    listener = ImageStreamListener(
-      (info, _) {
-        state.updateStickerSizeInternal(guid, Size(info.image.width.toDouble(), info.image.height.toDouble()));
-        info.dispose();
-        stream.removeListener(listener);
-      },
-      onError: (_, _) => stream.removeListener(listener),
-    );
+    listener = ImageStreamListener((info, _) {
+      state.updateStickerSizeInternal(guid, Size(info.image.width.toDouble(), info.image.height.toDouble()));
+      info.dispose();
+      stream.removeListener(listener);
+    }, onError: (_, _) => stream.removeListener(listener));
     stream.addListener(listener);
   }
 
   // Stickers never take input, so they can't block interaction with the message under them
   Widget _shrinkable(Widget child) => IgnorePointer(
-        child: AnimatedScale(
-          scale: widget.hidden ? 0 : 1,
-          duration: const Duration(milliseconds: 150),
-          curve: Curves.easeOutBack,
-          child: child,
-        ),
-      );
+    child: AnimatedScale(
+      scale: widget.hidden ? 0 : 1,
+      duration: const Duration(milliseconds: 150),
+      curve: Curves.easeOutBack,
+      child: child,
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -289,16 +291,18 @@ class _StickerHolderState extends State<StickerHolder> {
 
   // The position is a fraction of the parent's size, so it's scaled by ours. `scale` applies to the sticker's own size.
   Widget _buildPlaced(List<Attachment> ready) {
-    return LayoutBuilder(builder: (context, constraints) {
-      final bubble = constraints.biggest;
-      return Stack(
-        clipBehavior: Clip.none,
-        children: [
-          for (final attachment in ready)
-            if (StickerPlacement.tryParse(attachment.stickerPlacement) case final p?) _placed(attachment, p, bubble),
-        ],
-      );
-    });
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final bubble = constraints.biggest;
+        return Stack(
+          clipBehavior: Clip.none,
+          children: [
+            for (final attachment in ready)
+              if (StickerPlacement.tryParse(attachment.stickerPlacement) case final p?) _placed(attachment, p, bubble),
+          ],
+        );
+      },
+    );
   }
 
   Widget _placed(Attachment attachment, StickerPlacement p, Size bubble) {
@@ -317,7 +321,8 @@ class _StickerHolderState extends State<StickerHolder> {
               // Before the scale, so the cap is what draws
               child: ConstrainedBox(
                 constraints: BoxConstraints.loose(
-                    Size.square(StickerHolder.maxPoints / max(0.01, StickerHolder.drawScale(p, bubble)))),
+                  Size.square(StickerHolder.maxPoints / max(0.01, StickerHolder.drawScale(p, bubble))),
+                ),
                 // Only a sticker still sending is new here: the one just dropped. It sticks rather than popping in.
                 child: _StickIn(
                   play: attachment.guid!.startsWith("temp") && !_shown.contains(_keyOf(attachment)),
@@ -344,23 +349,23 @@ class _StickerHolderState extends State<StickerHolder> {
     double scale = 1,
     bool popIn = true,
   ]) => Image(
-        image: _provider(attachment, scale),
-        gaplessPlayback: true,
-        filterQuality: quality,
-        // Pops in once it has loaded; a sticker already in the image cache is just drawn, so scrolling doesn't replay
-        // it, and one that has drawn before under another file (see [_keyOf]) keeps showing
-        frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-          final key = _keyOf(attachment);
-          if (frame != null) _shown.add(key);
-          if (wasSynchronouslyLoaded) return child;
-          return AnimatedScale(
-            scale: frame == null && popIn && !_shown.contains(key) ? 0.0 : 1.0,
-            duration: const Duration(milliseconds: 350),
-            curve: Curves.easeOutBack,
-            child: child,
-          );
-        },
+    image: _provider(attachment, scale),
+    gaplessPlayback: true,
+    filterQuality: quality,
+    // Pops in once it has loaded; a sticker already in the image cache is just drawn, so scrolling doesn't replay
+    // it, and one that has drawn before under another file (see [_keyOf]) keeps showing
+    frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+      final key = _keyOf(attachment);
+      if (frame != null) _shown.add(key);
+      if (wasSynchronouslyLoaded) return child;
+      return AnimatedScale(
+        scale: frame == null && popIn && !_shown.contains(key) ? 0.0 : 1.0,
+        duration: const Duration(milliseconds: 350),
+        curve: Curves.easeOutBack,
+        child: child,
       );
+    },
+  );
 }
 
 /// A sticker landing on a bubble: it presses down from a little larger as a highlight sweeps across it.

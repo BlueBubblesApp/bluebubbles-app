@@ -46,7 +46,15 @@ import 'package:secure_application/secure_application.dart';
 import 'package:timezone/data/latest.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 import 'package:tray_manager/tray_manager.dart'
-    show ContextMenuTrigger, ImageAsset, Menu, MenuItem, MenuItemClickedEvent, MenuItemType, TrayIcon, TrayIconClickedEvent;
+    show
+        ContextMenuTrigger,
+        ImageAsset,
+        Menu,
+        MenuItem,
+        MenuItemClickedEvent,
+        MenuItemType,
+        TrayIcon,
+        TrayIconClickedEvent;
 import 'package:universal_html/html.dart' as html;
 import 'package:universal_io/io.dart';
 import 'package:window_manager/window_manager.dart';
@@ -69,198 +77,211 @@ Future<Null> bubble() async {
 
 //ignore: prefer_void_to_null
 Future<Null> initApp(bool bubble, List<String> arguments) async {
-  runZonedGuarded<Future<void>>(() async {
-    WidgetsFlutterBinding.ensureInitialized();
+  runZonedGuarded<Future<void>>(
+    () async {
+      WidgetsFlutterBinding.ensureInitialized();
 
-    /* ----- DESKTOP NATIVE SPLASH STATUS ----- */
-    // Pushes startup status to the native splash; detached once it's dismissed.
-    void Function()? detachSplashStatus;
-    if (kIsDesktop && !bubble && arguments.firstOrNull != "minimized") {
-      const splashChannel = MethodChannel('bluebubbles/splash');
-      bool titleBarApplied = false;
-      void pushStatus() {
-        splashChannel.invokeMethod('setStatus', StartupTasks.status.value).catchError((_) => null);
+      /* ----- DESKTOP NATIVE SPLASH STATUS ----- */
+      // Pushes startup status to the native splash; detached once it's dismissed.
+      void Function()? detachSplashStatus;
+      if (kIsDesktop && !bubble && arguments.firstOrNull != "minimized") {
+        const splashChannel = MethodChannel('bluebubbles/splash');
+        bool titleBarApplied = false;
+        void pushStatus() {
+          splashChannel.invokeMethod('setStatus', StartupTasks.status.value).catchError((_) => null);
 
-        // Keyed on the service being ready rather than on a status string, so
-        // adding or renaming startup steps can't make this fire too early.
-        if (Platform.isLinux && !titleBarApplied && GetIt.I.isRegistered<SettingsService>()) {
-          titleBarApplied = true;
-          unawaited(() async {
-            await windowManager.ensureInitialized();
-            await windowManager.setTitleBarStyle(SettingsSvc.settings.titleBarStyle.value == BBTitleBarStyle.native
-                ? TitleBarStyle.normal
-                : TitleBarStyle.hidden);
-          }());
+          // Keyed on the service being ready rather than on a status string, so
+          // adding or renaming startup steps can't make this fire too early.
+          if (Platform.isLinux && !titleBarApplied && GetIt.I.isRegistered<SettingsService>()) {
+            titleBarApplied = true;
+            unawaited(() async {
+              await windowManager.ensureInitialized();
+              await windowManager.setTitleBarStyle(
+                SettingsSvc.settings.titleBarStyle.value == BBTitleBarStyle.native
+                    ? TitleBarStyle.normal
+                    : TitleBarStyle.hidden,
+              );
+            }());
+          }
         }
+
+        void pushProgress() {
+          splashChannel.invokeMethod('setProgress', StartupTasks.progress.value).catchError((_) => null);
+        }
+
+        StartupTasks.status.addListener(pushStatus);
+        StartupTasks.progress.addListener(pushProgress);
+        pushStatus();
+        detachSplashStatus = () {
+          StartupTasks.status.removeListener(pushStatus);
+          StartupTasks.progress.removeListener(pushProgress);
+        };
       }
 
-      void pushProgress() {
-        splashChannel.invokeMethod('setProgress', StartupTasks.progress.value).catchError((_) => null);
-      }
+      await StartupTasks.initStartupServices(isBubble: bubble);
 
-      StartupTasks.status.addListener(pushStatus);
-      StartupTasks.progress.addListener(pushProgress);
-      pushStatus();
-      detachSplashStatus = () {
-        StartupTasks.status.removeListener(pushStatus);
-        StartupTasks.progress.removeListener(pushProgress);
+      /* ----- RANDOM STUFF INITIALIZATION ----- */
+      HttpOverrides.global = CustomHttpContext();
+      dynamic exception;
+      StackTrace? stacktrace;
+
+      FlutterError.onError = (details) {
+        Logger.error("Rendering Error: ${details.exceptionAsString()}", error: details.exception, trace: details.stack);
       };
-    }
 
-    await StartupTasks.initStartupServices(isBubble: bubble);
+      try {
+        // Once all the services are initialized, we need to perform some
+        // startup tasks to ensure that the app has the information it needs.
+        StartupTasks.onStartup()
+            .then((_) {
+              Logger.info("Startup tasks completed");
+            })
+            .catchError((e, s) {
+              Logger.error("Failed to complete startup tasks!", error: e, trace: s);
+            });
 
-    /* ----- RANDOM STUFF INITIALIZATION ----- */
-    HttpOverrides.global = CustomHttpContext();
-    dynamic exception;
-    StackTrace? stacktrace;
+        /* ----- DATE FORMATTING INITIALIZATION ----- */
+        Future.microtask(() => initializeDateFormatting());
 
-    FlutterError.onError = (details) {
-      Logger.error("Rendering Error: ${details.exceptionAsString()}", error: details.exception, trace: details.stack);
-    };
+        /* ----- MEDIAKIT INITIALIZATION ----- */
+        clearLeakedMpvWakeupCallbacks(); // must run first — see media_kit_hot_restart_fix.dart
+        MediaKit.ensureInitialized();
 
-    try {
-      // Once all the services are initialized, we need to perform some
-      // startup tasks to ensure that the app has the information it needs.
-      StartupTasks.onStartup().then((_) {
-        Logger.info("Startup tasks completed");
-      }).catchError((e, s) {
-        Logger.error("Failed to complete startup tasks!", error: e, trace: s);
-      });
-
-      /* ----- DATE FORMATTING INITIALIZATION ----- */
-      Future.microtask(() => initializeDateFormatting());
-
-      /* ----- MEDIAKIT INITIALIZATION ----- */
-      clearLeakedMpvWakeupCallbacks(); // must run first — see media_kit_hot_restart_fix.dart
-      MediaKit.ensureInitialized();
-
-      /* ----- SPLASH SCREEN INITIALIZATION ----- */
-      if (!SettingsSvc.settings.finishedSetup.value && !kIsWeb && !kIsDesktop) {
-        runApp(MaterialApp(
-            home: const SplashScreen(shouldNavigate: false),
-            theme: ThemeData(
-              colorScheme: ColorScheme.fromSwatch(
-                  backgroundColor:
-                      PlatformDispatcher.instance.platformBrightness == Brightness.dark ? Colors.black : Colors.white),
-            )));
-      }
-
-      /* ----- TIME ZONE INITIALIZATION ----- */
-      if (!kIsWeb) {
-        tz.initializeTimeZones();
-        try {
-          tz.setLocalLocation(tz.getLocation((await FlutterTimezone.getLocalTimezone()).identifier));
-        } catch (_) {}
-      }
-
-      /* ----- ANDROID SPECIFIC INITIALIZATION ----- */
-      if (!kIsWeb && !kIsDesktop) {
-        /* ----- MLKIT INITIALIZATION ----- */
-        // Defer MLKit model check - not critical for startup
-        Future.microtask(() async {
-          if (!await EntityExtractorModelManager().isModelDownloaded(EntityExtractorLanguage.english.name)) {
-            EntityExtractorModelManager().downloadModel(EntityExtractorLanguage.english.name, isWifiRequired: false);
-          }
-        });
-      }
-
-      /* ----- DESKTOP SPECIFIC INITIALIZATION ----- */
-      if (kIsDesktop) {
-        /* ----- WINDOW INITIALIZATION ----- */
-        await windowManager.ensureInitialized();
-        await windowManager.setPreventClose(SettingsSvc.settings.closeToTray.value);
-        await windowManager.setTitle('BlueBubbles');
-        await Window.initialize();
-        if (Platform.isWindows) {
-          await Window.hideWindowControls();
-        } else if (Platform.isLinux) {
-          await windowManager.setTitleBarStyle(SettingsSvc.settings.titleBarStyle.value == BBTitleBarStyle.native
-              ? TitleBarStyle.normal
-              : TitleBarStyle.hidden);
+        /* ----- SPLASH SCREEN INITIALIZATION ----- */
+        if (!SettingsSvc.settings.finishedSetup.value && !kIsWeb && !kIsDesktop) {
+          runApp(
+            MaterialApp(
+              home: const SplashScreen(shouldNavigate: false),
+              theme: ThemeData(
+                colorScheme: ColorScheme.fromSwatch(
+                  backgroundColor: PlatformDispatcher.instance.platformBrightness == Brightness.dark
+                      ? Colors.black
+                      : Colors.white,
+                ),
+              ),
+            ),
+          );
         }
-        windowManager.addListener(DesktopWindowListener.instance);
-        doWhenWindowReady(() async {
-          await windowManager.setMinimumSize(const Size(300, 300));
-          Display primary = await ScreenRetriever.instance.getPrimaryDisplay();
 
-          double width = PrefsSvc.desktop.getWindowWidth() ?? 1280;
-          double height = PrefsSvc.desktop.getWindowHeight() ?? 720;
-
-          width = width.clamp(300, max(300, primary.size.width));
-          height = height.clamp(300, max(300, primary.size.height));
-
-          if (isWaylandSession) {
-            // Wayland forbids a client from positioning itself, so only restore
-            // the size and leave placement to the compositor.
-            await windowManager.setSize(Size(width, height));
-          } else {
-            // Restore position otherwise
-            final centered = await calcWindowPosition(Size(width, height), Alignment.center);
-            double posX = PrefsSvc.desktop.getWindowX() ?? centered.dx;
-            double posY = PrefsSvc.desktop.getWindowY() ?? centered.dy;
-            posX = posX.clamp(0, max(0, primary.size.width - width));
-            posY = posY.clamp(0, max(0, primary.size.height - height));
-            await windowManager.setBounds(Rect.fromLTWH(posX, posY, width, height));
-            await PrefsSvc.desktop.setWindowOffsets(x: posX, y: posY);
-          }
-          await PrefsSvc.desktop.setWindowDimensions(width: width, height: height);
-
-          await windowManager.setTitle('BlueBubbles');
-          if (arguments.firstOrNull != "minimized") {
-            await windowManager.show();
-          } else {
-            await windowManager.hide();
-          }
+        /* ----- TIME ZONE INITIALIZATION ----- */
+        if (!kIsWeb) {
+          tz.initializeTimeZones();
           try {
-            await const MethodChannel('bluebubbles/splash').invokeMethod('closeSplash');
+            tz.setLocalLocation(tz.getLocation((await FlutterTimezone.getLocalTimezone()).identifier));
           } catch (_) {}
-          detachSplashStatus?.call();
-          unawaited(ThemeSvc.initDynamicColorsDeferred()); // Linux: deferred past splash
-          bool shouldAuthenticate =
-              !Platform.isLinux && SettingsSvc.canAuthenticate && SettingsSvc.settings.shouldSecure.value;
-          if (!shouldAuthenticate) {
-            ChatsSvc.init();
-            SocketSvc.init();
-          }
-        });
+        }
 
-        await dotenv.load();
+        /* ----- ANDROID SPECIFIC INITIALIZATION ----- */
+        if (!kIsWeb && !kIsDesktop) {
+          /* ----- MLKIT INITIALIZATION ----- */
+          // Defer MLKit model check - not critical for startup
+          Future.microtask(() async {
+            if (!await EntityExtractorModelManager().isModelDownloaded(EntityExtractorLanguage.english.name)) {
+              EntityExtractorModelManager().downloadModel(EntityExtractorLanguage.english.name, isWifiRequired: false);
+            }
+          });
+        }
+
+        /* ----- DESKTOP SPECIFIC INITIALIZATION ----- */
+        if (kIsDesktop) {
+          /* ----- WINDOW INITIALIZATION ----- */
+          await windowManager.ensureInitialized();
+          await windowManager.setPreventClose(SettingsSvc.settings.closeToTray.value);
+          await windowManager.setTitle('BlueBubbles');
+          await Window.initialize();
+          if (Platform.isWindows) {
+            await Window.hideWindowControls();
+          } else if (Platform.isLinux) {
+            await windowManager.setTitleBarStyle(
+              SettingsSvc.settings.titleBarStyle.value == BBTitleBarStyle.native
+                  ? TitleBarStyle.normal
+                  : TitleBarStyle.hidden,
+            );
+          }
+          windowManager.addListener(DesktopWindowListener.instance);
+          doWhenWindowReady(() async {
+            await windowManager.setMinimumSize(const Size(300, 300));
+            Display primary = await ScreenRetriever.instance.getPrimaryDisplay();
+
+            double width = PrefsSvc.desktop.getWindowWidth() ?? 1280;
+            double height = PrefsSvc.desktop.getWindowHeight() ?? 720;
+
+            width = width.clamp(300, max(300, primary.size.width));
+            height = height.clamp(300, max(300, primary.size.height));
+
+            if (isWaylandSession) {
+              // Wayland forbids a client from positioning itself, so only restore
+              // the size and leave placement to the compositor.
+              await windowManager.setSize(Size(width, height));
+            } else {
+              // Restore position otherwise
+              final centered = await calcWindowPosition(Size(width, height), Alignment.center);
+              double posX = PrefsSvc.desktop.getWindowX() ?? centered.dx;
+              double posY = PrefsSvc.desktop.getWindowY() ?? centered.dy;
+              posX = posX.clamp(0, max(0, primary.size.width - width));
+              posY = posY.clamp(0, max(0, primary.size.height - height));
+              await windowManager.setBounds(Rect.fromLTWH(posX, posY, width, height));
+              await PrefsSvc.desktop.setWindowOffsets(x: posX, y: posY);
+            }
+            await PrefsSvc.desktop.setWindowDimensions(width: width, height: height);
+
+            await windowManager.setTitle('BlueBubbles');
+            if (arguments.firstOrNull != "minimized") {
+              await windowManager.show();
+            } else {
+              await windowManager.hide();
+            }
+            try {
+              await const MethodChannel('bluebubbles/splash').invokeMethod('closeSplash');
+            } catch (_) {}
+            detachSplashStatus?.call();
+            unawaited(ThemeSvc.initDynamicColorsDeferred()); // Linux: deferred past splash
+            bool shouldAuthenticate =
+                !Platform.isLinux && SettingsSvc.canAuthenticate && SettingsSvc.settings.shouldSecure.value;
+            if (!shouldAuthenticate) {
+              ChatsSvc.init();
+              SocketSvc.init();
+            }
+          });
+
+          await dotenv.load();
+        }
+
+        /* ----- EMOJI FONT INITIALIZATION ----- */
+        Future.microtask(() => FilesystemSvc.checkFont());
+      } catch (e, s) {
+        print(s.toString());
+        Logger.error("Failure during app initialization!", error: e, trace: s);
+        exception = e;
+        stacktrace = s;
       }
 
-      /* ----- EMOJI FONT INITIALIZATION ----- */
-      Future.microtask(() => FilesystemSvc.checkFont());
-    } catch (e, s) {
-      print(s.toString());
-      Logger.error("Failure during app initialization!", error: e, trace: s);
-      exception = e;
-      stacktrace = s;
-    }
+      if (exception == null) {
+        /* ----- THEME INITIALIZATION ----- */
+        ThemeData light = ThemeSvc.getLightTheme().data;
+        ThemeData dark = ThemeSvc.getDarkTheme().data;
 
-    if (exception == null) {
-      /* ----- THEME INITIALIZATION ----- */
-      ThemeData light = ThemeStruct.getLightTheme().data;
-      ThemeData dark = ThemeStruct.getDarkTheme().data;
+        final pair = ThemeSvc.getStructsFromData(light, dark);
+        light = pair.light;
+        dark = pair.dark;
 
-      final pair = ThemeSvc.getStructsFromData(light, dark);
-      light = pair.light;
-      dark = pair.dark;
-
-      runApp(MaterialApp(
-          onNavigationNotification: (_) => true,
-          home: Main(
-        lightTheme: light,
-        darkTheme: dark,
-        savedThemeMode: await AdaptiveTheme.getThemeMode(),
-      )));
-    } else {
-      runApp(FailureToStart(e: exception, s: stacktrace));
-      throw Exception("$exception $stacktrace");
-    }
-  }, (dynamic error, StackTrace stackTrace) {
-    print("Failure during app initialization: $error");
-    print(stackTrace);
-    Logger.error("Unhandled Exception", trace: stackTrace, error: error);
-  });
+        runApp(
+          MaterialApp(
+            onNavigationNotification: (_) => true,
+            home: Main(lightTheme: light, darkTheme: dark, savedThemeMode: await AdaptiveTheme.getThemeMode()),
+          ),
+        );
+      } else {
+        runApp(FailureToStart(e: exception, s: stacktrace));
+        throw Exception("$exception $stacktrace");
+      }
+    },
+    (dynamic error, StackTrace stackTrace) {
+      print("Failure during app initialization: $error");
+      print(stackTrace);
+      Logger.error("Unhandled Exception", trace: stackTrace, error: error);
+    },
+  );
 }
 
 bool get isWaylandSession =>
@@ -338,9 +359,11 @@ class Main extends StatelessWidget {
   Widget build(BuildContext context) {
     return AdaptiveTheme(
       light: lightTheme.copyWith(
-          textSelectionTheme: TextSelectionThemeData(selectionColor: lightTheme.colorScheme.primary)),
-      dark:
-          darkTheme.copyWith(textSelectionTheme: TextSelectionThemeData(selectionColor: darkTheme.colorScheme.primary)),
+        textSelectionTheme: TextSelectionThemeData(selectionColor: lightTheme.colorScheme.primary),
+      ),
+      dark: darkTheme.copyWith(
+        textSelectionTheme: TextSelectionThemeData(selectionColor: darkTheme.colorScheme.primary),
+      ),
       initial: savedThemeMode ?? AdaptiveThemeMode.system,
       builder: (theme, darkTheme) => GetMaterialApp(
         debugShowCheckedModeBanner: false,
@@ -394,105 +417,107 @@ class Main extends StatelessWidget {
             return true;
           },
           child: SafeArea(
-          top: false,
-          bottom: false,
-          // secure_application has no Linux implementation; mounting it (and the
-          // SecureGate below) throws MissingPluginException on every lifecycle
-          // event, which breaks window close/hide once the app is past setup.
-          // Bypass the secure wrapper entirely on Linux.
-          child: Platform.isLinux
-              ? TitleBarWrapper(child: _withBackAction(context, navigator))
-              : SecureApplication(
-                  child: Builder(
-                    builder: (context) {
-                      if (SettingsSvc.canAuthenticate && (!LifecycleSvc.isAlive || !StartupTasks.uiReady.isCompleted)) {
-                        if (SettingsSvc.settings.shouldSecure.value) {
-                          SecureApplicationProvider.of(context, listen: false)!.lock();
-                          if (SettingsSvc.settings.securityLevel.value == SecurityLevel.locked_and_secured) {
-                            SecureApplicationProvider.of(context, listen: false)!.secure();
+            top: false,
+            bottom: false,
+            // secure_application has no Linux implementation; mounting it (and the
+            // SecureGate below) throws MissingPluginException on every lifecycle
+            // event, which breaks window close/hide once the app is past setup.
+            // Bypass the secure wrapper entirely on Linux.
+            child: Platform.isLinux
+                ? TitleBarWrapper(child: _withBackAction(context, navigator))
+                : SecureApplication(
+                    child: Builder(
+                      builder: (context) {
+                        if (SettingsSvc.canAuthenticate &&
+                            (!LifecycleSvc.isAlive || !StartupTasks.uiReady.isCompleted)) {
+                          if (SettingsSvc.settings.shouldSecure.value) {
+                            SecureApplicationProvider.of(context, listen: false)!.lock();
+                            if (SettingsSvc.settings.securityLevel.value == SecurityLevel.locked_and_secured) {
+                              SecureApplicationProvider.of(context, listen: false)!.secure();
+                            }
                           }
                         }
-                      }
-                      return TitleBarWrapper(
-                        child: SecureGate(
-                          blurr: 5,
-                          opacity: 0,
-                          lockedBuilder: (context, controller) {
-                            final localAuth = LocalAuthentication();
-                            if (!isAuthing) {
-                              isAuthing = true;
-                              localAuth
-                                  .authenticate(
-                                localizedReason: 'Please authenticate to unlock BlueBubbles',
-                                persistAcrossBackgrounding: true,
-                              )
-                                  .then((result) {
-                                isAuthing = false;
-                                if (result) {
-                                  if (!context.mounted) return;
-                                  SecureApplicationProvider.of(context, listen: false)!.authSuccess(unlock: true);
-                                  if (kIsDesktop) {
-                                    Future.delayed(Duration.zero, () {
-                                      ChatsSvc.init();
-                                      SocketSvc.init();
+                        return TitleBarWrapper(
+                          child: SecureGate(
+                            blurr: 5,
+                            opacity: 0,
+                            lockedBuilder: (context, controller) {
+                              final localAuth = LocalAuthentication();
+                              if (!isAuthing) {
+                                isAuthing = true;
+                                localAuth
+                                    .authenticate(
+                                      localizedReason: 'Please authenticate to unlock BlueBubbles',
+                                      persistAcrossBackgrounding: true,
+                                    )
+                                    .then((result) {
+                                      isAuthing = false;
+                                      if (result) {
+                                        if (!context.mounted) return;
+                                        SecureApplicationProvider.of(context, listen: false)!.authSuccess(unlock: true);
+                                        if (kIsDesktop) {
+                                          Future.delayed(Duration.zero, () {
+                                            ChatsSvc.init();
+                                            SocketSvc.init();
+                                          });
+                                        }
+                                      }
                                     });
-                                  }
-                                }
-                              });
-                            }
-                            return Container(
-                              color: context.theme.colorScheme.surface,
-                              child: Center(
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: <Widget>[
-                                    Padding(
-                                      padding: const EdgeInsets.symmetric(horizontal: 20.0),
-                                      child: Text(
-                                        "BlueBubbles is currently locked. Please unlock to access your messages.",
-                                        style: context.theme.textTheme.titleLarge,
-                                        textAlign: TextAlign.center,
-                                      ),
-                                    ),
-                                    Container(height: 20.0),
-                                    ClipOval(
-                                      child: Material(
-                                        color: context.theme.colorScheme.primary, // button color
-                                        child: InkWell(
-                                          child: SizedBox(
-                                              width: 60,
-                                              height: 60,
-                                              child: Icon(Icons.lock_open, color: context.theme.colorScheme.onPrimary)),
-                                          onTap: () async {
-                                            final localAuth = LocalAuthentication();
-                                            bool didAuthenticate = await localAuth.authenticate(
-                                              localizedReason: 'Please authenticate to unlock BlueBubbles',
-                                              persistAcrossBackgrounding: true,
-                                            );
-                                            if (didAuthenticate) {
-                                              controller!.authSuccess(unlock: true);
-                                              if (kIsDesktop) {
-                                                Future.delayed(Duration.zero, () {
-                                                  ChatsSvc.init();
-                                                  SocketSvc.init();
-                                                });
-                                              }
-                                            }
-                                          },
+                              }
+                              return Container(
+                                color: context.theme.colorScheme.surface,
+                                child: Center(
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: <Widget>[
+                                      Padding(
+                                        padding: const EdgeInsets.symmetric(horizontal: 20.0),
+                                        child: Text(
+                                          "BlueBubbles is currently locked. Please unlock to access your messages.",
+                                          style: context.theme.textTheme.titleLarge,
+                                          textAlign: TextAlign.center,
                                         ),
                                       ),
-                                    ),
-                                  ],
+                                      Container(height: 20.0),
+                                      ClipOval(
+                                        child: Material(
+                                          color: context.theme.colorScheme.primary, // button color
+                                          child: InkWell(
+                                            child: SizedBox(
+                                              width: 60,
+                                              height: 60,
+                                              child: Icon(Icons.lock_open, color: context.theme.colorScheme.onPrimary),
+                                            ),
+                                            onTap: () async {
+                                              final localAuth = LocalAuthentication();
+                                              bool didAuthenticate = await localAuth.authenticate(
+                                                localizedReason: 'Please authenticate to unlock BlueBubbles',
+                                                persistAcrossBackgrounding: true,
+                                              );
+                                              if (didAuthenticate) {
+                                                controller!.authSuccess(unlock: true);
+                                                if (kIsDesktop) {
+                                                  Future.delayed(Duration.zero, () {
+                                                    ChatsSvc.init();
+                                                    SocketSvc.init();
+                                                  });
+                                                }
+                                              }
+                                            },
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                              ),
-                            );
-                          },
-                          child: _withBackAction(context, navigator),
-                        ),
-                      );
-                    },
+                              );
+                            },
+                            child: _withBackAction(context, navigator),
+                          ),
+                        );
+                      },
+                    ),
                   ),
-                ),
           ),
         ),
         defaultTransition: Transition.cupertino,
@@ -536,9 +561,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
 
       ErrorWidget.builder = (FlutterErrorDetails error) {
         Logger.error("An unexpected error occurred when rendering.", error: error.exception, trace: error.stack);
-        return CustomErrorWidget(
-          "An unexpected error occurred when rendering.",
-        );
+        return CustomErrorWidget("An unexpected error occurred when rendering.");
       };
       /* ----- SERVER VERSION CHECK ----- */
       if (kIsWeb && SettingsSvc.settings.finishedSetup.value) {
@@ -659,33 +682,33 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         OpenPreviousChatIntent: OpenPreviousChatAction(context),
         GoBackIntent: GoBackAction(context),
       },
-      child: Obx(() => BBScaffold(
-            backgroundColor: context.theme.colorScheme.surface.themeOpacity(context),
-            resizeToAvoidBottomInset: !finishedSetup,
-            safeAreaBottom: finishedSetup ? false : null,
-            body: Builder(
-              builder: (BuildContext context) {
-                if (SettingsSvc.settings.finishedSetup.value) {
-                  if (!serverCompatible && kIsWeb) {
-                    return const FailureToStart(
-                      otherTitle: "Server version too low, please upgrade!",
-                      e: "Required Server Version: v0.2.0",
-                    );
-                  }
-                  return ConversationList(
-                    showArchivedChats: false,
-                    showUnknownSenders: false,
-                  );
-                } else {
-                  return PopScope(
-                    canPop: false,
-                    child: TitleBarWrapper(
-                        child: kIsWeb || kIsDesktop ? const SetupView() : SplashScreen(shouldNavigate: fullyLoaded)),
+      child: Obx(
+        () => BBScaffold(
+          backgroundColor: context.theme.colorScheme.surface.themeOpacity(context),
+          resizeToAvoidBottomInset: !finishedSetup,
+          safeAreaBottom: finishedSetup ? false : null,
+          body: Builder(
+            builder: (BuildContext context) {
+              if (SettingsSvc.settings.finishedSetup.value) {
+                if (!serverCompatible && kIsWeb) {
+                  return const FailureToStart(
+                    otherTitle: "Server version too low, please upgrade!",
+                    e: "Required Server Version: v0.2.0",
                   );
                 }
-              },
-            ),
-          )),
+                return ConversationList(showArchivedChats: false, showUnknownSenders: false);
+              } else {
+                return PopScope(
+                  canPop: false,
+                  child: TitleBarWrapper(
+                    child: kIsWeb || kIsDesktop ? const SetupView() : SplashScreen(shouldNavigate: fullyLoaded),
+                  ),
+                );
+              }
+            },
+          ),
+        ),
+      ),
     );
   }
 }

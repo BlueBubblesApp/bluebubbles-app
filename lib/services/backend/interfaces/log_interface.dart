@@ -17,10 +17,7 @@ class LogInterface {
     if (isIsolate) {
       raw = await LogActions.getLogs(data);
     } else {
-      raw = await GetIt.I<GlobalIsolate>().send<List<dynamic>>(
-        IsolateRequestType.getLogs,
-        input: data,
-      );
+      raw = await GetIt.I<GlobalIsolate>().send<List<dynamic>>(IsolateRequestType.getLogs, input: data);
     }
     return raw.map((e) => ParsedLogEntry.fromMap(Map<String, dynamic>.from(e as Map))).toList();
   }

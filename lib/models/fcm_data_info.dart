@@ -6,12 +6,5 @@ class FCMDataInfo {
   final String? clientID;
   final String? applicationID;
 
-  FCMDataInfo({
-    this.projectID,
-    this.storageBucket,
-    this.apiKey,
-    this.firebaseURL,
-    this.clientID,
-    this.applicationID,
-  });
+  FCMDataInfo({this.projectID, this.storageBucket, this.apiKey, this.firebaseURL, this.clientID, this.applicationID});
 }

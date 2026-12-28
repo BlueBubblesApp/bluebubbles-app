@@ -182,11 +182,13 @@ base class DesktopSharedPreferencesStore extends SharedPreferencesAsyncPlatform 
   /// up instead of spinning against each other on the lock file. Completes
   /// with whether the data file was written.
   Future<bool> _mutate(void Function(Map<String, Object> prefs) mutator) {
-    final Future<bool> result = _writeQueue.then((_) => _locked(() async {
-          final Map<String, Object> prefs = await _readFile();
-          mutator(prefs);
-          return _atomicWrite(prefs);
-        }));
+    final Future<bool> result = _writeQueue.then(
+      (_) => _locked(() async {
+        final Map<String, Object> prefs = await _readFile();
+        mutator(prefs);
+        return _atomicWrite(prefs);
+      }),
+    );
     _writeQueue = result.catchError((Object e) {
       _log('Write failed: $e');
       return false;
@@ -278,26 +280,26 @@ base class DesktopSharedPreferencesStore extends SharedPreferencesAsyncPlatform 
   /// throwing on every launch or starting empty. Also seeds the backup on
   /// first run so recovery works before the first write.
   Future<void> _recoverCorruptFile() => _locked(() async {
-        final File file = await _getDataFile();
-        final File backup = await _getBackupFile();
-        try {
-          if (await _parseFile(file) != null) {
-            if (!await backup.exists()) await file.copy(backup.path);
-            return;
-          }
-          if (await file.exists()) {
-            final String quarantinePath = '${file.path}.corrupt-${DateTime.now().millisecondsSinceEpoch}';
-            _log('Quarantining corrupt preferences file to $quarantinePath');
-            await moveFile(file, quarantinePath);
-          }
-          if (await _parseFile(backup) != null) {
-            _log('Restoring preferences from backup');
-            await backup.copy(file.path);
-          }
-        } on FileSystemException catch (e) {
-          _log('Corrupt-file recovery failed: $e');
-        }
-      });
+    final File file = await _getDataFile();
+    final File backup = await _getBackupFile();
+    try {
+      if (await _parseFile(file) != null) {
+        if (!await backup.exists()) await file.copy(backup.path);
+        return;
+      }
+      if (await file.exists()) {
+        final String quarantinePath = '${file.path}.corrupt-${DateTime.now().millisecondsSinceEpoch}';
+        _log('Quarantining corrupt preferences file to $quarantinePath');
+        await moveFile(file, quarantinePath);
+      }
+      if (await _parseFile(backup) != null) {
+        _log('Restoring preferences from backup');
+        await backup.copy(file.path);
+      }
+    } on FileSystemException catch (e) {
+      _log('Corrupt-file recovery failed: $e');
+    }
+  });
 }
 
 /// Legacy `SharedPreferences` backend over the same file, lock and atomic writes.

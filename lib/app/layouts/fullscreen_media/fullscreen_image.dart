@@ -49,7 +49,7 @@ class _FullscreenImageState extends State<FullscreenImage>
 
   PlatformFile get file => widget.file;
   Attachment get attachment => widget.attachment;
-  Message? get message => attachment.message.target;
+  Message? get message => attachment.message;
 
   // Implement required getter for LivePhotoMixin
   @override
@@ -225,7 +225,7 @@ class _FullscreenImageState extends State<FullscreenImage>
                                       Text(
                                         (message?.isFromMe ?? false)
                                             ? 'You'
-                                            : message?.handleRelation.target?.displayName ?? "Unknown",
+                                            : message?.handle?.displayName ?? "Unknown",
                                         style: context.theme.textTheme.titleLarge!.copyWith(color: Colors.white),
                                       ),
                                       if (message?.dateCreated != null)

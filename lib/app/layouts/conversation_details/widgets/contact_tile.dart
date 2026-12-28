@@ -29,12 +29,7 @@ class ContactTile extends StatelessWidget {
     return contact?.addresses.any((addr) => addr.contains('@')) ?? false;
   }
 
-  const ContactTile({
-    super.key,
-    required this.handle,
-    required this.chat,
-    required this.canBeRemoved,
-  });
+  const ContactTile({super.key, required this.handle, required this.chat, required this.canBeRemoved});
 
   void _removeParticipant(BuildContext context) {
     final navigator = Navigator.of(context, rootNavigator: true);
@@ -43,45 +38,42 @@ class ContactTile extends StatelessWidget {
       builder: (BuildContext context) {
         return AlertDialog(
           backgroundColor: context.theme.colorScheme.surfaceContainerHighest,
-          title: Text(
-            "Removing participant...",
-            style: context.theme.textTheme.titleLarge,
-          ),
-          content: SizedBox(
-            height: 70,
-            child: Center(child: buildProgressIndicator(context)),
-          ),
+          title: Text("Removing participant...", style: context.theme.textTheme.titleLarge),
+          content: SizedBox(height: 70, child: Center(child: buildProgressIndicator(context))),
         );
       },
     );
 
-    HttpSvc.chat.modifyParticipant("remove", chat.guid, handle.address).then((response) async {
-      navigator.pop();
-      if (response.statusCode == 200 && response.data != null && response.data['data'] != null) {
-        final result = await ChatInterface.bulkSyncChats(
-          chatsData: [response.data['data'] as Map<String, dynamic>],
-        );
-        if (result.chats.isNotEmpty) {
-          ChatsSvc.updateChat(result.chats.first, override: true);
-        }
-      }
-      Logger.info("Removed participant ${handle.address}");
-    }).catchError((err, stack) {
-      Logger.error("Failed to remove participant ${handle.address}", error: err, trace: stack);
-      late final String error;
-      if (err is Response) {
-        error = err.data["error"]["message"].toString();
-      } else {
-        error = err.toString();
-      }
-      showSnackbar("Error", "Failed to remove participant: $error", type: SnackbarType.error);
-    });
+    HttpSvc.chat
+        .modifyParticipant("remove", chat.guid, handle.address)
+        .then((response) async {
+          navigator.pop();
+          if (response.statusCode == 200 && response.data != null && response.data['data'] != null) {
+            final result = await ChatInterface.bulkSyncChats(
+              chatsData: [response.data['data'] as Map<String, dynamic>],
+            );
+            if (result.chats.isNotEmpty) {
+              ChatsSvc.updateChat(result.chats.first, override: true);
+            }
+          }
+          Logger.info("Removed participant ${handle.address}");
+        })
+        .catchError((err, stack) {
+          Logger.error("Failed to remove participant ${handle.address}", error: err, trace: stack);
+          late final String error;
+          if (err is Response) {
+            error = err.data["error"]["message"].toString();
+          } else {
+            error = err.toString();
+          }
+          showSnackbar("Error", "Failed to remove participant: $error", type: SnackbarType.error);
+        });
   }
 
   @override
   Widget build(BuildContext context) {
     final handleState = HandleSvc.getOrCreateHandleState(handle);
-    final contact = handle.contactsV2.firstOrNull;
+    final contact = handle.contacts.firstOrNull;
     return Obx(() {
       final String displayName = handleState.displayName.value ?? handle.address;
       final String address = handleState.formattedAddress.value ?? handle.address;
@@ -95,7 +87,7 @@ class ContactTile extends StatelessWidget {
         onTap: kIsDesktop
             ? null
             : () async {
-                final contactV2 = handle.contactsV2.firstOrNull;
+                final contactV2 = handle.contacts.firstOrNull;
                 if (contactV2 == null || !contactV2.isNative) {
                   await MethodChannelSvc.actions.openContactForm(
                     address: handle.address,
@@ -113,9 +105,7 @@ class ContactTile extends StatelessWidget {
           showModalBottomSheet(
             context: context,
             backgroundColor: context.theme.colorScheme.surfaceContainerHighest,
-            shape: const RoundedRectangleBorder(
-              borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-            ),
+            shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
             builder: (ctx) {
               return SafeArea(
                 child: Column(
@@ -167,12 +157,7 @@ class ContactTile extends StatelessWidget {
         },
         child: ListTile(
           title: RichText(
-            text: TextSpan(
-              children: MessageHelper.buildEmojiText(
-                displayName,
-                context.theme.textTheme.bodyLarge!,
-              ),
-            ),
+            text: TextSpan(children: MessageHelper.buildEmojiText(displayName, context.theme.textTheme.bodyLarge!)),
           ),
           subtitle: contact == null
               ? null
@@ -261,9 +246,7 @@ class ContactTile extends StatelessWidget {
     required bool showVideo,
   }) {
     final itemTheme = PullDownMenuItemTheme(
-      textStyle: TextStyle(
-        color: context.theme.colorScheme.onSurface,
-      ),
+      textStyle: TextStyle(color: context.theme.colorScheme.onSurface),
       onHoverTextColor: context.theme.colorScheme.onSurface,
       onHoverBackgroundColor: context.theme.colorScheme.primaryContainer.withValues(alpha: 0.3),
     );
@@ -303,11 +286,7 @@ class ContactTile extends StatelessWidget {
             height: 30,
             child: InkWell(
               onTap: showMenu,
-              child: Icon(
-                CupertinoIcons.ellipsis,
-                color: context.theme.colorScheme.primary,
-                size: 18,
-              ),
+              child: Icon(CupertinoIcons.ellipsis, color: context.theme.colorScheme.primary, size: 18),
             ),
           ),
         ),
@@ -332,11 +311,7 @@ class ContactTile extends StatelessWidget {
             child: SizedBox(
               width: 32,
               height: 32,
-              child: Icon(
-                Icons.more_vert,
-                color: context.theme.colorScheme.onSurfaceVariant,
-                size: 20,
-              ),
+              child: Icon(Icons.more_vert, color: context.theme.colorScheme.onSurfaceVariant, size: 20),
             ),
           ),
         ),

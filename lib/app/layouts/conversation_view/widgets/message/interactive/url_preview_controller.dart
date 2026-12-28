@@ -57,21 +57,9 @@ enum UrlPreviewLayout {
 /// It is instead owned by `_UrlPreviewState`, created in `initState` so a
 /// parent rebuild cannot silently replace it, and disposed with the widget.
 class UrlPreviewController {
-  UrlPreviewController({
-    required this.data,
-    required this.file,
-    required TickerProvider vsync,
-  }) {
-    imageAnimation = AnimationController(
-      vsync: vsync,
-      duration: const Duration(milliseconds: 250),
-      value: 1.0,
-    );
-    iconAnimation = AnimationController(
-      vsync: vsync,
-      duration: const Duration(milliseconds: 200),
-      value: 1.0,
-    );
+  UrlPreviewController({required this.data, required this.file, required TickerProvider vsync}) {
+    imageAnimation = AnimationController(vsync: vsync, duration: const Duration(milliseconds: 250), value: 1.0);
+    iconAnimation = AnimationController(vsync: vsync, duration: const Duration(milliseconds: 200), value: 1.0);
   }
 
   /// Server-supplied preview payload (Apple's own metadata for this message).
@@ -325,8 +313,7 @@ class UrlPreviewController {
 
   String? get summary => effectiveData.summary ?? fetchedMetadata.value?.description;
 
-  bool get hasSummary =>
-      !isNullOrEmpty(effectiveData.summary) || !isNullOrEmpty(fetchedMetadata.value?.description);
+  bool get hasSummary => !isNullOrEmpty(effectiveData.summary) || !isNullOrEmpty(fetchedMetadata.value?.description);
 
   /// True when Apple's payload gave us artwork but no words to go with it.
   ///
@@ -387,7 +374,7 @@ class UrlPreviewController {
       // re-check — but only when the earlier attempt actually needed it, so
       // an unrelated handle update (e.g. a color change) doesn't re-run a
       // fetch that already succeeded.
-      final handle = messageState.message.handleRelation.target;
+      final handle = messageState.message.handle;
       if (handle != null) {
         final handleState = HandleSvc.getOrCreateHandleState(handle);
         _contactResyncWorker = ever(handleState.displayName, (_) {
@@ -522,11 +509,9 @@ class UrlPreviewController {
       location = await File(file!.path!).readAsString();
     }
 
-    final mapsUrl = AttachmentsSvc.parseAppleLocationUrl(location)
-        ?.replaceAll("\\", "")
-        .replaceAll("http:", "https:")
-        .replaceAll("/?", "/place?")
-        .replaceAll(",", "%2C");
+    final mapsUrl = AttachmentsSvc.parseAppleLocationUrl(
+      location,
+    )?.replaceAll("\\", "").replaceAll("http:", "https:").replaceAll("/?", "/place?").replaceAll(",", "%2C");
     if (mapsUrl == null) return;
 
     dataOverride.value = UrlPreviewData(title: data.title, siteName: data.siteName)..url = mapsUrl;
@@ -584,9 +569,10 @@ class UrlPreviewController {
       // no picture it can draw.
       if (_payloadNeedsMetadata || artworkIsDeadEnd) {
         Logger.debug(
-            'Fetching to fill payload gaps for $_logId '
-            '(needsMetadata: $_payloadNeedsMetadata, artworkDeadEnd: $artworkIsDeadEnd)',
-            tag: _tag);
+          'Fetching to fill payload gaps for $_logId '
+          '(needsMetadata: $_payloadNeedsMetadata, artworkDeadEnd: $artworkIsDeadEnd)',
+          tag: _tag,
+        );
         await _fetchMissingMetadata(msg, canFetch: canFetch, keepPayloadImage: !artworkIsDeadEnd);
       }
       return;
@@ -618,7 +604,8 @@ class UrlPreviewController {
       // try. Skipped entirely when the sender policy blocks fetching: the
       // card already reads fine without the image, so it's not worth
       // surfacing a tap-to-load affordance for a purely decorative extra.
-      final missingImageWithIcon = canFetch &&
+      final missingImageWithIcon =
+          canFetch &&
           data.imageMetadata?.url == null &&
           data.iconMetadata?.url != null &&
           !MessageMetadataStore.hasAttempted(msg);
@@ -627,9 +614,10 @@ class UrlPreviewController {
       // summary, keeping whatever artwork the payload already resolved.
       if ((_payloadNeedsMetadata || missingImageWithIcon) && !_disposed) {
         Logger.debug(
-            'Payload is missing metadata (needsMetadata: $_payloadNeedsMetadata, '
-            'missingImageWithIcon: $missingImageWithIcon); fetching for $_logId',
-            tag: _tag);
+          'Payload is missing metadata (needsMetadata: $_payloadNeedsMetadata, '
+          'missingImageWithIcon: $missingImageWithIcon); fetching for $_logId',
+          tag: _tag,
+        );
         await _fetchMissingMetadata(msg, canFetch: canFetch, keepPayloadImage: previewImagePath.value != null);
       }
       return;
@@ -643,8 +631,9 @@ class UrlPreviewController {
   Future<bool> _resolvePluginPayloadAttachment(Message msg) async {
     if (data.imageMetadata?.url != null || data.iconMetadata?.url != null) return false;
 
-    final attachment =
-        msg.dbAttachments.firstWhereOrNull((e) => e.transferName?.contains("pluginPayloadAttachment") ?? false);
+    final attachment = msg.attachments.firstWhereOrNull(
+      (e) => e.transferName?.contains("pluginPayloadAttachment") ?? false,
+    );
     if (attachment == null) return false;
 
     // `getContent` returns a ready `PlatformFile` synchronously when the
@@ -652,12 +641,16 @@ class UrlPreviewController {
     // to download it. That split is exactly the animation rule: a card scrolled
     // into view already has its picture, while one that lands while the user is
     // looking grows in.
-    content.value = AttachmentsSvc.getContent(attachment, autoDownload: true, onComplete: (loaded) {
-      if (_disposed) return;
-      appleImageFromDisk.value = false;
-      content.value = loaded;
-      imageAnimation.forward(from: 0);
-    });
+    content.value = AttachmentsSvc.getContent(
+      attachment,
+      autoDownload: true,
+      onComplete: (loaded) {
+        if (_disposed) return;
+        appleImageFromDisk.value = false;
+        content.value = loaded;
+        imageAnimation.forward(from: 0);
+      },
+    );
     return true;
   }
 
@@ -669,19 +662,25 @@ class UrlPreviewController {
     if (data.imageMetadata?.url != null && !_inReply) {
       final image = await MetadataHelper.resolveCachedImage(msg, data.imageMetadata!.url!, bypassGate: bypassGate);
       Logger.debug(
-          image == null
-              ? 'No preview image resolved for $_logId'
-              : 'Preview image resolved for $_logId (fromDisk: ${image.fromDisk})',
-          tag: _tag);
+        image == null
+            ? 'No preview image resolved for $_logId'
+            : 'Preview image resolved for $_logId (fromDisk: ${image.fromDisk})',
+        tag: _tag,
+      );
       if (image != null) _setPreviewImage(image.path, fromDisk: image.fromDisk);
     }
 
     if (data.iconMetadata?.url != null) {
-      final icon =
-          await MetadataHelper.resolveCachedImage(msg, data.iconMetadata!.url!, isIcon: true, bypassGate: bypassGate);
+      final icon = await MetadataHelper.resolveCachedImage(
+        msg,
+        data.iconMetadata!.url!,
+        isIcon: true,
+        bypassGate: bypassGate,
+      );
       Logger.debug(
-          icon == null ? 'No icon resolved for $_logId' : 'Icon resolved for $_logId (fromDisk: ${icon.fromDisk})',
-          tag: _tag);
+        icon == null ? 'No icon resolved for $_logId' : 'Icon resolved for $_logId (fromDisk: ${icon.fromDisk})',
+        tag: _tag,
+      );
       if (icon != null) _setIconImage(icon.path, fromDisk: icon.fromDisk);
     }
   }
@@ -743,8 +742,13 @@ class UrlPreviewController {
       // link the site itself refused to describe.
       final partial = result.metadata;
       if (partial != null && partial.isNotEmpty) {
-        await _applyMetadata(msg, partial,
-            persist: result.shouldMarkAttempted, bypassGate: true, keepPayloadImage: keepPayloadImage);
+        await _applyMetadata(
+          msg,
+          partial,
+          persist: result.shouldMarkAttempted,
+          bypassGate: true,
+          keepPayloadImage: keepPayloadImage,
+        );
         return;
       }
 
@@ -852,15 +856,15 @@ class _CardSnapshot {
   });
 
   factory _CardSnapshot.capture(UrlPreviewController c) => _CardSnapshot(
-        metadata: c.fetchedMetadata.value,
-        previewImagePath: c.previewImagePath.value,
-        iconImagePath: c.iconImagePath.value,
-        previewImageFromDisk: c.previewImageFromDisk.value,
-        iconImageFromDisk: c.iconImageFromDisk.value,
-        appleImageFromDisk: c.appleImageFromDisk.value,
-        content: c.content.value,
-        dataOverride: c.dataOverride.value,
-      );
+    metadata: c.fetchedMetadata.value,
+    previewImagePath: c.previewImagePath.value,
+    iconImagePath: c.iconImagePath.value,
+    previewImageFromDisk: c.previewImageFromDisk.value,
+    iconImageFromDisk: c.iconImageFromDisk.value,
+    appleImageFromDisk: c.appleImageFromDisk.value,
+    content: c.content.value,
+    dataOverride: c.dataOverride.value,
+  );
 
   final UrlMetadata? metadata;
   final String? previewImagePath;
@@ -912,8 +916,12 @@ class _CardSnapshot {
     } catch (ex, stack) {
       // The card is already correct on screen; failing to re-persist costs the
       // preview on next launch, not now.
-      Logger.warn('Could not re-persist the restored preview for ${msg.guid}',
-          error: ex, trace: stack, tag: 'UrlPreview');
+      Logger.warn(
+        'Could not re-persist the restored preview for ${msg.guid}',
+        error: ex,
+        trace: stack,
+        tag: 'UrlPreview',
+      );
     }
   }
 }

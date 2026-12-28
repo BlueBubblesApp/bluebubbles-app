@@ -113,8 +113,7 @@ abstract final class HtmlStructureGuard {
     return deepest;
   }
 
-  static bool _isNameStart(int unit) =>
-      (unit >= 0x61 && unit <= 0x7A) || (unit >= 0x41 && unit <= 0x5A); // a-z A-Z
+  static bool _isNameStart(int unit) => (unit >= 0x61 && unit <= 0x7A) || (unit >= 0x41 && unit <= 0x5A); // a-z A-Z
 
   static String _tagName(String html, int start, int limit) {
     var end = start;

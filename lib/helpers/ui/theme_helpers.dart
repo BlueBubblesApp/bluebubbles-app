@@ -52,13 +52,14 @@ class BubbleColors extends ThemeExtension<BubbleColors> {
   final Color? onReceivedBubbleColor;
 
   @override
-  BubbleColors copyWith(
-      {Color? iMessageBubbleColor,
-      Color? oniMessageBubbleColor,
-      Color? smsBubbleColor,
-      Color? onSmsBubbleColor,
-      Color? receivedBubbleColor,
-      Color? onReceivedBubbleColor}) {
+  BubbleColors copyWith({
+    Color? iMessageBubbleColor,
+    Color? oniMessageBubbleColor,
+    Color? smsBubbleColor,
+    Color? onSmsBubbleColor,
+    Color? receivedBubbleColor,
+    Color? onReceivedBubbleColor,
+  }) {
     return BubbleColors(
       iMessageBubbleColor: iMessageBubbleColor ?? this.iMessageBubbleColor,
       oniMessageBubbleColor: oniMessageBubbleColor ?? this.oniMessageBubbleColor,
@@ -87,17 +88,13 @@ class BubbleColors extends ThemeExtension<BubbleColors> {
 
 @immutable
 class BubbleText extends ThemeExtension<BubbleText> {
-  const BubbleText({
-    required this.bubbleText,
-  });
+  const BubbleText({required this.bubbleText});
 
   final TextStyle bubbleText;
 
   @override
   BubbleText copyWith({TextStyle? bubbleText}) {
-    return BubbleText(
-      bubbleText: bubbleText ?? this.bubbleText,
-    );
+    return BubbleText(bubbleText: bubbleText ?? this.bubbleText);
   }
 
   @override
@@ -105,9 +102,7 @@ class BubbleText extends ThemeExtension<BubbleText> {
     if (other is! BubbleText) {
       return this;
     }
-    return BubbleText(
-      bubbleText: TextStyle.lerp(bubbleText, other.bubbleText, t)!,
-    );
+    return BubbleText(bubbleText: TextStyle.lerp(bubbleText, other.bubbleText, t)!);
   }
 }
 
@@ -118,9 +113,11 @@ extension EmojiFontFallback on ThemeData {
       ? this
       : copyWith(
           textTheme: textTheme.apply(fontFamilyFallback: const ["Segoe UI Emoji"]),
-          extensions: extensions.values.map((e) => e is BubbleText
-              ? e.copyWith(bubbleText: e.bubbleText.apply(fontFamilyFallback: const ["Segoe UI Emoji"]))
-              : e),
+          extensions: extensions.values.map(
+            (e) => e is BubbleText
+                ? e.copyWith(bubbleText: e.bubbleText.apply(fontFamilyFallback: const ["Segoe UI Emoji"]))
+                : e,
+          ),
         );
 }
 
@@ -143,30 +140,35 @@ abstract final class CurrentSkin {
 mixin ThemeHelpers<T extends StatefulWidget> on State<T> {
   /// iOS skin [ListTile] subtitle [TextStyle]s
   TextStyle get iosSubtitle => context.theme.textTheme.labelLarge!.copyWith(
-      color: ThemeSvc.inDarkMode(context)
-          ? (SettingsSvc.settings.windowEffect.value != WindowEffect.disabled
+    color: ThemeSvc.inDarkMode(context)
+        ? (SettingsSvc.settings.windowEffect.value != WindowEffect.disabled
               ? context.theme.colorScheme.onSurfaceVariant
               : context.theme.colorScheme.onSurface)
-          : (SettingsSvc.settings.windowEffect.value != WindowEffect.disabled
+        : (SettingsSvc.settings.windowEffect.value != WindowEffect.disabled
               ? context.theme.colorScheme.onSurface
               : context.theme.colorScheme.onSurfaceVariant),
-      fontWeight: FontWeight.w300);
+    fontWeight: FontWeight.w300,
+  );
 
   /// Material / Samsung skin [ListTile] subtitle [TextStyle]s
-  TextStyle get materialSubtitle => context.theme.textTheme.labelLarge!
-      .copyWith(color: context.theme.colorScheme.primary, fontWeight: FontWeight.bold);
+  TextStyle get materialSubtitle => context.theme.textTheme.labelLarge!.copyWith(
+    color: context.theme.colorScheme.primary,
+    fontWeight: FontWeight.bold,
+  );
 
   /// Header / background color on settings pages
-  Color get headerColor => (ThemeSvc.inDarkMode(context)
-          ? context.theme.colorScheme.surface
-          : context.theme.colorScheme.surfaceContainerHighest)
-      .withAlpha(SettingsSvc.settings.windowEffect.value != WindowEffect.disabled ? 20 : 255);
+  Color get headerColor =>
+      (ThemeSvc.inDarkMode(context)
+              ? context.theme.colorScheme.surface
+              : context.theme.colorScheme.surfaceContainerHighest)
+          .withAlpha(SettingsSvc.settings.windowEffect.value != WindowEffect.disabled ? 20 : 255);
 
   /// Tile / foreground color on settings pages
-  Color get tileColor => (ThemeSvc.inDarkMode(context)
-          ? context.theme.colorScheme.surfaceContainerHighest
-          : context.theme.colorScheme.surface)
-      .withAlpha(SettingsSvc.settings.windowEffect.value != WindowEffect.disabled ? 100 : 255);
+  Color get tileColor =>
+      (ThemeSvc.inDarkMode(context)
+              ? context.theme.colorScheme.surfaceContainerHighest
+              : context.theme.colorScheme.surface)
+          .withAlpha(SettingsSvc.settings.windowEffect.value != WindowEffect.disabled ? 100 : 255);
 
   /// Whether or not to use tablet mode
   bool get showAltLayout =>
@@ -199,12 +201,14 @@ extension BuildContextThemeHelpers on BuildContext {
   bool get samsung => CurrentSkin.samsung;
 
   Color get _headerColor =>
-      (ThemeSvc.inDarkMode(this) ? theme.colorScheme.surface : theme.colorScheme.surfaceContainerHighest)
-          .withAlpha(SettingsSvc.settings.windowEffect.value != WindowEffect.disabled ? 20 : 255);
+      (ThemeSvc.inDarkMode(this) ? theme.colorScheme.surface : theme.colorScheme.surfaceContainerHighest).withAlpha(
+        SettingsSvc.settings.windowEffect.value != WindowEffect.disabled ? 20 : 255,
+      );
 
   Color get _tileColor =>
-      (ThemeSvc.inDarkMode(this) ? theme.colorScheme.surfaceContainerHighest : theme.colorScheme.surface)
-          .withAlpha(SettingsSvc.settings.windowEffect.value != WindowEffect.disabled ? 100 : 255);
+      (ThemeSvc.inDarkMode(this) ? theme.colorScheme.surfaceContainerHighest : theme.colorScheme.surface).withAlpha(
+        SettingsSvc.settings.windowEffect.value != WindowEffect.disabled ? 100 : 255,
+      );
 
   Color get headerColor => _headerColor;
 
@@ -213,14 +217,15 @@ extension BuildContextThemeHelpers on BuildContext {
   /// iOS skin [ListTile] subtitle [TextStyle] — mirrors [ThemeHelpers.iosSubtitle]
   /// for the rare `StatelessWidget` that needs it without a `CustomState`.
   TextStyle get iosSubtitle => theme.textTheme.labelLarge!.copyWith(
-      color: ThemeSvc.inDarkMode(this)
-          ? (SettingsSvc.settings.windowEffect.value != WindowEffect.disabled
+    color: ThemeSvc.inDarkMode(this)
+        ? (SettingsSvc.settings.windowEffect.value != WindowEffect.disabled
               ? theme.colorScheme.onSurfaceVariant
               : theme.colorScheme.onSurface)
-          : (SettingsSvc.settings.windowEffect.value != WindowEffect.disabled
+        : (SettingsSvc.settings.windowEffect.value != WindowEffect.disabled
               ? theme.colorScheme.onSurface
               : theme.colorScheme.onSurfaceVariant),
-      fontWeight: FontWeight.w300);
+    fontWeight: FontWeight.w300,
+  );
 
   /// Material / Samsung skin [ListTile] subtitle [TextStyle] — mirrors
   /// [ThemeHelpers.materialSubtitle].
@@ -231,8 +236,8 @@ extension BuildContextThemeHelpers on BuildContext {
 extension ColorSchemeHelpers on ColorScheme {
   Color get iMessageBubble =>
       HSLColor.fromColor(primary).colorfulness < HSLColor.fromColor(primaryContainer).colorfulness
-          ? primary
-          : primaryContainer;
+      ? primary
+      : primaryContainer;
 
   Color get oniMessageBubble => iMessageBubble == primary ? onPrimary : onPrimaryContainer;
 
@@ -262,7 +267,11 @@ extension ColorHelpers on Color {
     assert(1 <= percent && percent <= 100);
     var p = percent / 100;
     return Color.fromARGB(
-        alpha, red + ((255 - red) * p).round(), green + ((255 - green) * p).round(), blue + ((255 - blue) * p).round());
+      alpha,
+      red + ((255 - red) * p).round(),
+      green + ((255 - green) * p).round(),
+      blue + ((255 - blue) * p).round(),
+    );
   }
 
   Color lightenOrDarken([double percent = 10]) {

@@ -42,8 +42,7 @@ extension CacheServiceSettings on CacheService {
 }
 
 /// The exclusion setting is a comma-separated list of cache ids.
-Set<String> parseExcludedCacheIds(String raw) =>
-    raw.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toSet();
+Set<String> parseExcludedCacheIds(String raw) => raw.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toSet();
 
 /// The caches the main app registers at startup, in the order they are purged.
 ///
@@ -51,11 +50,11 @@ Set<String> parseExcludedCacheIds(String raw) =>
 /// already unreferenced by the time the engine purge triggers a garbage
 /// collection.
 List<ClearableCache> defaultAppCaches() => [
-      FlutterImageCache(),
-      VideoPlayerCache(),
-      AdaptiveThemeCache(),
-      EngineResourceCache(),
-    ];
+  FlutterImageCache(),
+  VideoPlayerCache(),
+  AdaptiveThemeCache(),
+  EngineResourceCache(),
+];
 
 /// Flutter's decoded-image cache: every attachment thumbnail, avatar, link
 /// preview and chat icon that has been painted recently.

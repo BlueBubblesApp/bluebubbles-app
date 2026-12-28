@@ -100,18 +100,18 @@ class NavigatorService {
       (kIsDesktop || kIsWeb) && isTabletMode(context) && (_widthChatListLeft ?? context.width) < 300;
 
   static PageRoute _instantRoute(Widget widget) => PageRouteBuilder(
-        pageBuilder: (_, _, _) => widget,
-        transitionDuration: Duration.zero,
-        reverseTransitionDuration: Duration.zero,
-      );
+    pageBuilder: (_, _, _) => widget,
+    transitionDuration: Duration.zero,
+    reverseTransitionDuration: Duration.zero,
+  );
 
   /// Into Settings' right pane while Settings is on top, the chat list's otherwise
   Future<T?> push<T>(BuildContext context, Widget widget) {
     final pane = openSection.value == AppSection.settings ? _settings : _right;
     if (pane == null) {
-      return Navigator.of(context).push<T>(ThemeSwitcher.buildPageRoute(
-        builder: (BuildContext context) => TitleBarWrapper(child: widget),
-      ));
+      return Navigator.of(
+        context,
+      ).push<T>(ThemeSwitcher.buildPageRoute(builder: (BuildContext context) => TitleBarWrapper(child: widget)));
     }
     return pane.push<T>(ThemeSwitcher.buildPageRoute(builder: (BuildContext context) => widget));
   }
@@ -124,9 +124,9 @@ class NavigatorService {
       return;
     }
     if (left == null) {
-      await Navigator.of(context).push(ThemeSwitcher.buildPageRoute(
-        builder: (BuildContext context) => TitleBarWrapper(child: widget),
-      ));
+      await Navigator.of(
+        context,
+      ).push(ThemeSwitcher.buildPageRoute(builder: (BuildContext context) => TitleBarWrapper(child: widget)));
       return;
     }
     await left.push(ThemeSwitcher.buildPageRoute(builder: (BuildContext context) => widget));
@@ -134,7 +134,12 @@ class NavigatorService {
 
   void _openSection(AppSection section, Widget page) {
     closeSections();
-    _root?.push(ThemeSwitcher.buildPageRoute(settings: RouteSettings(name: section.name), builder: (_) => page));
+    _root?.push(
+      ThemeSwitcher.buildPageRoute(
+        settings: RouteSettings(name: section.name),
+        builder: (_) => page,
+      ),
+    );
   }
 
   /// Already in Settings, this just switches to [initialPage]
@@ -166,8 +171,12 @@ class NavigatorService {
 
   /// In the split view [predicate] picks what stays under [widget]; keep the placeholder with `route.isFirst`.
   /// The phone layout pushes over the current page, as a page opened from the list would be.
-  void pushAndRemoveSettingsUntil(BuildContext context, Widget widget, bool Function(Route) predicate,
-      {Bindings? binding}) {
+  void pushAndRemoveSettingsUntil(
+    BuildContext context,
+    Widget widget,
+    bool Function(Route) predicate, {
+    Bindings? binding,
+  }) {
     final settings = _settings;
     if (settings == null) {
       openSettings(initialPage: widget);
@@ -188,14 +197,20 @@ class NavigatorService {
 
   /// Closes Settings and Find My first, so what it opens is in view. The split view always swaps the chat pane
   /// instantly; elsewhere [animate] false skips the transition in.
-  Future<void> pushAndRemoveUntil(BuildContext context, Widget widget, bool Function(Route) predicate,
-      {bool closeActiveChat = true, bool animate = true}) async {
+  Future<void> pushAndRemoveUntil(
+    BuildContext context,
+    Widget widget,
+    bool Function(Route) predicate, {
+    bool closeActiveChat = true,
+    bool animate = true,
+  }) async {
     final right = _right;
     if (right == null) {
       final page = TitleBarWrapper(child: widget);
       await Navigator.of(context).pushAndRemoveUntil(
-          animate ? ThemeSwitcher.buildPageRoute(builder: (BuildContext context) => page) : _appearingRoute(page),
-          predicate);
+        animate ? ThemeSwitcher.buildPageRoute(builder: (BuildContext context) => page) : _appearingRoute(page),
+        predicate,
+      );
       return;
     }
     closeSections();
@@ -207,8 +222,9 @@ class NavigatorService {
       await right.pushAndRemoveUntil(_instantRoute(widget), predicate);
     } else {
       await right.pushAndRemoveUntil(
-          animate ? ThemeSwitcher.buildPageRoute(builder: (BuildContext context) => widget) : _appearingRoute(widget),
-          predicate);
+        animate ? ThemeSwitcher.buildPageRoute(builder: (BuildContext context) => widget) : _appearingRoute(widget),
+        predicate,
+      );
     }
   }
 

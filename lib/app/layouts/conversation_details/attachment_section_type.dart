@@ -4,12 +4,7 @@ import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/material.dart';
 
 /// Attachment categories shown in conversation details and the attachments page.
-enum AttachmentSectionType {
-  media,
-  links,
-  locations,
-  documents,
-}
+enum AttachmentSectionType { media, links, locations, documents }
 
 /// Max items shown per section on the conversation details preview.
 const int kAttachmentPreviewLimit = 6;
@@ -35,11 +30,7 @@ int expressiveMediaCrossAxisCount(double width) {
   return 6;
 }
 
-enum MediaFilter {
-  all,
-  images,
-  videos,
-}
+enum MediaFilter { all, images, videos }
 
 extension MediaFilterLabels on MediaFilter {
   String get label {
@@ -114,7 +105,7 @@ bool messageMatchesSenderFilter(Message message, MediaSenderFilter filter) {
     case MediaSenderFilterKind.participant:
       final participant = filter.participant;
       if (participant == null) return true;
-      final messageHandle = message.handleRelation.target;
+      final messageHandle = message.handle;
       if (messageHandle != null) {
         return messageHandle.address == participant.address ||
             (participant.originalROWID != null && messageHandle.originalROWID == participant.originalROWID);
@@ -124,7 +115,7 @@ bool messageMatchesSenderFilter(Message message, MediaSenderFilter filter) {
 }
 
 bool attachmentMatchesSenderFilter(Attachment attachment, MediaSenderFilter filter) {
-  final message = attachment.message.target;
+  final message = attachment.message;
   if (message == null) return false;
   return messageMatchesSenderFilter(message, filter);
 }
@@ -160,7 +151,7 @@ List<Attachment> applyMediaFilters(
   }
   if (sinceDate != null) {
     result = result.where((e) {
-      final created = e.message.target?.dateCreated;
+      final created = e.message?.dateCreated;
       if (created == null) return false;
       return !created.isBefore(sinceDate);
     }).toList();
@@ -168,19 +159,10 @@ List<Attachment> applyMediaFilters(
   return result;
 }
 
-enum FileTypeFilter {
-  all,
-  documents,
-  audio,
-  other,
-}
+enum FileTypeFilter { all, documents, audio, other }
 
 /// Which type chips to show in [showAttachmentFiltersSheet].
-enum AttachmentFiltersTypeSection {
-  none,
-  media,
-  files,
-}
+enum AttachmentFiltersTypeSection { none, media, files }
 
 /// Shared filter state for attachment category pages.
 class AttachmentFiltersState {
@@ -277,7 +259,7 @@ List<Attachment> applyFileFilters(
   }
   if (sinceDate != null) {
     result = result.where((e) {
-      final created = e.message.target?.dateCreated;
+      final created = e.message?.dateCreated;
       if (created == null) return false;
       return !created.isBefore(sinceDate);
     }).toList();

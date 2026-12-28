@@ -97,14 +97,17 @@ class ConversationListController extends StatefulController {
     final XFile? file = await ImagePicker().pickImage(source: ImageSource.camera);
     if (file == null) return;
 
-    openNewChatCreator(context, existing: [
-      PlatformFile(
-        name: basename(file.path),
-        path: file.path,
-        bytes: await file.readAsBytes(),
-        size: await file.length(),
-      )
-    ]);
+    openNewChatCreator(
+      context,
+      existing: [
+        PlatformFile(
+          name: basename(file.path),
+          path: file.path,
+          bytes: await file.readAsBytes(),
+          size: await file.length(),
+        ),
+      ],
+    );
   }
 
   void openNewChatCreator(BuildContext context, {List<PlatformFile>? existing}) async {
@@ -118,17 +121,16 @@ class ConversationListController extends StatefulController {
 
 class ConversationList extends CustomStateful<ConversationListController> {
   ConversationList({super.key, required bool showArchivedChats, required bool showUnknownSenders})
-      : super(
-            parentController: Get.put(
-                ConversationListController(
-                  showArchivedChats: showArchivedChats,
-                  showUnknownSenders: showUnknownSenders,
-                ),
-                tag: showArchivedChats
-                    ? "Archived"
-                    : showUnknownSenders
-                        ? "Unknown"
-                        : "Messages"));
+    : super(
+        parentController: Get.put(
+          ConversationListController(showArchivedChats: showArchivedChats, showUnknownSenders: showUnknownSenders),
+          tag: showArchivedChats
+              ? "Archived"
+              : showUnknownSenders
+              ? "Unknown"
+              : "Messages",
+        ),
+      );
 
   @override
   State<StatefulWidget> createState() => _ConversationListState();
@@ -164,8 +166,8 @@ class _ConversationListState extends CustomState<ConversationList, void, Convers
     tag = controller.showArchivedChats
         ? "Archived"
         : controller.showUnknownSenders
-            ? "Unknown"
-            : "Messages";
+        ? "Unknown"
+        : "Messages";
 
     if (!kIsWeb && !controller.showArchivedChats && !controller.showUnknownSenders) {
       NavigationSvc.chatPaneObserver.reset();
@@ -204,12 +206,9 @@ class _ConversationListState extends CustomState<ConversationList, void, Convers
           if (kIsWeb) {
             await ChatsSvc.loadedAllChats.future;
           }
-          NavigationSvc.pushAndRemoveUntil(
-            context,
-            ConversationView(
-                chat: kIsWeb ? (await Chat.findOneWeb(guid: lastOpenedChat))! : Chat.findOne(guid: lastOpenedChat)!),
-            (route) => route.isFirst,
-          );
+          final chat = await ChatRepo.findByGuid(lastOpenedChat);
+          if (chat == null || !mounted) return;
+          NavigationSvc.pushAndRemoveUntil(context, ConversationView(chat: chat), (route) => route.isFirst);
         });
       }
     }
@@ -235,19 +234,13 @@ class _ConversationListState extends CustomState<ConversationList, void, Convers
       if (customPath != null) {
         // Same provider as ContactAvatarGroupWidget, or the warmed entry is
         // never hit and the photo decodes a second time.
-        unawaited(precacheImage(
-          ContactAvatarWidget.avatarImage(customPath),
-          context,
-        ));
+        unawaited(precacheImage(ContactAvatarWidget.avatarImage(customPath), context));
         continue;
       }
       for (final hs in state.participants) {
         final path = hs.avatarPath.value;
         if (path == null) continue;
-        unawaited(precacheImage(
-          ContactAvatarWidget.avatarImage(path),
-          context,
-        ));
+        unawaited(precacheImage(ContactAvatarWidget.avatarImage(path), context));
       }
     }
   }
@@ -310,33 +303,30 @@ class _ConversationListState extends CustomState<ConversationList, void, Convers
         maxRatio: 0.5,
         allowResize: true,
         rightOpen: NavigationSvc.chatPaneOpen,
-        left: LayoutBuilder(builder: (context, constraints) {
-          NavigationSvc.maxWidthLeft = constraints.maxWidth;
-          return PopScope(
-            canPop: false,
-            onPopInvokedWithResult: <T>(bool _, T? _) {
-              if (!NavigationSvc.back()) SystemNavigator.pop();
-            },
-            child: SafeArea(
-              top: false,
-              left: false,
-              right: false,
-              child: Navigator(
-                key: Get.nestedKey(1),
-                requestFocus: false,
-                onPopPage: (route, _) {
-                  return false;
-                },
-                pages: [
-                  MaterialPage(
-                    name: "initial",
-                    child: chatList,
-                  )
-                ],
+        left: LayoutBuilder(
+          builder: (context, constraints) {
+            NavigationSvc.maxWidthLeft = constraints.maxWidth;
+            return PopScope(
+              canPop: false,
+              onPopInvokedWithResult: <T>(bool _, T? _) {
+                if (!NavigationSvc.back()) SystemNavigator.pop();
+              },
+              child: SafeArea(
+                top: false,
+                left: false,
+                right: false,
+                child: Navigator(
+                  key: Get.nestedKey(1),
+                  requestFocus: false,
+                  onPopPage: (route, _) {
+                    return false;
+                  },
+                  pages: [MaterialPage(name: "initial", child: chatList)],
+                ),
               ),
-            ),
-          );
-        }),
+            );
+          },
+        ),
         right: LayoutBuilder(
           builder: (context, constraints) {
             NavigationSvc.maxWidthRight = constraints.maxWidth;
@@ -347,12 +337,7 @@ class _ConversationListState extends CustomState<ConversationList, void, Convers
               onPopPage: (route, _) {
                 return false;
               },
-              pages: [
-                const MaterialPage(
-                  name: "initial",
-                  child: InitialWidgetRight(),
-                ),
-              ],
+              pages: [const MaterialPage(name: "initial", child: InitialWidgetRight())],
             );
           },
         ),

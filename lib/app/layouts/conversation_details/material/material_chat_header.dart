@@ -30,11 +30,10 @@ class ExpressiveChatHeader extends StatelessWidget {
       !kIsDesktop &&
       !chat.chatIdentifier!.startsWith("urn:biz") &&
       (chat.handles.isNotEmpty &&
-          ((chat.handles.first.contactsV2.firstOrNull?.phoneNumbers.isNotEmpty ?? false) ||
+          ((chat.handles.first.contacts.firstOrNull?.phoneNumbers.isNotEmpty ?? false) ||
               !chat.handles.first.address.contains("@")));
 
-  bool get _canAddPeople =>
-      SettingsSvc.settings.enablePrivateAPI.value && chat.isIMessage && chat.isGroup;
+  bool get _canAddPeople => SettingsSvc.settings.enablePrivateAPI.value && chat.isIMessage && chat.isGroup;
 
   @override
   Widget build(BuildContext context) {
@@ -53,10 +52,7 @@ class ExpressiveChatHeader extends StatelessWidget {
                 children: [
                   GestureDetector(
                     onTap: chat.isGroup ? () => photo_actions.updatePhoto(context, chat) : null,
-                    child: ContactAvatarGroupWidget(
-                      size: 96,
-                      editable: !chat.isGroup,
-                    ),
+                    child: ContactAvatarGroupWidget(size: 96, editable: !chat.isGroup),
                   ),
                   Positioned(
                     right: -4,
@@ -75,11 +71,7 @@ class ExpressiveChatHeader extends StatelessWidget {
                               shape: BoxShape.circle,
                               color: colorScheme.primary.withValues(alpha: 0.15),
                             ),
-                            child: Icon(
-                              Icons.edit,
-                              color: colorScheme.primary,
-                              size: 16,
-                            ),
+                            child: Icon(Icons.edit, color: colorScheme.primary, size: 16),
                           ),
                         ),
                         menuBuilder: (overlayContext, hideMenu) => DropdownMenuCard(
@@ -91,15 +83,17 @@ class ExpressiveChatHeader extends StatelessWidget {
                               label: "Change photo",
                               onTap: () => hideMenu().then((_) => photo_actions.updatePhoto(overlayContext, chat)),
                             ),
-                            Obx(() => chat.customAvatarPath != null
-                                ? MenuItemRow(
-                                    icon: Icons.close,
-                                    label: "Remove photo",
-                                    iconColor: colorScheme.primary,
-                                    onTap: () =>
-                                        hideMenu().then((_) => photo_actions.deletePhoto(overlayContext, chat)),
-                                  )
-                                : const SizedBox.shrink()),
+                            Obx(
+                              () => chat.customAvatarPath != null
+                                  ? MenuItemRow(
+                                      icon: Icons.close,
+                                      label: "Remove photo",
+                                      iconColor: colorScheme.primary,
+                                      onTap: () =>
+                                          hideMenu().then((_) => photo_actions.deletePhoto(overlayContext, chat)),
+                                    )
+                                  : const SizedBox.shrink(),
+                            ),
                             const SizedBox(height: 4),
                           ],
                         ),
@@ -112,24 +106,26 @@ class ExpressiveChatHeader extends StatelessWidget {
             const SizedBox(height: 16),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: Obx(() => RichText(
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    text: TextSpan(
-                      style: context.theme.textTheme.headlineMedium!.copyWith(
+              child: Obx(
+                () => RichText(
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  text: TextSpan(
+                    style: context.theme.textTheme.headlineMedium!.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: colorScheme.onSurface,
+                    ),
+                    children: MessageHelper.buildEmojiText(
+                      chatState?.title.value ?? chat.getTitle(),
+                      context.theme.textTheme.headlineMedium!.copyWith(
                         fontWeight: FontWeight.w700,
                         color: colorScheme.onSurface,
                       ),
-                      children: MessageHelper.buildEmojiText(
-                        chatState?.title.value ?? chat.getTitle(),
-                        context.theme.textTheme.headlineMedium!.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: colorScheme.onSurface,
-                        ),
-                      ),
                     ),
-                  )),
+                  ),
+                ),
+              ),
             ),
             _buildSupportingLine(context, chatState),
             const SizedBox(height: 20),
@@ -180,9 +176,7 @@ class ExpressiveChatHeader extends StatelessWidget {
       child: Text(
         "${chat.people.length} members · ${chat.isIMessage ? "iMessage" : "SMS"}",
         textAlign: TextAlign.center,
-        style: context.theme.textTheme.bodyMedium!.copyWith(
-          color: context.theme.colorScheme.onSurfaceVariant,
-        ),
+        style: context.theme.textTheme.bodyMedium!.copyWith(color: context.theme.colorScheme.onSurfaceVariant),
       ),
     );
   }
@@ -216,11 +210,7 @@ class ExpressiveChatHeader extends StatelessWidget {
           label: "Mute",
           onPressed: () {
             final isMuted = (chatState?.muteType.value ?? chat.muteType) == "mute";
-            if (chatState != null) {
-              ChatsSvc.setChatMuted(chatState.chat, !isMuted);
-            } else {
-              chat.toggleMuteAsync(!isMuted);
-            }
+            ChatsSvc.setChatMuted(chatState?.chat ?? chat, !isMuted);
           },
         ),
         M3EButtonGroupItem(
@@ -231,15 +221,11 @@ class ExpressiveChatHeader extends StatelessWidget {
       ];
     }
 
-    final contact = chat.handles.isNotEmpty ? chat.handles.first.contactsV2.firstOrNull : null;
+    final contact = chat.handles.isNotEmpty ? chat.handles.first.contacts.firstOrNull : null;
     final hasContact = contact != null && contact.isNative;
 
     return [
-      M3EButtonGroupItem(
-        icon: Icons.message_outlined,
-        label: "Message",
-        onPressed: () => Navigator.of(context).pop(),
-      ),
+      M3EButtonGroupItem(icon: Icons.message_outlined, label: "Message", onPressed: () => Navigator.of(context).pop()),
       if (_canCall)
         M3EButtonGroupItem(
           icon: Icons.call_outlined,

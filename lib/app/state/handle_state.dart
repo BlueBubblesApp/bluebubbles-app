@@ -2,7 +2,6 @@ import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:faker/faker.dart';
-import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 
 /// State wrapper for [Handle] that provides granular reactivity for UI components.
@@ -19,7 +18,7 @@ import 'package:get/get.dart';
 /// ## Mutation rules
 /// Only call [*Internal()] methods from [HandleService]. UI code must never
 /// write to these observables directly. Color updates go through
-/// [Handle.saveAsync] followed by [ContactServiceV2.notifyHandlesUpdated].
+/// [HandleRepository.updateColor] followed by [ContactServiceV2.notifyHandlesUpdated].
 ///
 /// ## Redaction
 /// Redacted-mode logic (fake names, hidden contact info, fake avatars) lives
@@ -70,16 +69,16 @@ class HandleState {
   final String fakeAddress;
 
   HandleState(this.handle)
-      : displayName = RxnString(handle.displayName),
-        reactionDisplayName = RxnString(handle.reactionDisplayName),
-        initials = RxnString(handle.initials),
-        avatarPath = RxnString(_resolveAvatarPath(handle)),
-        color = RxnString(handle.color),
-        defaultEmail = RxnString(handle.defaultEmail),
-        defaultPhone = RxnString(handle.defaultPhone),
-        formattedAddress = RxnString(handle.formattedAddress ?? handle.address),
-        fakeName = faker.person.name(),
-        fakeAddress = formatPhoneNumber(faker.phoneNumber.us().split('x').first.trim()) {
+    : displayName = RxnString(handle.displayName),
+      reactionDisplayName = RxnString(handle.reactionDisplayName),
+      initials = RxnString(handle.initials),
+      avatarPath = RxnString(_resolveAvatarPath(handle)),
+      color = RxnString(handle.color),
+      defaultEmail = RxnString(handle.defaultEmail),
+      defaultPhone = RxnString(handle.defaultPhone),
+      formattedAddress = RxnString(handle.formattedAddress ?? handle.address),
+      fakeName = faker.person.name(),
+      fakeAddress = formatPhoneNumber(faker.phoneNumber.us().split('x').first.trim()) {
     if (SettingsSvc.settings.redactedMode.value) {
       redactFields();
     }
@@ -90,9 +89,8 @@ class HandleState {
   // These operate on raw handle data only — no redaction logic.
 
   static String? _resolveAvatarPath(Handle h) {
-    if (kIsWeb) return null;
     // The server can return the same person twice (Contacts record and chat.db card), only one with a photo.
-    return h.contactsV2.map((c) => c.avatarPath).nonNulls.firstOrNull;
+    return h.contacts.map((c) => c.avatarPath).nonNulls.firstOrNull;
   }
 
   // ========== Internal State Update Methods ==========
@@ -109,7 +107,7 @@ class HandleState {
 
     // Replace the stored reference so that all future compute calls
     // (including unredactAvatars, unredactContactInfo, etc.) operate on the
-    // freshly-fetched handle whose contactsV2 ToMany lazily re-queries the DB.
+    // freshly-fetched handle with hydrated contacts.
     handle = refreshed;
 
     updateDisplayNameInternal(handle.displayName);

@@ -5,6 +5,7 @@ import 'package:bluebubbles/models/models.dart';
 import 'package:bluebubbles/services/backend/sync/sync_manager_impl.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
+import 'package:bluebubbles/services/backend/interfaces/chat_interface.dart';
 import 'package:bluebubbles/services/backend/interfaces/sync_interface.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
@@ -27,15 +28,15 @@ class FullSyncManager extends SyncManager {
   int? syncTimeFilter;
   String? origin;
 
-  FullSyncManager(
-      {int? endTimestamp,
-      this.messageCount = 25,
-      this.skipEmptyChats = true,
-      bool saveLogs = false,
-      this.syncGroupChatIcons = false,
-      this.syncTimeFilter,
-      String? origin})
-      : super("Full", saveLogs: saveLogs);
+  FullSyncManager({
+    int? endTimestamp,
+    this.messageCount = 25,
+    this.skipEmptyChats = true,
+    bool saveLogs = false,
+    this.syncGroupChatIcons = false,
+    this.syncTimeFilter,
+    String? origin,
+  }) : super("Full", saveLogs: saveLogs);
 
   @override
   Future<void> start() async {
@@ -84,8 +85,9 @@ class FullSyncManager extends SyncManager {
         addToOutput('Saving chunk of ${newChats.length} chat(s)...');
 
         // 1: Asynchronously save the chats
-        // This returns the IDs, so we need to fetch them next
-        List<Chat> chats = await Chat.bulkSyncChats(newChats);
+        List<Chat> chats = newChats.isEmpty
+            ? <Chat>[]
+            : (await ChatInterface.bulkSyncChats(chatsData: newChats.map((e) => e.toMap()).toList())).chats;
         int deletedChats = 0;
 
         // 2: For each chat, get the messages.
@@ -130,7 +132,7 @@ class FullSyncManager extends SyncManager {
               final photos = dropKnownGroupPhotoResends(newMessages, chat.knownGroupPhotoGuid);
               if (photos.known != chat.knownGroupPhotoGuid) {
                 chat.knownGroupPhotoGuid = photos.known;
-                await chat.saveAsync(updateKnownGroupPhotoGuid: true);
+                await ChatRepo.upsertChat(chat, updateFlags: const {'updateKnownGroupPhotoGuid': true});
               }
 
               // Asyncronously save the messages
@@ -142,7 +144,7 @@ class FullSyncManager extends SyncManager {
 
               // Fetch group chat icon if available.
               if (syncGroupChatIcons && chat.isGroup) {
-                await Chat.getIcon(chat).catchError((_) {});
+                await ChatInterface.getIcon(chat).catchError((_) {});
               }
 
               // Increment how many chats we've synced, then set the progress
@@ -211,15 +213,17 @@ class FullSyncManager extends SyncManager {
       // Fetch the chats and throw an error if we don't get back a good response.
       // Throwing an error should cancel the sync
       Response chatPage = await HttpSvc.chat.query(
-          offset: i * countPerBatch,
-          limit: countPerBatch,
-          sort: kIsWeb ? "lastmessage" : null,
-          withQuery: ["lastMessage"]);
+        offset: i * countPerBatch,
+        limit: countPerBatch,
+        sort: kIsWeb ? "lastmessage" : null,
+        withQuery: ["lastMessage"],
+      );
 
       dynamic data = chatPage.data;
       if (chatPage.statusCode != 200) {
         throw ChatRequestException(
-            '${data["error"]?["type"] ?? "API_ERROR"}: data["message"] ?? data["error"]["message"]}');
+          '${data["error"]?["type"] ?? "API_ERROR"}: data["message"] ?? data["error"]["message"]}',
+        );
       }
 
       // Convert the returned chat dictionaries to a list of Chat Objects
@@ -232,8 +236,8 @@ class FullSyncManager extends SyncManager {
         final cutoffDate = DateTime.now().subtract(Duration(milliseconds: syncTimeFilter!));
         final originalCount = chats.length;
         chats = chats.where((chat) {
-          // Use the latestMessage from the Chat object
-          final latestDate = chat.dbOnlyLatestMessageDate;
+          // Use the latestMessageDate from the Chat object
+          final latestDate = chat.latestMessageDate;
           if (latestDate != null) {
             return latestDate.isAfter(cutoffDate);
           }
@@ -263,17 +267,21 @@ class FullSyncManager extends SyncManager {
     for (int i = 0; i < batches; i++) {
       // Fetch the messages and throw an error if we don't get back a good response.
       // Throwing an error should _not_ cancel the sync
-      Response messagePage = await HttpSvc.chat.getMessages(chatGuid,
-          after: 0,
-          before: endTimestamp,
-          offset: i * countPerBatch,
-          limit: countPerBatch,
-          withQuery: "attachments,handle,message.attributedBody,message.messageSummaryInfo,message.payloadData"
-              "${SettingsSvc.serverDetails.isV2Server ? ",message.appPayload" : ""}");
+      Response messagePage = await HttpSvc.chat.getMessages(
+        chatGuid,
+        after: 0,
+        before: endTimestamp,
+        offset: i * countPerBatch,
+        limit: countPerBatch,
+        withQuery:
+            "attachments,handle,message.attributedBody,message.messageSummaryInfo,message.payloadData"
+            "${SettingsSvc.serverDetails.isV2Server ? ",message.appPayload" : ""}",
+      );
       dynamic data = messagePage.data;
       if (messagePage.statusCode != 200) {
         throw MessageRequestException(
-            '${data["error"]?["type"] ?? "API_ERROR"}: data["message"] ?? data["error"]["message"]}');
+          '${data["error"]?["type"] ?? "API_ERROR"}: data["message"] ?? data["error"]["message"]}',
+        );
       }
 
       // Convert the returned chat dictionaries to a list of Chat Objects

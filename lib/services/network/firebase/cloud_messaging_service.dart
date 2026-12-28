@@ -73,19 +73,24 @@ class CloudMessagingService {
       Logger.debug("Already authorized FCM device! Token: $token", tag: 'FCM-Auth');
       Logger.info('Registering device with server...', tag: 'FCM-Auth');
       String deviceName = await getDeviceName();
-      await HttpSvc.fcm.addDevice(deviceName.trim(), token!.trim()).then((_) {
-        Logger.info('Device registration successful!', tag: 'FCM-Auth');
-      }).catchError((ex) {
-        throw Exception("Failed to add FCM device to the server! Token: $token, ${ex.toString()}");
-      });
+      await HttpSvc.fcm
+          .addDevice(deviceName.trim(), token!.trim())
+          .then((_) {
+            Logger.info('Device registration successful!', tag: 'FCM-Auth');
+          })
+          .catchError((ex) {
+            throw Exception("Failed to add FCM device to the server! Token: $token, ${ex.toString()}");
+          });
       closeCompleter = true;
     }
 
     // Don't do anything if on web or desktop
     if (kIsWeb || kIsDesktop) {
       await getOrCreateUniqueId();
-      Logger.debug("Platform ${kIsWeb ? "web" : Platform.operatingSystem} detected, not authing with FCM!",
-          tag: 'FCM-Auth');
+      Logger.debug(
+        "Platform ${kIsWeb ? "web" : Platform.operatingSystem} detected, not authing with FCM!",
+        tag: 'FCM-Auth',
+      );
       closeCompleter = true;
     }
 
@@ -123,7 +128,7 @@ class CloudMessagingService {
         try {
           // Parse and save new FCM data, then retry auth with FCM
           FCMData fcmData = FCMData.fromMap(fcmMeta);
-          await SettingsSvc.saveFCMData(fcmData);
+          await SettingsSvc.saveFcmData(fcmData, wait: true);
           result = await MethodChannelSvc.actions.firebaseAuth(fcmData: fcmData.toMap());
         } on PlatformException catch (e, stack) {
           // If we fail a second time, error out
@@ -131,8 +136,10 @@ class CloudMessagingService {
           rethrow;
         }
       } else {
-        Logger.error('Failed to register with FCM - API error ${response.statusCode}: ${response.data}',
-            tag: 'FCM-Auth');
+        Logger.error(
+          'Failed to register with FCM - API error ${response.statusCode}: ${response.data}',
+          tag: 'FCM-Auth',
+        );
         throw Exception("API Error ${response.statusCode}");
       }
     }
@@ -141,19 +148,23 @@ class CloudMessagingService {
     if (isNullOrEmpty(result)) {
       Logger.warn("Empty results, not registering device with the server.", tag: 'FCM-Auth');
       throw Exception(
-          "Failed to get an FCM token from Firebase (empty result). This can happen if Firebase was "
-          "already initialized with stale credentials in this app session. Try fully closing and "
-          "reopening the app.");
+        "Failed to get an FCM token from Firebase (empty result). This can happen if Firebase was "
+        "already initialized with stale credentials in this app session. Try fully closing and "
+        "reopening the app.",
+      );
     }
 
     // Register the FCM device to the server
     token = result;
     Logger.info('Registering device with server...', tag: 'FCM-Auth');
     String deviceName = await getDeviceName();
-    await HttpSvc.fcm.addDevice(deviceName.trim(), token!.trim()).then((_) {
-      Logger.info('Device registration successful!', tag: 'FCM-Auth');
-    }).catchError((ex) {
-      throw Exception("Failed to add FCM device to the server! Token: $token, ${ex.toString()}");
-    });
+    await HttpSvc.fcm
+        .addDevice(deviceName.trim(), token!.trim())
+        .then((_) {
+          Logger.info('Device registration successful!', tag: 'FCM-Auth');
+        })
+        .catchError((ex) {
+          throw Exception("Failed to add FCM device to the server! Token: $token, ${ex.toString()}");
+        });
   }
 }

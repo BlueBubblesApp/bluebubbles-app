@@ -12,8 +12,9 @@ DateTime? parseDate(dynamic value) {
 
 String buildDate(DateTime? dateTime) {
   if (dateTime == null || dateTime.millisecondsSinceEpoch == 0) return "";
-  String time =
-      SettingsSvc.settings.use24HrFormat.value ? DateFormat.Hm().format(dateTime) : DateFormat.jm().format(dateTime);
+  String time = SettingsSvc.settings.use24HrFormat.value
+      ? DateFormat.Hm().format(dateTime)
+      : DateFormat.jm().format(dateTime);
   String date;
   if (SettingsSvc.settings.skin.value != Skins.iOS && DateTime.now().difference(dateTime.toLocal()).inMinutes < 1) {
     date = "Just Now";
@@ -53,9 +54,11 @@ String? scheduledDay(DateTime due, {DateTime? now, String weekday = "EEE"}) {
   final local = due.toLocal();
   final today = (now ?? DateTime.now()).toLocal();
   // Counted in UTC, where every day is 24 hours
-  final days = DateTime.utc(local.year, local.month, local.day)
-      .difference(DateTime.utc(today.year, today.month, today.day))
-      .inDays;
+  final days = DateTime.utc(
+    local.year,
+    local.month,
+    local.day,
+  ).difference(DateTime.utc(today.year, today.month, today.day)).inDays;
   if (days == 0) return null;
   if (days > 0 && days < 7) return DateFormat(weekday).format(local);
   return (local.year == today.year ? DateFormat.MMMd() : DateFormat.yMMMd()).format(local);
@@ -93,8 +96,9 @@ String buildSeparatorDateSamsung(DateTime dateTime) {
 
 String buildTime(DateTime? dateTime) {
   if (dateTime == null || dateTime.millisecondsSinceEpoch == 0) return "";
-  String time =
-      SettingsSvc.settings.use24HrFormat.value ? DateFormat.Hm().format(dateTime) : DateFormat.jm().format(dateTime);
+  String time = SettingsSvc.settings.use24HrFormat.value
+      ? DateFormat.Hm().format(dateTime)
+      : DateFormat.jm().format(dateTime);
   return time;
 }
 

@@ -62,16 +62,11 @@ class MetadataFetchResult {
   /// The underlying error object, for logging.
   final Object? error;
 
-  const MetadataFetchResult({
-    required this.status,
-    this.metadata,
-    this.httpStatusCode,
-    this.error,
-  });
+  const MetadataFetchResult({required this.status, this.metadata, this.httpStatusCode, this.error});
 
   const MetadataFetchResult.success(UrlMetadata this.metadata, {this.httpStatusCode})
-      : status = MetadataFetchStatus.success,
-        error = null;
+    : status = MetadataFetchStatus.success,
+      error = null;
 
   const MetadataFetchResult.failure(this.status, {this.error, this.httpStatusCode, this.metadata});
 
@@ -115,7 +110,8 @@ class MetadataFetchResult {
   bool get shouldMarkAttempted => !isRetryable;
 
   @override
-  String toString() => 'MetadataFetchResult(${status.name}'
+  String toString() =>
+      'MetadataFetchResult(${status.name}'
       '${httpStatusCode != null ? ', http: $httpStatusCode' : ''}'
       '${error != null ? ', error: $error' : ''})';
 }

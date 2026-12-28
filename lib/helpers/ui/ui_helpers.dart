@@ -7,6 +7,7 @@ import 'package:bluebubbles/app/layouts/conversation_list/widgets/filters/chat_l
 import 'package:bluebubbles/app/layouts/conversation_list/widgets/tile/conversation_tile.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/models.dart';
+import 'package:bluebubbles/services/backend/interfaces/chat_interface.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:dynamic_color/dynamic_color.dart';
@@ -46,10 +47,12 @@ class BackButton extends StatelessWidget {
       child: SizedBox(
         width: 48,
         child: IconButton(
-          icon: Obx(() => Icon(
-                SettingsSvc.settings.skin.value != Skins.Material ? CupertinoIcons.back : Icons.arrow_back,
-                color: color ?? context.theme.colorScheme.primary,
-              )),
+          icon: Obx(
+            () => Icon(
+              SettingsSvc.settings.skin.value != Skins.Material ? CupertinoIcons.back : Icons.arrow_back,
+              color: color ?? context.theme.colorScheme.primary,
+            ),
+          ),
           iconSize: SettingsSvc.settings.skin.value != Skins.Material ? 30 : 24,
           onPressed: () {
             final result = onPressed?.call() ?? false;
@@ -67,8 +70,13 @@ class BackButton extends StatelessWidget {
 }
 
 // todo remove
-Widget buildBackButton(BuildContext context,
-    {EdgeInsets padding = EdgeInsets.zero, double? iconSize, Skins? skin, bool Function()? callback}) {
+Widget buildBackButton(
+  BuildContext context, {
+  EdgeInsets padding = EdgeInsets.zero,
+  double? iconSize,
+  Skins? skin,
+  bool Function()? callback,
+}) {
   return Material(
     color: Colors.transparent,
     child: Container(
@@ -77,11 +85,16 @@ Widget buildBackButton(BuildContext context,
       child: IconButton(
         iconSize: iconSize ?? (SettingsSvc.settings.skin.value != Skins.Material ? 30 : 24),
         icon: skin != null
-            ? Icon(skin != Skins.Material ? CupertinoIcons.back : Icons.arrow_back,
-                color: context.theme.colorScheme.primary)
-            : Obx(() => Icon(
-                SettingsSvc.settings.skin.value != Skins.Material ? CupertinoIcons.back : Icons.arrow_back,
-                color: context.theme.colorScheme.primary)),
+            ? Icon(
+                skin != Skins.Material ? CupertinoIcons.back : Icons.arrow_back,
+                color: context.theme.colorScheme.primary,
+              )
+            : Obx(
+                () => Icon(
+                  SettingsSvc.settings.skin.value != Skins.Material ? CupertinoIcons.back : Icons.arrow_back,
+                  color: context.theme.colorScheme.primary,
+                ),
+              ),
         onPressed: () {
           final result = callback?.call() ?? true;
           if (result) {
@@ -110,31 +123,27 @@ Widget buildEmptyChatListState(
   final IconData icon = hasActiveFilter
       ? Icons.filter_list_off_rounded
       : showArchived
-          ? Icons.archive_outlined
-          : showUnknown
-              ? Icons.person_search_rounded
-              : Icons.chat_bubble_outline_rounded;
+      ? Icons.archive_outlined
+      : showUnknown
+      ? Icons.person_search_rounded
+      : Icons.chat_bubble_outline_rounded;
   final String title = hasActiveFilter
       ? "No conversations match your filters"
       : showArchived
-          ? "No archived chats"
-          : showUnknown
-              ? "No messages from unknown senders"
-              : "No conversations yet";
+      ? "No archived chats"
+      : showUnknown
+      ? "No messages from unknown senders"
+      : "No conversations yet";
   final String? subtitle = hasActiveFilter
       ? null
       : showArchived || showUnknown
-          ? null
-          : "Tap the compose button to start a new one";
+      ? null
+      : "Tap the compose button to start a new one";
 
   return Column(
     mainAxisSize: MainAxisSize.min,
     children: [
-      Icon(
-        icon,
-        size: 48,
-        color: context.theme.colorScheme.outline,
-      ),
+      Icon(icon, size: 48, color: context.theme.colorScheme.outline),
       const SizedBox(height: 12),
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -153,9 +162,7 @@ Widget buildEmptyChatListState(
           padding: const EdgeInsets.symmetric(horizontal: 24),
           child: Text(
             subtitle,
-            style: context.theme.textTheme.bodyMedium?.copyWith(
-              color: context.theme.colorScheme.outline,
-            ),
+            style: context.theme.textTheme.bodyMedium?.copyWith(color: context.theme.colorScheme.outline),
             textAlign: TextAlign.center,
           ),
         ),
@@ -188,28 +195,30 @@ Widget buildProgressIndicator(BuildContext context, {double size = 20, double st
             height: size,
             child: CircularProgressIndicator(
               strokeWidth: strokeWidth,
-              valueColor: AlwaysStoppedAnimation<Color>(ThemeSvc.isAnyMaterialYouSelected
-                  ? context.theme.colorScheme.primary
-                  : context.theme.colorScheme.onSurfaceVariant),
+              valueColor: AlwaysStoppedAnimation<Color>(
+                ThemeSvc.isAnyMaterialYouSelected
+                    ? context.theme.colorScheme.primary
+                    : context.theme.colorScheme.onSurfaceVariant,
+              ),
             ),
           ),
         );
 }
 
 Future<void> showConversationTileMenu(
-    BuildContext context, ConversationTileController _this, Chat chat, Offset tapPosition, TextTheme textTheme) async {
+  BuildContext context,
+  ConversationTileController _this,
+  Chat chat,
+  Offset tapPosition,
+  TextTheme textTheme,
+) async {
   bool ios = SettingsSvc.settings.skin.value == Skins.iOS;
   HapticFeedback.mediumImpact();
   await showMenu(
     color: context.theme.colorScheme.surfaceContainerHighest,
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ios ? 10 : 0)),
     context: context,
-    position: RelativeRect.fromLTRB(
-      tapPosition.dx,
-      tapPosition.dy,
-      tapPosition.dx,
-      tapPosition.dy,
-    ),
+    position: RelativeRect.fromLTRB(tapPosition.dx, tapPosition.dy, tapPosition.dx, tapPosition.dy),
     items: <PopupMenuEntry>[
       if (!kIsWeb)
         PopupMenuItem(
@@ -249,7 +258,7 @@ Future<void> showConversationTileMenu(
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: () {
-              chat.toggleMuteAsync(chat.muteType != "mute");
+              unawaited(ChatsSvc.setChatMuted(chat, chat.muteType != "mute"));
               Navigator.pop(context);
             },
             child: Padding(
@@ -265,8 +274,10 @@ Future<void> showConversationTileMenu(
                       color: context.theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
-                  Text(chat.muteType == "mute" ? 'Show Alerts' : 'Hide Alerts',
-                      style: textTheme.bodyLarge!.copyWith(color: context.theme.colorScheme.onSurfaceVariant)),
+                  Text(
+                    chat.muteType == "mute" ? 'Show Alerts' : 'Hide Alerts',
+                    style: textTheme.bodyLarge!.copyWith(color: context.theme.colorScheme.onSurfaceVariant),
+                  ),
                 ],
               ),
             ),
@@ -281,7 +292,7 @@ Future<void> showConversationTileMenu(
             if (chatState != null) {
               ChatsSvc.setChatHasUnread(chatState.chat, !chat.hasUnreadMessage!);
             } else {
-              chat.toggleHasUnreadAsync(!chat.hasUnreadMessage!);
+              unawaited(ChatInterface.toggleHasUnreadAsync(chat, !chat.hasUnreadMessage!));
             }
             Navigator.pop(context);
           },
@@ -298,8 +309,10 @@ Future<void> showConversationTileMenu(
                     color: context.theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
-                Text(chat.hasUnreadMessage! ? 'Mark Read' : 'Mark Unread',
-                    style: textTheme.bodyLarge!.copyWith(color: context.theme.colorScheme.onSurfaceVariant)),
+                Text(
+                  chat.hasUnreadMessage! ? 'Mark Read' : 'Mark Unread',
+                  style: textTheme.bodyLarge!.copyWith(color: context.theme.colorScheme.onSurfaceVariant),
+                ),
               ],
             ),
           ),
@@ -348,26 +361,27 @@ Future<void> showConversationTileMenu(
                 context: context,
                 builder: (BuildContext context) {
                   return AlertDialog(
-                    title: Text(
-                      "Are you sure?",
-                      style: context.theme.textTheme.titleLarge,
+                    title: Text("Are you sure?", style: context.theme.textTheme.titleLarge),
+                    content: Text(
+                      "This chat will be deleted from this device only",
+                      style: context.theme.textTheme.bodyLarge,
                     ),
-                    content: Text("This chat will be deleted from this device only",
-                        style: context.theme.textTheme.bodyLarge),
                     backgroundColor: context.theme.colorScheme.surfaceContainerHighest,
                     actions: <Widget>[
                       TextButton(
-                        child: Text("No",
-                            style:
-                                context.theme.textTheme.bodyLarge!.copyWith(color: context.theme.colorScheme.primary)),
+                        child: Text(
+                          "No",
+                          style: context.theme.textTheme.bodyLarge!.copyWith(color: context.theme.colorScheme.primary),
+                        ),
                         onPressed: () {
                           Navigator.of(context).pop(); //Remove AlertDialog
                         },
                       ),
                       TextButton(
-                        child: Text("Yes",
-                            style:
-                                context.theme.textTheme.bodyLarge!.copyWith(color: context.theme.colorScheme.primary)),
+                        child: Text(
+                          "Yes",
+                          style: context.theme.textTheme.bodyLarge!.copyWith(color: context.theme.colorScheme.primary),
+                        ),
                         onPressed: () async {
                           ChatsSvc.removeChat(chat);
                           ChatsSvc.softDeleteChat(chat);
@@ -385,10 +399,7 @@ Future<void> showConversationTileMenu(
                 children: <Widget>[
                   Padding(
                     padding: const EdgeInsets.only(right: 10),
-                    child: Icon(
-                      Icons.delete_forever_outlined,
-                      color: context.theme.colorScheme.onSurfaceVariant,
-                    ),
+                    child: Icon(Icons.delete_forever_outlined, color: context.theme.colorScheme.onSurfaceVariant),
                   ),
                   Text(
                     'Delete',
@@ -507,11 +518,14 @@ IconData getAttachmentIcon(String mimeType) {
 enum SnackbarType { success, error, info }
 
 /// Errors on mobile are native toasts; everything else is this snackbar on every platform.
-void showSnackbar(String title, String message,
-    {SnackbarType type = SnackbarType.success,
-    int durationMs = 1500,
-    String? actionLabel,
-    VoidCallback? onAction}) {
+void showSnackbar(
+  String title,
+  String message, {
+  SnackbarType type = SnackbarType.success,
+  int durationMs = 1500,
+  String? actionLabel,
+  VoidCallback? onAction,
+}) {
   final isError = type == SnackbarType.error;
   if (!kIsDesktop && isError) {
     unawaited(showToast(message, isError: true));
@@ -565,7 +579,10 @@ void showSnackbar(String title, String message,
     animationDuration: const Duration(milliseconds: 250),
     mainButton: actionLabel == null
         ? null
-        : TextButton(onPressed: onAction, child: Text(actionLabel, style: TextStyle(color: foreground))),
+        : TextButton(
+            onPressed: onAction,
+            child: Text(actionLabel, style: TextStyle(color: foreground)),
+          ),
     onTap: (GetSnackBar bar) {
       if (Get.isSnackbarOpen) Get.back();
     },
@@ -595,8 +612,11 @@ void showCopiedToast(String message) {
 }
 
 Widget getSocketStateIndicatorIcon(SocketState socketState, {double size = 24, bool showAlpha = true}) {
-  return Icon(Icons.fiber_manual_record,
-      color: getIndicatorColor(socketState).withAlpha(showAlpha ? 200 : 255), size: size);
+  return Icon(
+    Icons.fiber_manual_record,
+    color: getIndicatorColor(socketState).withAlpha(showAlpha ? 200 : 255),
+    size: size,
+  );
 }
 
 Color getIndicatorColor(SocketState socketState) {
@@ -609,21 +629,18 @@ Color getIndicatorColor(SocketState socketState) {
   }
 }
 
-Future<Uint8List> avatarAsBytes({
-  required Chat chat,
-  List<Handle>? participantsOverride,
-  double quality = 256,
-}) async {
+Future<Uint8List> avatarAsBytes({required Chat chat, List<Handle>? participantsOverride, double quality = 256}) async {
   final participants = participantsOverride ?? chat.people;
   ui.PictureRecorder pictureRecorder = ui.PictureRecorder();
   Canvas canvas = Canvas(pictureRecorder);
 
   await paintGroupAvatar(
-      chat: chat,
-      participants: participants,
-      canvas: canvas,
-      size: quality,
-      usingParticipantsOverride: participantsOverride != null);
+    chat: chat,
+    participants: participants,
+    canvas: canvas,
+    size: quality,
+    usingParticipantsOverride: participantsOverride != null,
+  );
 
   ui.Picture picture = pictureRecorder.endRecording();
   ui.Image image = await picture.toImage(quality.toInt(), quality.toInt());
@@ -647,10 +664,11 @@ Future<void> paintGroupAvatar({
   // registered process-wide) even though that isolate has no Flutter widget tree, so
   // `Get.context` is still null there — guard against it explicitly.
   if (!isAlive || Get.context == null) {
-    if (systemDark) {
-      theme = ThemeStruct.getDarkTheme().data;
+    if (GetIt.I.isRegistered<ThemesService>()) {
+      theme = systemDark ? ThemeSvc.getDarkTheme().data : ThemeSvc.getLightTheme().data;
     } else {
-      theme = ThemeStruct.getLightTheme().data;
+      final fallbackName = systemDark ? "OLED Dark" : "Bright White";
+      theme = ThemesService.defaultThemes.firstWhere((t) => t.name == fallbackName).data;
     }
   } else {
     theme = Get.context!.theme;
@@ -673,12 +691,7 @@ Future<void> paintGroupAvatar({
   int maxAvatars = SettingsSvc.settings.maxAvatarsInGroupWidget.value;
 
   if (participants.length == 1) {
-    await paintAvatar(
-      handle: participants.first,
-      canvas: canvas,
-      offset: const Offset(0, 0),
-      size: size,
-    );
+    await paintAvatar(handle: participants.first, canvas: canvas, offset: const Offset(0, 0), size: size);
     return;
   }
 
@@ -719,17 +732,20 @@ Future<void> paintGroupAvatar({
         ..textDirection = TextDirection.rtl
         ..textAlign = TextAlign.center
         ..text = TextSpan(
-            text: String.fromCharCode(icon.codePoint),
-            style: TextStyle(
-                fontSize: adjustedWidth * 0.3,
-                fontFamily: icon.fontFamily,
-                color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.8)))
+          text: String.fromCharCode(icon.codePoint),
+          style: TextStyle(
+            fontSize: adjustedWidth * 0.3,
+            fontFamily: icon.fontFamily,
+            color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.8),
+          ),
+        )
         ..layout()
         ..paint(canvas, Offset(left + realSize * 0.25, top + realSize * 0.25));
     } else {
       Paint paint = Paint()
-        ..color =
-            SettingsSvc.settings.skin.value == Skins.Samsung ? theme.colorScheme.secondary : theme.colorScheme.surface;
+        ..color = SettingsSvc.settings.skin.value == Skins.Samsung
+            ? theme.colorScheme.secondary
+            : theme.colorScheme.surface;
       canvas.drawCircle(Offset(left + realSize * 0.5, top + realSize * 0.5), realSize * 0.5, paint);
       await paintAvatar(
         handle: participants[index],
@@ -744,19 +760,20 @@ Future<void> paintGroupAvatar({
   }
 }
 
-Future<void> paintAvatar(
-    {required Handle? handle,
-    required Canvas canvas,
-    required Offset offset,
-    required double size,
-    double? fontSize,
-    double? borderWidth,
-    bool inGroup = false}) async {
+Future<void> paintAvatar({
+  required Handle? handle,
+  required Canvas canvas,
+  required Offset offset,
+  required double size,
+  double? fontSize,
+  double? borderWidth,
+  bool inGroup = false,
+}) async {
   fontSize ??= size * 0.5;
   borderWidth ??= size * 0.05;
 
   // Check ContactV2 avatars from disk first (more efficient)
-  final avatarPath = handle?.contactsV2.map((c) => c.avatarPath).nonNulls.firstOrNull;
+  final avatarPath = handle?.contacts.map((c) => c.avatarPath).nonNulls.firstOrNull;
   if (avatarPath != null) {
     try {
       final avatarBytes = await File(avatarPath).readAsBytes();
@@ -774,10 +791,7 @@ Future<void> paintAvatar(
   if (handle?.color == null) {
     colors = toColorGradient(handle?.address);
   } else {
-    colors = [
-      HexColor(handle!.color!).lightenAmount(0.02),
-      HexColor(handle.color!),
-    ];
+    colors = [HexColor(handle!.color!).lightenAmount(0.02), HexColor(handle.color!)];
   }
 
   double dx = offset.dx;
@@ -787,17 +801,17 @@ Future<void> paintAvatar(
   paint.isAntiAlias = true;
   paint.shader =
       ui.Gradient.linear(Offset(dx + size * 0.5, dy + size * 0.5), Offset(size.toDouble(), size.toDouble()), [
-    !SettingsSvc.settings.colorfulAvatars.value && SettingsSvc.settings.skin.value == Skins.iOS
-        ? HexColor("928E8E")
-        : colors.isNotEmpty
+        !SettingsSvc.settings.colorfulAvatars.value && SettingsSvc.settings.skin.value == Skins.iOS
+            ? HexColor("928E8E")
+            : colors.isNotEmpty
             ? colors[1]
             : HexColor("928E8E"),
-    !SettingsSvc.settings.colorfulAvatars.value && SettingsSvc.settings.skin.value == Skins.iOS
-        ? HexColor("686868")
-        : colors.isNotEmpty
+        !SettingsSvc.settings.colorfulAvatars.value && SettingsSvc.settings.skin.value == Skins.iOS
+            ? HexColor("686868")
+            : colors.isNotEmpty
             ? colors[0]
             : HexColor("686868"),
-  ]);
+      ]);
 
   Offset _offset = Offset(dx + size * 0.5, dy + size * 0.5);
   double radius = size * 0.5;
@@ -816,7 +830,9 @@ Future<void> paintAvatar(
       ..textDirection = TextDirection.rtl
       ..textAlign = TextAlign.center
       ..text = TextSpan(
-          text: String.fromCharCode(icon.codePoint), style: TextStyle(fontSize: fontSize, fontFamily: icon.fontFamily))
+        text: String.fromCharCode(icon.codePoint),
+        style: TextStyle(fontSize: fontSize, fontFamily: icon.fontFamily),
+      )
       ..layout()
       ..paint(canvas, Offset(dx + size * 0.25, dy + size * 0.25));
   } else {
@@ -876,24 +892,27 @@ Future<ui.Image> loadImage(Uint8List data) async {
 }
 
 @Deprecated('Use showAreYouSure() from dialog_helpers.dart instead')
-Widget areYouSure(BuildContext context,
-    {Widget? content,
-    String? title = "Are you sure?",
-    String? noText = "No",
-    String? yesText = "Yes",
-    Color? noColor,
-    Color? yesColor,
-    required Function onNo,
-    required Function onYes}) {
+Widget areYouSure(
+  BuildContext context, {
+  Widget? content,
+  String? title = "Are you sure?",
+  String? noText = "No",
+  String? yesText = "Yes",
+  Color? noColor,
+  Color? yesColor,
+  required Function onNo,
+  required Function onYes,
+}) {
   return _AreYouSureDialog(
-      content: content,
-      title: title,
-      onNo: onNo,
-      onYes: onYes,
-      noText: noText,
-      yesText: yesText,
-      noColor: noColor,
-      yesColor: yesColor);
+    content: content,
+    title: title,
+    onNo: onNo,
+    onYes: onYes,
+    noText: noText,
+    yesText: yesText,
+    noColor: noColor,
+    yesColor: yesColor,
+  );
 }
 
 class _AreYouSureDialog extends StatefulWidget {
@@ -934,15 +953,21 @@ class _AreYouSureDialogState extends State<_AreYouSureDialog> {
           ? null
           : [
               TextButton(
-                child: Text(widget.noText ?? "No",
-                    style: context.theme.textTheme.bodyLarge!
-                        .copyWith(color: widget.noColor ?? context.theme.colorScheme.primary)),
+                child: Text(
+                  widget.noText ?? "No",
+                  style: context.theme.textTheme.bodyLarge!.copyWith(
+                    color: widget.noColor ?? context.theme.colorScheme.primary,
+                  ),
+                ),
                 onPressed: () => widget.onNo.call(),
               ),
               TextButton(
-                child: Text(widget.yesText ?? "Yes",
-                    style: context.theme.textTheme.bodyLarge!
-                        .copyWith(color: widget.yesColor ?? context.theme.colorScheme.primary)),
+                child: Text(
+                  widget.yesText ?? "Yes",
+                  style: context.theme.textTheme.bodyLarge!.copyWith(
+                    color: widget.yesColor ?? context.theme.colorScheme.primary,
+                  ),
+                ),
                 onPressed: () async {
                   final result = widget.onYes.call();
                   if (result is Future) {

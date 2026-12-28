@@ -1,6 +1,5 @@
 import 'dart:typed_data';
 
-import 'package:bluebubbles/database/database.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/env.dart';
 import 'package:bluebubbles/services/backend/actions/contact_v2_actions.dart';
@@ -9,12 +8,10 @@ import 'package:bluebubbles/services/services.dart';
 import 'package:flutter_contacts/flutter_contacts.dart' as fc;
 import 'package:get_it/get_it.dart';
 
-/// ContactV2Interface provides the bridge between the main isolate and the GlobalIsolate
-/// for all ContactV2 operations. This follows the architecture outlined in FR-1.md
+/// ContactV2Interface bridges UI services to heavy contact sync pipelines
+/// (via [TaskRunnerSvc] / [GlobalIsolate] on native, inline on web) and
+/// delegates routine contact queries directly to [ContactRepo].
 class ContactV2Interface {
-  /// Builds the account-filter portion of the sync data map from the
-  /// user-selected account (Contacts Management page). Empty when unset —
-  /// "all accounts" is the default, unfiltered behavior.
   static Map<String, dynamic> _accountFilterData() {
     final accountName = SettingsSvc.settings.contactSyncAccountName.value;
     final accountType = SettingsSvc.settings.contactSyncAccountType.value;
@@ -22,159 +19,116 @@ class ContactV2Interface {
     return {'accountName': accountName, 'accountType': accountType};
   }
 
-  /// Fetch all contacts from the device and match them to existing handles
-  /// This operation is executed in the GlobalIsolate to prevent UI jank
-  ///
-  /// Returns a list of handle IDs that were affected by the matching
-  static Future<List<int>> syncContactsToHandles() async {
+  /// Fetch all contacts from the device/server and match them to existing handles.
+  static Future<List<int>> syncContactsToHandles() {
     final data = {..._accountFilterData(), 'isV2Server': SettingsSvc.serverDetails.isV2Server};
-    if (isIsolate) {
-      return await ContactV2Actions.syncContactsToHandles(data);
-    } else {
-      return await GetIt.I<GlobalIsolate>().send<List<int>>(IsolateRequestType.syncContactsToHandles, input: data);
-    }
+    return TaskRunnerSvc.runHeavy(
+      'syncContactsToHandles',
+      () => ContactV2Actions.syncContactsToHandles(data),
+      onNativeIsolate: isIsolate
+          ? null
+          : () => GetIt.I<GlobalIsolate>().send<List<int>>(IsolateRequestType.syncContactsToHandles, input: data),
+    );
   }
 
-  /// Same as [syncContactsToHandles], but also returns the device contact
-  /// count and matched-contact count for diagnostic display (Contacts
-  /// Management page's manual refresh).
-  static Future<Map<String, dynamic>> syncContactsToHandlesWithStats() async {
+  /// Same as [syncContactsToHandles], but also returns device & matched counts.
+  static Future<Map<String, dynamic>> syncContactsToHandlesWithStats() {
     final data = {..._accountFilterData(), 'isV2Server': SettingsSvc.serverDetails.isV2Server};
-    if (isIsolate) {
-      return await ContactV2Actions.syncContactsToHandlesWithStats(data);
-    } else {
-      return await GetIt.I<GlobalIsolate>()
-          .send<Map<String, dynamic>>(IsolateRequestType.syncContactsToHandlesWithStats, input: data);
-    }
+    return TaskRunnerSvc.runHeavy(
+      'syncContactsToHandlesWithStats',
+      () => ContactV2Actions.syncContactsToHandlesWithStats(data),
+      onNativeIsolate: isIsolate
+          ? null
+          : () => GetIt.I<GlobalIsolate>().send<Map<String, dynamic>>(
+              IsolateRequestType.syncContactsToHandlesWithStats,
+              input: data,
+            ),
+    );
   }
 
-  /// Returns each on-device account with contacts, plus a live contact count
-  /// per account (`{'name': String, 'type': String, 'count': int}`), for the
-  /// Contacts Management page's account selector.
-  static Future<List<Map<String, dynamic>>> getAccountContactCounts() async {
-    if (isIsolate) {
-      return await ContactV2Actions.getAccountContactCounts(<String, dynamic>{});
-    } else {
-      // Received as untyped List<dynamic> across the isolate boundary — cast each
-      // entry explicitly rather than requesting List<Map<String, dynamic>> from
-      // send<T>() directly, since a concrete nested-generic type isn't guaranteed
-      // to survive the isolate message copy.
-      final result = await GetIt.I<GlobalIsolate>()
-          .send<List<dynamic>>(IsolateRequestType.getAccountContactCounts, input: <String, dynamic>{});
-      return result.map((e) => Map<String, dynamic>.from(e as Map)).toList();
-    }
+  /// Returns each on-device account with contacts, plus a live contact count per account.
+  static Future<List<Map<String, dynamic>>> getAccountContactCounts() {
+    return TaskRunnerSvc.runHeavy(
+      'getAccountContactCounts',
+      () => ContactV2Actions.getAccountContactCounts(<String, dynamic>{}),
+      onNativeIsolate: isIsolate
+          ? null
+          : () async {
+              final result = await GetIt.I<GlobalIsolate>().send<List<dynamic>>(
+                IsolateRequestType.getAccountContactCounts,
+                input: <String, dynamic>{},
+              );
+              return result.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+            },
+    );
   }
 
-  /// Get all stored ContactV2 IDs (nativeContactId) for comparison
-  /// Used by the periodic checker to detect changes
+  /// Get all stored ContactV2 IDs (nativeContactId) for comparison.
   static Future<List<String>> getStoredContactIds() async {
-    if (isIsolate) {
-      return await ContactV2Actions.getStoredContactIds(<String, dynamic>{});
-    } else {
-      return await GetIt.I<GlobalIsolate>()
-          .send<List<String>>(IsolateRequestType.getStoredContactIds, input: <String, dynamic>{});
-    }
+    final all = await ContactRepo.getAll(hydrateHandles: false);
+    return all.map((c) => c.nativeContactId).toList();
   }
 
-  /// Find a single ContactV2 by native contact ID
-  static Future<ContactV2?> findOneContact({
-    required String nativeContactId,
-  }) async {
-    final data = {
-      'nativeContactId': nativeContactId,
-    };
-
-    final int? id;
-    if (isIsolate) {
-      id = await ContactV2Actions.findOneContact(data);
-    } else {
-      id = await GetIt.I<GlobalIsolate>().send<int?>(IsolateRequestType.findOneContact, input: data);
-    }
-
-    if (id == null) return null;
-    return Database.contactsV2.get(id);
+  /// Find a single ContactV2 by native contact ID.
+  static Future<ContactV2?> findOneContact({required String nativeContactId}) {
+    return ContactRepo.findByNativeId(nativeContactId, hydrateHandles: true);
   }
 
-  /// Get ContactV2 entities for a list of Handle IDs
-  static Future<List<ContactV2>> getContactsForHandles({
-    required List<int> handleIds,
-  }) async {
-    final data = {
-      'handleIds': handleIds,
-    };
-
-    final List<int> ids;
-    if (isIsolate) {
-      ids = await ContactV2Actions.getContactsForHandles(data);
-    } else {
-      ids = await GetIt.I<GlobalIsolate>().send<List<int>>(IsolateRequestType.getContactsForHandles, input: data);
+  /// Get ContactV2 entities for a list of Handle IDs.
+  static Future<List<ContactV2>> getContactsForHandles({required List<int> handleIds}) async {
+    if (handleIds.isEmpty) return const [];
+    final byHandle = await ContactRepo.getContactsForHandleIds(handleIds);
+    final seenIds = <int>{};
+    final contacts = <ContactV2>[];
+    for (final list in byHandle.values) {
+      for (final contact in list) {
+        if (contact.id != 0 && seenIds.add(contact.id)) {
+          contacts.add(contact);
+        }
+      }
     }
-
-    return Database.contactsV2.getMany(ids).whereType<ContactV2>().toList();
+    return contacts;
   }
 
-  /// Get a contact by address (email or phone number)
-  static Future<ContactV2?> getContactByAddress({
-    required String address,
-  }) async {
-    final data = {
-      'address': address,
-    };
-
-    final int? id;
-    if (isIsolate) {
-      id = await ContactV2Actions.getContactByAddress(data);
-    } else {
-      id = await GetIt.I<GlobalIsolate>().send<int?>(IsolateRequestType.getContactByAddress, input: data);
-    }
-
-    if (id == null) return null;
-    return Database.contactsV2.get(id);
+  /// Get a contact by address (email or phone number).
+  static Future<ContactV2?> getContactByAddress({required String address}) {
+    return ContactRepo.findByAddress(address, hydrateHandles: true);
   }
 
-  /// Get all contacts from the database
-  static Future<List<ContactV2>> getAllContacts() async {
-    final List<int> ids;
-    if (isIsolate) {
-      ids = await ContactV2Actions.getAllContacts(<String, dynamic>{});
-    } else {
-      ids =
-          await GetIt.I<GlobalIsolate>().send<List<int>>(IsolateRequestType.getAllContacts, input: <String, dynamic>{});
-    }
-
-    return Database.contactsV2.getMany(ids).whereType<ContactV2>().toList();
+  /// Get all contacts from the database.
+  static Future<List<ContactV2>> getAllContacts() {
+    return ContactRepo.getAll(hydrateHandles: true);
   }
 
   /// Returns live flutter_contacts Contact objects so the chat creator can
   /// display contacts not yet linked to existing handles.
   static Future<List<fc.Contact>> getAddressBook() async {
     return await fc.FlutterContacts.getAll(
-        properties: {...fc.ContactProperties.allProperties, fc.ContactProperty.photoThumbnail});
+      properties: {...fc.ContactProperties.allProperties, fc.ContactProperty.photoThumbnail},
+    );
   }
 
-  /// Get avatar data for a contact
-  static Future<Uint8List?> getContactAvatar({
-    required String nativeContactId,
-  }) async {
-    final data = {
-      'nativeContactId': nativeContactId,
-    };
-
-    if (isIsolate) {
-      return await ContactV2Actions.getContactAvatar(data);
-    } else {
-      return await GetIt.I<GlobalIsolate>().send<Uint8List?>(IsolateRequestType.getContactAvatar, input: data);
-    }
+  /// Get avatar data for a contact.
+  static Future<Uint8List?> getContactAvatar({required String nativeContactId}) {
+    final data = {'nativeContactId': nativeContactId};
+    return TaskRunnerSvc.runHeavy(
+      'getContactAvatar',
+      () => ContactV2Actions.getContactAvatar(data),
+      onNativeIsolate: isIsolate
+          ? null
+          : () => GetIt.I<GlobalIsolate>().send<Uint8List?>(IsolateRequestType.getContactAvatar, input: data),
+    );
   }
 
-  /// Uploads contacts to the server
-  static Future<void> uploadContacts(List<Map<String, dynamic>> contacts, {required String deviceId}) async {
+  /// Uploads contacts to the server.
+  static Future<void> uploadContacts(List<Map<String, dynamic>> contacts, {required String deviceId}) {
     final data = {'contacts': contacts, 'deviceId': deviceId, 'isV2Server': SettingsSvc.serverDetails.isV2Server};
-
-    if (isIsolate) {
-      return await ContactV2Actions.uploadContacts(data);
-    } else {
-      return await GetIt.I<GlobalIsolate>().send<void>(IsolateRequestType.uploadContactsV2, input: data);
-    }
+    return TaskRunnerSvc.runHeavy(
+      'uploadContacts',
+      () => ContactV2Actions.uploadContacts(data),
+      onNativeIsolate: isIsolate
+          ? null
+          : () => GetIt.I<GlobalIsolate>().send<void>(IsolateRequestType.uploadContactsV2, input: data),
+    );
   }
 }

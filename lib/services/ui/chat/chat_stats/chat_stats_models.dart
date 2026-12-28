@@ -53,13 +53,13 @@ class ChatStatsProgress {
   static const idle = ChatStatsProgress(StatsStage.idle);
 
   String get label => switch (stage) {
-        StatsStage.loadingMessages => 'Loading messages...',
-        StatsStage.computingOverview => 'Crunching totals...',
-        StatsStage.computingActivity => 'Mapping activity...',
-        StatsStage.computingEngagement => 'Analyzing responses...',
-        StatsStage.computingContent => 'Reading message content...',
-        _ => '',
-      };
+    StatsStage.loadingMessages => 'Loading messages...',
+    StatsStage.computingOverview => 'Crunching totals...',
+    StatsStage.computingActivity => 'Mapping activity...',
+    StatsStage.computingEngagement => 'Analyzing responses...',
+    StatsStage.computingContent => 'Reading message content...',
+    _ => '',
+  };
 }
 
 /// Page-level window applied to every section's underlying query — changing
@@ -71,26 +71,26 @@ enum StatsTimeframe { day, week, month, threeMonths, sixMonths, year, all }
 
 extension StatsTimeframeX on StatsTimeframe {
   String get label => switch (this) {
-        StatsTimeframe.day => '1D',
-        StatsTimeframe.week => '1W',
-        StatsTimeframe.month => '1M',
-        StatsTimeframe.threeMonths => '3M',
-        StatsTimeframe.sixMonths => '6M',
-        StatsTimeframe.year => '1Y',
-        StatsTimeframe.all => 'All',
-      };
+    StatsTimeframe.day => '1D',
+    StatsTimeframe.week => '1W',
+    StatsTimeframe.month => '1M',
+    StatsTimeframe.threeMonths => '3M',
+    StatsTimeframe.sixMonths => '6M',
+    StatsTimeframe.year => '1Y',
+    StatsTimeframe.all => 'All',
+  };
 
   /// Full-word phrasing for section headers (e.g. the Overview volume
   /// sparkline), as opposed to [label]'s compact chip text.
   String get longLabel => switch (this) {
-        StatsTimeframe.day => 'Today',
-        StatsTimeframe.week => 'Last 7 Days',
-        StatsTimeframe.month => 'Last 30 Days',
-        StatsTimeframe.threeMonths => 'Last 3 Months',
-        StatsTimeframe.sixMonths => 'Last 6 Months',
-        StatsTimeframe.year => 'Last Year',
-        StatsTimeframe.all => 'All Time',
-      };
+    StatsTimeframe.day => 'Today',
+    StatsTimeframe.week => 'Last 7 Days',
+    StatsTimeframe.month => 'Last 30 Days',
+    StatsTimeframe.threeMonths => 'Last 3 Months',
+    StatsTimeframe.sixMonths => 'Last 6 Months',
+    StatsTimeframe.year => 'Last Year',
+    StatsTimeframe.all => 'All Time',
+  };
 
   /// Epoch millis marking the start of the window (inclusive), or `null` for
   /// "all time" — callers treat `null` as "no lower bound".
@@ -115,8 +115,8 @@ enum StatsDetailTier { small, medium, large }
 StatsDetailTier tierFor(int messageCount) => messageCount < 5000
     ? StatsDetailTier.small
     : messageCount < 50000
-        ? StatsDetailTier.medium
-        : StatsDetailTier.large;
+    ? StatsDetailTier.medium
+    : StatsDetailTier.large;
 
 /// Display metadata for one participant. Resolved on the UI side from
 /// `ContactsSvcV2`; the computer only ever sees ids.
@@ -226,12 +226,7 @@ class ResponseTimeStats {
   final int? p90Millis;
   final List<int> histogram; // aligned with kResponseBucketLabels
   final int sampleCount;
-  const ResponseTimeStats({
-    this.medianMillis,
-    this.p90Millis,
-    required this.histogram,
-    required this.sampleCount,
-  });
+  const ResponseTimeStats({this.medianMillis, this.p90Millis, required this.histogram, required this.sampleCount});
   static const empty = ResponseTimeStats(histogram: [0, 0, 0, 0, 0, 0], sampleCount: 0);
 }
 
@@ -497,11 +492,7 @@ class ReactionMatrixStats {
   final List<List<int>> matrix; // matrix[reactorIndex][targetIndex]
   final int windowMonths;
 
-  const ReactionMatrixStats({
-    required this.participantIds,
-    required this.matrix,
-    required this.windowMonths,
-  });
+  const ReactionMatrixStats({required this.participantIds, required this.matrix, required this.windowMonths});
 
   int get total => matrix.expand((row) => row).fold(0, (a, b) => a + b);
 }

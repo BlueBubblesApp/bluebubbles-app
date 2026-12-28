@@ -16,11 +16,7 @@ class OpenGraphParser extends MetadataDocumentParser {
   /// Image spellings in preference order. `og:image` is the canonical one, but
   /// pages served over HTTPS often only fill in the `secure_url` variant, and
   /// `og:image:url` is a common (technically redundant) alternative.
-  static const List<String> _imageKeys = [
-    'og:image:secure_url',
-    'og:image',
-    'og:image:url',
-  ];
+  static const List<String> _imageKeys = ['og:image:secure_url', 'og:image', 'og:image:url'];
 
   @override
   UrlMetadata parse(MetadataParseContext context) {

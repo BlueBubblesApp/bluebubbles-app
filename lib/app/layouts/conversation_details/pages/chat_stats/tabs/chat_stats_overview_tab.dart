@@ -4,9 +4,9 @@ import 'package:bluebubbles/app/layouts/conversation_details/pages/chat_stats/wi
 import 'package:bluebubbles/app/layouts/conversation_details/pages/chat_stats/widgets/participant_bar.dart';
 import 'package:bluebubbles/app/components/charts/section_skeleton.dart';
 import 'package:bluebubbles/app/components/charts/stat_tile.dart';
-import 'package:bluebubbles/database/database.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
+import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/services/ui/chat/chat_stats/chat_stats_models.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -120,15 +120,17 @@ class _OverviewContent extends StatelessWidget {
                 ),
               ),
         const SizedBox(height: 24.0),
-        StatTileGrid(tiles: [
-          StatTile(value: overview.total.formatStatCount(), label: "Total Messages"),
-          StatTile(value: overview.sent.formatStatCount(), label: "Sent"),
-          StatTile(value: overview.received.formatStatCount(), label: "Received"),
-          StatTile(value: overview.averagePerDay.toStringAsFixed(1), label: "Avg / Day"),
-          StatTile(value: "${overview.currentStreak}", label: "Current Streak", caption: "days"),
-          StatTile(value: "${overview.longestStreak}", label: "Longest Streak", caption: "days"),
-          StatTile(value: overview.attachments.formatStatCount(), label: "Attachments"),
-        ]),
+        StatTileGrid(
+          tiles: [
+            StatTile(value: overview.total.formatStatCount(), label: "Total Messages"),
+            StatTile(value: overview.sent.formatStatCount(), label: "Sent"),
+            StatTile(value: overview.received.formatStatCount(), label: "Received"),
+            StatTile(value: overview.averagePerDay.toStringAsFixed(1), label: "Avg / Day"),
+            StatTile(value: "${overview.currentStreak}", label: "Current Streak", caption: "days"),
+            StatTile(value: "${overview.longestStreak}", label: "Longest Streak", caption: "days"),
+            StatTile(value: overview.attachments.formatStatCount(), label: "Attachments"),
+          ],
+        ),
         if (overview.unattributedCount > 0) ...[
           const SizedBox(height: 8.0),
           Text(
@@ -180,7 +182,8 @@ class _LeaderboardState extends State<_Leaderboard> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (me != null) _LeaderboardRow(count: me, participants: widget.participants, maxCount: maxCount, isDeparted: false),
+        if (me != null)
+          _LeaderboardRow(count: me, participants: widget.participants, maxCount: maxCount, isDeparted: false),
         for (final row in visible)
           _LeaderboardRow(
             count: row,
@@ -189,10 +192,7 @@ class _LeaderboardState extends State<_Leaderboard> {
             isDeparted: !currentHandleIds.contains(row.participantId),
           ),
         if (!_showAll && rows.length > _cap)
-          TextButton(
-            onPressed: () => setState(() => _showAll = true),
-            child: Text("Show all (${rows.length})"),
-          ),
+          TextButton(onPressed: () => setState(() => _showAll = true), child: Text("Show all (${rows.length})")),
       ],
     );
   }
@@ -215,7 +215,7 @@ class _LeaderboardRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final info = participants[count.participantId];
     final isMe = count.participantId == kMeParticipantId;
-    final handle = isMe ? null : Database.handles.get(count.participantId);
+    final handle = isMe ? null : HandleSvc.getHandleState(count.participantId)?.handle;
     final share = maxCount == 0 ? 0.0 : count.count / maxCount;
 
     return Padding(

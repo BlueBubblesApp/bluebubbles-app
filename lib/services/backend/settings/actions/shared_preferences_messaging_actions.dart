@@ -40,28 +40,30 @@ class SharedPreferencesMessagingActions {
   /// Tapback emoji (and stickers, as [stickerTapbackKey]s) used in [chatGuid], then everywhere else, each most used
   /// first and ties most recent first.
   List<String> getRecentTapbackEmojis({required String chatGuid}) => {
-        ..._tapbackEmojiUsage(_chatTapbackEmojiKey(chatGuid)).map((u) => u.emoji),
-        ..._tapbackEmojiUsage(_tapbackEmojiUsageKey).map((u) => u.emoji),
-      }.toList();
+    ..._tapbackEmojiUsage(_chatTapbackEmojiKey(chatGuid)).map((u) => u.emoji),
+    ..._tapbackEmojiUsage(_tapbackEmojiUsageKey).map((u) => u.emoji),
+  }.toList();
 
   /// Counts a use of [emoji] in [chatGuid] and overall. A full list keeps [emoji] and drops the least used, longest
   /// unused of the others.
   Future<void> addRecentTapbackEmoji(String emoji, {required String chatGuid}) =>
-      _tapbackEmojiQueue = _tapbackEmojiQueue.then((_) async {
-        await _countTapbackEmoji(_tapbackEmojiUsageKey, emoji, _tapbackEmojiLimit);
-        await _countTapbackEmoji(_chatTapbackEmojiKey(chatGuid), emoji, _chatTapbackEmojiLimit);
-        // Caught so one failed write doesn't fail every count queued after it
-      }).catchError((Object e, StackTrace s) {
-        Logger.warn("Couldn't count tapback emoji $emoji", error: e, trace: s, tag: "TapbackEmoji");
-      });
+      _tapbackEmojiQueue = _tapbackEmojiQueue
+          .then((_) async {
+            await _countTapbackEmoji(_tapbackEmojiUsageKey, emoji, _tapbackEmojiLimit);
+            await _countTapbackEmoji(_chatTapbackEmojiKey(chatGuid), emoji, _chatTapbackEmojiLimit);
+            // Caught so one failed write doesn't fail every count queued after it
+          })
+          .catchError((Object e, StackTrace s) {
+            Logger.warn("Couldn't count tapback emoji $emoji", error: e, trace: s, tag: "TapbackEmoji");
+          });
 
   // Each count reads, changes and rewrites a list, so overlapping ones would lose a use. The queue is per engine; the
   // reads go to the platform so a list another engine (a bubble) rewrote isn't overwritten with this one's stale copy.
   static Future<void> _tapbackEmojiQueue = Future.value();
 
   /// Drops sticker tapbacks whose sticker isn't in [stickerIdentifiers] from every recent tapback list.
-  Future<void> pruneStickerTapbacks(Set<String> stickerIdentifiers) =>
-      _tapbackEmojiQueue = _tapbackEmojiQueue.then((_) async {
+  Future<void> pruneStickerTapbacks(Set<String> stickerIdentifiers) => _tapbackEmojiQueue = _tapbackEmojiQueue
+      .then((_) async {
         final keys = (await service.platform.getKeys())
             .where((k) => k == _tapbackEmojiUsageKey || k.startsWith('$_tapbackEmojiUsageKey:'))
             .toList();
@@ -71,13 +73,16 @@ class SharedPreferencesMessagingActions {
           if (!(raw?.contains(stickerTapbackPrefix) ?? false)) continue;
           final usage = _decodeTapbackEmojiUsage(raw);
           final kept = usage
-              .where((u) =>
-                  !u.emoji.startsWith(stickerTapbackPrefix) ||
-                  stickerIdentifiers.contains(u.emoji.substring(stickerTapbackPrefix.length)))
+              .where(
+                (u) =>
+                    !u.emoji.startsWith(stickerTapbackPrefix) ||
+                    stickerIdentifiers.contains(u.emoji.substring(stickerTapbackPrefix.length)),
+              )
               .toList();
           if (kept.length != usage.length) await service.i.setString(key, _encodeTapbackEmojiUsage(kept));
         }
-      }).catchError((Object e, StackTrace s) {
+      })
+      .catchError((Object e, StackTrace s) {
         Logger.warn("Couldn't prune sticker tapbacks", error: e, trace: s, tag: "TapbackEmoji");
       });
 
@@ -143,9 +148,9 @@ class SharedPreferencesMessagingActions {
   }
 
   static List<({String emoji, int count, int lastUsed})> _sortTapbackEmojiUsage(
-      List<({String emoji, int count, int lastUsed})> usage) {
-    return usage
-      ..sort((a, b) => a.count != b.count ? b.count.compareTo(a.count) : b.lastUsed.compareTo(a.lastUsed));
+    List<({String emoji, int count, int lastUsed})> usage,
+  ) {
+    return usage..sort((a, b) => a.count != b.count ? b.count.compareTo(a.count) : b.lastUsed.compareTo(a.lastUsed));
   }
 
   String _replyMessageKey(String chatGuid) => '${_replyToMessagePrefix}_$chatGuid';
@@ -173,11 +178,7 @@ class SharedPreferencesMessagingActions {
     await service.i.remove(_lastOpenedChatKey);
   }
 
-  Future<void> saveReplyToMessageState({
-    required String chatGuid,
-    String? messageGuid,
-    int? messagePart,
-  }) async {
+  Future<void> saveReplyToMessageState({required String chatGuid, String? messageGuid, int? messagePart}) async {
     if (messageGuid != null && messagePart != null) {
       await service.i.setString(_replyMessageKey(chatGuid), messageGuid);
       await service.i.setInt(_replyMessagePartKey(chatGuid), messagePart);
@@ -203,10 +204,7 @@ class SharedPreferencesMessagingActions {
     final divider = raw.indexOf('/');
     if (divider <= 0 || divider >= raw.length - 1) return null;
 
-    return RecentReplyState(
-      messageGuid: raw.substring(0, divider),
-      text: raw.substring(divider + 1),
-    );
+    return RecentReplyState(messageGuid: raw.substring(0, divider), text: raw.substring(divider + 1));
   }
 
   String? getRecentReplyRaw() => service.i.getString(_recentReplyKey);

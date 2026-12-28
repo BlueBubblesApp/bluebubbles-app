@@ -17,17 +17,14 @@ class ChatMessages {
 
   /// Returns replies whose [Message.normalizedThreadPart] matches any value in
   /// [originatorParts], plus the originator when [returnOriginator] is true.
-  List<Message> threadsForParts(
-    String originatorGuid,
-    Iterable<int> originatorParts, {
-    bool returnOriginator = true,
-  }) {
+  List<Message> threadsForParts(String originatorGuid, Iterable<int> originatorParts, {bool returnOriginator = true}) {
     final partIds = originatorParts.toSet();
-    return _threads[originatorGuid]
-            ?.values
-            .where((e) =>
-                (partIds.contains(e.normalizedThreadPart) && e.guid != originatorGuid) ||
-                (returnOriginator ? e.guid == originatorGuid : false))
+    return _threads[originatorGuid]?.values
+            .where(
+              (e) =>
+                  (partIds.contains(e.normalizedThreadPart) && e.guid != originatorGuid) ||
+                  (returnOriginator ? e.guid == originatorGuid : false),
+            )
             .toList() ??
         [];
   }
@@ -50,7 +47,7 @@ class ChatMessages {
         // add thread 'originator'
         _threads[m.guid]![m.guid!] = m;
       }
-      _attachments.addEntries(m.dbAttachments.map((e) => MapEntry(e.guid!, e)));
+      _attachments.addEntries(m.attachments.where((e) => e.guid != null).map((e) => MapEntry(e.guid!, e)));
     }
   }
 

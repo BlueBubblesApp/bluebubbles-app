@@ -1,47 +1,34 @@
-# services/backend/interfaces/ — Isolate Interface Layer
+# services/backend/interfaces/ — Backend Interface Layer
 
-Interfaces are the **only** public API for triggering backend operations. They route each call to the right execution context, then hydrate the returned IDs into full model objects.
+Interfaces provide the public API for backend operations. Routine CRUD interfaces (`attachment_interface.dart`, `chat_interface.dart`, `custom_group_interface.dart`, `handle_interface.dart`, `message_interface.dart`) delegate directly to Drift repositories (which already execute SQL off the UI isolate via `DriftIsolate` / web worker). Heavy Dart orchestration pipelines (`sync_interface.dart`, `contact_v2_interface.dart`, `send_message_interface.dart`, `storage_interface.dart`, `image_interface.dart`, `ChatInterface.bulkSyncChats`) route through `TaskRunnerSvc.runHeavy` (`GlobalIsolate` / `IncrementalSyncIsolate` on native, inline async on web).
 
 ## File → Resource Mapping
 | File | Resource |
 |------|----------|
 | `app_interface.dart` | App update check, FCM data |
-| `attachment_interface.dart` | Save / find / delete attachments |
-| `chat_interface.dart` | Save / delete / mark-read chats |
-| `contact_v2_interface.dart` | Contact sync, handle matching (v2) |
-| `handle_interface.dart` | Save / find phone number handles |
+| `attachment_interface.dart` | Save / find / delete / replace attachments via `AttachmentRepo` |
+| `chat_interface.dart` | Save / delete / mark-read chats via `ChatRepo`, bulk sync via `TaskRunnerSvc` |
+| `contact_v2_interface.dart` | Contact CRUD via `ContactRepo`, heavy sync/matching via `TaskRunnerSvc` |
+| `custom_group_interface.dart` | Custom chat group CRUD via `CustomGroupRepo` |
+| `handle_interface.dart` | Save / find phone number handles via `HandleRepo` |
 | `image_interface.dart` | PNG conversion, EXIF, GIF dimensions |
 | `log_interface.dart` | Log write/export calls |
-| `message_interface.dart` | Save / find / delete messages |
+| `message_interface.dart` | Save / find / delete messages via `MessageRepo` |
 | `prefs_interface.dart` | Settings sync, reply state persistence |
 | `send_message_interface.dart` | Outgoing message send pipeline entry point |
 | `server_interface.dart` | Server version check, server details |
-| `sync_interface.dart` | Incremental sync trigger |
+| `sync_interface.dart` | Bulk & incremental sync via `TaskRunnerSvc` |
 | `test_interface.dart` | Dev/debug test calls |
 
-## Routing Pattern (every interface method follows this)
-```dart
-static Future<Chat?> saveChat({required String guid, ...}) async {
-  final data = {'guid': guid, ...};
-
-  final int? id;
-  if (isIsolate) {
-    id = await ChatActions.saveChat(data);   // already in isolate → call directly
-  } else {
-    id = await GetIt.I<GlobalIsolate>().send<int?>(IsolateRequestType.saveChat, input: data);
-  }
-
-  // Hydrate: O(1) DB lookup on the main thread
-  return id != null ? Database.chats.get(id) : null;
-}
-```
+## Routing Patterns
+- **Routine CRUD**: Call Drift repositories (`ChatRepo`, `MessageRepo`, `AttachmentRepo`, `HandleRepo`, `ContactRepo`, `CustomGroupRepo`) directly — no ID-only round-trip or `GlobalIsolate` hop required.
+- **Heavy pipelines**: Dispatch via `TaskRunnerSvc.runHeavy(label: ..., work: ..., onNativeIsolate: ...)` when `!isIsolate`, or invoke the `*Actions` helper directly when already inside an isolate.
 
 ## Rules
-- Always check `isIsolate` before dispatching — never call `GlobalIsolate.send()` from inside an isolate
-- Hydration (ID → object) always happens after the isolate call returns, on the calling thread
-- Input parameters are named and typed; they are packed into a `Map<String, dynamic>` for the isolate boundary
-- Never expose `Map<String, dynamic>` in the public signature — callers pass typed arguments
+- Always check `isIsolate` before dispatching to `GlobalIsolate` / `IncrementalSyncIsolate`
+- Input parameters are named and typed — never expose raw `Map<String, dynamic>` in the public signature
+- Keep `GlobalIsolate` payloads primitive/JSON-serializable when crossing the isolate boundary
 
 ## Callers
-Service layer only: `ChatsService`, `MessagesService`, `ContactServiceV2`, etc.
-UI code never calls interfaces directly.
+Service layer (`ChatsService`, `MessagesService`, `ContactServiceV2`, `SyncService`, etc.) and backend handlers.
+UI code should go through services rather than calling interfaces directly.

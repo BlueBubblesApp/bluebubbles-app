@@ -1,0 +1,547 @@
+import 'package:bluebubbles/database/drift/app_database.dart';
+import 'package:bluebubbles/database/drift/converters/json_converters.dart';
+import 'package:bluebubbles/database/entities/attachment_entity.dart';
+import 'package:bluebubbles/database/entities/chat_entity.dart';
+import 'package:bluebubbles/database/entities/contact_v2_entity.dart';
+import 'package:bluebubbles/database/entities/handle_entity.dart';
+import 'package:bluebubbles/database/repositories/mappers/messaging_mappers.dart';
+import 'package:drift/drift.dart';
+
+/// Drift repository for persisted [Chat] conversations and their participant handles.
+class ChatRepository {
+  final AppDatabase _db;
+
+  ChatRepository(this._db);
+
+  List<OrderingTerm> _activeOrdering($ChatsTableTable t) => [
+    OrderingTerm.desc(t.isPinned),
+    OrderingTerm.asc(t.pinIndex),
+    OrderingTerm.desc(t.latestMessageDate),
+  ];
+
+  /// Returns non-deleted chats ordered by `isPinned DESC, pinIndex ASC, latestMessageDate DESC`,
+  /// batch-hydrated with [Chat.latestMessage], ordered [Chat.handles] (with each handle's [Handle.contacts]),
+  /// and [Chat.customGroupIds] without N+1 queries.
+  Future<List<Chat>> getActiveChats({int? limit, int? offset}) async {
+    final query = _db.select(_db.chatsTable)
+      ..where((t) => t.dateDeleted.isNull())
+      ..orderBy([(t) => _activeOrdering(t)[0], (t) => _activeOrdering(t)[1], (t) => _activeOrdering(t)[2]]);
+    if (limit != null || offset != null) {
+      query.limit(limit ?? -1, offset: offset);
+    }
+    final rows = await query.get();
+    return _hydrateChats(rows);
+  }
+
+  /// Returns all soft-deleted chats ordered by `dateDeleted DESC`, hydrated.
+  Future<List<Chat>> getDeletedChats() async {
+    final rows =
+        await (_db.select(_db.chatsTable)
+              ..where((t) => t.dateDeleted.isNotNull())
+              ..orderBy([(t) => OrderingTerm.desc(t.dateDeleted)]))
+            .get();
+    return _hydrateChats(rows);
+  }
+
+  /// Returns every chat (active and soft-deleted), hydrated.
+  Future<List<Chat>> getAllChats() async {
+    final rows = await (_db.select(
+      _db.chatsTable,
+    )..orderBy([(t) => _activeOrdering(t)[0], (t) => _activeOrdering(t)[1], (t) => _activeOrdering(t)[2]])).get();
+    return _hydrateChats(rows);
+  }
+
+  /// Returns the count of active (non-deleted) chats.
+  Future<int> countActiveChats() async {
+    final countExp = _db.chatsTable.id.count();
+    final query = _db.selectOnly(_db.chatsTable)
+      ..addColumns([countExp])
+      ..where(_db.chatsTable.dateDeleted.isNull());
+    final row = await query.getSingle();
+    return row.read(countExp) ?? 0;
+  }
+
+  /// Streams the live count of active (non-deleted) chats.
+  Stream<int> watchActiveChatCount() {
+    final countExp = _db.chatsTable.id.count();
+    final query = _db.selectOnly(_db.chatsTable)
+      ..addColumns([countExp])
+      ..where(_db.chatsTable.dateDeleted.isNull());
+    return query.watchSingle().map((row) => row.read(countExp) ?? 0);
+  }
+
+  /// Streams the most recently created active chat (highest `id` where `dateDeleted IS NULL`), hydrated.
+  Stream<Chat?> watchNewestActiveChat() {
+    final query = _db.select(_db.chatsTable)
+      ..where((t) => t.dateDeleted.isNull())
+      ..orderBy([(t) => OrderingTerm.desc(t.id)])
+      ..limit(1);
+    return query.watchSingleOrNull().asyncMap((row) async {
+      if (row == null) return null;
+      final hydrated = await _hydrateChats([row]);
+      return hydrated.firstOrNull;
+    });
+  }
+
+  /// Looks up a single hydrated chat by primary key [id].
+  Future<Chat?> findById(int id) async {
+    final row = await (_db.select(_db.chatsTable)..where((t) => t.id.equals(id))).getSingleOrNull();
+    if (row == null) return null;
+    final hydrated = await _hydrateChats([row]);
+    return hydrated.firstOrNull;
+  }
+
+  /// Looks up a single hydrated chat by unique [guid].
+  Future<Chat?> findByGuid(String guid) async {
+    final row = await (_db.select(_db.chatsTable)..where((t) => t.guid.equals(guid))).getSingleOrNull();
+    if (row == null) return null;
+    final hydrated = await _hydrateChats([row]);
+    return hydrated.firstOrNull;
+  }
+
+  /// Looks up a single hydrated chat by [chatIdentifier].
+  Future<Chat?> findByChatIdentifier(String identifier) async {
+    final row =
+        await (_db.select(_db.chatsTable)
+              ..where((t) => t.chatIdentifier.equals(identifier))
+              ..limit(1))
+            .getSingleOrNull();
+    if (row == null) return null;
+    final hydrated = await _hydrateChats([row]);
+    return hydrated.firstOrNull;
+  }
+
+  /// Batch-fetches hydrated chats matching any guid in [guids].
+  Future<List<Chat>> findByGuids(List<String> guids) async {
+    if (guids.isEmpty) return const [];
+    final rows = <ChatRow>[];
+    for (final chunk in chunkList(guids)) {
+      final chunkRows = await (_db.select(_db.chatsTable)..where((t) => t.guid.isIn(chunk))).get();
+      rows.addAll(chunkRows);
+    }
+    return _hydrateChats(rows);
+  }
+
+  /// Returns hydrated chats linked to any handle with [address].
+  Future<List<Chat>> findByHandleAddress(String address, {bool includeDeleted = false}) async {
+    final joinQuery = _db.select(_db.chatsTable).join([
+      innerJoin(_db.chatHandlesTable, _db.chatHandlesTable.chatId.equalsExp(_db.chatsTable.id)),
+      innerJoin(_db.handlesTable, _db.handlesTable.id.equalsExp(_db.chatHandlesTable.handleId)),
+    ])..where(_db.handlesTable.address.equals(address));
+
+    if (!includeDeleted) {
+      joinQuery.where(_db.chatsTable.dateDeleted.isNull());
+    }
+
+    joinQuery.orderBy([
+      OrderingTerm.desc(_db.chatsTable.isPinned),
+      OrderingTerm.asc(_db.chatsTable.pinIndex),
+      OrderingTerm.desc(_db.chatsTable.latestMessageDate),
+    ]);
+
+    final joinedRows = await joinQuery.get();
+    final seenIds = <int>{};
+    final uniqueChats = <ChatRow>[];
+    for (final row in joinedRows) {
+      final chatRow = row.readTable(_db.chatsTable);
+      if (seenIds.add(chatRow.id)) {
+        uniqueChats.add(chatRow);
+      }
+    }
+    return _hydrateChats(uniqueChats);
+  }
+
+  /// Inserts or updates [chat] by `guid` and returns the saved hydrated [Chat] with its assigned `id`.
+  ///
+  /// When [updateFlags] is provided and an existing row is found, only fields whose corresponding flag is `true`
+  /// are updated on the existing row; all other columns are preserved.
+  /// When [syncHandles] is `true`, replaces `chat_handles` with [chat.handles] in order (upserting any handle
+  /// that lacks a local `id`).
+  Future<Chat> upsertChat(Chat chat, {Map<String, bool>? updateFlags, bool syncHandles = false}) async {
+    final savedId = await _db.transaction(() async {
+      final existing = await (_db.select(_db.chatsTable)..where((t) => t.guid.equals(chat.guid))).getSingleOrNull();
+
+      late final int chatId;
+      if (existing == null) {
+        chatId = await _db.into(_db.chatsTable).insert(chatToCompanion(chat, includeId: false));
+      } else {
+        chatId = existing.id;
+        if (updateFlags == null) {
+          await (_db.update(
+            _db.chatsTable,
+          )..where((t) => t.id.equals(chatId))).write(chatToCompanion(chat, includeId: false));
+        } else {
+          final partial = _companionFromUpdateFlags(chat, updateFlags);
+          if (partial != null) {
+            await (_db.update(_db.chatsTable)..where((t) => t.id.equals(chatId))).write(partial);
+          }
+        }
+      }
+
+      if (syncHandles) {
+        final handleIds = await _resolveOrInsertHandleIds(chat.handles);
+        await _replaceHandlesInTx(chatId, handleIds);
+      }
+
+      return chatId;
+    });
+
+    chat.id = savedId;
+    return (await findById(savedId))!;
+  }
+
+  /// Upserts [chats] in a single transaction, assigning each chat's persisted `id`.
+  Future<List<Chat>> bulkUpsertChats(List<Chat> chats) async {
+    if (chats.isEmpty) return const [];
+
+    await _db.transaction(() async {
+      final guids = chats.map((c) => c.guid).toSet().toList();
+      final existingByGuid = <String, int>{};
+
+      for (final chunk in chunkList(guids)) {
+        final query = _db.selectOnly(_db.chatsTable)
+          ..addColumns([_db.chatsTable.id, _db.chatsTable.guid])
+          ..where(_db.chatsTable.guid.isIn(chunk));
+        final rows = await query.get();
+        for (final row in rows) {
+          final id = row.read(_db.chatsTable.id);
+          final guid = row.read(_db.chatsTable.guid);
+          if (id != null && guid != null) {
+            existingByGuid[guid] = id;
+          }
+        }
+      }
+
+      for (final chat in chats) {
+        final existingId = existingByGuid[chat.guid];
+        if (existingId != null) {
+          await (_db.update(
+            _db.chatsTable,
+          )..where((t) => t.id.equals(existingId))).write(chatToCompanion(chat, includeId: false));
+          chat.id = existingId;
+        } else {
+          final newId = await _db.into(_db.chatsTable).insert(chatToCompanion(chat, includeId: false));
+          existingByGuid[chat.guid] = newId;
+          chat.id = newId;
+        }
+      }
+    });
+
+    return chats;
+  }
+
+  /// Updates the denormalized `latestMessageId` and `latestMessageDate` columns on [chatId].
+  Future<void> updateLatestMessage(int chatId, int? messageId, DateTime? latestDate) async {
+    await (_db.update(_db.chatsTable)..where((t) => t.id.equals(chatId))).write(
+      ChatsTableCompanion(
+        latestMessageId: Value(messageId),
+        latestMessageDate: Value(dateTimeToEpochMillis(latestDate)),
+      ),
+    );
+  }
+
+  /// Updates `pinIndex` for each entry in [pinIndexesByChatId] within a single transaction.
+  Future<void> updatePinOrder(Map<int, int?> pinIndexesByChatId) async {
+    if (pinIndexesByChatId.isEmpty) return;
+    await _db.transaction(() async {
+      for (final entry in pinIndexesByChatId.entries) {
+        await (_db.update(
+          _db.chatsTable,
+        )..where((t) => t.id.equals(entry.key))).write(ChatsTableCompanion(pinIndex: Value(entry.value)));
+      }
+    });
+  }
+
+  /// Clears `hasUnreadMessage` on every chat in [chatIds].
+  Future<void> markAllRead(List<int> chatIds) async {
+    if (chatIds.isEmpty) return;
+    await _db.transaction(() async {
+      for (final chunk in chunkList(chatIds)) {
+        await (_db.update(
+          _db.chatsTable,
+        )..where((t) => t.id.isIn(chunk))).write(const ChatsTableCompanion(hasUnreadMessage: Value(false)));
+      }
+    });
+  }
+
+  /// Soft-deletes the chat identified by [guid] by setting `dateDeleted`.
+  Future<void> softDelete(String guid, DateTime deletedAt) async {
+    await (_db.update(_db.chatsTable)..where((t) => t.guid.equals(guid))).write(
+      ChatsTableCompanion(dateDeleted: Value(dateTimeToEpochMillis(deletedAt))),
+    );
+  }
+
+  /// Restores a soft-deleted chat identified by [guid] by clearing `dateDeleted`.
+  Future<void> unDelete(String guid) async {
+    await (_db.update(
+      _db.chatsTable,
+    )..where((t) => t.guid.equals(guid))).write(const ChatsTableCompanion(dateDeleted: Value(null)));
+  }
+
+  /// Permanently deletes [chatId] (cascading messages, attachments, chat_handles, and custom_group_chats).
+  Future<void> deleteChat(int chatId) async {
+    await (_db.delete(_db.chatsTable)..where((t) => t.id.equals(chatId))).go();
+  }
+
+  /// Soft-deletes all non-deleted messages belonging to [chatId].
+  Future<void> clearTranscript(int chatId, {DateTime? deletedAt}) async {
+    final timestamp = dateTimeToEpochMillis(deletedAt ?? DateTime.now().toUtc());
+    await (_db.update(_db.messagesTable)..where((m) => m.chatId.equals(chatId) & m.dateDeleted.isNull())).write(
+      MessagesTableCompanion(dateDeleted: Value(timestamp)),
+    );
+  }
+
+  /// Replaces the `chat_handles` rows for [chatId] with [handleIds], preserving order via `sortOrder`.
+  Future<void> setHandles(int chatId, List<int> handleIds) async {
+    await _db.transaction(() => _replaceHandlesInTx(chatId, handleIds));
+  }
+
+  Future<void> _replaceHandlesInTx(int chatId, List<int> handleIds) async {
+    await (_db.delete(_db.chatHandlesTable)..where((t) => t.chatId.equals(chatId))).go();
+    if (handleIds.isEmpty) return;
+
+    final seen = <int>{};
+    final companions = <ChatHandlesTableCompanion>[];
+    int order = 0;
+    for (final handleId in handleIds) {
+      if (seen.add(handleId)) {
+        companions.add(ChatHandlesTableCompanion.insert(chatId: chatId, handleId: handleId, sortOrder: Value(order++)));
+      }
+    }
+
+    await _db.batch((batch) {
+      batch.insertAll(_db.chatHandlesTable, companions);
+    });
+  }
+
+  Future<List<int>> _resolveOrInsertHandleIds(List<Handle> handles) async {
+    if (handles.isEmpty) return const [];
+
+    final unresolvedKeys = <String>{
+      for (final h in handles)
+        if (h.id == null || h.id! <= 0) h.uniqueAddressAndService,
+    }.toList();
+
+    final existingByKey = <String, int>{};
+    if (unresolvedKeys.isNotEmpty) {
+      for (final chunk in chunkList(unresolvedKeys)) {
+        final rows = await (_db.select(_db.handlesTable)..where((t) => t.uniqueAddressAndService.isIn(chunk))).get();
+        for (final row in rows) {
+          existingByKey[row.uniqueAddressAndService] = row.id;
+        }
+      }
+    }
+
+    final resolvedIds = <int>[];
+    for (final h in handles) {
+      if (h.id != null && h.id! > 0) {
+        resolvedIds.add(h.id!);
+        continue;
+      }
+      final existingId = existingByKey[h.uniqueAddressAndService];
+      if (existingId != null) {
+        h.id = existingId;
+        resolvedIds.add(existingId);
+        continue;
+      }
+      final insertedId = await _db
+          .into(_db.handlesTable)
+          .insert(
+            HandlesTableCompanion.insert(
+              originalRowid: Value(h.originalROWID),
+              uniqueAddressAndService: h.uniqueAddressAndService,
+              address: h.address,
+              formattedAddress: Value(h.formattedAddress),
+              service: Value(h.service),
+              country: Value(h.country),
+              defaultEmail: Value(h.defaultEmail),
+              defaultPhone: Value(h.defaultPhone),
+              color: Value(h.color),
+            ),
+          );
+      existingByKey[h.uniqueAddressAndService] = insertedId;
+      h.id = insertedId;
+      resolvedIds.add(insertedId);
+    }
+
+    return resolvedIds;
+  }
+
+  ChatsTableCompanion? _companionFromUpdateFlags(Chat chat, Map<String, bool> flags) {
+    bool hasAny = false;
+    Value<T> pick<T>(String key, T value) {
+      if (flags[key] == true) {
+        hasAny = true;
+        return Value(value);
+      }
+      return const Value.absent();
+    }
+
+    final updateThemes = flags['updateCustomThemes'] == true;
+    final updateWallpaper = flags['updateWallpaperSettings'] == true;
+    final updateText = flags['updateTextFieldText'] == true;
+    final updateLatest = flags['updateLatestMessage'] == true;
+    if (updateThemes || updateWallpaper || updateText || updateLatest) {
+      hasAny = true;
+    }
+
+    final resolvedLatestMessageId = chat.latestMessageId ?? chat.latestMessage?.id;
+    final resolvedLatestDate = chat.latestMessageDate ?? chat.latestMessage?.dateCreated;
+
+    final companion = ChatsTableCompanion(
+      chatIdentifier: pick('updateChatIdentifier', chat.chatIdentifier),
+      displayName: pick('updateDisplayName', chat.displayName),
+      style: pick('updateStyle', chat.style),
+      isArchived: pick('updateIsArchived', chat.isArchived ?? false),
+      isPinned: pick('updateIsPinned', chat.isPinned ?? false),
+      pinIndex: pick('updatePinIndex', chat.pinIndex),
+      hasUnreadMessage: pick('updateHasUnreadMessage', chat.hasUnreadMessage ?? false),
+      muteType: pick('updateMuteType', chat.muteType),
+      muteArgs: pick('updateMuteArgs', chat.muteArgs),
+      autoSendReadReceipts: pick('updateAutoSendReadReceipts', chat.autoSendReadReceipts),
+      autoSendTypingIndicators: pick('updateAutoSendTypingIndicators', chat.autoSendTypingIndicators),
+      textFieldText: updateText ? Value(chat.textFieldText) : const Value.absent(),
+      textFieldRuns: updateText ? Value(chat.textFieldRuns) : const Value.absent(),
+      textFieldAttachmentsJson: pick('updateTextFieldAttachments', encodeStringList(chat.textFieldAttachments)),
+      latestMessageId: updateLatest ? Value(resolvedLatestMessageId) : const Value.absent(),
+      latestMessageDate: updateLatest ? Value(dateTimeToEpochMillis(resolvedLatestDate)) : const Value.absent(),
+      dateDeleted: pick('updateDateDeleted', dateTimeToEpochMillis(chat.dateDeleted)),
+      lockChatName: pick('updateLockChatName', chat.lockChatName),
+      lockChatIcon: pick('updateLockChatIcon', chat.lockChatIcon),
+      lastReadMessageGuid: pick('updateLastReadMessageGuid', chat.lastReadMessageGuid),
+      customThemeLight: updateThemes ? Value(chat.customThemeLight) : const Value.absent(),
+      customThemeDark: updateThemes ? Value(chat.customThemeDark) : const Value.absent(),
+      customAvatarPath: pick('updateCustomAvatarPath', chat.customAvatarPath),
+      customBackgroundPath: pick('updateCustomBackgroundPath', chat.customBackgroundPath),
+      wallpaperType: updateWallpaper ? Value(chat.wallpaperType) : const Value.absent(),
+      dynamicWallpaperId: updateWallpaper ? Value(chat.dynamicWallpaperId) : const Value.absent(),
+      dynamicWallpaperConfig: updateWallpaper ? Value(chat.dynamicWallpaperConfig) : const Value.absent(),
+      knownGroupPhotoGuid: pick('updateKnownGroupPhotoGuid', chat.knownGroupPhotoGuid),
+    );
+
+    return hasAny ? companion : null;
+  }
+
+  /// Hydrates a batch of [ChatRow]s with `latestMessage`, ordered `handles` (and each handle's `contacts`),
+  /// and `customGroupIds` using O(1) batched queries (zero N+1).
+  Future<List<Chat>> _hydrateChats(List<ChatRow> rows) async {
+    if (rows.isEmpty) return const [];
+
+    final chatIds = [for (final r in rows) r.id];
+    final latestMessageIds = <int>{for (final r in rows) ?r.latestMessageId}.toList();
+
+    // 1. Batch-fetch latest messages and their attachments.
+    final latestMsgRowsById = <int, MessageRow>{};
+    final attachmentsByMsgId = <int, List<Attachment>>{};
+    if (latestMessageIds.isNotEmpty) {
+      for (final chunk in chunkList(latestMessageIds)) {
+        final msgRows = await (_db.select(_db.messagesTable)..where((m) => m.id.isIn(chunk))).get();
+        for (final msgRow in msgRows) {
+          latestMsgRowsById[msgRow.id] = msgRow;
+        }
+        final attRows =
+            await (_db.select(_db.attachmentsTable)
+                  ..where((a) => a.messageId.isIn(chunk))
+                  ..orderBy([(a) => OrderingTerm.asc(a.id)]))
+                .get();
+        for (final attRow in attRows) {
+          final mid = attRow.messageId;
+          if (mid != null) {
+            (attachmentsByMsgId[mid] ??= <Attachment>[]).add(attachmentFromRow(attRow));
+          }
+        }
+      }
+    }
+
+    // 2. Batch-fetch ordered chat_handles joined with handles.
+    final handleRowsByChatId = <int, List<HandleRow>>{};
+    final handleRowById = <int, HandleRow>{};
+    for (final chunk in chunkList(chatIds)) {
+      final joinQuery =
+          _db.select(_db.chatHandlesTable).join([
+              innerJoin(_db.handlesTable, _db.handlesTable.id.equalsExp(_db.chatHandlesTable.handleId)),
+            ])
+            ..where(_db.chatHandlesTable.chatId.isIn(chunk))
+            ..orderBy([
+              OrderingTerm.asc(_db.chatHandlesTable.chatId),
+              OrderingTerm.asc(_db.chatHandlesTable.sortOrder),
+            ]);
+
+      final joined = await joinQuery.get();
+      for (final row in joined) {
+        final link = row.readTable(_db.chatHandlesTable);
+        final handleRow = row.readTable(_db.handlesTable);
+        (handleRowsByChatId[link.chatId] ??= <HandleRow>[]).add(handleRow);
+        handleRowById[handleRow.id] = handleRow;
+      }
+    }
+
+    // Fetch any latestMessage sender handles not already loaded via chat_handles.
+    final missingSenderHandleIds = <int>{
+      for (final msgRow in latestMsgRowsById.values)
+        if (msgRow.handleFk != null && !handleRowById.containsKey(msgRow.handleFk)) msgRow.handleFk!,
+    }.toList();
+    if (missingSenderHandleIds.isNotEmpty) {
+      for (final chunk in chunkList(missingSenderHandleIds)) {
+        final extraHandles = await (_db.select(_db.handlesTable)..where((h) => h.id.isIn(chunk))).get();
+        for (final handleRow in extraHandles) {
+          handleRowById[handleRow.id] = handleRow;
+        }
+      }
+    }
+
+    // 3. Batch-fetch contact_handles joined with contacts_v2 for all collected handles.
+    final contactsByHandleId = <int, List<ContactV2>>{};
+    final allHandleIds = handleRowById.keys.toList();
+    if (allHandleIds.isNotEmpty) {
+      for (final chunk in chunkList(allHandleIds)) {
+        final joinQuery =
+            _db.select(_db.contactHandlesTable).join([
+                innerJoin(_db.contactsV2Table, _db.contactsV2Table.id.equalsExp(_db.contactHandlesTable.contactId)),
+              ])
+              ..where(_db.contactHandlesTable.handleId.isIn(chunk))
+              ..orderBy([OrderingTerm.asc(_db.contactsV2Table.id)]);
+
+        final joined = await joinQuery.get();
+        for (final row in joined) {
+          final link = row.readTable(_db.contactHandlesTable);
+          final contactRow = row.readTable(_db.contactsV2Table);
+          (contactsByHandleId[link.handleId] ??= <ContactV2>[]).add(messagingContactFromRow(contactRow));
+        }
+      }
+    }
+
+    // 4. Batch-fetch custom_group_chats for all chats.
+    final customGroupIdsByChatId = <int, List<int>>{};
+    for (final chunk in chunkList(chatIds)) {
+      final groupLinks = await (_db.select(_db.customGroupChatsTable)..where((t) => t.chatId.isIn(chunk))).get();
+      for (final link in groupLinks) {
+        (customGroupIdsByChatId[link.chatId] ??= <int>[]).add(link.groupId);
+      }
+    }
+
+    Handle buildHandle(HandleRow row) =>
+        messagingHandleFromRow(row, contacts: List<ContactV2>.of(contactsByHandleId[row.id] ?? const []));
+
+    // 5. Assemble hydrated Chat entities in original query order.
+    return [
+      for (final row in rows)
+        chatFromRow(
+          row,
+          latestMessage: row.latestMessageId == null || !latestMsgRowsById.containsKey(row.latestMessageId)
+              ? null
+              : () {
+                  final msgRow = latestMsgRowsById[row.latestMessageId!]!;
+                  final senderRow = msgRow.handleFk == null ? null : handleRowById[msgRow.handleFk!];
+                  return messageFromRow(
+                    msgRow,
+                    handle: senderRow == null ? null : buildHandle(senderRow),
+                    attachments: List<Attachment>.of(attachmentsByMsgId[msgRow.id] ?? const []),
+                  );
+                }(),
+          handles: [for (final hRow in handleRowsByChatId[row.id] ?? const <HandleRow>[]) buildHandle(hRow)],
+          customGroupIds: customGroupIdsByChatId[row.id] ?? const [],
+        ),
+    ];
+  }
+}

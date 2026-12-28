@@ -33,24 +33,12 @@ class MessageHelper {
 
   static List<TextSpan> buildEmojiText(String text, TextStyle style, {TapGestureRecognizer? recognizer}) {
     if (!FilesystemSvc.fontExistsOnDisk.value) {
-      return [
-        TextSpan(
-          text: text,
-          style: style,
-          recognizer: recognizer,
-        )
-      ];
+      return [TextSpan(text: text, style: style, recognizer: recognizer)];
     }
 
     List<RegExpMatch> matches = emojiRegex.allMatches(text).toList();
     if (matches.isEmpty) {
-      return [
-        TextSpan(
-          text: text,
-          style: style,
-          recognizer: recognizer,
-        )
-      ];
+      return [TextSpan(text: text, style: style, recognizer: recognizer)];
     }
 
     final children = <TextSpan>[];
@@ -59,13 +47,7 @@ class MessageHelper {
       // Before the emoji
       if (previousEnd <= matches[i].start) {
         String chunk = text.substring(previousEnd, matches[i].start);
-        children.add(
-          TextSpan(
-            text: chunk,
-            style: style,
-            recognizer: recognizer,
-          ),
-        );
+        children.add(TextSpan(text: chunk, style: style, recognizer: recognizer));
         previousEnd += chunk.length;
       }
 
@@ -86,11 +68,7 @@ class MessageHelper {
       previousEnd += chunk.length;
     }
     if (previousEnd < text.length) {
-      children.add(TextSpan(
-        text: text.substring(previousEnd),
-        style: style,
-        recognizer: recognizer,
-      ));
+      children.add(TextSpan(text: text.substring(previousEnd), style: style, recognizer: recognizer));
     }
 
     return children;

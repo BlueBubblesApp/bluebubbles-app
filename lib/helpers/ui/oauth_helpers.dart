@@ -16,10 +16,7 @@ class GoogleOAuthException implements Exception {
   final String userMessage;
   final String technicalMessage;
 
-  const GoogleOAuthException({
-    required this.userMessage,
-    required this.technicalMessage,
-  });
+  const GoogleOAuthException({required this.userMessage, required this.technicalMessage});
 
   @override
   String toString() => technicalMessage;
@@ -37,10 +34,7 @@ class GoogleOAuthFlowController {
   final RxString googleSignInStatus = "".obs;
   final RxBool forceGoogleAccountPicker = false.obs;
 
-  Future<void> handleGoogleSignIn(
-    BuildContext context, {
-    void Function(String message)? onError,
-  }) async {
+  Future<void> handleGoogleSignIn(BuildContext context, {void Function(String message)? onError}) async {
     if (googleSignInInFlight.value) return;
 
     onError?.call("");
@@ -123,7 +117,7 @@ Future<String?> googleOAuth(
   const defaultScopes = [
     'https://www.googleapis.com/auth/cloudplatformprojects',
     'https://www.googleapis.com/auth/firebase',
-    'https://www.googleapis.com/auth/datastore'
+    'https://www.googleapis.com/auth/datastore',
   ];
 
   void reportStage(String status) {
@@ -182,8 +176,9 @@ Future<String?> googleOAuth(
 
     try {
       reportStage("Authorizing Google API scopes");
-      GoogleSignInClientAuthorization? authorization =
-          await account.authorizationClient.authorizationForScopes(defaultScopes);
+      GoogleSignInClientAuthorization? authorization = await account.authorizationClient.authorizationForScopes(
+        defaultScopes,
+      );
       authorization ??= await account.authorizationClient.authorizeScopes(defaultScopes);
 
       token = authorization.accessToken;
@@ -258,8 +253,10 @@ Future<List<Map>> fetchFirebaseProjects(String token) async {
       for (Map e in projects) {
         if (e['resources']['realtimeDatabaseInstance'] != null) {
           try {
-            final serverUrlResponse =
-                await HttpSvc.firebase.getServerUrlRTDB(e['resources']['realtimeDatabaseInstance'], token);
+            final serverUrlResponse = await HttpSvc.firebase.getServerUrlRTDB(
+              e['resources']['realtimeDatabaseInstance'],
+              token,
+            );
             e['serverUrl'] = serverUrlResponse.data['serverUrl'];
             usableProjects.add(e);
           } catch (ex) {
@@ -298,7 +295,10 @@ Future<List<Map>> fetchFirebaseProjects(String token) async {
 }
 
 Future<void> requestPassword(
-    BuildContext context, String serverUrl, Future<void> Function(String url, String password) connect) async {
+  BuildContext context,
+  String serverUrl,
+  Future<void> Function(String url, String password) connect,
+) async {
   final TextEditingController passController = TextEditingController();
   final RxBool enabled = false.obs;
   final submitted = await showDialog<bool>(
@@ -309,14 +309,14 @@ Future<void> requestPassword(
         () => AlertDialog(
           actions: [
             TextButton(
-              child: Text("Cancel",
-                  style: context.theme.textTheme.bodyLarge!.copyWith(color: context.theme.colorScheme.primary)),
+              child: Text(
+                "Cancel",
+                style: context.theme.textTheme.bodyLarge!.copyWith(color: context.theme.colorScheme.primary),
+              ),
               onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
             ),
             AnimatedContainer(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(20),
-              ),
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(20)),
               duration: const Duration(milliseconds: 100),
               child: AbsorbPointer(
                 absorbing: !enabled.value,
@@ -339,10 +339,7 @@ Future<void> requestPassword(
           ],
           content: TextField(
             controller: passController,
-            decoration: const InputDecoration(
-              labelText: "Password",
-              border: OutlineInputBorder(),
-            ),
+            decoration: const InputDecoration(labelText: "Password", border: OutlineInputBorder()),
             autofocus: true,
             obscureText: true,
             autofillHints: [AutofillHints.password],

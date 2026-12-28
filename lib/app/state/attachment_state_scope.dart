@@ -20,11 +20,7 @@ import 'package:flutter/widgets.dart';
 /// final attachment = AttachmentStateScope.attachmentOf(context);
 /// ```
 class AttachmentStateScope extends InheritedWidget {
-  const AttachmentStateScope({
-    super.key,
-    required this.attachmentState,
-    required super.child,
-  });
+  const AttachmentStateScope({super.key, required this.attachmentState, required super.child});
 
   final AttachmentState attachmentState;
 

@@ -1,36 +1,28 @@
-# database/io/ — ObjectBox Entities (Native & Desktop)
+# database/io/ — Legacy ObjectBox Entity Structs
 
-Not used on web — `database/html/` provides web stubs.
-After any `@Entity` annotation change: **`dart run build_runner build`**
+Minimal, read/write data structs kept solely for `lib/generated/objectbox.g.dart` to power:
+- the native ObjectBox → Drift migration reader, and
+- the ObjectBox baseline benchmark in `test/benchmarks/db_benchmark_test.dart`.
+
+App runtime code uses the plain-Dart Drift entities in `lib/database/entities/` (exported via `lib/database/models.dart`), **not** this directory.
 
 ## Entities
 
 | File | Key Fields | Relations |
 |------|-----------|-----------|
-| `chat.dart` | guid (unique+indexed), chatIdentifier, isArchived, isPinned, muteType, displayName | → dbLatestMessage (ToOne), → messages (ToMany backlink), → handles (ToMany) / participants (transient mirror) |
-| `message.dart` | guid (unique+indexed, nullable), text, dateCreated (indexed), isFromMe, error, hasDdResults | → chat (ToOne), → handleRelation (ToOne, replacing legacy embedded `handle` field), → dbAttachments (ToMany backlink), → associatedMessages (plain list) |
+| `chat.dart` | guid (unique+indexed), chatIdentifier, isArchived, isPinned, muteType, displayName | → dbLatestMessage (ToOne), → messages (ToMany backlink), → handles (ToMany), → customGroups (ToMany backlink) |
+| `message.dart` | guid (unique+indexed, nullable), text, dateCreated (indexed), isFromMe, error, hasDdResults | → chat (ToOne), → handleRelation (ToOne), → dbAttachments (ToMany backlink) |
 | `attachment.dart` | guid (unique), uti, mimeType, transferName, totalBytes | → message (ToOne; owning side of `Message.dbAttachments` backlink) |
-| `handle.dart` | uniqueAddressAndService (unique -- synthesized `"$address/$service"`), address, service (iMessage/SMS), country | ↔ contact_v2 (ToMany, `@Backlink('handles')`) |
-| `contact_v2.dart` | displayName, nativeContactId (unique), avatarPath | ↔ handles (ToMany N:M) |
-
-| `theme.dart` (`ThemeStruct`) | name (unique), serialized FlutterThemeData, googleFont, gradientBg | — |
-| `theme_entry.dart` | style entry (color or font) | → themeObject (ToOne<ThemeObject>) |
-| `theme_object.dart` | `@Deprecated('Use ThemeStruct instead')` legacy theme metadata wrapper | — |
+| `handle.dart` | uniqueAddressAndService (unique — synthesized `"$address/$service"`), address, service (iMessage/SMS), country | ↔ contact_v2 (ToMany, `@Backlink('handles')`) |
+| `contact_v2.dart` | displayName, nativeContactId (unique), avatarPath, dbPhoneNumbers, dbEmailAddresses | ↔ handles (ToMany N:M) |
+| `custom_group.dart` | name (unique+indexed), sortOrder, showUnreadBadge | → chats (ToMany N:M) |
+| `theme.dart` (`ThemeStruct`) | name (unique), dbThemeData (raw JSON string), googleFont, gradientBg | — |
+| `theme_entry.dart` | style entry (dbColor or font) | → themeObject (ToOne<ThemeObject>) |
+| `theme_object.dart` | `@Deprecated('Use ThemeStruct instead')` legacy theme metadata wrapper | → themeEntries (ToMany backlink) |
 | `fcm_data.dart` (`FCMData`) | FCM tokens and Firebase auth credentials | — |
-| `launch_at_startup.dart` | not an `@Entity` -- plain static autostart helper (desktop only), no persisted fields | — |
+| `launch_at_startup.dart` | not an `@Entity` — plain static autostart helper (desktop only), no persisted fields | — |
+| `klipy.dart` | placeholder constant for native builds (web overrides in `database/html/klipy.dart`) | — |
 
 ## Rules
-- Primary key: always `int? id` (nullable; ObjectBox assigns on first `put`)
-- Unique business key: `@Unique()` + `@Index(type: IndexType.value)`
-- Adding a field to an existing entity: include `@Property(uid: ...)` to avoid schema conflicts
-- Non-persisted / `Rx*` fields: must be `@Transient()` — see `frontend.md`
-- Pure data entities (like `contact_v2.dart`) should have no `Rx*` fields at all
-
-## Platform Guard
-```dart
-if (kIsWeb) return; // always guard before any Database.* call
-```
-
-## Relationships
-- ToMany updates: `.clear()` → `.addAll()` → `.applyToDb()`
-- ToOne updates: set `.target = object` then `put()` the owning entity
+- Do **not** remove or rename any persisted field, getter/setter, constructor parameter, or `ToOne`/`ToMany` relation referenced by `lib/generated/objectbox.g.dart`.
+- Do **not** import `package:bluebubbles/database/models.dart` (which exports the Drift entities) or `services.dart`/`database.dart`. Cross-reference sibling files via relative imports and shared DTOs via `lib/database/global/...`.

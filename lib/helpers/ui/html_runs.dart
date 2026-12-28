@@ -81,10 +81,17 @@ List<Run> htmlRuns(String html, String plain) {
       j++;
     }
     if (style != 0) {
-      runs.add(Run(range: [i, j - i], attributes: Attributes(rawAttributes: {
-        for (final MapEntry(:key, :value) in _attributes.entries)
-          if (style & key != 0) value: 1,
-      })));
+      runs.add(
+        Run(
+          range: [i, j - i],
+          attributes: Attributes(
+            rawAttributes: {
+              for (final MapEntry(:key, :value) in _attributes.entries)
+                if (style & key != 0) value: 1,
+            },
+          ),
+        ),
+      );
     }
     i = j;
   }

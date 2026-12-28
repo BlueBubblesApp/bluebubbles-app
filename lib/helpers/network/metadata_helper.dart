@@ -71,20 +71,17 @@ abstract final class MetadataHelper {
     // asked for previews from saved contacts only, and "we could not check"
     // is not the same as "yes".
     //
-    // Read straight off the handle's own `contactsV2` backlink instead of
-    // going through `ContactsSvcV2.getContactForHandle`, which round-trips
-    // through `GlobalIsolate` for what is otherwise a single indexed ObjectBox
-    // relation lookup — this runs on every `UrlPreviewController.load()`, so
-    // that round trip was pure overhead. No separate permission check is
-    // needed either: with contacts access denied, nothing is ever synced into
-    // `contactsV2`, so it reads empty and this already fails closed.
-    final handle = message.handleRelation.target;
+    // Read straight off the handle's hydrated `contacts` list instead of
+    // going through `ContactsSvcV2.getContactForHandle`. No separate permission
+    // check is needed either: with contacts access denied, nothing is ever synced
+    // into `contacts`, so it reads empty and this already fails closed.
+    final handle = message.handle ?? (message.handleFk != null ? await HandleRepo.findById(message.handleFk!) : null);
     if (handle == null) {
       Logger.debug('No handle on ${message.guid}; treating sender as unknown', tag: 'MetadataHelper');
       return false;
     }
 
-    return handle.contactsV2.isNotEmpty;
+    return handle.contacts.isNotEmpty;
   }
 
   // ---------------------------------------------------------------------------
@@ -190,8 +187,9 @@ abstract final class MetadataHelper {
   }) async {
     if (kIsWeb) return null;
 
-    final storedHash =
-        isIcon ? MessageMetadataStore.iconHash(message, slot) : MessageMetadataStore.imageHash(message, slot);
+    final storedHash = isIcon
+        ? MessageMetadataStore.iconHash(message, slot)
+        : MessageMetadataStore.imageHash(message, slot);
     if (storedHash != null) {
       final cachedPath = FilesystemSvc.urlPreviewImagePath(storedHash);
       if (await File(cachedPath).exists()) {
@@ -202,8 +200,10 @@ abstract final class MetadataHelper {
     // Only reached on a cache miss, so the policy check costs nothing on the
     // common path.
     if (!bypassGate && !await shouldAutoFetch(message)) {
-      Logger.debug('Not downloading ${isIcon ? "icon" : "image"} $imageUrl; sender policy declined',
-          tag: 'MetadataHelper');
+      Logger.debug(
+        'Not downloading ${isIcon ? "icon" : "image"} $imageUrl; sender policy declined',
+        tag: 'MetadataHelper',
+      );
       return null;
     }
 
@@ -223,7 +223,7 @@ abstract final class MetadataHelper {
       map[slot.imageHashKey] = downloaded.hash;
     }
     message.metadata = map;
-    if (!kIsWeb && message.id != null) unawaited(message.saveAsync());
+    if (message.id != null) unawaited(MessageRepo.upsertMessage(message));
 
     return downloaded;
   }

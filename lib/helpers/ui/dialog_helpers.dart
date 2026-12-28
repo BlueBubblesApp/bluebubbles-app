@@ -104,12 +104,7 @@ Future<T?> showBBDialog<T>({
           .map(
             (a) => TextButton(
               onPressed: a.onPressed,
-              child: Text(
-                a.text,
-                style: ctx.textTheme.bodyLarge!.copyWith(
-                  color: a.color ?? ctx.colorScheme.primary,
-                ),
-              ),
+              child: Text(a.text, style: ctx.textTheme.bodyLarge!.copyWith(color: a.color ?? ctx.colorScheme.primary)),
             ),
           )
           .toList(),
@@ -128,6 +123,7 @@ Future<void> showAreYouSure(
   String? yesText = "Yes",
   Color? noColor,
   Color? yesColor,
+
   /// Marks the "Yes" action as destructive — renders red on the iOS skin
   /// (via [CupertinoDialogAction.isDestructiveAction]) in addition to any
   /// [yesColor] override on Material/Samsung.
@@ -142,11 +138,7 @@ Future<void> showAreYouSure(
     content: content,
     bodyTextAlign: textAlign,
     actions: [
-      BBDialogAction(
-        text: noText ?? "No",
-        color: noColor,
-        onPressed: () => onNo.call(),
-      ),
+      BBDialogAction(text: noText ?? "No", color: noColor, onPressed: () => onNo.call()),
       BBDialogAction(
         text: yesText ?? "Yes",
         color: yesColor,
@@ -269,11 +261,7 @@ class BBListSelectorOption<T> {
   /// iOS action-sheet style only — renders the option in red.
   final bool isDestructive;
 
-  const BBListSelectorOption({
-    required this.label,
-    required this.value,
-    this.isDestructive = false,
-  });
+  const BBListSelectorOption({required this.label, required this.value, this.isDestructive = false});
 }
 
 /// Controls how [showBBListSelector] presents its options on the iOS skin.
@@ -346,9 +334,7 @@ Future<T?> showBBListSelector<T>({
         ],
       ),
     ),
-    actions: [
-      BBDialogAction(text: cancelText, onPressed: () => Navigator.of(context, rootNavigator: true).pop()),
-    ],
+    actions: [BBDialogAction(text: cancelText, onPressed: () => Navigator.of(context, rootNavigator: true).pop())],
   );
 }
 
@@ -416,15 +402,9 @@ Future<T?> _showWheelModal<T>({
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                CupertinoButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
-                  child: Text(cancelText),
-                ),
+                CupertinoButton(onPressed: () => Navigator.of(ctx).pop(), child: Text(cancelText)),
                 if (title != null) Text(title, style: cupertinoTheme.textTheme.navTitleTextStyle),
-                CupertinoButton(
-                  onPressed: () => Navigator.of(ctx).pop(onDone()),
-                  child: const Text("Done"),
-                ),
+                CupertinoButton(onPressed: () => Navigator.of(ctx).pop(onDone()), child: const Text("Done")),
               ],
             ),
             Expanded(child: child),
@@ -471,17 +451,19 @@ Future<DateTime?> showBBDateTimePicker({
   }
 
   final date = await showDatePicker(
-      context: context,
-      initialDate: initial,
-      firstDate: first,
-      lastDate: last,
-      initialEntryMode: kIsDesktop ? DatePickerEntryMode.input : DatePickerEntryMode.calendar);
+    context: context,
+    initialDate: initial,
+    firstDate: first,
+    lastDate: last,
+    initialEntryMode: kIsDesktop ? DatePickerEntryMode.input : DatePickerEntryMode.calendar,
+  );
   if (date == null || !context.mounted) return null;
 
   final time = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay.fromDateTime(initial),
-      initialEntryMode: kIsDesktop ? TimePickerEntryMode.input : TimePickerEntryMode.dial);
+    context: context,
+    initialTime: TimeOfDay.fromDateTime(initial),
+    initialEntryMode: kIsDesktop ? TimePickerEntryMode.input : TimePickerEntryMode.dial,
+  );
   if (time == null) return null;
 
   return DateTime(date.year, date.month, date.day, time.hour, time.minute);
@@ -520,13 +502,7 @@ Future<T?> _showCupertinoWheelSelector<T>(
 /// Material/Samsung it renders as a standard [AlertDialog] with a
 /// [LinearProgressIndicator].
 class BBProgressDialog extends StatelessWidget {
-  const BBProgressDialog({
-    super.key,
-    required this.title,
-    this.progress,
-    this.body,
-    this.actions = const [],
-  });
+  const BBProgressDialog({super.key, required this.title, this.progress, this.body, this.actions = const []});
 
   /// Dialog title. Update this as progress advances (e.g. "Syncing..." ->
   /// "Done syncing!").
@@ -574,7 +550,8 @@ class BBProgressDialog extends StatelessWidget {
     return AlertDialog(
       title: Text(title, style: context.textTheme.titleLarge),
       backgroundColor: context.colorScheme.surfaceContainerHighest,
-      content: body ??
+      content:
+          body ??
           SizedBox(
             height: 5,
             child: Center(
@@ -611,10 +588,7 @@ class _CupertinoProgressIndicator extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (value == null) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 8),
-        child: CupertinoActivityIndicator(),
-      );
+      return const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: CupertinoActivityIndicator());
     }
 
     final activeColor = CupertinoTheme.of(context).primaryColor;
@@ -658,7 +632,8 @@ Future<bool> confirmLargeAttachments(BuildContext context, Iterable<PlatformFile
   final send = await showBBDialog<bool>(
     context: context,
     title: large.length == 1 ? "Large Attachment" : "Large Attachments",
-    body: "$list\n\niMessage may refuse attachments over about 100 MB, and you'd only find out once "
+    body:
+        "$list\n\niMessage may refuse attachments over about 100 MB, and you'd only find out once "
         "${large.length == 1 ? "it's" : "they're"} uploaded to your server. Send anyway?",
     actions: [
       BBDialogAction(text: "Cancel", onPressed: () => Navigator.of(context, rootNavigator: true).pop(false)),

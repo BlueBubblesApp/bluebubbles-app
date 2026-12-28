@@ -63,9 +63,6 @@ class RedditSiteParser extends SiteMetadataParser {
 
   @override
   UrlMetadata refine(UrlMetadata base, MetadataParseContext context) {
-    return base.copyWith(
-      siteName: base.siteName ?? _siteName,
-      sources: {...base.sources, MetadataSource.siteParser},
-    );
+    return base.copyWith(siteName: base.siteName ?? _siteName, sources: {...base.sources, MetadataSource.siteParser});
   }
 }

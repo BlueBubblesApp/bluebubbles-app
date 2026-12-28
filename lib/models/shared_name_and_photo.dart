@@ -8,8 +8,8 @@ import 'package:crypto/crypto.dart';
 /// suggestion for a contact, never a display name.
 class SharedNameAndPhoto {
   SharedNameAndPhoto(this.handle, this.name, this.avatar)
-      : contact = handle.contactsV2.firstWhereOrNull((c) => c.isNative),
-        photoHash = avatar == null ? null : md5.convert(avatar).toString();
+    : contact = handle.contacts.firstWhereOrNull((c) => c.isNative),
+      photoHash = avatar == null ? null : md5.convert(avatar).toString();
 
   final Handle handle;
   final String? name;

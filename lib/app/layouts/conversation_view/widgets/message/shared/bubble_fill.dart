@@ -29,16 +29,16 @@ class BubbleFill {
 
   /// The decoration to draw this fill with, or null when there's none.
   BoxDecoration? get decoration => switch (colors.length) {
-        0 => null,
-        1 => BoxDecoration(color: colors.first),
-        _ => BoxDecoration(
-            gradient: LinearGradient(
-              begin: AlignmentDirectional.bottomCenter,
-              end: AlignmentDirectional.topCenter,
-              colors: colors,
-            ),
-          ),
-      };
+    0 => null,
+    1 => BoxDecoration(color: colors.first),
+    _ => BoxDecoration(
+      gradient: LinearGradient(
+        begin: AlignmentDirectional.bottomCenter,
+        end: AlignmentDirectional.topCenter,
+        colors: colors,
+      ),
+    ),
+  };
 
   /// The fill of a text bubble of [state]'s message. [selected] is selection mode, which only Material and Samsung
   /// highlight this way: pass false on iOS.
@@ -54,12 +54,13 @@ class BubbleFill {
     final scheduled = scheduledOutline(context, state);
     if (scheduled != null) {
       // Opaque, so it reads on a wallpaper
-      return BubbleFill([Color.alphaBlend(scheduled.withValues(alpha: 0.12), scheme.surface)],
-          foreground: scheme.onSurface);
+      return BubbleFill([
+        Color.alphaBlend(scheduled.withValues(alpha: 0.12), scheme.surface),
+      ], foreground: scheme.onSurface);
     }
     if (state.isFromMe.value) {
       return BubbleFill([
-        sentColor(context, iMessage: state.message.chat.target?.isIMessage ?? true, sending: state.isSending.value),
+        sentColor(context, iMessage: state.message.chat?.isIMessage ?? true, sending: state.isSending.value),
       ]);
     }
     final sender = senderColors(state);
@@ -72,7 +73,7 @@ class BubbleFill {
   static Color? scheduledOutline(BuildContext context, MessageState state) {
     if (state.isRefusedSendLater) return context.theme.colorScheme.error;
     if (!state.isPendingSendLater) return null;
-    return sentColor(context, iMessage: state.message.chat.target?.isIMessage ?? true);
+    return sentColor(context, iMessage: state.message.chat?.isIMessage ?? true);
   }
 
   /// A sent bubble's colour: the chat's iMessage / SMS colour, darker while [sending].
@@ -103,7 +104,7 @@ class BubbleFill {
   static Color defaultTextColor(BuildContext context, {required bool isFromMe, required bool iMessage}) => isFromMe
       ? context.theme.colorScheme.onBubble(context, iMessage)
       : (context.theme.extensions[BubbleColors] as BubbleColors?)?.onReceivedBubbleColor ??
-          context.theme.colorScheme.onSurfaceVariant;
+            context.theme.colorScheme.onSurfaceVariant;
 
   @override
   bool operator ==(Object other) =>

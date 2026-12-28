@@ -47,13 +47,7 @@ class ConversationTileController extends StatefulController {
     if (inSelectMode || listController.selectedChats.isNotEmpty) {
       onLongPress();
     } else if ((!kIsDesktop && !kIsWeb) || ChatsSvc.activeChat?.chat.guid != chat.guid) {
-      NavigationSvc.pushAndRemoveUntil(
-        context,
-        ConversationView(
-          chat: chat,
-        ),
-        (route) => route.isFirst,
-      );
+      NavigationSvc.pushAndRemoveUntil(context, ConversationView(chat: chat), (route) => route.isFirst);
     } else if (NavigationSvc.isTabletMode(context) && ChatsSvc.activeChat?.isCovered.value == true) {
       // Pops chat details
       NavigationSvc.back();
@@ -68,13 +62,7 @@ class ConversationTileController extends StatefulController {
     }
     shouldPartialHighlight.value = true;
     if (!context.mounted) return;
-    await showConversationTileMenu(
-      context,
-      this,
-      chat,
-      details.globalPosition,
-      context.textTheme,
-    );
+    await showConversationTileMenu(context, this, chat, details.globalPosition, context.textTheme);
     shouldPartialHighlight.value = false;
   }
 
@@ -119,18 +107,20 @@ class ConversationTile extends CustomStateful<ConversationTileController> {
     bool inSelectMode = false,
     Widget? subtitle,
   }) : super(
-            parentController: !inSelectMode && Get.isRegistered<ConversationTileController>(tag: chat.guid)
-                ? Get.find<ConversationTileController>(tag: chat.guid)
-                : Get.put(
-                    ConversationTileController(
-                      chatState: ChatsSvc.getOrCreateChatState(chat),
-                      listController: controller,
-                      onSelect: onSelect,
-                      inSelectMode: inSelectMode,
-                      subtitle: subtitle,
-                    ),
-                    tag: inSelectMode ? randomString(8) : chat.guid,
-                    permanent: kIsDesktop || kIsWeb));
+         parentController: !inSelectMode && Get.isRegistered<ConversationTileController>(tag: chat.guid)
+             ? Get.find<ConversationTileController>(tag: chat.guid)
+             : Get.put(
+                 ConversationTileController(
+                   chatState: ChatsSvc.getOrCreateChatState(chat),
+                   listController: controller,
+                   onSelect: onSelect,
+                   inSelectMode: inSelectMode,
+                   subtitle: subtitle,
+                 ),
+                 tag: inSelectMode ? randomString(8) : chat.guid,
+                 permanent: kIsDesktop || kIsWeb,
+               ),
+       );
 
   @override
   State<ConversationTile> createState() => _ConversationTileState();
@@ -181,15 +171,9 @@ class _ConversationTileState extends CustomState<ConversationTile, void, Convers
     super.build(context);
     return MouseRegion(
       child: ThemeSwitcher(
-        iOSSkin: CupertinoConversationTile(
-          parentController: controller,
-        ),
-        materialSkin: MaterialConversationTile(
-          parentController: controller,
-        ),
-        samsungSkin: SamsungConversationTile(
-          parentController: controller,
-        ),
+        iOSSkin: CupertinoConversationTile(parentController: controller),
+        materialSkin: MaterialConversationTile(parentController: controller),
+        samsungSkin: SamsungConversationTile(parentController: controller),
       ),
     );
   }
@@ -221,12 +205,7 @@ class _ChatTitleState extends CustomState<ChatTitle, void, ConversationTileContr
       final _title = controller.chatState.title.value ?? controller.chat.getTitle();
 
       return RichText(
-        text: TextSpan(
-          children: MessageHelper.buildEmojiText(
-            _title,
-            widget.style,
-          ),
-        ),
+        text: TextSpan(children: MessageHelper.buildEmojiText(_title, widget.style)),
         overflow: TextOverflow.ellipsis,
       );
     });
@@ -252,7 +231,7 @@ class _ChatSubtitleState extends CustomState<ChatSubtitle, void, ConversationTil
 
   List<Attachment?> _inlineAttachments(Message? message, String subtitle) {
     // The attachment count too: a Genmoji linked after the first build doesn't change the subtitle
-    final key = "${message?.guid}|${message?.dbAttachments.length}|$subtitle";
+    final key = "${message?.guid}|${message?.attachments.length}|$subtitle";
     if (_cachedInlineKey != key) {
       _cachedInlineKey = key;
       _cachedInline = message?.previewInlineAttachments ?? const [];
@@ -319,21 +298,20 @@ class _ChatSubtitleState extends CustomState<ChatSubtitle, void, ConversationTil
         final draftBody = hasDraftText ? draftText : 'Attachment';
         final draftRunsJson = chatState.textFieldRuns.value;
         final draftRuns = hasDraftText ? _draftRuns(draftRunsJson) : const <Run>[];
-        subtitleSpan = TextSpan(children: [
-          TextSpan(
-            text: 'Draft: ',
-            style: widget.style.copyWith(
-              color: context.theme.colorScheme.error,
-              fontStyle: FontStyle.normal,
+        subtitleSpan = TextSpan(
+          children: [
+            TextSpan(
+              text: 'Draft: ',
+              style: widget.style.copyWith(color: context.theme.colorScheme.error, fontStyle: FontStyle.normal),
             ),
-          ),
-          ...buildMessageRunSpans(
-            text: draftBody,
-            runs: draftRuns,
-            style: widget.style,
-            buildText: (text, style, _) => MessageHelper.buildEmojiText(text, style),
-          ),
-        ]);
+            ...buildMessageRunSpans(
+              text: draftBody,
+              runs: draftRuns,
+              style: widget.style,
+              buildText: (text, style, _) => MessageHelper.buildEmojiText(text, style),
+            ),
+          ],
+        );
       } else {
         final style = widget.style.copyWith(fontStyle: !iOS && !material && !isDelivered ? FontStyle.italic : null);
         // Runs only line up when the preview is the message text itself (not redacted, a subject, an attachment...)
@@ -360,11 +338,7 @@ class _ChatSubtitleState extends CustomState<ChatSubtitle, void, ConversationTil
         );
       }
 
-      final richText = RichText(
-        text: subtitleSpan,
-        overflow: TextOverflow.ellipsis,
-        maxLines: maxLines,
-      );
+      final richText = RichText(text: subtitleSpan, overflow: TextOverflow.ellipsis, maxLines: maxLines);
 
       return Padding(
         padding: const EdgeInsets.only(right: 10),
@@ -376,14 +350,12 @@ class _ChatSubtitleState extends CustomState<ChatSubtitle, void, ConversationTil
                   children: [
                     Padding(
                       padding: EdgeInsets.only(
-                          right: 4, top: ((widget.style.fontSize ?? 14) * (widget.style.height ?? 1.5) - 14) / 2),
+                        right: 4,
+                        top: ((widget.style.fontSize ?? 14) * (widget.style.height ?? 1.5) - 14) / 2,
+                      ),
                       child: Opacity(
                         opacity: isDelivered ? 1.0 : 0.35,
-                        child: Icon(
-                          Icons.check_circle_outline,
-                          size: 14,
-                          color: iconColor,
-                        ),
+                        child: Icon(Icons.check_circle_outline, size: 14, color: iconColor),
                       ),
                     ),
                     Expanded(child: richText),
@@ -429,13 +401,7 @@ class ChatLeadingState extends State<ChatLeading> with ThemeHelpers {
                         ),
                         width: SettingsSvc.settings.denseChatTiles.value ? 36 : (material ? 50 : 45),
                         height: SettingsSvc.settings.denseChatTiles.value ? 36 : (material ? 50 : 45),
-                        child: Center(
-                          child: Icon(
-                            Icons.check,
-                            color: context.theme.colorScheme.onPrimary,
-                            size: 26,
-                          ),
-                        ),
+                        child: Center(child: Icon(Icons.check, color: context.theme.colorScheme.onPrimary, size: 26)),
                       )
                     : ContactAvatarGroupWidget(
                         chat: widget.controller.chat,
@@ -448,26 +414,18 @@ class ChatLeadingState extends State<ChatLeading> with ThemeHelpers {
                   top: 30,
                   left: 20,
                   height: height,
-                  child: const FittedBox(
-                    alignment: Alignment.centerLeft,
-                    child: TypingIndicator(
-                      visible: true,
-                    ),
-                  ),
+                  child: const FittedBox(alignment: Alignment.centerLeft, child: TypingIndicator(visible: true)),
                 ),
               if (widget.unreadIcon != null && samsung)
                 Positioned(
                   top: 0,
                   right: 0,
                   height: height * 0.75,
-                  child: FittedBox(
-                    alignment: Alignment.centerRight,
-                    child: widget.unreadIcon,
-                  ),
+                  child: FittedBox(alignment: Alignment.centerRight, child: widget.unreadIcon),
                 ),
             ],
           );
-        })
+        }),
       ],
     );
   }

@@ -22,7 +22,8 @@ bool shouldAcceptCertificate(X509Certificate cert, String host, int port) {
     String domain = host.substring(2); // Remove "*."
     // Check if server host ends with the domain and has exactly one more subdomain
     // or matches the domain exactly
-    isValidCert = serverHost == domain ||
+    isValidCert =
+        serverHost == domain ||
         (serverHost.endsWith('.$domain') &&
             serverHost.substring(0, serverHost.length - domain.length - 1).split('.').length == 1);
   } else {

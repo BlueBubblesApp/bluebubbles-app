@@ -11,10 +11,7 @@ import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/reacti
 import 'package:get/get.dart';
 
 class ReactionDetails extends StatelessWidget {
-  const ReactionDetails({
-    super.key,
-    required this.reactions,
-  });
+  const ReactionDetails({super.key, required this.reactions});
 
   final List<Message> reactions;
 
@@ -30,8 +27,9 @@ class ReactionDetails extends StatelessWidget {
           child: Container(
             alignment: Alignment.center,
             height: 120,
-            color: context.theme.colorScheme.surfaceContainerHighest
-                .withAlpha(SettingsSvc.settings.skin.value == Skins.iOS ? 150 : 255),
+            color: context.theme.colorScheme.surfaceContainerHighest.withAlpha(
+              SettingsSvc.settings.skin.value == Skins.iOS ? 150 : 255,
+            ),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10.0),
               child: ListView.separated(
@@ -42,7 +40,7 @@ class ReactionDetails extends StatelessWidget {
                 separatorBuilder: (context, index) => const SizedBox(width: 10),
                 itemBuilder: (context, index) {
                   final message = reactions[index];
-                  final handle = message.handleRelation.target;
+                  final handle = message.handle;
                   // A failed removal is drawn as the tapback it was taking back
                   final type = ReactionTypes.addedType(message.associatedMessageType);
                   final svg = ReactionTypes.toList().contains(type);
@@ -60,20 +58,16 @@ class ReactionDetails extends StatelessWidget {
                     children: <Widget>[
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 25.0, vertical: 10),
-                        child: ContactAvatarWidget(
-                          handle: handle,
-                          borderThickness: 0.1,
-                          editable: false,
-                          fontSize: 22,
-                        ),
+                        child: ContactAvatarWidget(handle: handle, borderThickness: 0.1, editable: false, fontSize: 22),
                       ),
                       if (reactionName != null && reactionName.isNotEmpty)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 8.0),
                           child: Text(
                             reactionName,
-                            style: context.theme.textTheme.bodySmall!
-                                .copyWith(color: context.theme.colorScheme.onSurfaceVariant),
+                            style: context.theme.textTheme.bodySmall!.copyWith(
+                              color: context.theme.colorScheme.onSurfaceVariant,
+                            ),
                           ),
                         )
                       else
@@ -86,34 +80,35 @@ class ReactionDetails extends StatelessWidget {
                           color: message.isFromMe!
                               ? context.theme.colorScheme.primary
                               : context.theme.colorScheme.surfaceContainerHighest,
-                          boxShadow: [
-                            BoxShadow(
-                              blurRadius: 1.0,
-                              color: context.theme.colorScheme.outline,
-                            )
-                          ],
+                          boxShadow: [BoxShadow(blurRadius: 1.0, color: context.theme.colorScheme.outline)],
                         ),
                         child: Padding(
                           padding: svg
-                              ? const EdgeInsets.only(top: 8.0, left: 7.0, right: 7.0, bottom: 7.0)
-                                  .add(EdgeInsets.only(right: type == "emphasize" ? 1 : 0))
+                              ? const EdgeInsets.only(
+                                  top: 8.0,
+                                  left: 7.0,
+                                  right: 7.0,
+                                  bottom: 7.0,
+                                ).add(EdgeInsets.only(right: type == "emphasize" ? 1 : 0))
                               : EdgeInsets.zero,
                           child: svg
                               ? TapbackIcon(type!)
                               : Center(
-                                  child: Builder(builder: (context) {
-                                    if (ReactionTypes.isStickerTapback(message.associatedMessageType)) {
-                                      return StickerTapbackImage(attachment: message.dbAttachments.firstOrNull);
-                                    }
-                                    return Text(
-                                      ReactionTypes.emojiFor(message),
-                                      style: const TextStyle(fontSize: 18, fontFamily: 'Apple Color Emoji'),
-                                      textAlign: TextAlign.center,
-                                    );
-                                  }),
+                                  child: Builder(
+                                    builder: (context) {
+                                      if (ReactionTypes.isStickerTapback(message.associatedMessageType)) {
+                                        return StickerTapbackImage(attachment: message.attachments.firstOrNull);
+                                      }
+                                      return Text(
+                                        ReactionTypes.emojiFor(message),
+                                        style: const TextStyle(fontSize: 18, fontFamily: 'Apple Color Emoji'),
+                                        textAlign: TextAlign.center,
+                                      );
+                                    },
+                                  ),
                                 ),
                         ),
-                      )
+                      ),
                     ],
                   );
                 },

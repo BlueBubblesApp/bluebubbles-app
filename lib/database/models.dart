@@ -1,27 +1,16 @@
-export 'package:bluebubbles/database/io/attachment.dart'
-    if (dart.library.html) 'package:bluebubbles/models/html/attachment.dart';
-export 'package:bluebubbles/database/io/chat.dart' if (dart.library.html) 'package:bluebubbles/models/html/chat.dart';
-export 'package:bluebubbles/database/io/contact_v2.dart'
-    if (dart.library.html) 'package:bluebubbles/models/html/contact_v2.dart';
-export 'package:bluebubbles/database/io/custom_group.dart';
-export 'package:media_kit/media_kit.dart' if (dart.library.html) 'package:bluebubbles/models/html/media_kit.dart';
+// Unified plain-Dart domain entities (platform-agnostic — Android, Desktop, Web)
+export 'package:bluebubbles/database/entities/entities.dart';
+export 'package:bluebubbles/database/extensions/entity_extensions.dart';
+
+// Platform-conditional non-entity helpers
+export 'package:media_kit/media_kit.dart'
+    if (dart.library.js_interop) 'package:bluebubbles/database/html/media_kit.dart';
 export 'package:media_kit_video/media_kit_video.dart'
-    if (dart.library.html) 'package:bluebubbles/models/html/media_kit.dart';
-export 'package:bluebubbles/database/io/fcm_data.dart'
-    if (dart.library.html) 'package:bluebubbles/models/html/fcm_data.dart';
-export 'package:bluebubbles/database/io/handle.dart'
-    if (dart.library.html) 'package:bluebubbles/models/html/handle.dart';
+    if (dart.library.js_interop) 'package:bluebubbles/database/html/media_kit.dart';
 export 'package:bluebubbles/database/io/launch_at_startup.dart'
-    if (dart.library.html) 'package:bluebubbles/models/html/launch_at_startup.dart';
-export 'package:bluebubbles/database/io/message.dart'
-    if (dart.library.html) 'package:bluebubbles/models/html/message.dart';
-export 'package:bluebubbles/generated/objectbox.g.dart'
-    if (dart.library.html) 'package:bluebubbles/models/html/objectbox.dart' hide Version;
-export 'package:bluebubbles/database/io/theme.dart' if (dart.library.html) 'package:bluebubbles/models/html/theme.dart';
-export 'package:bluebubbles/database/io/theme_entry.dart'
-    if (dart.library.html) 'package:bluebubbles/models/html/theme_entry.dart';
-export 'package:bluebubbles/database/io/theme_object.dart'
-    if (dart.library.html) 'package:bluebubbles/models/html/theme_object.dart';
+    if (dart.library.js_interop) 'package:bluebubbles/database/html/launch_at_startup.dart';
+
+// Shared platform-agnostic DTOs
 export 'package:bluebubbles/database/global/platform_file.dart';
 export 'package:bluebubbles/database/global/settings.dart';
 export 'package:bluebubbles/database/global/attributed_body.dart';

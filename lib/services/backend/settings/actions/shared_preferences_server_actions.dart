@@ -23,8 +23,7 @@ class SharedPreferencesServerActions {
 
   int? getServerVersionCode() => service.i.getInt(_serverVersionCodeKey);
 
-  List<int>? getApiVersions() =>
-      service.i.getStringList(_apiVersionsKey)?.map(int.tryParse).whereType<int>().toList();
+  List<int>? getApiVersions() => service.i.getStringList(_apiVersionsKey)?.map(int.tryParse).whereType<int>().toList();
 
   /// Saved as "" for a server without one, so a switch to it clears the last server's
   String? getServerBuildVersion() {

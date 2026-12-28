@@ -57,10 +57,7 @@ abstract final class MetadataDocumentPipeline {
     }
 
     return result
-        .copyWith(
-          requestUrl: context.requestUri.toString(),
-          finalUrl: context.finalUri.toString(),
-        )
+        .copyWith(requestUrl: context.requestUri.toString(), finalUrl: context.finalUri.toString())
         .normalized(context.baseUri);
   }
 

@@ -89,10 +89,10 @@ class AttachmentsService extends GetxService {
           // If file doesn't exist at temp path, it may have been replaced with a real GUID
           // Try to find the updated attachment from the message
           // This is a fallback for when the UI still references the old temp attachment object
-          if (attachment.message.target != null) {
+          if (attachment.message != null) {
             try {
-              final message = attachment.message.target!;
-              final messageAttachments = message.dbAttachments;
+              final message = attachment.message!;
+              final messageAttachments = message.attachments;
               final match = messageAttachments.firstWhereOrNull(
                 (a) =>
                     !a.guid!.startsWith("temp") &&
@@ -274,8 +274,12 @@ class AttachmentsService extends GetxService {
 
     final pending = list.where((a) => getContent(a, autoDownload: false) is! PlatformFile).length;
     if (pending > 0) {
-      showSnackbar('Downloading', 'Downloading ${_attachmentCount(pending)} before saving…',
-          type: SnackbarType.info, durationMs: 3000);
+      showSnackbar(
+        'Downloading',
+        'Downloading ${_attachmentCount(pending)} before saving…',
+        type: SnackbarType.info,
+        durationMs: 3000,
+      );
     }
     final files = await Future.wait(list.map(_resolveForSave));
 
@@ -310,8 +314,8 @@ class AttachmentsService extends GetxService {
     final where = savedToGallery && savedToFolder != null
         ? ''
         : savedToGallery
-            ? ' to gallery'
-            : ' to ${FilesystemSvc.toDisplayPath(savedToFolder!)}';
+        ? ' to gallery'
+        : ' to ${FilesystemSvc.toDisplayPath(savedToFolder!)}';
     final failedNote = failed > 0 ? ' ($failed failed)' : '';
     final folder = savedToFolder;
     showSnackbar(
@@ -361,8 +365,10 @@ class AttachmentsService extends GetxService {
       stallTimer?.cancel();
       if (controller.state.value != AttachmentDownloadState.downloading) return;
       stallTimer = Timer(_stalledDownloadTimeout, () {
-        Logger.warn('Download of ${attachment.guid} stalled; leaving it out of the batch save',
-            tag: 'AttachmentsService');
+        Logger.warn(
+          'Download of ${attachment.guid} stalled; leaving it out of the batch save',
+          tag: 'AttachmentsService',
+        );
         finish(null);
       });
     }
@@ -381,11 +387,11 @@ class AttachmentsService extends GetxService {
   }
 
   Future<String?> _pickSaveDirectory({String? initialDirectory}) => FilePicker.getDirectoryPath(
-        initialDirectory: initialDirectory,
-        dialogTitle: 'Choose a location to save these files',
-        windowsOptions: const WindowsOptions(lockParentWindow: true),
-        linuxOptions: const LinuxOptions(lockParentWindow: true),
-      );
+    initialDirectory: initialDirectory,
+    dialogTitle: 'Choose a location to save these files',
+    windowsOptions: const WindowsOptions(lockParentWindow: true),
+    linuxOptions: const LinuxOptions(lockParentWindow: true),
+  );
 
   /// Copies [file] into [directory] without overwriting: a name already taken gets " (1)", " (2)", ...
   Future<void> _copyIntoDirectory(PlatformFile file, String directory) async {
@@ -503,8 +509,11 @@ class AttachmentsService extends GetxService {
       if (folder == null) {
         showSnackbar('Success', 'Saved attachment to gallery!', type: SnackbarType.success);
       } else {
-        showSnackbar('Success', 'Saved attachment to ${FilesystemSvc.toDisplayPath(folder)} folder!',
-            type: SnackbarType.success);
+        showSnackbar(
+          'Success',
+          'Saved attachment to ${FilesystemSvc.toDisplayPath(folder)} folder!',
+          type: SnackbarType.success,
+        );
       }
     }
   }
@@ -545,7 +554,7 @@ class AttachmentsService extends GetxService {
 
     // Drop the cached VideoController -- its decode/aspect ratio is from the file we're
     // about to replace.
-    final chatGuid = attachment.message.target?.chat.target?.guid;
+    final chatGuid = attachment.message?.chat?.guid;
     if (chatGuid != null && Get.isRegistered<ConversationViewController>(tag: chatGuid)) {
       Get.find<ConversationViewController>(tag: chatGuid).invalidateVideoPlayer(attachment.guid!);
     }
@@ -602,7 +611,7 @@ class AttachmentsService extends GetxService {
     }
 
     if (updateAttachment) {
-      await attachment.saveAsync(null);
+      await AttachmentRepo.upsertAttachment(attachment);
     }
 
     // Always clear any stale controller/queue entry so this redownload starts fresh.
@@ -695,15 +704,22 @@ class AttachmentsService extends GetxService {
 
     final destPath = useCachedFile
         ? cachedPath
-        : join(FilesystemSvc.sysTempPath,
-            "${basenameWithoutExtension(filePath)}_${DateTime.now().microsecondsSinceEpoch}.thumbnail.jpg");
+        : join(
+            FilesystemSvc.sysTempPath,
+            "${basenameWithoutExtension(filePath)}_${DateTime.now().microsecondsSinceEpoch}.thumbnail.jpg",
+          );
 
     final bool success;
 
     try {
       success = await _withinFfmpegHistory(() => _runThumbnailFfmpeg(filePath, destPath));
     } catch (ex, stacktrace) {
-      Logger.error('ffmpeg thumbnail threw for $filePath -> $destPath', error: ex, trace: stacktrace, tag: 'VideoThumbnail');
+      Logger.error(
+        'ffmpeg thumbnail threw for $filePath -> $destPath',
+        error: ex,
+        trace: stacktrace,
+        tag: 'VideoThumbnail',
+      );
       rethrow;
     }
 
@@ -734,11 +750,14 @@ class AttachmentsService extends GetxService {
       ]);
       success = result.exitCode == 0;
       if (!success) {
-        Logger.warn('ffmpeg thumbnail failed for $filePath (rc=${result.exitCode}) stderr=${result.stderr}',
-            tag: 'VideoThumbnail');
+        Logger.warn(
+          'ffmpeg thumbnail failed for $filePath (rc=${result.exitCode}) stderr=${result.stderr}',
+          tag: 'VideoThumbnail',
+        );
       }
     } else {
-      final command = '-y '
+      final command =
+          '-y '
           '-i "${_ffmpegEscapePath(filePath)}" '
           '-vf "$_thumbnailFilter" '
           '-frames:v 1 -q:v 2 -f mjpeg '
@@ -748,8 +767,10 @@ class AttachmentsService extends GetxService {
       success = ReturnCode.isSuccess(returnCode);
       if (!success) {
         final logs = await session.getAllLogsAsString();
-        Logger.warn('ffmpeg thumbnail failed for $filePath (rc=$returnCode) command="$command" logs=$logs',
-            tag: 'VideoThumbnail');
+        Logger.warn(
+          'ffmpeg thumbnail failed for $filePath (rc=$returnCode) command="$command" logs=$logs',
+          tag: 'VideoThumbnail',
+        );
       }
     }
     return success;
@@ -872,16 +893,15 @@ class AttachmentsService extends GetxService {
     attachment.width = width;
     attachment.height = height;
 
-    final message = attachment.message.target;
-    final chatGuid = message?.chat.target?.guid;
+    final message = attachment.message;
+    final chatGuid = message?.chat?.guid;
     final messageGuid = message?.guid;
     final attachmentGuid = attachment.guid;
     if (chatGuid == null || messageGuid == null || attachmentGuid == null) return;
 
-    maybeFindMessagesSvc(chatGuid)?.getAttachmentState(messageGuid, attachmentGuid)?.updateDimensionsInternal(
-      width,
-      height,
-    );
+    maybeFindMessagesSvc(
+      chatGuid,
+    )?.getAttachmentState(messageGuid, attachmentGuid)?.updateDimensionsInternal(width, height);
   }
 
   /// Property extractions currently running, keyed by file path. Fast scrolling
@@ -1011,7 +1031,7 @@ class AttachmentsService extends GetxService {
       attachment.metadata!['_orientation_processed'] = true;
     }
 
-    await attachment.saveAsync(null);
+    await AttachmentRepo.upsertAttachment(attachment);
 
     return filePath;
   }

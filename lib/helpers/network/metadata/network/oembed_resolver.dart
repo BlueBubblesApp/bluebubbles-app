@@ -46,41 +46,17 @@ class OEmbedResolver {
       endpoint: 'https://www.youtube.com/oembed',
       hosts: ['youtube.com', 'youtu.be', 'youtube-nocookie.com'],
     ),
-    OEmbedProvider(
-      name: 'Vimeo',
-      endpoint: 'https://vimeo.com/api/oembed.json',
-      hosts: ['vimeo.com'],
-    ),
-    OEmbedProvider(
-      name: 'SoundCloud',
-      endpoint: 'https://soundcloud.com/oembed',
-      hosts: ['soundcloud.com'],
-    ),
-    OEmbedProvider(
-      name: 'Spotify',
-      endpoint: 'https://open.spotify.com/oembed',
-      hosts: ['spotify.com'],
-    ),
+    OEmbedProvider(name: 'Vimeo', endpoint: 'https://vimeo.com/api/oembed.json', hosts: ['vimeo.com']),
+    OEmbedProvider(name: 'SoundCloud', endpoint: 'https://soundcloud.com/oembed', hosts: ['soundcloud.com']),
+    OEmbedProvider(name: 'Spotify', endpoint: 'https://open.spotify.com/oembed', hosts: ['spotify.com']),
     OEmbedProvider(
       name: 'Flickr',
       endpoint: 'https://www.flickr.com/services/oembed',
       hosts: ['flickr.com', 'flic.kr'],
     ),
-    OEmbedProvider(
-      name: 'TikTok',
-      endpoint: 'https://www.tiktok.com/oembed',
-      hosts: ['tiktok.com'],
-    ),
-    OEmbedProvider(
-      name: 'Reddit',
-      endpoint: 'https://www.reddit.com/oembed',
-      hosts: ['reddit.com', 'redd.it'],
-    ),
-    OEmbedProvider(
-      name: 'Giphy',
-      endpoint: 'https://giphy.com/services/oembed',
-      hosts: ['giphy.com', 'gph.is'],
-    ),
+    OEmbedProvider(name: 'TikTok', endpoint: 'https://www.tiktok.com/oembed', hosts: ['tiktok.com']),
+    OEmbedProvider(name: 'Reddit', endpoint: 'https://www.reddit.com/oembed', hosts: ['reddit.com', 'redd.it']),
+    OEmbedProvider(name: 'Giphy', endpoint: 'https://giphy.com/services/oembed', hosts: ['giphy.com', 'gph.is']),
     OEmbedProvider(
       name: 'Dailymotion',
       endpoint: 'https://www.dailymotion.com/services/oembed',
@@ -133,10 +109,9 @@ class OEmbedResolver {
 
     for (final provider in knownProviders) {
       if (!provider.matches(pageUrl)) continue;
-      final endpoint = Uri.parse(provider.endpoint).replace(queryParameters: {
-        'url': pageUrl.toString(),
-        'format': 'json',
-      });
+      final endpoint = Uri.parse(
+        provider.endpoint,
+      ).replace(queryParameters: {'url': pageUrl.toString(), 'format': 'json'});
       return _Endpoint(endpoint, provider.name);
     }
 

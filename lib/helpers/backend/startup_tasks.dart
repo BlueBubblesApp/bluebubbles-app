@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:bluebubbles/env.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/database.dart';
-import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/isolates/global_isolate.dart';
 import 'package:bluebubbles/services/isolates/incremental_sync_isolate.dart';
 import 'package:bluebubbles/services/backend/interfaces/prefs_interface.dart';
@@ -211,7 +210,7 @@ class StartupTasks {
     // Load FCM data into settings from the database
     // We only need to do this for the main startup
     Logger.info("Loading FCM data...");
-    SettingsSvc.loadFcmDataFromDatabase();
+    await SettingsSvc.loadFcmDataFromDatabase();
 
     Logger.info("Initializing HttpService...");
     await _initHttpService();
@@ -328,7 +327,10 @@ class StartupTasks {
     }
   }
 
-  static Future<void> initGlobalIsolateServices(RootIsolateToken? rootIsolateToken) async {
+  static Future<void> initGlobalIsolateServices(
+    RootIsolateToken? rootIsolateToken, {
+    Object? driftIsolateConnectPort,
+  }) async {
     debugPrint("Initializing isolate services...");
 
     BinaryMessenger? messenger;
@@ -347,7 +349,7 @@ class StartupTasks {
     );
 
     Logger.info("Initializing database...");
-    await Database.init();
+    await Database.init(driftIsolateConnectPort: driftIsolateConnectPort);
     Logger.info("Database initialized");
     globalInteropReady.complete();
 
@@ -359,7 +361,10 @@ class StartupTasks {
   }
 
   /// Initialize only the services required for sync operations (lighter than full global isolate)
-  static Future<void> initSyncIsolateServices(RootIsolateToken? rootIsolateToken) async {
+  static Future<void> initSyncIsolateServices(
+    RootIsolateToken? rootIsolateToken, {
+    Object? driftIsolateConnectPort,
+  }) async {
     debugPrint("Initializing sync isolate services...");
 
     BinaryMessenger? messenger;
@@ -378,7 +383,7 @@ class StartupTasks {
     );
 
     Logger.info("Initializing database...");
-    await Database.init();
+    await Database.init(driftIsolateConnectPort: driftIsolateConnectPort);
     Logger.info("Database initialized");
     syncInteropReady.complete();
 
@@ -504,11 +509,11 @@ class StartupTasks {
   static Future<void> _repairChatlessMessages() async {
     if (PrefsSvc.database.getChatlessMessageRepairDone()) return;
 
-    // Every preview save writes a `…FetchedAt` stamp or a `…Md5` image hash, so this matches only previewed links
-    final preview = Message_.dbMetadata.contains('FetchedAt').or(Message_.dbMetadata.contains('Md5'));
-    final query = Database.messages.query(Message_.chat.equals(0).and(preview)).build();
-    final messages = await query.findAsync();
-    query.close();
+    final rows = await AppDb.customSelect(
+      "SELECT id FROM messages WHERE chat_id IS NULL AND (metadata_json LIKE '%FetchedAt%' OR metadata_json LIKE '%Md5%')",
+    ).get();
+    final ids = rows.map((r) => r.read<int>('id')).toList();
+    final messages = await MessageRepo.findManyByIds(ids);
 
     var retry = false;
     for (final message in messages) {
@@ -520,9 +525,11 @@ class StartupTasks {
         final response = await HttpSvc.message.fetchOne(guid, withQuery: "chats");
         final chats = (response.data['data']?['chats'] as List?) ?? const [];
         final chatGuid = chats.whereType<Map>().firstOrNull?['guid'] as String?;
-        final chat = chatGuid == null ? null : Chat.findOne(guid: chatGuid);
-        if (chat == null) continue;
-        await message.saveAsync(chat: chat);
+        final chat = chatGuid == null ? null : await ChatRepo.findByGuid(chatGuid);
+        if (chat?.id == null) continue;
+        message.chatId = chat!.id;
+        message.chat = chat;
+        await MessageRepo.upsertMessage(message);
         Logger.info("Relinked message $guid to chat $chatGuid");
       } catch (e, s) {
         Logger.warn("Failed to look up chat for message $guid", error: e, trace: s);

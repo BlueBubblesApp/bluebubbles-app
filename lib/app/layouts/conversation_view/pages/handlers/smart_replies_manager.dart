@@ -45,15 +45,12 @@ class SmartRepliesManager {
     for (final message in _context) {
       final text = sanitizeForMlKit(message.fullText);
       if (message.isFromMe ?? false) {
-        smartReply.addMessageToConversationFromLocalUser(
-          text,
-          message.dateCreated!.millisecondsSinceEpoch,
-        );
+        smartReply.addMessageToConversationFromLocalUser(text, message.dateCreated!.millisecondsSinceEpoch);
       } else {
         smartReply.addMessageToConversationFromRemoteUser(
           text,
           message.dateCreated!.millisecondsSinceEpoch,
-          message.handleRelation.target?.address ?? "participant",
+          message.handle?.address ?? "participant",
         );
       }
     }

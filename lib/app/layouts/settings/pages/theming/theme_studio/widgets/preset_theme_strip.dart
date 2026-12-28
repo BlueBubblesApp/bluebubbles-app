@@ -49,29 +49,36 @@ class _ThemeSelectorSectionState extends State<ThemeSelectorSection> {
     // Partition by brightness
     final lightAll = all
         .where(
-            (t) => t.data.colorScheme.brightness == Brightness.light && controller.includeInGeneralThemeLists(t.name))
+          (t) => t.data.colorScheme.brightness == Brightness.light && controller.includeInGeneralThemeLists(t.name),
+        )
         .toList();
     final darkAll = all
         .where((t) => t.data.colorScheme.brightness == Brightness.dark && controller.includeInGeneralThemeLists(t.name))
         .toList();
-    final adaptiveLight =
-        controller.adaptiveThemes.where((t) => t.data.colorScheme.brightness == Brightness.light).toList();
-    final adaptiveDark =
-        controller.adaptiveThemes.where((t) => t.data.colorScheme.brightness == Brightness.dark).toList();
+    final adaptiveLight = controller.adaptiveThemes
+        .where((t) => t.data.colorScheme.brightness == Brightness.light)
+        .toList();
+    final adaptiveDark = controller.adaptiveThemes
+        .where((t) => t.data.colorScheme.brightness == Brightness.dark)
+        .toList();
 
     // Canonical defaults shown full-width; everything else goes in the scroll row
     final brightWhite = lightAll.firstWhereOrNull((t) => t.name == "Bright White");
     final oledDark = darkAll.firstWhereOrNull((t) => t.name == "OLED Dark");
     final materialLight = lightAll.where((t) => ThemesService.isMaterialYouThemeName(t.name)).toList()
       ..sort(
-          (a, b) => ThemesService.materialYouSortOrder(a.name).compareTo(ThemesService.materialYouSortOrder(b.name)));
+        (a, b) => ThemesService.materialYouSortOrder(a.name).compareTo(ThemesService.materialYouSortOrder(b.name)),
+      );
     final materialDark = darkAll.where((t) => ThemesService.isMaterialYouThemeName(t.name)).toList()
       ..sort(
-          (a, b) => ThemesService.materialYouSortOrder(a.name).compareTo(ThemesService.materialYouSortOrder(b.name)));
-    final lightOther =
-        lightAll.where((t) => t.name != "Bright White" && !ThemesService.isMaterialYouThemeName(t.name)).toList();
-    final darkOther =
-        darkAll.where((t) => t.name != "OLED Dark" && !ThemesService.isMaterialYouThemeName(t.name)).toList();
+        (a, b) => ThemesService.materialYouSortOrder(a.name).compareTo(ThemesService.materialYouSortOrder(b.name)),
+      );
+    final lightOther = lightAll
+        .where((t) => t.name != "Bright White" && !ThemesService.isMaterialYouThemeName(t.name))
+        .toList();
+    final darkOther = darkAll
+        .where((t) => t.name != "OLED Dark" && !ThemesService.isMaterialYouThemeName(t.name))
+        .toList();
 
     final pendingChanges = controller.pendingChanges.value;
     final bool showDark = controller.previewDark.value;
@@ -157,8 +164,8 @@ class _ModeGroupState extends State<_ModeGroup> {
   }
 
   void _recomputeThemeBuckets() {
-    _presets = widget.otherThemes.where((t) => t.isPreset).toList(growable: false);
-    _custom = widget.otherThemes.where((t) => !t.isPreset).toList(growable: false);
+    _presets = widget.otherThemes.where((t) => ThemesService.isPresetThemeName(t.name)).toList(growable: false);
+    _custom = widget.otherThemes.where((t) => !ThemesService.isPresetThemeName(t.name)).toList(growable: false);
     if (_visiblePresetCount > _presets.length) {
       _visiblePresetCount = _presets.length;
     } else if (_visiblePresetCount < _presetPageSize) {
@@ -425,10 +432,7 @@ class _PaginatedPresetRowState extends State<_PaginatedPresetRow> {
           itemCount: visible,
           itemBuilder: (ctx, i) {
             final t = widget.themes[i];
-            return Padding(
-              padding: const EdgeInsets.only(right: 10),
-              child: widget.cardBuilder(t),
-            );
+            return Padding(padding: const EdgeInsets.only(right: 10), child: widget.cardBuilder(t));
           },
         ),
       ),
@@ -515,10 +519,10 @@ class _DefaultCardState extends State<_DefaultCard> {
     final borderColor = isPending
         ? context.theme.colorScheme.tertiary
         : widget.isActive
-            ? context.theme.colorScheme.primary
-            : wasApplied
-                ? context.theme.colorScheme.secondary.withValues(alpha: 0.5)
-                : context.theme.colorScheme.outline.withValues(alpha: 0.3);
+        ? context.theme.colorScheme.primary
+        : wasApplied
+        ? context.theme.colorScheme.secondary.withValues(alpha: 0.5)
+        : context.theme.colorScheme.outline.withValues(alpha: 0.3);
     final borderWidth = (widget.isActive || wasApplied) ? 2.0 : 1.0;
 
     return GestureDetector(
@@ -574,12 +578,7 @@ class _DefaultCardState extends State<_DefaultCard> {
             // Selection indicator
             Padding(
               padding: const EdgeInsets.only(right: 14),
-              child: _SelectionIcon(
-                isActive: widget.isActive,
-                isPending: isPending,
-                wasApplied: wasApplied,
-                size: 20,
-              ),
+              child: _SelectionIcon(isActive: widget.isActive, isPending: isPending, wasApplied: wasApplied, size: 20),
             ),
           ],
         ),
@@ -648,10 +647,10 @@ class _ThemeCardState extends State<_ThemeCard> {
     final borderColor = isPending
         ? context.theme.colorScheme.tertiary
         : widget.isActive
-            ? context.theme.colorScheme.primary
-            : wasApplied
-                ? context.theme.colorScheme.secondary.withValues(alpha: 0.5)
-                : context.theme.colorScheme.outline.withValues(alpha: 0.3);
+        ? context.theme.colorScheme.primary
+        : wasApplied
+        ? context.theme.colorScheme.secondary.withValues(alpha: 0.5)
+        : context.theme.colorScheme.outline.withValues(alpha: 0.3);
     final borderWidth = (widget.isActive || wasApplied) ? 2.0 : 1.0;
 
     return GestureDetector(
@@ -671,10 +670,7 @@ class _ThemeCardState extends State<_ThemeCard> {
           children: [
             // Color swatch grid
             ClipRRect(
-              borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(10),
-                topRight: Radius.circular(10),
-              ),
+              borderRadius: const BorderRadius.only(topLeft: Radius.circular(10), topRight: Radius.circular(10)),
               child: SizedBox(
                 height: 60,
                 child: Stack(
@@ -785,12 +781,7 @@ class _PalettePreviewPainter extends CustomPainter {
 // ─── Selection icon (applied / pending / was-applied) ─────────────────────────
 
 class _SelectionIcon extends StatelessWidget {
-  const _SelectionIcon({
-    required this.isActive,
-    required this.isPending,
-    required this.wasApplied,
-    required this.size,
-  });
+  const _SelectionIcon({required this.isActive, required this.isPending, required this.wasApplied, required this.size});
 
   final bool isActive;
   final bool isPending;
@@ -847,10 +838,7 @@ class _ImportDialogState extends State<_ImportDialog> {
   }
 
   Future<void> _pickFile() async {
-    final result = await FilePicker.pickFile(
-      type: FileType.custom,
-      allowedExtensions: ['json', 'txt'],
-    );
+    final result = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: ['json', 'txt']);
     if (result == null) return;
     _textController.text = await result.xFile.readAsString();
   }

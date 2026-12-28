@@ -60,14 +60,13 @@ class NameAndPhotoSharingService {
     // One per address: a merged iMessage/SMS chat has two handles for the same person (#3448)
     for (final handle in chat.people) {
       // Photo updates need a native contact to write to
-      if (handle.contactsV2.isNotEmpty && !handle.contactsV2.any((c) => c.isNative)) continue;
-      if (handle.contactsV2.isEmpty && _dismissedAdds.contains(handle.address)) continue;
+      if (handle.contacts.isNotEmpty && !handle.contacts.any((c) => c.isNative)) continue;
+      if (handle.contacts.isEmpty && _dismissedAdds.contains(handle.address)) continue;
       final card = await _readCard(address: handle.address);
       if (card == null) continue;
       final shared = SharedNameAndPhoto(handle, card.name, card.avatar);
       if (shared.isNewContact ||
-          (shared.photoHash != null &&
-              PrefsSvc.messaging.getSeenSharedPhoto(handle.address) != shared.photoHash)) {
+          (shared.photoHash != null && PrefsSvc.messaging.getSeenSharedPhoto(handle.address) != shared.photoHash)) {
         yield shared;
       }
     }

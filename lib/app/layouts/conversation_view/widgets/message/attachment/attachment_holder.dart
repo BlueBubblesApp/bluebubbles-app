@@ -23,11 +23,7 @@ import 'package:get/get.dart';
 // ── Public entry-point ────────────────────────────────────────────────────────
 
 class AttachmentHolder extends StatefulWidget {
-  const AttachmentHolder({
-    super.key,
-    required this.message,
-    this.fill = false,
-  });
+  const AttachmentHolder({super.key, required this.message, this.fill = false});
 
   final MessagePart message;
 
@@ -53,7 +49,7 @@ class _AttachmentHolderState extends State<AttachmentHolder> with ThemeHelpers {
   Message? get newerMessage => controller.newMessage;
 
   Attachment get attachment =>
-      message.dbAttachments.firstWhereOrNull((e) => e.id == part.attachments.first.id) ??
+      message.attachments.firstWhereOrNull((e) => e.id == part.attachments.first.id) ??
       MessagesSvc(_chatGuid).struct.attachments.firstWhereOrNull((e) => e.id == part.attachments.first.id) ??
       part.attachments.first;
 
@@ -180,10 +176,7 @@ class _AttachmentHolderState extends State<AttachmentHolder> with ThemeHelpers {
     bool isInReply, {
     required bool hasReservedBox,
   }) {
-    final sideInsets = EdgeInsets.only(
-      left: message.isFromMe! ? 0 : 10,
-      right: message.isFromMe! ? 10 : 0,
-    );
+    final sideInsets = EdgeInsets.only(left: message.isFromMe! ? 0 : 10, right: message.isFromMe! ? 10 : 0);
 
     // Collection fill cards are sized by the parent; padding is on the collection wrapper.
     // Use [widget.fill] (not the popup-adjusted layout fill) so popup cards stay zero-padded.
@@ -238,7 +231,9 @@ class _AttachmentHolderState extends State<AttachmentHolder> with ThemeHelpers {
       height: box.height,
       // scaleDown is a backstop only, for a box too small even for the compact
       // layout. It is a no-op whenever the child already fits.
-      child: Center(child: FittedBox(fit: BoxFit.scaleDown, child: child)),
+      child: Center(
+        child: FittedBox(fit: BoxFit.scaleDown, child: child),
+      ),
     );
   }
 
@@ -261,10 +256,7 @@ class _AttachmentHolderState extends State<AttachmentHolder> with ThemeHelpers {
   }) {
     // Redacted mode always shows placeholder regardless of download status.
     if (hideAttachments) {
-      return NotLoadedContent(
-        hideAttachments: true,
-        isiOS: isiOS,
-      );
+      return NotLoadedContent(hideAttachments: true, isiOS: isiOS);
     }
 
     // Outgoing send failed — render the local file as normal so it shows next
@@ -303,10 +295,7 @@ class _AttachmentHolderState extends State<AttachmentHolder> with ThemeHelpers {
 
     // Upload in progress — show progress overlay (with optional preview).
     if (state.isSending.value) {
-      return UploadProgressContent(
-        isiOS: isiOS,
-        cvController: controller.cvController,
-      );
+      return UploadProgressContent(isiOS: isiOS, cvController: controller.cvController);
     }
 
     // Download in progress — show the download controller's progress UI.
@@ -376,7 +365,8 @@ class _AttachmentHolderState extends State<AttachmentHolder> with ThemeHelpers {
         final _ = state.hasError.value;
 
         final hasError = state.hasError.value || message.error > 0;
-        final hasPreview = state.resolvedFile.value != null ||
+        final hasPreview =
+            state.resolvedFile.value != null ||
             (hasError && message.isFromMe == true && state.uploadPreviewFile.value != null);
         // Message popup has no tight parent frame — skip cover-fill expand.
         final inPopup = PopupScope.maybeOf(context) != null;
@@ -385,11 +375,9 @@ class _AttachmentHolderState extends State<AttachmentHolder> with ThemeHelpers {
         final forceAllCornersRounded = inPopup;
         // Fill cards (and images / pkpasses) use transparent ink so media shows through.
         // Popup videos also need transparency — otherwise the square Ink peeks past ClipRRect.
-        final transparentCard = hasPreview &&
-            (widget.fill ||
-                isPass ||
-                attachment.mimeStart == "image" ||
-                (inPopup && attachment.mimeStart == "video"));
+        final transparentCard =
+            hasPreview &&
+            (widget.fill || isPass || attachment.mimeStart == "image" || (inPopup && attachment.mimeStart == "video"));
         // Only meaningful before the file resolves; once it has, the image
         // itself defines the box.
         final reservedBox = hasPreview ? null : _reservedImageBox(context, isInReply, hideAttachments);

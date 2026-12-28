@@ -17,13 +17,7 @@ import 'package:get_it/get_it.dart';
 // ignore: non_constant_identifier_names
 SocketService get SocketSvc => GetIt.I<SocketService>();
 
-enum SocketState {
-  connected,
-  disconnected,
-  error,
-  connecting,
-  reconnecting,
-}
+enum SocketState { connected, disconnected, error, connecting, reconnecting }
 
 /// Owns the single socket.io connection to the BlueBubbles server.
 ///
@@ -181,8 +175,10 @@ class SocketService {
 
   void _startConnectivitySubscription() {
     if (_connectivitySubscription != null) return;
-    _connectivitySubscription =
-        Connectivity().onConnectivityChanged.listen(_onConnectivityChanged, onError: _logConnectivityError);
+    _connectivitySubscription = Connectivity().onConnectivityChanged.listen(
+      _onConnectivityChanged,
+      onError: _logConnectivityError,
+    );
   }
 
   void _checkConnectivity() {
@@ -338,10 +334,13 @@ class SocketService {
       // Unreachable while attempts are unlimited; socket.io only emits this on a
       // finite cap. Kept so that a future cap surfaces in the logs rather than as
       // an app that mysteriously stopped receiving.
-      s.onReconnectFailed((_) => Logger.warn(
+      s.onReconnectFailed(
+        (_) => Logger.warn(
           tag: _tag,
           "socket.io stopped reconnecting — reconnection attempts are capped somewhere, "
-          "so this connection will not recover on its own")),
+          "so this connection will not recover on its own",
+        ),
+      ),
     ]);
 
     // custom events
@@ -352,22 +351,30 @@ class SocketService {
         s.on("participant-removed", (data) => MessageHandlerSvc.handleEvent("participant-removed", data, 'DartSocket')),
         s.on("participant-added", (data) => MessageHandlerSvc.handleEvent("participant-added", data, 'DartSocket')),
         s.on("participant-left", (data) => MessageHandlerSvc.handleEvent("participant-left", data, 'DartSocket')),
-        s.on("incoming-facetime",
-            (data) => MessageHandlerSvc.handleEvent("incoming-facetime", jsonDecode(data), 'DartSocket')),
+        s.on(
+          "incoming-facetime",
+          (data) => MessageHandlerSvc.handleEvent("incoming-facetime", jsonDecode(data), 'DartSocket'),
+        ),
       ]);
     }
 
     _eventUnsubscribers.addAll([
-      s.on("ft-call-status-changed",
-          (data) => MessageHandlerSvc.handleEvent("ft-call-status-changed", data, 'DartSocket')),
+      s.on(
+        "ft-call-status-changed",
+        (data) => MessageHandlerSvc.handleEvent("ft-call-status-changed", data, 'DartSocket'),
+      ),
       s.on("new-message", (data) => MessageHandlerSvc.handleEvent("new-message", data, 'DartSocket')),
       s.on("updated-message", (data) => MessageHandlerSvc.handleEvent("updated-message", data, 'DartSocket')),
       s.on("message-send-error", (data) => MessageHandlerSvc.handleEvent("message-send-error", data, 'DartSocket')),
       s.on("typing-indicator", (data) => MessageHandlerSvc.handleEvent("typing-indicator", data, 'DartSocket')),
-      s.on("chat-read-status-changed",
-          (data) => MessageHandlerSvc.handleEvent("chat-read-status-changed", data, 'DartSocket')),
-      s.on("imessage-aliases-removed",
-          (data) => MessageHandlerSvc.handleEvent("imessage-aliases-removed", data, 'DartSocket')),
+      s.on(
+        "chat-read-status-changed",
+        (data) => MessageHandlerSvc.handleEvent("chat-read-status-changed", data, 'DartSocket'),
+      ),
+      s.on(
+        "imessage-aliases-removed",
+        (data) => MessageHandlerSvc.handleEvent("imessage-aliases-removed", data, 'DartSocket'),
+      ),
       // Live Find My updates. Re-broadcast through the event dispatcher rather than
       // letting the Find My controller hook the raw socket: the socket object is
       // replaced on every restart, so a listener attached directly to it silently
@@ -513,10 +520,7 @@ class SocketService {
     _urlDiscoveryTimer?.cancel();
 
     final int shift = min(_urlDiscoveryAttempt, 5);
-    final int ms = min(
-      _urlDiscoveryInitialDelay.inMilliseconds << shift,
-      _urlDiscoveryMaxDelay.inMilliseconds,
-    );
+    final int ms = min(_urlDiscoveryInitialDelay.inMilliseconds << shift, _urlDiscoveryMaxDelay.inMilliseconds);
     _urlDiscoveryAttempt++;
 
     Logger.debug(tag: _tag, "Will check for a new server URL in ${Duration(milliseconds: ms).inSeconds}s");
@@ -668,12 +672,16 @@ class SocketService {
 
     // Read-only; get-server-config would delete the server's live password. The payload must be
     // non-null or the server's `(_, cb)` handler never acks.
-    s.emitWithAck("get-fcm-client", {}, ack: ([_, _]) {
-      if (!identical(s, socket) || _heartbeatTimeoutTimer == null) return;
-      _heartbeatTimeoutTimer!.cancel();
-      _heartbeatTimeoutTimer = null;
-      _heartbeatMisses = 0;
-    });
+    s.emitWithAck(
+      "get-fcm-client",
+      {},
+      ack: ([_, _]) {
+        if (!identical(s, socket) || _heartbeatTimeoutTimer == null) return;
+        _heartbeatTimeoutTimer!.cancel();
+        _heartbeatTimeoutTimer = null;
+        _heartbeatMisses = 0;
+      },
+    );
   }
 
   // ── State reporting ────────────────────────────────────────────────────────

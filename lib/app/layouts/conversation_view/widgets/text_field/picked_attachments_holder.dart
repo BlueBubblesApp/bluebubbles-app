@@ -46,10 +46,7 @@ class _PickedAttachmentsHolderState extends State<PickedAttachmentsHolder> with 
           }
 
           return ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: _isIOS ? 150 : 100,
-              minHeight: _isIOS ? 150 : 100,
-            ),
+            constraints: BoxConstraints(maxHeight: _isIOS ? 150 : 100, minHeight: _isIOS ? 150 : 100),
             child: Padding(
               padding: _isIOS ? EdgeInsets.zero : const EdgeInsets.only(left: 7.5, right: 7.5),
               child: CustomScrollView(
@@ -57,24 +54,21 @@ class _PickedAttachmentsHolderState extends State<PickedAttachmentsHolder> with 
                 scrollDirection: Axis.horizontal,
                 slivers: [
                   SliverList(
-                    delegate: SliverChildBuilderDelegate(
-                      (context, index) {
-                        return PickedAttachment(
-                          key: ValueKey(pickedAttachments[index].name),
-                          data: pickedAttachments[index],
-                          controller: widget.controller,
-                          onRemove: (file) {
-                            if (widget.controller == null) {
-                              pickedAttachments.removeAt(index);
-                              setState(() {});
-                            }
-                          },
-                          pickedAttachmentIndex: index,
-                        );
-                      },
-                      childCount: pickedAttachments.length,
-                    ),
-                  )
+                    delegate: SliverChildBuilderDelegate((context, index) {
+                      return PickedAttachment(
+                        key: ValueKey(pickedAttachments[index].name),
+                        data: pickedAttachments[index],
+                        controller: widget.controller,
+                        onRemove: (file) {
+                          if (widget.controller == null) {
+                            pickedAttachments.removeAt(index);
+                            setState(() {});
+                          }
+                        },
+                        pickedAttachmentIndex: index,
+                      );
+                    }, childCount: pickedAttachments.length),
+                  ),
                 ],
               ),
             ),
@@ -138,11 +132,7 @@ class _ComposerSuggestionsState extends State<ComposerSuggestions> {
                     return _EmojiSuggestions(controller: widget.controller, isIOS: _isIOS);
                   }
                   if (widget.controller.mentionMatches.isNotEmpty) {
-                    return _MentionSuggestions(
-                      controller: widget.controller,
-                      isIOS: _isIOS,
-                      onSelect: _selectMention,
-                    );
+                    return _MentionSuggestions(controller: widget.controller, isIOS: _isIOS, onSelect: _selectMention);
                   }
                   return const SizedBox.shrink();
                 }),
@@ -159,10 +149,7 @@ class _ComposerSuggestionsState extends State<ComposerSuggestions> {
 
 /// Extracted emoji suggestions to reduce parent rebuild scope
 class _EmojiSuggestions extends StatelessWidget {
-  const _EmojiSuggestions({
-    required this.controller,
-    required this.isIOS,
-  });
+  const _EmojiSuggestions({required this.controller, required this.isIOS});
 
   final ConversationViewController controller;
   final bool isIOS;
@@ -178,7 +165,8 @@ class _EmojiSuggestions extends StatelessWidget {
             border: isIOS
                 ? null
                 : Border.fromBorderSide(
-                    BorderSide(color: context.theme.colorScheme.surface, strokeAlign: BorderSide.strokeAlignOutside)),
+                    BorderSide(color: context.theme.colorScheme.surface, strokeAlign: BorderSide.strokeAlignOutside),
+                  ),
             borderRadius: BorderRadius.circular(20),
             color: context.theme.colorScheme.surfaceContainerHighest,
           ),
@@ -211,8 +199,9 @@ class _EmojiSuggestions extends StatelessWidget {
                         final match = matches.lastWhere((m) => m.start < _controller.selection.start);
                         final emojiChar = emoji.emoji;
                         _controller.text = "${text.substring(0, match.start)}$emojiChar ${text.substring(match.end)}";
-                        _controller.selection =
-                            TextSelection.fromPosition(TextPosition(offset: match.start + emojiChar.length + 1));
+                        _controller.selection = TextSelection.fromPosition(
+                          TextPosition(offset: match.start + emojiChar.length + 1),
+                        );
                       }
                       controller.emojiSelectedIndex.value = 0;
                       controller.emojiMatches.clear();
@@ -251,11 +240,7 @@ class _EmojiSuggestions extends StatelessWidget {
 
 /// Extracted mention suggestions to reduce parent rebuild scope
 class _MentionSuggestions extends StatelessWidget {
-  const _MentionSuggestions({
-    required this.controller,
-    required this.isIOS,
-    required this.onSelect,
-  });
+  const _MentionSuggestions({required this.controller, required this.isIOS, required this.onSelect});
 
   final ConversationViewController controller;
   final bool isIOS;
@@ -272,7 +257,8 @@ class _MentionSuggestions extends StatelessWidget {
             border: isIOS
                 ? null
                 : Border.fromBorderSide(
-                    BorderSide(color: context.theme.colorScheme.surface, strokeAlign: BorderSide.strokeAlignOutside)),
+                    BorderSide(color: context.theme.colorScheme.surface, strokeAlign: BorderSide.strokeAlignOutside),
+                  ),
             borderRadius: BorderRadius.circular(20),
             color: context.theme.colorScheme.surfaceContainerHighest,
           ),
@@ -327,8 +313,8 @@ class _MentionSuggestions extends StatelessWidget {
                             style: context.textTheme.labelLarge!,
                             overflow: TextOverflow.ellipsis,
                           ),
-                          if (!kIsWeb && mention.handle.contactsV2.isNotEmpty) const SizedBox(width: 8),
-                          if (!kIsWeb && mention.handle.contactsV2.isNotEmpty)
+                          if (!kIsWeb && mention.handle.contacts.isNotEmpty) const SizedBox(width: 8),
+                          if (!kIsWeb && mention.handle.contacts.isNotEmpty)
                             Text(
                               mention.handle.formattedAddress ?? mention.address,
                               style: context.textTheme.labelLarge!.copyWith(fontWeight: FontWeight.bold),

@@ -1,4 +1,3 @@
-import 'package:bluebubbles/database/database.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
@@ -42,18 +41,14 @@ class AttachmentPreview extends StatefulWidget {
     return null;
   }
 
-  /// Attachments for [message], re-querying the store when the in-memory
-  /// [Message.dbAttachments] backlink is a stale empty cache.
-  ///
-  /// Chat-list latest messages often hit `getNotificationText()` before the
-  /// attachment rows are linked. ObjectBox caches that empty ToMany, so later
-  /// reads on the same instance stay empty even after the files exist on disk.
+  /// Attachments for [message] from hydrated [Message.attachments] or any live
+  /// [MessagesService] message state parts.
   static List<Attachment> attachmentsFor(Message message, {String? chatGuid}) {
-    if (message.dbAttachments.isNotEmpty) {
-      return List<Attachment>.from(message.dbAttachments);
+    if (message.attachments.isNotEmpty) {
+      return List<Attachment>.from(message.attachments);
     }
 
-    final guid = chatGuid ?? message.chat.target?.guid;
+    final guid = chatGuid ?? message.chat?.guid;
     if (guid != null && message.guid != null) {
       final parts = maybeFindMessagesSvc(guid)?.getMessageStateIfExists(message.guid!)?.parts;
       if (parts != null) {
@@ -62,18 +57,18 @@ class AttachmentPreview extends StatefulWidget {
       }
     }
 
-    if (kIsWeb) return const [];
+    return const [];
+  }
+
+  /// Async fallback that queries [AttachmentRepo] by message ID or attributedBody
+  /// attachment GUIDs when [message.attachments] is not hydrated in memory.
+  static Future<List<Attachment>> attachmentsForAsync(Message message, {String? chatGuid}) async {
+    final inMemory = attachmentsFor(message, chatGuid: chatGuid);
+    if (inMemory.isNotEmpty) return inMemory;
 
     if (message.id != null) {
-      final byMessage = (Database.attachments.query()
-            ..link(Attachment_.message, Message_.id.equals(message.id!)))
-          .build();
-      try {
-        final found = byMessage.find();
-        if (found.isNotEmpty) return found;
-      } finally {
-        byMessage.close();
-      }
+      final byMessage = await AttachmentRepo.findByMessageId(message.id!);
+      if (byMessage.isNotEmpty) return byMessage;
     }
 
     final guids = <String>[
@@ -83,20 +78,12 @@ class AttachmentPreview extends StatefulWidget {
     ];
     if (guids.isEmpty) return const [];
 
-    final byGuid = Database.attachments.query(Attachment_.guid.oneOf(guids)).build();
-    try {
-      return byGuid.find();
-    } finally {
-      byGuid.close();
-    }
+    return AttachmentRepo.findByGuids(guids);
   }
 
   /// Whether [attachment] can render a compact preview without downloading.
   /// Videos need an on-disk `.thumbnail` unless [generateVideoThumbnail] is true.
-  static bool canShow(
-    Attachment attachment, {
-    required bool generateVideoThumbnail,
-  }) {
+  static bool canShow(Attachment attachment, {required bool generateVideoThumbnail}) {
     if (kIsWeb) return false;
     if (_hidePreview()) return false;
     final mimeStart = attachment.mimeStart;
@@ -190,16 +177,21 @@ class _AttachmentPreviewState extends State<AttachmentPreview> with ThemeHelpers
   /// Stores the processed path once [pending] completes, unless the widget was disposed or
   /// re-resolved for another attachment in the meantime. A failure still ends the loader.
   void _applyWhenDone(int token, Future<String?> pending) {
-    pending.then<String?>((path) => path, onError: (Object e, StackTrace s) {
-      Logger.warn('Failed to prepare attachment preview', error: e, trace: s, tag: 'AttachmentPreview');
-      return null;
-    }).then((path) {
-      if (!mounted || token != _loadToken) return;
-      setState(() {
-        _imagePath = path;
-        _processing = false;
-      });
-    });
+    pending
+        .then<String?>(
+          (path) => path,
+          onError: (Object e, StackTrace s) {
+            Logger.warn('Failed to prepare attachment preview', error: e, trace: s, tag: 'AttachmentPreview');
+            return null;
+          },
+        )
+        .then((path) {
+          if (!mounted || token != _loadToken) return;
+          setState(() {
+            _imagePath = path;
+            _processing = false;
+          });
+        });
   }
 
   /// The thumbnail-sized tile the loader and the unavailable marker sit in. Same look as the

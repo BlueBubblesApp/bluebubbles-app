@@ -98,8 +98,7 @@ class _LocationsSectionState extends State<LocationsSection> {
         child: Center(
           child: UrlPreview(
             data: UrlPreviewData(
-              title:
-                  "Location from ${DateFormat.yMd().format(_displayedLocations[index].message.target!.dateCreated!)}",
+              title: "Location from ${DateFormat.yMd().format(_displayedLocations[index].message!.dateCreated!)}",
               siteName: "Tap to open",
             ),
             file: AttachmentsSvc.getContent(_displayedLocations[index]),
@@ -153,18 +152,14 @@ class _LocationsSectionState extends State<LocationsSection> {
               child: Center(
                 child: Text(
                   widget.locations.isEmpty ? "No locations" : "No matching locations",
-                  style: context.theme.textTheme.bodyMedium!.copyWith(
-                    color: context.theme.colorScheme.outline,
-                  ),
+                  style: context.theme.textTheme.bodyMedium!.copyWith(color: context.theme.colorScheme.outline),
                 ),
               ),
             ),
           )
         else ...[
           SliverPadding(
-            padding: attachmentSectionListPadding(
-              top: widget.fullPage ? 10 : 0,
-            ),
+            padding: attachmentSectionListPadding(top: widget.fullPage ? 10 : 0),
             sliver: SliverToBoxAdapter(
               child: MasonryGridView.count(
                 crossAxisCount: max(2, NavigationSvc.width(context) ~/ 200),

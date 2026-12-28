@@ -1,4 +1,4 @@
-import 'package:bluebubbles/database/models.dart' hide Entity;
+import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/types/helpers/string_helpers.dart';
 import 'package:flutter/foundation.dart';
 
@@ -17,14 +17,7 @@ class ReactionTypes {
   static const String QUESTION = "question";
 
   static List<String> toList() {
-    return [
-      LOVE,
-      LIKE,
-      DISLIKE,
-      LAUGH,
-      EMPHASIZE,
-      QUESTION,
-    ];
+    return [LOVE, LIKE, DISLIKE, LAUGH, EMPHASIZE, QUESTION];
   }
 
   static final Map<String, String> reactionToVerb = {
@@ -88,11 +81,11 @@ class ReactionTypes {
 
   /// The tapback a removal takes back ("-love" is "love"), for drawing a failed one in its place
   static String? addedType(String? type) => switch (type) {
-        REMOVED_EMOJI => EMOJI,
-        REMOVED_STICKER => STICKER,
-        final t? when t.startsWith("-") => t.substring(1),
-        _ => type,
-      };
+    REMOVED_EMOJI => EMOJI,
+    REMOVED_STICKER => STICKER,
+    final t? when t.startsWith("-") => t.substring(1),
+    _ => type,
+  };
 
   static bool isRemoval(String? type) =>
       type != null && (type.startsWith("-") || type == REMOVED_EMOJI || type == REMOVED_STICKER);
@@ -236,7 +229,8 @@ class AppSessionTypes {
     final type = earlier.associatedMessageType == "0" ? null : earlier.associatedMessageType;
     if (type != null && type != UPDATE) return false;
     if (earlier.guid != first && type != UPDATE) return false;
-    final sameApp = earlier.balloonBundleId == turn.balloonBundleId ||
+    final sameApp =
+        earlier.balloonBundleId == turn.balloonBundleId ||
         (isGamePigeon(earlier.balloonBundleId) && isGamePigeon(turn.balloonBundleId));
     if (!sameApp) return false;
     return earlier.dateCreated != null && earlier.dateCreated!.isBefore(turn.dateCreated!);

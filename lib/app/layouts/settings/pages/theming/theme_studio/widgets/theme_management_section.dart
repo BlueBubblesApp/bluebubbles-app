@@ -4,7 +4,6 @@ import 'package:bluebubbles/app/layouts/settings/pages/theming/theme_studio/them
 import 'package:bluebubbles/app/layouts/settings/pages/theming/theme_studio/widgets/color_editor_tile.dart';
 import 'package:bluebubbles/app/layouts/settings/widgets/content/next_button.dart';
 import 'package:bluebubbles/app/layouts/settings/widgets/settings_widgets.dart';
-import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/material.dart';
@@ -20,7 +19,7 @@ class ThemeManagementSection extends StatelessWidget {
 
   final ThemeStudioController controller;
 
-  bool get _isCustom => !controller.activeTheme.isPreset;
+  bool get _isCustom => !ThemesService.isPresetThemeName(controller.activeTheme.name);
 
   @override
   Widget build(BuildContext context) {
@@ -183,10 +182,7 @@ class ThemeManagementSection extends StatelessWidget {
         onSubmitted: (v) => _doRename(context, context, v),
       ),
       actions: [
-        BBDialogAction(
-          text: "Cancel",
-          onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
-        ),
+        BBDialogAction(text: "Cancel", onPressed: () => Navigator.of(context, rootNavigator: true).pop()),
         BBDialogAction(
           text: "Rename",
           isDefault: true,
@@ -202,7 +198,7 @@ class ThemeManagementSection extends StatelessWidget {
       showSnackbar("Error", "Name cannot be empty", type: SnackbarType.error);
       return;
     }
-    if (ThemeStruct.findOne(trimmed) != null) {
+    if (ThemeSvc.findByName(trimmed) != null) {
       showSnackbar("Error", "A theme named \"$trimmed\" already exists", type: SnackbarType.error);
       return;
     }
@@ -243,7 +239,7 @@ class ThemeManagementSection extends StatelessWidget {
 
   Future<void> _toggleGradient(BuildContext context, bool value) async {
     controller.activeTheme.gradientBg = value;
-    controller.activeTheme.save();
+    await ThemeSvc.saveTheme(controller.activeTheme);
     if (controller.isDark.value) {
       await ThemeSvc.changeTheme(context, dark: controller.activeTheme);
     } else {
@@ -265,10 +261,7 @@ class ThemeManagementSection extends StatelessWidget {
       title: title,
       body: message,
       actions: [
-        BBDialogAction(
-          text: "Cancel",
-          onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
-        ),
+        BBDialogAction(text: "Cancel", onPressed: () => Navigator.of(context, rootNavigator: true).pop()),
         BBDialogAction(
           text: confirmLabel,
           isDefault: !isDestructive,

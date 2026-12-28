@@ -12,7 +12,6 @@ import 'package:bluebubbles/services/ui/chat/send_data.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:bluebubbles/utils/string_utils.dart';
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
 import 'package:dlibphonenumber/dlibphonenumber.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -20,11 +19,7 @@ import 'package:get/get.dart' hide Response;
 import 'package:slugify/slugify.dart';
 
 class ChatCreatorController extends StatefulController {
-  ChatCreatorController({
-    this.initialText = "",
-    this.initialAttachments = const [],
-    this.initialSelected = const [],
-  });
+  ChatCreatorController({this.initialText = "", this.initialAttachments = const [], this.initialSelected = const []});
 
   final String? initialText;
   final List<PlatformFile> initialAttachments;
@@ -140,14 +135,16 @@ class ChatCreatorController extends StatefulController {
 
     final q = query.toLowerCase();
     final contacts = _allContacts
-        .where((e) =>
-            _contactHasAddressForService(e) &&
-            contactNotFullySelected(e) &&
-            (e.computedDisplayName.toLowerCase().contains(q) ||
-                (e.nickname?.toLowerCase().contains(q) ?? false) ||
-                e.phoneNumbers.firstWhereOrNull((p) => cleansePhoneNumber(p.number.toLowerCase()).contains(q)) !=
-                    null ||
-                e.emailAddresses.firstWhereOrNull((e) => e.address.toLowerCase().contains(q)) != null))
+        .where(
+          (e) =>
+              _contactHasAddressForService(e) &&
+              contactNotFullySelected(e) &&
+              (e.computedDisplayName.toLowerCase().contains(q) ||
+                  (e.nickname?.toLowerCase().contains(q) ?? false) ||
+                  e.phoneNumbers.firstWhereOrNull((p) => cleansePhoneNumber(p.number.toLowerCase()).contains(q)) !=
+                      null ||
+                  e.emailAddresses.firstWhereOrNull((e) => e.address.toLowerCase().contains(q)) != null),
+        )
         .toList();
 
     final chats = _allChats.where((e) {
@@ -242,13 +239,17 @@ class ChatCreatorController extends StatefulController {
       contact.serviceType.value = available == true
           ? ChatServiceType.iMessage
           : available == false
-              ? ChatServiceType.sms
-              : null;
+          ? ChatServiceType.sms
+          : null;
       // The lookup usually lands after findExistingChat ran, so re-resolve against the now-known service
       if (selectedContacts.contains(contact) && _syncServiceToContacts()) await findExistingChat();
     } catch (e, s) {
-      Logger.warn("Failed to check iMessage availability for contact",
-          error: e, trace: s, tag: 'ChatCreatorController');
+      Logger.warn(
+        "Failed to check iMessage availability for contact",
+        error: e,
+        trace: s,
+        tag: 'ChatCreatorController',
+      );
     }
   }
 
@@ -335,11 +336,7 @@ class ChatCreatorController extends StatefulController {
     if (selectedContacts.length == 1) {
       final address = selectedContacts.first.address;
       try {
-        if (kIsWeb) {
-          existingChat = await Chat.findOneWeb(chatIdentifier: slugify(address, delimiter: ''));
-        } else {
-          existingChat = Chat.findOne(chatIdentifier: slugify(address, delimiter: ''));
-        }
+        existingChat = await ChatRepo.findByChatIdentifier(slugify(address, delimiter: ''));
       } catch (_) {}
     }
 
@@ -465,10 +462,9 @@ class ChatCreatorController extends StatefulController {
         ...filteredContacts.first.emailAddresses.map((e) => e.address),
       ];
       if (possibleAddresses.length == 1) {
-        addSelected(SelectedContact(
-          displayName: filteredContacts.first.computedDisplayName,
-          address: possibleAddresses.first,
-        ));
+        addSelected(
+          SelectedContact(displayName: filteredContacts.first.computedDisplayName, address: possibleAddresses.first),
+        );
       }
     }
   }
@@ -522,8 +518,9 @@ class ChatCreatorController extends StatefulController {
       _createCompleter = Completer();
       isSending.value = true;
 
-      final participants =
-          selectedContacts.map((c) => c.address.isEmail ? c.address : cleansePhoneNumber(c.address)).toList();
+      final participants = selectedContacts
+          .map((c) => c.address.isEmail ? c.address : cleansePhoneNumber(c.address))
+          .toList();
       final method = selectedService.value.method;
 
       showDialog(
@@ -531,16 +528,8 @@ class ChatCreatorController extends StatefulController {
         barrierDismissible: false,
         builder: (ctx) => AlertDialog(
           backgroundColor: ctx.theme.colorScheme.surfaceContainerHighest,
-          title: Text(
-            'Finding or creating chat...',
-            style: ctx.theme.textTheme.titleLarge,
-          ),
-          content: const SizedBox(
-            height: 70,
-            child: Center(
-              child: CircularProgressIndicator(),
-            ),
-          ),
+          title: Text('Finding or creating chat...', style: ctx.theme.textTheme.titleLarge),
+          content: const SizedBox(height: 70, child: Center(child: CircularProgressIndicator())),
         ),
       );
 
@@ -564,8 +553,10 @@ class ChatCreatorController extends StatefulController {
         }
 
         // Sync the chat + its participants into the local DB.
-        final synced = await Chat.bulkSyncChats([serverChat]);
-        resolvedChat = synced.isNotEmpty ? synced.first : serverChat;
+        for (final handle in serverChat.handles) {
+          await handle.updateFormattedAddress();
+        }
+        resolvedChat = await ChatRepo.upsertChat(serverChat, syncHandles: true);
 
         // Add to ChatsService so the rest of the app knows about it.
         final updated = ChatsSvc.updateChat(resolvedChat);
@@ -584,8 +575,7 @@ class ChatCreatorController extends StatefulController {
               syncedMessages = (await SyncInterface.bulkSyncData(
                 chatData: resolvedChat.toMap(),
                 messagesData: rawMessages,
-              ))
-                  .messages;
+              )).messages;
             }
           } catch (_) {
             // Non-fatal: the socket echo will still arrive and display the message

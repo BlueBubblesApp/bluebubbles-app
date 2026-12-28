@@ -48,8 +48,14 @@ class ChatApi {
     return _svc.runApiGuarded(() async {
       final response = await _svc.dio.get(
         "${_svc.apiRoot}/chat/$guid/message",
-        queryParameters: _svc.buildQueryParams(
-            {"with": withQuery, "sort": sort, "before": before, "after": after, "offset": offset, "limit": limit}),
+        queryParameters: _svc.buildQueryParams({
+          "with": withQuery,
+          "sort": sort,
+          "before": before,
+          "after": after,
+          "offset": offset,
+          "limit": limit,
+        }),
         cancelToken: cancelToken,
       );
       return _svc.returnSuccessOrError(response);
@@ -219,11 +225,7 @@ class ChatApi {
   }
 
   /// Get a group chat icon by the chat [guid]
-  Future<Response> getIcon(
-    String guid, {
-    void Function(int, int)? onReceiveProgress,
-    CancelToken? cancelToken,
-  }) async {
+  Future<Response> getIcon(String guid, {void Function(int, int)? onReceiveProgress, CancelToken? cancelToken}) async {
     return _svc.runApiGuarded(() async {
       final response = await _svc.dio.get(
         "${_svc.apiRoot}/chat/$guid/icon",
@@ -249,9 +251,7 @@ class ChatApi {
     void Function(int, int)? onSendProgress,
     CancelToken? cancelToken,
   }) async {
-    final formData = FormData.fromMap({
-      "icon": await MultipartFile.fromFile(path),
-    });
+    final formData = FormData.fromMap({"icon": await MultipartFile.fromFile(path)});
     return _svc.runApiGuarded(() async {
       final response = await _svc.dio.post(
         "${_svc.apiRoot}/chat/$guid/icon",

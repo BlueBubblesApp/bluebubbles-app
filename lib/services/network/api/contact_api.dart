@@ -118,8 +118,8 @@ class ContactApi {
 
   /// Uploading a whole address book takes far longer than an ordinary request.
   Options _bulkWriteOptions() => Options(
-        sendTimeout: _svc.dio.options.sendTimeout! * 12,
-        receiveTimeout: _svc.dio.options.receiveTimeout! * 12,
-        headers: _svc.headers,
-      );
+    sendTimeout: _svc.dio.options.sendTimeout! * 12,
+    receiveTimeout: _svc.dio.options.receiveTimeout! * 12,
+    headers: _svc.headers,
+  );
 }

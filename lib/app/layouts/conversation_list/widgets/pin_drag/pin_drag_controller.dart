@@ -199,7 +199,7 @@ class PinDragController {
     if (chat == null) return chats;
     DateTime latest(Chat c) =>
         ChatsSvc.getChatState(c.guid)?.latestMessage.value?.dateCreated ??
-        c.dbOnlyLatestMessageDate ??
+        c.latestMessageDate ??
         DateTime.fromMillisecondsSinceEpoch(0);
     final date = latest(chat);
     final at = chats.indexWhere((c) => latest(c).isBefore(date));

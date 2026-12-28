@@ -1,7 +1,11 @@
 import 'package:collection/collection.dart';
 
 enum StorageSegmentType {
-  photos, videos, audio, documents, other,
+  photos,
+  videos,
+  audio,
+  documents,
+  other,
   thumbnailsAndConversions,
   orphaned,
 
@@ -16,8 +20,7 @@ extension StorageSegmentTypeX on StorageSegmentType {
   /// Whether files in this segment map to a DB row that must be reset on delete.
   /// false only for [StorageSegmentType.thumbnailsAndConversions] (touches an existing row's
   /// derived files, not the tracked original) and [StorageSegmentType.orphaned] (no row at all).
-  bool get resetsAttachmentRow =>
-      this != StorageSegmentType.orphaned && this != StorageSegmentType.urlPreviews;
+  bool get resetsAttachmentRow => this != StorageSegmentType.orphaned && this != StorageSegmentType.urlPreviews;
 
   /// Whether this segment lives outside the per-chat attachment tree, so a
   /// chat or age filter cannot narrow it and the scan skips it entirely.
@@ -31,10 +34,10 @@ class StorageSegment {
   const StorageSegment({required this.type, required this.bytes, required this.fileCount});
 
   factory StorageSegment.fromMap(Map<String, dynamic> json) => StorageSegment(
-        type: StorageSegmentType.values.byName(json['type'] as String),
-        bytes: json['bytes'] as int,
-        fileCount: json['fileCount'] as int,
-      );
+    type: StorageSegmentType.values.byName(json['type'] as String),
+    bytes: json['bytes'] as int,
+    fileCount: json['fileCount'] as int,
+  );
 
   Map<String, dynamic> toMap() => {'type': type.name, 'bytes': bytes, 'fileCount': fileCount};
 }
@@ -67,21 +70,20 @@ class StorageAnalysisResult {
   StorageSegment? segment(StorageSegmentType t) => segments.where((s) => s.type == t).firstOrNull;
 
   factory StorageAnalysisResult.fromMap(Map<String, dynamic> json) => StorageAnalysisResult(
-        segments:
-            (json['segments'] as List).map((e) => StorageSegment.fromMap(e as Map<String, dynamic>)).toList(),
-        chatGuid: json['chatGuid'] as String?,
-        ageFilter: StorageAgeFilter.values.byName(json['ageFilter'] as String),
-        computedAt: DateTime.fromMillisecondsSinceEpoch(json['computedAt'] as int),
-        globalScanValid: json['globalScanValid'] as bool,
-      );
+    segments: (json['segments'] as List).map((e) => StorageSegment.fromMap(e as Map<String, dynamic>)).toList(),
+    chatGuid: json['chatGuid'] as String?,
+    ageFilter: StorageAgeFilter.values.byName(json['ageFilter'] as String),
+    computedAt: DateTime.fromMillisecondsSinceEpoch(json['computedAt'] as int),
+    globalScanValid: json['globalScanValid'] as bool,
+  );
 
   Map<String, dynamic> toMap() => {
-        'segments': segments.map((e) => e.toMap()).toList(),
-        'chatGuid': chatGuid,
-        'ageFilter': ageFilter.name,
-        'computedAt': computedAt.millisecondsSinceEpoch,
-        'globalScanValid': globalScanValid,
-      };
+    'segments': segments.map((e) => e.toMap()).toList(),
+    'chatGuid': chatGuid,
+    'ageFilter': ageFilter.name,
+    'computedAt': computedAt.millisecondsSinceEpoch,
+    'globalScanValid': globalScanValid,
+  };
 }
 
 /// "Older than N" — the inverse of chat-stats' StatsTimeframe, which means
@@ -90,13 +92,13 @@ enum StorageAgeFilter { all, month1, months6, year1, years2, years3 }
 
 extension StorageAgeFilterX on StorageAgeFilter {
   String get label => switch (this) {
-        StorageAgeFilter.all => 'All Time',
-        StorageAgeFilter.month1 => 'Older than 1 Month',
-        StorageAgeFilter.months6 => 'Older than 6 Months',
-        StorageAgeFilter.year1 => 'Older than 1 Year',
-        StorageAgeFilter.years2 => 'Older than 2 Years',
-        StorageAgeFilter.years3 => 'Older than 3 Years',
-      };
+    StorageAgeFilter.all => 'All Time',
+    StorageAgeFilter.month1 => 'Older than 1 Month',
+    StorageAgeFilter.months6 => 'Older than 6 Months',
+    StorageAgeFilter.year1 => 'Older than 1 Year',
+    StorageAgeFilter.years2 => 'Older than 2 Years',
+    StorageAgeFilter.years3 => 'Older than 3 Years',
+  };
 
   /// Epoch millis cutoff. Matching rows have `Message.dateCreated < cutoff`.
   /// `null` means no bound — every attachment qualifies.
@@ -137,23 +139,19 @@ class StorageDeleteResult {
   final int filesDeleted;
   final int attachmentsReset;
 
-  const StorageDeleteResult({
-    required this.bytesFreed,
-    required this.filesDeleted,
-    required this.attachmentsReset,
-  });
+  const StorageDeleteResult({required this.bytesFreed, required this.filesDeleted, required this.attachmentsReset});
 
   factory StorageDeleteResult.fromMap(Map<String, dynamic> json) => StorageDeleteResult(
-        bytesFreed: json['bytesFreed'] as int,
-        filesDeleted: json['filesDeleted'] as int,
-        attachmentsReset: json['attachmentsReset'] as int,
-      );
+    bytesFreed: json['bytesFreed'] as int,
+    filesDeleted: json['filesDeleted'] as int,
+    attachmentsReset: json['attachmentsReset'] as int,
+  );
 
   Map<String, dynamic> toMap() => {
-        'bytesFreed': bytesFreed,
-        'filesDeleted': filesDeleted,
-        'attachmentsReset': attachmentsReset,
-      };
+    'bytesFreed': bytesFreed,
+    'filesDeleted': filesDeleted,
+    'attachmentsReset': attachmentsReset,
+  };
 }
 
 /// Reactive progress state held by the controller. Rebuilt from each
@@ -165,11 +163,7 @@ class StorageAnalysisProgress {
   final int total;
   final int bytesSoFar;
 
-  const StorageAnalysisProgress.idle()
-      : stage = null,
-        processed = 0,
-        total = 0,
-        bytesSoFar = 0;
+  const StorageAnalysisProgress.idle() : stage = null, processed = 0, total = 0, bytesSoFar = 0;
 
   const StorageAnalysisProgress({
     required this.stage,

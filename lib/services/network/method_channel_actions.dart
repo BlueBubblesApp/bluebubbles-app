@@ -43,11 +43,7 @@ class MethodChannelActions {
   }
 
   Future<void> pushShareTarget({required String title, required String guid, required Uint8List icon}) async {
-    await service.invokeMethod('push-share-targets', {
-      'title': title,
-      'guid': guid,
-      'icon': icon,
-    });
+    await service.invokeMethod('push-share-targets', {'title': title, 'guid': guid, 'icon': icon});
   }
 
   Future<void> requestNotificationListenerPermission() async {
@@ -118,7 +114,6 @@ class MethodChannelActions {
   Future<void> flushPreferences() async {
     await service.invokeMethod('flush-preferences');
   }
-
 
   Future<String?> getServerUrl() async {
     return await service.invokeMethod('get-server-url') as String?;
@@ -199,9 +194,7 @@ class MethodChannelActions {
   }
 
   Future<void> updateUnifiedPushRegistration({required bool enabled}) async {
-    await service.invokeMethod('UnifiedPushHandler', {
-      'operation': enabled ? 'register' : 'unregister',
-    });
+    await service.invokeMethod('UnifiedPushHandler', {'operation': enabled ? 'register' : 'unregister'});
   }
 
   Future<void> saveFileToDownloads({

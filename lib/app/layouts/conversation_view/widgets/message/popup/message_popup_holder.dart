@@ -47,10 +47,11 @@ class _MessagePopupHolderState extends State<MessagePopupHolder> with ThemeHelpe
     widget.cvController.subjectFocusNode.unfocus();
     if (size == null || childPos == null) return;
     childPos = Offset(
-        childPos.dx -
-            MediaQueryData.fromView(View.of(context)).padding.left -
-            (iOS ? 0 : NavigationSvc.widthChatListLeft(context)),
-        childPos.dy);
+      childPos.dx -
+          MediaQueryData.fromView(View.of(context)).padding.left -
+          (iOS ? 0 : NavigationSvc.widthChatListLeft(context)),
+      childPos.dy,
+    );
     final serverDetails = SettingsSvc.serverDetails;
     final minSierra = serverDetails.isMinSierra;
     final minBigSur = serverDetails.isMinBigSur;
@@ -126,8 +127,10 @@ class _MessagePopupHolderState extends State<MessagePopupHolder> with ThemeHelpe
       } else {
         // This delay is necessary because there is a second instance of the focus node in the popup which gets focused otherwise
         // The autofocus doesn't seem to work on desktop
-        Future.delayed(const Duration(milliseconds: 500),
-            () => widget.cvController.editing.last.controller.focusNode?.requestFocus());
+        Future.delayed(
+          const Duration(milliseconds: 500),
+          () => widget.cvController.editing.last.controller.focusNode?.requestFocus(),
+        );
       }
     }
   }
@@ -152,12 +155,14 @@ class _MessagePopupHolderState extends State<MessagePopupHolder> with ThemeHelpe
       handleId: 0,
     );
 
-    Logger.debug("[sendTapback] Creating temp reaction: type=$reaction, parent=${message.guid}",
-        tag: "MessageReactivity");
+    Logger.debug(
+      "[sendTapback] Creating temp reaction: type=$reaction, parent=${message.guid}",
+      tag: "MessageReactivity",
+    );
 
     OutgoingMsgHandler.queue(
       OutgoingReaction(
-        chat: message.chat.target ?? ChatStateScope.chatOf(context),
+        chat: message.chat ?? ChatStateScope.chatOf(context),
         message: tempMessage,
         selectedMessage: message,
         reaction: reaction,
@@ -180,18 +185,18 @@ class _MessagePopupHolderState extends State<MessagePopupHolder> with ThemeHelpe
         onDoubleTap: disabled
             ? null
             : SettingsSvc.settings.doubleTapForDetails.value || isTempMessage
-                ? () => openPopup()
-                : SettingsSvc.settings.enableQuickTapback.value && widget.cvController.chat.isIMessage
-                    ? () => sendTapback(null, widget.part.part)
-                    : null,
+            ? () => openPopup()
+            : SettingsSvc.settings.enableQuickTapback.value && widget.cvController.chat.isIMessage
+            ? () => sendTapback(null, widget.part.part)
+            : null,
         onLongPress: disabled
             ? null
             : SettingsSvc.settings.doubleTapForDetails.value &&
-                    SettingsSvc.settings.enableQuickTapback.value &&
-                    widget.cvController.chat.isIMessage &&
-                    !isTempMessage
-                ? () => sendTapback(null, widget.part.part)
-                : () => openPopup(),
+                  SettingsSvc.settings.enableQuickTapback.value &&
+                  widget.cvController.chat.isIMessage &&
+                  !isTempMessage
+            ? () => sendTapback(null, widget.part.part)
+            : () => openPopup(),
         onSecondaryTapUp: disabled
             ? null
             : (details) async {
@@ -208,10 +213,7 @@ class _MessagePopupHolderState extends State<MessagePopupHolder> with ThemeHelpe
 }
 
 class PopupScope extends InheritedWidget {
-  const PopupScope({
-    super.key,
-    required super.child,
-  });
+  const PopupScope({super.key, required super.child});
 
   static PopupScope? maybeOf(BuildContext context) {
     return context.dependOnInheritedWidgetOfExactType<PopupScope>();

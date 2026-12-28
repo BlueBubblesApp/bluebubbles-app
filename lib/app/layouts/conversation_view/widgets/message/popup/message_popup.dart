@@ -88,8 +88,10 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
   );
 
   /// The iOS preview lifting from where the bubble sat in the list to above the menu ([IosPopupLayout.lift]).
-  late final AnimationController _liftController =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 250));
+  late final AnimationController _liftController = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 250),
+  );
   late final Animation<double> _lift = CurvedAnimation(parent: _liftController, curve: Curves.easeOutBack);
 
   /// Most actions the iOS menu shows, "More..." included; the rest are behind "More...".
@@ -103,14 +105,13 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
 
   /// Tapbacks on this part.
   List<Message> reactions = [];
-  late double materialOffset = widget.childPosition.dy +
-      EdgeInsets.fromViewPadding(
-        View.of(context).viewInsets,
-        View.of(context).devicePixelRatio,
-      ).bottom;
-  late Chat? dmChat = ChatsSvc.allChats.firstWhereOrNull((chat) =>
-      !chat.isGroup &&
-      chat.handles.firstWhereOrNull((handle) => handle.address == message.handleRelation.target?.address) != null);
+  late double materialOffset =
+      widget.childPosition.dy +
+      EdgeInsets.fromViewPadding(View.of(context).viewInsets, View.of(context).devicePixelRatio).bottom;
+  late Chat? dmChat = ChatsSvc.allChats.firstWhereOrNull(
+    (chat) =>
+        !chat.isGroup && chat.handles.firstWhereOrNull((handle) => handle.address == message.handle?.address) != null,
+  );
 
   /// Your tapback on this part (a [ReactionTypes] value), and its emoji when it's an emoji tapback.
   String? selfReaction;
@@ -155,7 +156,8 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
   bool get canOpenInImageViewer =>
       part.attachments.length == 1 && !part.hasInlineAttachments && part.attachments.first.mimeStart == "image";
 
-  late bool isEmbeddedMedia = (message.balloonBundleId == "com.apple.Handwriting.HandwritingProvider" ||
+  late bool isEmbeddedMedia =
+      (message.balloonBundleId == "com.apple.Handwriting.HandwritingProvider" ||
           message.balloonBundleId == "com.apple.DigitalTouchBalloonProvider") &&
       File(message.interactiveMediaPath!).existsSync();
 
@@ -194,10 +196,13 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
 
   /// This part's tapbacks, and which of them is yours.
   void _loadReactions() {
-    reactions = getUniqueReactionMessages(message.associatedMessages
-        .where((e) =>
-            ReactionTypes.isTapbackType(e.associatedMessageType) && (e.associatedMessagePart ?? 0) == part.part)
-        .toList());
+    reactions = getUniqueReactionMessages(
+      message.associatedMessages
+          .where(
+            (e) => ReactionTypes.isTapbackType(e.associatedMessageType) && (e.associatedMessagePart ?? 0) == part.part,
+          )
+          .toList(),
+    );
     final selfMessage = reactions.firstWhereOrNull((e) => e.isFromMe!);
     final selfType = selfMessage?.associatedMessageType;
     // A removal is only listed when it failed, standing in for the tapback it was taking back: that one is still
@@ -207,11 +212,40 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
     selfReaction = self;
     selfEmoji = selfMessage!.associatedMessageEmoji;
     if (self == ReactionTypes.STICKER) {
-      selfSticker = selfType == ReactionTypes.STICKER
-          ? selfMessage
-          : Message.findRemovedStickerTapback(selfMessage) ?? selfMessage;
-      unawaited(_matchSelfSticker());
+      if (selfType == ReactionTypes.STICKER) {
+        selfSticker = selfMessage;
+        unawaited(_matchSelfSticker());
+      } else {
+        final inMemory = _findRemovedStickerTapback(selfMessage, message.associatedMessages);
+        selfSticker = inMemory ?? selfMessage;
+        unawaited(_matchSelfSticker());
+        if (inMemory == null && selfMessage.associatedMessageGuid != null) {
+          unawaited(
+            MessageRepo.findByAssociatedGuid(selfMessage.associatedMessageGuid!).then((all) {
+              final found = _findRemovedStickerTapback(selfMessage, all);
+              if (found != null && mounted) {
+                setState(() => selfSticker = found);
+                unawaited(_matchSelfSticker());
+              }
+            }),
+          );
+        }
+      }
     }
+  }
+
+  Message? _findRemovedStickerTapback(Message removal, Iterable<Message> candidates) {
+    final matching = candidates.where((m) {
+      if (m.associatedMessageType != ReactionTypes.STICKER) return false;
+      if ((m.isFromMe ?? false) != (removal.isFromMe ?? false)) return false;
+      if (removal.isFromMe != true && removal.handleId != null && m.handleId != removal.handleId) return false;
+      if ((m.associatedMessagePart ?? 0) != (removal.associatedMessagePart ?? 0)) return false;
+      if (removal.dateCreated != null && m.dateCreated != null && m.dateCreated!.isAfter(removal.dateCreated!)) {
+        return false;
+      }
+      return true;
+    }).toList()..sort((a, b) => (b.dateCreated ?? DateTime(0)).compareTo(a.dateCreated ?? DateTime(0)));
+    return matching.firstOrNull;
   }
 
   /// A menu row's height: [_minMenuRowHeight], or the text's line plus the row's padding when the text is larger.
@@ -235,8 +269,7 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
     }
   }
 
-  static bool _isStickerKey(String recent) =>
-      recent.startsWith(SharedPreferencesMessagingActions.stickerTapbackPrefix);
+  static bool _isStickerKey(String recent) => recent.startsWith(SharedPreferencesMessagingActions.stickerTapbackPrefix);
 
   /// Recent emoji, and recent stickers the library still has, apart from your current sticker tapback, which the row
   /// already shows first
@@ -247,7 +280,7 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
   }
 
   Future<void> _matchSelfSticker() async {
-    final attachment = selfSticker?.dbAttachments.firstOrNull;
+    final attachment = selfSticker?.attachments.firstOrNull;
     if (attachment == null || !widget.serverDetails.supportsStickerTapbacks) return;
     await StickerLibrarySvc.load();
     final identifier = await StickerLibrarySvc.identifierOfImage(File(attachment.path));
@@ -265,22 +298,24 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
 
   // The size emoji draw at in the row (_emojiTapbackGlyph)
   Widget _recentStickerGlyph(LibrarySticker sticker) => SizedBox.square(
-        dimension: 26,
-        child: Obx(
-          () => StickerLibrarySvc.cachedThumbnails.contains(sticker.identifier)
-              ? Image.file(StickerLibrarySvc.thumbnailFile(sticker.identifier), fit: BoxFit.contain)
-              : Icon(Icons.sticky_note_2_outlined, size: 20, color: context.theme.colorScheme.outline),
-        ),
-      );
+    dimension: 26,
+    child: Obx(
+      () => StickerLibrarySvc.cachedThumbnails.contains(sticker.identifier)
+          ? Image.file(StickerLibrarySvc.thumbnailFile(sticker.identifier), fit: BoxFit.contain)
+          : Icon(Icons.sticky_note_2_outlined, size: 20, color: context.theme.colorScheme.outline),
+    ),
+  );
 
   /// Reacts with [sticker], replacing your current tapback, and shows it while sending like any tapback.
   Future<void> _sendStickerTapback(LibrarySticker sticker) async {
     HapticFeedback.lightImpact();
     popDetails();
-    unawaited(PrefsSvc.messaging.addRecentTapbackEmoji(
-      SharedPreferencesMessagingActions.stickerTapbackKey(sticker.identifier),
-      chatGuid: chat.guid,
-    ));
+    unawaited(
+      PrefsSvc.messaging.addRecentTapbackEmoji(
+        SharedPreferencesMessagingActions.stickerTapbackKey(sticker.identifier),
+        chatGuid: chat.guid,
+      ),
+    );
     // Only getting the image can fail here: once queued, a failed send shows on the tapback like any other
     final Uint8List bytes;
     try {
@@ -302,7 +337,7 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
   /// Takes back your sticker tapback, shown while sending like any tapback. The removal is sent as a sticker too, so
   /// it needs the image: the attachment's file, or its download when that isn't on disk.
   Future<void> _removeStickerTapback() async {
-    final attachment = selfSticker?.dbAttachments.firstOrNull;
+    final attachment = selfSticker?.attachments.firstOrNull;
     if (attachment == null) return;
     if (SubscriptionSvc.locked) {
       return showSubscriptionRequired(
@@ -343,29 +378,33 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
     popDetails();
   }
 
-
   // Drawn like ReactionWidget._customGlyph, which centres emoji correctly. 26, not the icons' 22, so they read the same
   Widget _emojiTapbackGlyph(String emoji) => SizedBox.square(
-        dimension: 26,
-        child: FittedBox(
-          child: Text(emoji,
-              style: const TextStyle(
-                  height: 1, leadingDistribution: TextLeadingDistribution.even, fontFamily: 'Apple Color Emoji')),
+    dimension: 26,
+    child: FittedBox(
+      child: Text(
+        emoji,
+        style: const TextStyle(
+          height: 1,
+          leadingDistribution: TextLeadingDistribution.even,
+          fontFamily: 'Apple Color Emoji',
         ),
-      );
+      ),
+    ),
+  );
 
   /// Fades the row's edges, so an item scrolled half out of view fades rather than being cut.
   Widget _fadeScrollEdges(Widget child) => ShaderMask(
-        blendMode: BlendMode.dstIn,
-        shaderCallback: (bounds) {
-          final edge = min(12 / max(bounds.width, 1), 0.5);
-          return LinearGradient(
-            colors: const [Colors.transparent, Colors.white, Colors.white, Colors.transparent],
-            stops: [0, edge, 1 - edge, 1],
-          ).createShader(bounds);
-        },
-        child: child,
-      );
+    blendMode: BlendMode.dstIn,
+    shaderCallback: (bounds) {
+      final edge = min(12 / max(bounds.width, 1), 0.5);
+      return LinearGradient(
+        colors: const [Colors.transparent, Colors.white, Colors.white, Colors.transparent],
+        stops: [0, edge, 1 - edge, 1],
+      ).createShader(bounds);
+    },
+    child: child,
+  );
 
   static const double _addEmojiCircleSize = 45;
   static const double _addEmojiCircleGap = 6;
@@ -409,8 +448,11 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
             onTap: _pickEmojiTapback,
             child: SizedBox.square(
               dimension: _addEmojiCircleSize,
-              child: Icon(iOS ? cupertino.CupertinoIcons.add : Icons.add,
-                  size: 24, color: context.theme.colorScheme.outline),
+              child: Icon(
+                iOS ? cupertino.CupertinoIcons.add : Icons.add,
+                size: 24,
+                color: context.theme.colorScheme.outline,
+              ),
             ),
           ),
         ),
@@ -445,8 +487,8 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
     final width = wraps
         ? _tapbackItemWidth * 3 + 10
         : emojiTapbacks
-            ? min(contentWidth, scrollWidth + 10) + _addEmojiCircleRoom
-            : contentWidth;
+        ? min(contentWidth, scrollWidth + 10) + _addEmojiCircleRoom
+        : contentWidth;
     return (items: items, wraps: wraps, scrollWidth: scrollWidth, width: width);
   }
 
@@ -573,7 +615,10 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
             ),
           ),
         if (picker != null) LayoutId(id: PopupSlot.picker, child: picker),
-        LayoutId(id: PopupSlot.menu, child: _iosMenu(context, paneWidth: paneWidth, rowHeight: rowHeight)),
+        LayoutId(
+          id: PopupSlot.menu,
+          child: _iosMenu(context, paneWidth: paneWidth, rowHeight: rowHeight),
+        ),
       ],
     );
   }
@@ -675,14 +720,14 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
         ? Center(
             child: SizedBox.square(
               dimension: 26,
-              child: StickerTapbackImage(attachment: selfSticker!.dbAttachments.firstOrNull),
+              child: StickerTapbackImage(attachment: selfSticker!.attachments.firstOrNull),
             ),
           )
         : recentSticker != null
-            ? Center(child: _recentStickerGlyph(recentSticker))
-            : isEmoji
-                ? Center(child: _emojiTapbackGlyph(item))
-                : TapbackIcon(item);
+        ? Center(child: _recentStickerGlyph(recentSticker))
+        : isEmoji
+        ? Center(child: _emojiTapbackGlyph(item))
+        : TapbackIcon(item);
     return Padding(
       padding: iOS ? const EdgeInsets.all(5.0) : const EdgeInsets.symmetric(horizontal: 5),
       child: Material(
@@ -703,8 +748,9 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
             },
             child: Padding(
               // Emoji ink covers less of its box than the tapback icons do
-              padding: EdgeInsets.all(isEmoji || isSticker || recentSticker != null ? 4.5 : 6.5)
-                  .add(EdgeInsets.only(right: item == ReactionTypes.EMPHASIZE ? 2.5 : 0)),
+              padding: EdgeInsets.all(
+                isEmoji || isSticker || recentSticker != null ? 4.5 : 6.5,
+              ).add(EdgeInsets.only(right: item == ReactionTypes.EMPHASIZE ? 2.5 : 0)),
               child: glyph,
             ),
           ),
@@ -759,162 +805,169 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
     final canEdit = (message.dateCreated?.toUtc().isWithin(DateTime.now().toUtc(), minutes: 15) ?? false);
     final canUnsend = (message.dateCreated?.toUtc().isWithin(DateTime.now().toUtc(), minutes: 2) ?? false);
     return [
-      if (SettingsSvc.settings.enablePrivateAPI.value && minBigSur && chat.isIMessage && isSent)
-        DetailsMenuActionWidget(
-          onTap: () => popup_navigation_actions.reply(_buildActionContext(DetailsMenuAction.Reply)),
-          action: DetailsMenuAction.Reply,
-        ),
-      if (showDownload)
-        DetailsMenuActionWidget(
-          onTap: () => popup_media_actions.downloadAttachment(_buildActionContext(DetailsMenuAction.Save)),
-          action: DetailsMenuAction.Save,
-        ),
-      if (canOpenInImageViewer)
-        DetailsMenuActionWidget(
-          onTap: () => popup_media_actions.openInImageViewer(_buildActionContext(DetailsMenuAction.OpenInImageViewer)),
-          action: DetailsMenuAction.OpenInImageViewer,
-        ),
-      if ((part.text?.hasUrl ?? false) && !LifecycleSvc.isBubble)
-        DetailsMenuActionWidget(
-          onTap: () => popup_text_actions.openLink(_buildActionContext(DetailsMenuAction.OpenInBrowser)),
-          action: DetailsMenuAction.OpenInBrowser,
-        ),
-      if (showDownload && part.attachments.firstOrNull?.webUrl != null)
-        DetailsMenuActionWidget(
-          onTap: () => popup_media_actions.openAttachmentWeb(_buildActionContext(DetailsMenuAction.OpenInNewTab)),
-          action: DetailsMenuAction.OpenInNewTab,
-        ),
-      if (!isNullOrEmptyString(part.fullText))
-        DetailsMenuActionWidget(
-          onTap: () => popup_text_actions.copyText(_buildActionContext(DetailsMenuAction.CopyText)),
-          action: DetailsMenuAction.CopyText,
-        ),
-      if (showDownload)
-        DetailsMenuActionWidget(
-          onTap: () => popup_media_actions.copyAttachment(_buildActionContext(DetailsMenuAction.CopyAttachment)),
-          action: DetailsMenuAction.CopyAttachment,
-        ),
-      if (showDownload &&
-          supportsOriginalDownload &&
-          part.attachments
-              .where((element) =>
-                  (element.uti?.contains("heic") ?? false) ||
-                  (element.uti?.contains("heif") ?? false) ||
-                  (element.uti?.contains("quicktime") ?? false) ||
-                  (element.uti?.contains("coreaudio") ?? false) ||
-                  (element.uti?.contains("tiff") ?? false))
-              .isNotEmpty)
-        DetailsMenuActionWidget(
-          onTap: () =>
-              popup_media_actions.downloadOriginalAttachments(_buildActionContext(DetailsMenuAction.SaveOriginal)),
-          action: DetailsMenuAction.SaveOriginal,
-        ),
-      if (showDownload && part.attachments.where((e) => e.hasLivePhoto).isNotEmpty)
-        DetailsMenuActionWidget(
-          onTap: () => popup_media_actions.downloadLivePhoto(_buildActionContext(DetailsMenuAction.SaveLivePhoto)),
-          action: DetailsMenuAction.SaveLivePhoto,
-        ),
-      if (chat.isGroup && !message.isFromMe! && dmChat != null && !LifecycleSvc.isBubble)
-        DetailsMenuActionWidget(
-          onTap: () => popup_navigation_actions.openDm(_buildActionContext(DetailsMenuAction.OpenDirectMessage)),
-          action: DetailsMenuAction.OpenDirectMessage,
-        ),
-      if (message.threadOriginatorGuid != null ||
-          service.struct.threads(message.guid!, part.part, returnOriginator: false).isNotEmpty)
-        DetailsMenuActionWidget(
-          onTap: () => popup_navigation_actions.showThread(_buildActionContext(DetailsMenuAction.ViewThread)),
-          action: DetailsMenuAction.ViewThread,
-        ),
-      if (part.attachments.isNotEmpty || !isNullOrEmpty(part.text))
-        DetailsMenuActionWidget(
-          onTap: () => popup_media_actions.sharePart(_buildActionContext(DetailsMenuAction.Share)),
-          action: DetailsMenuAction.Share,
-        ),
-      if (showDownload)
-        DetailsMenuActionWidget(
-          onTap: () => popup_media_actions.redownload(_buildActionContext(DetailsMenuAction.ReDownloadFromServer)),
-          action: DetailsMenuAction.ReDownloadFromServer,
-        ),
-      DetailsMenuActionWidget(
-        onTap: () => popup_message_actions.remindLater(_buildActionContext(DetailsMenuAction.RemindLater)),
-        action: DetailsMenuAction.RemindLater,
-      ),
-      if (!message.isFromMe! &&
-          message.handleRelation.target != null &&
-          message.handleRelation.target!.contactsV2.isEmpty)
-        DetailsMenuActionWidget(
-          onTap: () => popup_message_actions.createContact(_buildActionContext(DetailsMenuAction.CreateContact)),
-          action: DetailsMenuAction.CreateContact,
-        ),
-      if (SettingsSvc.serverDetails.isMinVentura &&
-          message.isFromMe! &&
-          !message.isSendLater &&
-          !widget.controller.isSending.value &&
-          SettingsSvc.serverDetails.supportsEditAndUnsend)
-        DetailsMenuActionWidget(
-          onTap: () => popup_message_actions.unsend(_buildActionContext(DetailsMenuAction.UndoSend)),
-          customTitle: canUnsend ? 'Undo Send' : 'Undo Send (too old)',
-          shouldDisableBtn: !canUnsend,
-          action: DetailsMenuAction.UndoSend,
-        ),
-      if (message.isFromMe! && widget.controller.isSending.value && OutgoingMsgHandler.hasPendingMessage(message.guid!))
-        DetailsMenuActionWidget(
-          onTap: () => popup_message_actions.cancelSend(_buildActionContext(DetailsMenuAction.CancelSend)),
-          action: DetailsMenuAction.CancelSend,
-        ),
-      if (SettingsSvc.serverDetails.isMinVentura &&
-          message.isFromMe! &&
-          !message.isSendLater &&
-          !widget.controller.isSending.value &&
-          SettingsSvc.serverDetails.supportsEditAndUnsend &&
-          (part.text?.isNotEmpty ?? false) &&
-          part.canEditAsPlainText)
-        DetailsMenuActionWidget(
-          onTap: () => popup_message_actions.edit(_buildActionContext(DetailsMenuAction.Edit)),
-          customTitle: canEdit ? 'Edit' : 'Edit (too old)',
-          shouldDisableBtn: !canEdit,
-          action: DetailsMenuAction.Edit,
-        ),
-      if (!LifecycleSvc.isBubble && !message.isInteractive)
-        DetailsMenuActionWidget(
-          onTap: () => popup_navigation_actions.forward(_buildActionContext(DetailsMenuAction.Forward)),
-          action: DetailsMenuAction.Forward,
-        ),
-      if (chat.isGroup && !message.isFromMe! && dmChat == null && !LifecycleSvc.isBubble)
-        DetailsMenuActionWidget(
-          onTap: () => popup_navigation_actions.newConvo(_buildActionContext(DetailsMenuAction.StartConversation)),
-          action: DetailsMenuAction.StartConversation,
-        ),
-      if (!isNullOrEmptyString(part.fullText))
-        DetailsMenuActionWidget(
-          onTap: () => popup_text_actions.copySelection(_buildActionContext(DetailsMenuAction.CopySelection)),
-          action: DetailsMenuAction.CopySelection,
-        ),
-      DetailsMenuActionWidget(
-        onTap: () => popup_message_actions.delete(_buildActionContext(DetailsMenuAction.Delete)),
-        action: DetailsMenuAction.Delete,
-      ),
-      DetailsMenuActionWidget(
-        onTap: () => popup_message_actions.toggleBookmark(_buildActionContext(DetailsMenuAction.Bookmark)),
-        action: DetailsMenuAction.Bookmark,
-        customTitle: message.isBookmarked ? "Remove Bookmark" : "Add Bookmark",
-      ),
-      DetailsMenuActionWidget(
-        onTap: () => popup_message_actions.selectMultiple(_buildActionContext(DetailsMenuAction.SelectMultiple)),
-        action: DetailsMenuAction.SelectMultiple,
-      ),
-      DetailsMenuActionWidget(
-        onTap: () => popup_message_actions.messageInfo(_buildActionContext(DetailsMenuAction.MessageInfo)),
-        action: DetailsMenuAction.MessageInfo,
-      ),
-      if (showRefreshPreview)
-        DetailsMenuActionWidget(
-          onTap: () => popup_media_actions.refreshPreview(_buildActionContext(DetailsMenuAction.RefreshPreview)),
-          action: DetailsMenuAction.RefreshPreview,
-        ),
-    ].where((a) => a.action.isPlatformSupported).sorted((a, b) => SettingsSvc.settings.detailsMenuActions
-        .indexOf(a.action)
-        .compareTo(SettingsSvc.settings.detailsMenuActions.indexOf(b.action)));
+          if (SettingsSvc.settings.enablePrivateAPI.value && minBigSur && chat.isIMessage && isSent)
+            DetailsMenuActionWidget(
+              onTap: () => popup_navigation_actions.reply(_buildActionContext(DetailsMenuAction.Reply)),
+              action: DetailsMenuAction.Reply,
+            ),
+          if (showDownload)
+            DetailsMenuActionWidget(
+              onTap: () => popup_media_actions.downloadAttachment(_buildActionContext(DetailsMenuAction.Save)),
+              action: DetailsMenuAction.Save,
+            ),
+          if (canOpenInImageViewer)
+            DetailsMenuActionWidget(
+              onTap: () =>
+                  popup_media_actions.openInImageViewer(_buildActionContext(DetailsMenuAction.OpenInImageViewer)),
+              action: DetailsMenuAction.OpenInImageViewer,
+            ),
+          if ((part.text?.hasUrl ?? false) && !LifecycleSvc.isBubble)
+            DetailsMenuActionWidget(
+              onTap: () => popup_text_actions.openLink(_buildActionContext(DetailsMenuAction.OpenInBrowser)),
+              action: DetailsMenuAction.OpenInBrowser,
+            ),
+          if (showDownload && part.attachments.firstOrNull?.webUrl != null)
+            DetailsMenuActionWidget(
+              onTap: () => popup_media_actions.openAttachmentWeb(_buildActionContext(DetailsMenuAction.OpenInNewTab)),
+              action: DetailsMenuAction.OpenInNewTab,
+            ),
+          if (!isNullOrEmptyString(part.fullText))
+            DetailsMenuActionWidget(
+              onTap: () => popup_text_actions.copyText(_buildActionContext(DetailsMenuAction.CopyText)),
+              action: DetailsMenuAction.CopyText,
+            ),
+          if (showDownload)
+            DetailsMenuActionWidget(
+              onTap: () => popup_media_actions.copyAttachment(_buildActionContext(DetailsMenuAction.CopyAttachment)),
+              action: DetailsMenuAction.CopyAttachment,
+            ),
+          if (showDownload &&
+              supportsOriginalDownload &&
+              part.attachments
+                  .where(
+                    (element) =>
+                        (element.uti?.contains("heic") ?? false) ||
+                        (element.uti?.contains("heif") ?? false) ||
+                        (element.uti?.contains("quicktime") ?? false) ||
+                        (element.uti?.contains("coreaudio") ?? false) ||
+                        (element.uti?.contains("tiff") ?? false),
+                  )
+                  .isNotEmpty)
+            DetailsMenuActionWidget(
+              onTap: () =>
+                  popup_media_actions.downloadOriginalAttachments(_buildActionContext(DetailsMenuAction.SaveOriginal)),
+              action: DetailsMenuAction.SaveOriginal,
+            ),
+          if (showDownload && part.attachments.where((e) => e.hasLivePhoto).isNotEmpty)
+            DetailsMenuActionWidget(
+              onTap: () => popup_media_actions.downloadLivePhoto(_buildActionContext(DetailsMenuAction.SaveLivePhoto)),
+              action: DetailsMenuAction.SaveLivePhoto,
+            ),
+          if (chat.isGroup && !message.isFromMe! && dmChat != null && !LifecycleSvc.isBubble)
+            DetailsMenuActionWidget(
+              onTap: () => popup_navigation_actions.openDm(_buildActionContext(DetailsMenuAction.OpenDirectMessage)),
+              action: DetailsMenuAction.OpenDirectMessage,
+            ),
+          if (message.threadOriginatorGuid != null ||
+              service.struct.threads(message.guid!, part.part, returnOriginator: false).isNotEmpty)
+            DetailsMenuActionWidget(
+              onTap: () => popup_navigation_actions.showThread(_buildActionContext(DetailsMenuAction.ViewThread)),
+              action: DetailsMenuAction.ViewThread,
+            ),
+          if (part.attachments.isNotEmpty || !isNullOrEmpty(part.text))
+            DetailsMenuActionWidget(
+              onTap: () => popup_media_actions.sharePart(_buildActionContext(DetailsMenuAction.Share)),
+              action: DetailsMenuAction.Share,
+            ),
+          if (showDownload)
+            DetailsMenuActionWidget(
+              onTap: () => popup_media_actions.redownload(_buildActionContext(DetailsMenuAction.ReDownloadFromServer)),
+              action: DetailsMenuAction.ReDownloadFromServer,
+            ),
+          DetailsMenuActionWidget(
+            onTap: () => popup_message_actions.remindLater(_buildActionContext(DetailsMenuAction.RemindLater)),
+            action: DetailsMenuAction.RemindLater,
+          ),
+          if (!message.isFromMe! && message.handle != null && message.handle!.contacts.isEmpty)
+            DetailsMenuActionWidget(
+              onTap: () => popup_message_actions.createContact(_buildActionContext(DetailsMenuAction.CreateContact)),
+              action: DetailsMenuAction.CreateContact,
+            ),
+          if (SettingsSvc.serverDetails.isMinVentura &&
+              message.isFromMe! &&
+              !message.isSendLater &&
+              !widget.controller.isSending.value &&
+              SettingsSvc.serverDetails.supportsEditAndUnsend)
+            DetailsMenuActionWidget(
+              onTap: () => popup_message_actions.unsend(_buildActionContext(DetailsMenuAction.UndoSend)),
+              customTitle: canUnsend ? 'Undo Send' : 'Undo Send (too old)',
+              shouldDisableBtn: !canUnsend,
+              action: DetailsMenuAction.UndoSend,
+            ),
+          if (message.isFromMe! &&
+              widget.controller.isSending.value &&
+              OutgoingMsgHandler.hasPendingMessage(message.guid!))
+            DetailsMenuActionWidget(
+              onTap: () => popup_message_actions.cancelSend(_buildActionContext(DetailsMenuAction.CancelSend)),
+              action: DetailsMenuAction.CancelSend,
+            ),
+          if (SettingsSvc.serverDetails.isMinVentura &&
+              message.isFromMe! &&
+              !message.isSendLater &&
+              !widget.controller.isSending.value &&
+              SettingsSvc.serverDetails.supportsEditAndUnsend &&
+              (part.text?.isNotEmpty ?? false) &&
+              part.canEditAsPlainText)
+            DetailsMenuActionWidget(
+              onTap: () => popup_message_actions.edit(_buildActionContext(DetailsMenuAction.Edit)),
+              customTitle: canEdit ? 'Edit' : 'Edit (too old)',
+              shouldDisableBtn: !canEdit,
+              action: DetailsMenuAction.Edit,
+            ),
+          if (!LifecycleSvc.isBubble && !message.isInteractive)
+            DetailsMenuActionWidget(
+              onTap: () => popup_navigation_actions.forward(_buildActionContext(DetailsMenuAction.Forward)),
+              action: DetailsMenuAction.Forward,
+            ),
+          if (chat.isGroup && !message.isFromMe! && dmChat == null && !LifecycleSvc.isBubble)
+            DetailsMenuActionWidget(
+              onTap: () => popup_navigation_actions.newConvo(_buildActionContext(DetailsMenuAction.StartConversation)),
+              action: DetailsMenuAction.StartConversation,
+            ),
+          if (!isNullOrEmptyString(part.fullText))
+            DetailsMenuActionWidget(
+              onTap: () => popup_text_actions.copySelection(_buildActionContext(DetailsMenuAction.CopySelection)),
+              action: DetailsMenuAction.CopySelection,
+            ),
+          DetailsMenuActionWidget(
+            onTap: () => popup_message_actions.delete(_buildActionContext(DetailsMenuAction.Delete)),
+            action: DetailsMenuAction.Delete,
+          ),
+          DetailsMenuActionWidget(
+            onTap: () => popup_message_actions.toggleBookmark(_buildActionContext(DetailsMenuAction.Bookmark)),
+            action: DetailsMenuAction.Bookmark,
+            customTitle: message.isBookmarked ? "Remove Bookmark" : "Add Bookmark",
+          ),
+          DetailsMenuActionWidget(
+            onTap: () => popup_message_actions.selectMultiple(_buildActionContext(DetailsMenuAction.SelectMultiple)),
+            action: DetailsMenuAction.SelectMultiple,
+          ),
+          DetailsMenuActionWidget(
+            onTap: () => popup_message_actions.messageInfo(_buildActionContext(DetailsMenuAction.MessageInfo)),
+            action: DetailsMenuAction.MessageInfo,
+          ),
+          if (showRefreshPreview)
+            DetailsMenuActionWidget(
+              onTap: () => popup_media_actions.refreshPreview(_buildActionContext(DetailsMenuAction.RefreshPreview)),
+              action: DetailsMenuAction.RefreshPreview,
+            ),
+        ]
+        .where((a) => a.action.isPlatformSupported)
+        .sorted(
+          (a, b) => SettingsSvc.settings.detailsMenuActions
+              .indexOf(a.action)
+              .compareTo(SettingsSvc.settings.detailsMenuActions.indexOf(b.action)),
+        );
   }
 
   /// The iOS actions menu. It shows as many rows as fit the height [IosPopupLayout] leaves it (at most
@@ -929,40 +982,42 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
       builder: (context, scale, child) => Transform.scale(scale: scale, child: child),
       child: FadeTransition(
         opacity: _menuFade,
-        child: LayoutBuilder(builder: (context, constraints) {
-          final rows = (constraints.maxHeight / rowHeight).floor().clamp(1, _maxMenuRows);
-          final (:shown, :more) = splitMenuActions(actions, rows);
-          return ClipRRect(
-            borderRadius: BorderRadius.circular(20),
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 15, sigmaY: 15),
-              child: Container(
-                color: context.theme.colorScheme.surfaceContainerHighest.withAlpha(150),
-                width: width,
-                // Every row exactly rowHeight, so the count above is what fits
-                child: ListTileTheme.merge(
-                  minTileHeight: rowHeight,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (final action in shown) SizedBox(height: rowHeight, child: action),
-                      if (more.isNotEmpty)
-                        SizedBox(
-                          height: rowHeight,
-                          child: CustomDetailsMenuActionWidget(
-                            onTap: () => _showMoreActions(more),
-                            title: 'More...',
-                            iosIcon: cupertino.CupertinoIcons.ellipsis,
-                            nonIosIcon: Icons.more_vert,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final rows = (constraints.maxHeight / rowHeight).floor().clamp(1, _maxMenuRows);
+            final (:shown, :more) = splitMenuActions(actions, rows);
+            return ClipRRect(
+              borderRadius: BorderRadius.circular(20),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 15, sigmaY: 15),
+                child: Container(
+                  color: context.theme.colorScheme.surfaceContainerHighest.withAlpha(150),
+                  width: width,
+                  // Every row exactly rowHeight, so the count above is what fits
+                  child: ListTileTheme.merge(
+                    minTileHeight: rowHeight,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final action in shown) SizedBox(height: rowHeight, child: action),
+                        if (more.isNotEmpty)
+                          SizedBox(
+                            height: rowHeight,
+                            child: CustomDetailsMenuActionWidget(
+                              onTap: () => _showMoreActions(more),
+                              title: 'More...',
+                              iosIcon: cupertino.CupertinoIcons.ellipsis,
+                              nonIosIcon: Icons.more_vert,
+                            ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-          );
-        }),
+            );
+          },
+        ),
       ),
     );
   }

@@ -66,6 +66,5 @@ class AppUpdateInfo {
   /// " (Beta)"-style suffix for displaying [version] on a non-stable channel,
   /// or an empty string when there's nothing worth calling out (no channel,
   /// or the stable channel itself).
-  String get channelSuffix =>
-      channel != null && channel != AppUpdateChannel.stable ? " (${channel!.label})" : "";
+  String get channelSuffix => channel != null && channel != AppUpdateChannel.stable ? " (${channel!.label})" : "";
 }

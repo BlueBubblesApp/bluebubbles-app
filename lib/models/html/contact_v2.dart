@@ -50,8 +50,9 @@ class ContactV2 {
     final normalized = address.contains('@') ? normalizeEmail(address) : normalizePhoneNumber(address);
 
     return addresses.any((contactAddress) {
-      final contactNormalized =
-          contactAddress.contains('@') ? normalizeEmail(contactAddress) : normalizePhoneNumber(contactAddress);
+      final contactNormalized = contactAddress.contains('@')
+          ? normalizeEmail(contactAddress)
+          : normalizePhoneNumber(contactAddress);
       return contactNormalized == normalized;
     });
   }

@@ -359,7 +359,7 @@ class _PollOptionRow extends StatelessWidget {
             Positioned(
               left: i * (_avatarSize - overlap),
               child: ContactAvatarWidget(
-                handle: vote.isFromMe ? null : vote.message?.handleRelation.target,
+                handle: vote.isFromMe ? null : vote.message?.handle,
                 size: _avatarSize,
                 fontSize: 9,
                 borderThickness: 1,

@@ -6,11 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 class PayloadData {
-  PayloadData({
-    required this.type,
-    this.urlData,
-    this.appData,
-  });
+  PayloadData({required this.type, this.urlData, this.appData});
 
   PayloadType type;
   List<UrlPreviewData>? urlData;
@@ -46,10 +42,10 @@ class PayloadData {
   }
 
   Map<String, dynamic> toJson() => {
-        "type": type.index,
-        "urlData": urlData?.map((e) => e.toJson()).toList(),
-        "appData": appData?.map((e) => e.toJson()).toList(),
-      };
+    "type": type.index,
+    "urlData": urlData?.map((e) => e.toJson()).toList(),
+    "appData": appData?.map((e) => e.toJson()).toList(),
+  };
 }
 
 extension PayloadDataAppSession on PayloadData? {
@@ -81,45 +77,40 @@ class UrlPreviewData {
   String? siteName;
 
   factory UrlPreviewData.fromJson(Map<String, dynamic> json) => UrlPreviewData(
-        imageMetadata: json["imageMetadata"] == null
-            ? (json["specialization"]?["artwork"] != null
-                ? MediaMetadata(size: const Size.square(1), url: json["specialization"]?["artwork"]?["NS.relative"])
-                : null)
-            : MediaMetadata.fromJson(Map<String, dynamic>.from(json["imageMetadata"])),
-        videoMetadata: json["videoMetadata"] == null
-            ? null
-            : MediaMetadata.fromJson(Map<String, dynamic>.from(json["videoMetadata"])),
-        iconMetadata: json["iconMetadata"] == null
-            ? null
-            : MediaMetadata.fromJson(Map<String, dynamic>.from(json["iconMetadata"])),
-        itemType: json["itemType"],
-        originalUrl: json["originalURL"]?["NS.relative"],
-        url: json["URL"]?["NS.relative"],
-        title: json["title"] ?? json["specialization"]?["name"],
-        summary: json["summary"] ?? json["specialization"]?["album"],
-        siteName: json["siteName"],
-      );
+    imageMetadata: json["imageMetadata"] == null
+        ? (json["specialization"]?["artwork"] != null
+              ? MediaMetadata(size: const Size.square(1), url: json["specialization"]?["artwork"]?["NS.relative"])
+              : null)
+        : MediaMetadata.fromJson(Map<String, dynamic>.from(json["imageMetadata"])),
+    videoMetadata: json["videoMetadata"] == null
+        ? null
+        : MediaMetadata.fromJson(Map<String, dynamic>.from(json["videoMetadata"])),
+    iconMetadata: json["iconMetadata"] == null
+        ? null
+        : MediaMetadata.fromJson(Map<String, dynamic>.from(json["iconMetadata"])),
+    itemType: json["itemType"],
+    originalUrl: json["originalURL"]?["NS.relative"],
+    url: json["URL"]?["NS.relative"],
+    title: json["title"] ?? json["specialization"]?["name"],
+    summary: json["summary"] ?? json["specialization"]?["album"],
+    siteName: json["siteName"],
+  );
 
   Map<String, dynamic> toJson() => {
-        "imageMetadata": imageMetadata?.toJson(),
-        "videoMetadata": videoMetadata?.toJson(),
-        "iconMetadata": iconMetadata?.toJson(),
-        "itemType": itemType,
-        "originalURL": {"NS.relative": originalUrl},
-        "URL": {
-          "NS.relative": url,
-        },
-        "title": title,
-        "summary": summary,
-        "siteName": siteName,
-      };
+    "imageMetadata": imageMetadata?.toJson(),
+    "videoMetadata": videoMetadata?.toJson(),
+    "iconMetadata": iconMetadata?.toJson(),
+    "itemType": itemType,
+    "originalURL": {"NS.relative": originalUrl},
+    "URL": {"NS.relative": url},
+    "title": title,
+    "summary": summary,
+    "siteName": siteName,
+  };
 }
 
 class MediaMetadata {
-  MediaMetadata({
-    this.size,
-    this.url,
-  });
+  MediaMetadata({this.size, this.url});
 
   Size? size;
   String? url;
@@ -129,48 +120,37 @@ class MediaMetadata {
 
     // This fixes the issue where the size is a string representation of a Size object
     if (json["size"] == null || json["size"] == "Instance of 'Size'") {
-      return MediaMetadata(
-        size: size,
-        url: json["URL"]?["NS.relative"],
-      );
+      return MediaMetadata(size: size, url: json["URL"]?["NS.relative"]);
     }
 
     if (json["size"] is String && json["size"].contains(",")) {
-      size = Size(double.parse(json["size"].split(",").first.toString().numericOnly()),
-          double.parse(json["size"].split(",").last.toString().numericOnly()));
+      size = Size(
+        double.parse(json["size"].split(",").first.toString().numericOnly()),
+        double.parse(json["size"].split(",").last.toString().numericOnly()),
+      );
     } else if (json["size"] is Map) {
-      size = Size(double.parse(json["size"]["width"].toString().numericOnly()),
-          double.parse(json["size"]["height"].toString().numericOnly()));
+      size = Size(
+        double.parse(json["size"]["width"].toString().numericOnly()),
+        double.parse(json["size"]["height"].toString().numericOnly()),
+      );
     } else if (json["size"] is Size) {
       size = json['size'];
     } else {
       Logger.warn("Failed to parse media metadata size: ${json["size"].toString()}");
     }
 
-    return MediaMetadata(
-      size: size,
-      url: json["URL"]?["NS.relative"],
-    );
+    return MediaMetadata(size: size, url: json["URL"]?["NS.relative"]);
   }
 
   Map<String, dynamic> toJson() => {
-        "size": (size == null) ? "0,0" : "${size!.width},${size!.height}",
-        "URL": {
-          "NS.relative": url,
-        },
-      };
+    "size": (size == null) ? "0,0" : "${size!.width},${size!.height}",
+    "URL": {"NS.relative": url},
+  };
 }
 
 // ignore: camel_case_types
 class iMessageAppData {
-  iMessageAppData({
-    this.appName,
-    this.ldText,
-    this.userInfo,
-    this.url,
-    this.sessionId,
-    this.appIcon,
-  });
+  iMessageAppData({this.appName, this.ldText, this.userInfo, this.url, this.sessionId, this.appIcon});
 
   String? appName;
   String? ldText;
@@ -184,24 +164,22 @@ class iMessageAppData {
   String? appIcon;
 
   factory iMessageAppData.fromJson(Map<String, dynamic> json) => iMessageAppData(
-        appName: json["an"],
-        ldText: json["ldtext"],
-        userInfo: json["userInfo"] == null ? null : UserInfo.fromJson(Map<String, dynamic>.from(json["userInfo"])),
-        url: json["URL"]?["NS.relative"],
-        sessionId: _sessionId(json["sessionIdentifier"]),
-        appIcon: _appIcon(json["ai"]),
-      );
+    appName: json["an"],
+    ldText: json["ldtext"],
+    userInfo: json["userInfo"] == null ? null : UserInfo.fromJson(Map<String, dynamic>.from(json["userInfo"])),
+    url: json["URL"]?["NS.relative"],
+    sessionId: _sessionId(json["sessionIdentifier"]),
+    appIcon: _appIcon(json["ai"]),
+  );
 
   Map<String, dynamic> toJson() => {
-        "an": appName,
-        "ldtext": ldText,
-        "URL": {
-          "NS.relative": url,
-        },
-        "userInfo": userInfo?.toJson(),
-        "sessionIdentifier": sessionId,
-        "ai": appIcon,
-      };
+    "an": appName,
+    "ldtext": ldText,
+    "URL": {"NS.relative": url},
+    "userInfo": userInfo?.toJson(),
+    "sessionIdentifier": sessionId,
+    "ai": appIcon,
+  };
 
   /// A stored string, or the archived `NSUUID` (`{NS.uuidbytes: ...}`).
   static String? _sessionId(dynamic value) {
@@ -253,22 +231,22 @@ class UserInfo {
   String? subcaption;
 
   factory UserInfo.fromJson(Map<String, dynamic> json) => UserInfo(
-        imageSubtitle: json["image-subtitle"],
-        imageTitle: json["image-title"],
-        caption: json["caption"],
-        secondarySubcaption: json["secondary-subcaption"],
-        tertiarySubcaption: json["tertiary-subcaption"],
-        subcaption: json["subcaption"],
-      );
+    imageSubtitle: json["image-subtitle"],
+    imageTitle: json["image-title"],
+    caption: json["caption"],
+    secondarySubcaption: json["secondary-subcaption"],
+    tertiarySubcaption: json["tertiary-subcaption"],
+    subcaption: json["subcaption"],
+  );
 
   Map<String, dynamic> toJson() => {
-        "image-subtitle": imageSubtitle,
-        "image-title": imageTitle,
-        "caption": caption,
-        "secondary-subcaption": secondarySubcaption,
-        "tertiary-subcaption": tertiarySubcaption,
-        "subcaption": subcaption,
-      };
+    "image-subtitle": imageSubtitle,
+    "image-title": imageTitle,
+    "caption": caption,
+    "secondary-subcaption": secondarySubcaption,
+    "tertiary-subcaption": tertiarySubcaption,
+    "subcaption": subcaption,
+  };
 }
 
 dynamic replaceDollar<T>(T element, {bool isValue = false}) {

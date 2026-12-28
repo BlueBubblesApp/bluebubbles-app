@@ -130,28 +130,28 @@ class AttachmentState {
   // ── Constructor ────────────────────────────────────────────────────────────
 
   AttachmentState(this.attachment)
-      : guid = RxnString(attachment.guid),
-        mimeType = RxnString(attachment.mimeType),
-        transferName = RxnString(attachment.transferName),
-        totalBytes = RxnInt(attachment.totalBytes),
-        width = RxnInt(attachment.width),
-        height = RxnInt(attachment.height),
-        hasLivePhoto = attachment.hasLivePhoto.obs,
-        isOutgoing = RxnBool(attachment.isOutgoing),
-        isDownloaded = attachment.isDownloaded.obs,
-        transferState = Rx<AttachmentTransferState>(
-          attachment.isDownloaded ? AttachmentTransferState.complete : AttachmentTransferState.idle,
-        ),
-        uploadProgress = RxnDouble(),
-        downloadProgress = RxnDouble(),
-        resolvedFile = Rxn<PlatformFile>(),
-        activeDownload = Rxn<AttachmentDownloadController>(),
-        uploadPreviewFile = Rxn<PlatformFile>(),
-        // Previously had a condition for !isDownloaded. However, isDownloaded is set to true
-        // immediately for outgoing attachments to reflect that the file is available locally,
-        // even though the upload is still in progress.
-        isSending = (attachment.guid?.startsWith('temp') ?? false).obs,
-        hasError = false.obs;
+    : guid = RxnString(attachment.guid),
+      mimeType = RxnString(attachment.mimeType),
+      transferName = RxnString(attachment.transferName),
+      totalBytes = RxnInt(attachment.totalBytes),
+      width = RxnInt(attachment.width),
+      height = RxnInt(attachment.height),
+      hasLivePhoto = attachment.hasLivePhoto.obs,
+      isOutgoing = RxnBool(attachment.isOutgoing),
+      isDownloaded = attachment.isDownloaded.obs,
+      transferState = Rx<AttachmentTransferState>(
+        attachment.isDownloaded ? AttachmentTransferState.complete : AttachmentTransferState.idle,
+      ),
+      uploadProgress = RxnDouble(),
+      downloadProgress = RxnDouble(),
+      resolvedFile = Rxn<PlatformFile>(),
+      activeDownload = Rxn<AttachmentDownloadController>(),
+      uploadPreviewFile = Rxn<PlatformFile>(),
+      // Previously had a condition for !isDownloaded. However, isDownloaded is set to true
+      // immediately for outgoing attachments to reflect that the file is available locally,
+      // even though the upload is still in progress.
+      isSending = (attachment.guid?.startsWith('temp') ?? false).obs,
+      hasError = false.obs;
 
   // ── Internal state update methods ──────────────────────────────────────────
   // Only [MessagesService], [OutgoingMessageHandler], and
@@ -301,10 +301,7 @@ class AttachmentState {
   /// [controller.file] becomes non-null (or immediately if it already is).
   /// Both workers are disposed automatically when a new call is made or when
   /// the transfer transitions away from downloading states.
-  void syncDownloadInternal(
-    AttachmentDownloadController controller,
-    void Function(PlatformFile) onFileComplete,
-  ) {
+  void syncDownloadInternal(AttachmentDownloadController controller, void Function(PlatformFile) onFileComplete) {
     _progressWorker?.dispose();
     _fileWorker?.dispose();
 

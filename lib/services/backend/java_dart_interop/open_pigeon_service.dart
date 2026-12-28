@@ -40,8 +40,7 @@ class OpenPigeon {
 
   /// The server could send games with a subscription, so they're shown, locked if it has none. Not in a bubble: only
   /// MainActivity's engine has the OpenPigeon host, so a bubble would always see it as missing and offer the store.
-  static bool get offered =>
-      _onV2 && SettingsSvc.settings.serverPrivateAPI.value == true && !LifecycleSvc.isBubble;
+  static bool get offered => _onV2 && SettingsSvc.settings.serverPrivateAPI.value == true && !LifecycleSvc.isBubble;
 
   /// The server can send games; OpenPigeon may still need installing.
   static bool get supported => offered && licensed;
@@ -63,25 +62,27 @@ class OpenPigeon {
     if (cached != null) return _snapshots[guid] = cached;
 
     late final Future<Uint8List?> drawing;
-    drawing = payloadFor(message).then((payload) async {
-      if (payload == null) return null;
-      try {
-        return await _channel.invokeMethod<Uint8List>('snapshot', {
-          ...payload,
-          'chatGuid': chat.guid,
-          'userCount': userCount(chat),
-          'width': width,
-          'maxHeight': maxHeight,
+    drawing = payloadFor(message)
+        .then((payload) async {
+          if (payload == null) return null;
+          try {
+            return await _channel.invokeMethod<Uint8List>('snapshot', {
+              ...payload,
+              'chatGuid': chat.guid,
+              'userCount': userCount(chat),
+              'width': width,
+              'maxHeight': maxHeight,
+            });
+          } on PlatformException catch (e) {
+            Logger.warn('OpenPigeon could not draw $guid', error: e, tag: 'OpenPigeon');
+            return null;
+          }
+        })
+        .then((png) {
+          // Only this attempt's own entry: it may have been evicted and asked for again since
+          if (png == null && identical(_snapshots[guid], drawing)) _snapshots.remove(guid);
+          return png;
         });
-      } on PlatformException catch (e) {
-        Logger.warn('OpenPigeon could not draw $guid', error: e, tag: 'OpenPigeon');
-        return null;
-      }
-    }).then((png) {
-      // Only this attempt's own entry: it may have been evicted and asked for again since
-      if (png == null && identical(_snapshots[guid], drawing)) _snapshots.remove(guid);
-      return png;
-    });
     _snapshots[guid] = drawing;
     while (_snapshots.length > _maxSnapshots) {
       _snapshots.remove(_snapshots.keys.first);
@@ -125,9 +126,9 @@ class OpenPigeon {
   }
 
   static Future<void> openStore() => launchUrl(
-        Uri.parse('https://play.google.com/store/apps/details?id=$packageName'),
-        mode: LaunchMode.externalApplication,
-      );
+    Uri.parse('https://play.google.com/store/apps/details?id=$packageName'),
+    mode: LaunchMode.externalApplication,
+  );
 
   /// The Madrid message fields for [message]: from its own payload when that carries the session, otherwise from
   /// the server's decoded copy.
@@ -138,22 +139,32 @@ class OpenPigeon {
     final app = message.payloadData?.appData?.firstOrNull;
     if (app?.url != null && app?.sessionId != null) {
       return Future.value(
-          _madrid(guid, message.balloonBundleId, app!.url, app.sessionId, app.ldText, app.userInfo?.caption));
+        _madrid(guid, message.balloonBundleId, app!.url, app.sessionId, app.ldText, app.userInfo?.caption),
+      );
     }
     final cached = _payloads.remove(guid);
     if (cached != null) return _payloads[guid] = cached;
 
     late final Future<Map<String, dynamic>?> loading;
-    loading = HttpSvc.message.getAppMessage(guid).then<Map<String, dynamic>?>((response) {
-      final data = response.data['data'] as Map<String, dynamic>;
-      return _madrid(
-          guid, message.balloonBundleId, data['url'], data['session_id'], data['summary'], data['caption']);
-    }).catchError((Object e) {
-      Logger.warn('Could not load OpenPigeon payload for $guid', error: e, tag: 'OpenPigeon');
-      // Only this attempt's own entry: it may have been evicted and asked for again since
-      if (identical(_payloads[guid], loading)) _payloads.remove(guid);
-      return null;
-    });
+    loading = HttpSvc.message
+        .getAppMessage(guid)
+        .then<Map<String, dynamic>?>((response) {
+          final data = response.data['data'] as Map<String, dynamic>;
+          return _madrid(
+            guid,
+            message.balloonBundleId,
+            data['url'],
+            data['session_id'],
+            data['summary'],
+            data['caption'],
+          );
+        })
+        .catchError((Object e) {
+          Logger.warn('Could not load OpenPigeon payload for $guid', error: e, tag: 'OpenPigeon');
+          // Only this attempt's own entry: it may have been evicted and asked for again since
+          if (identical(_payloads[guid], loading)) _payloads.remove(guid);
+          return null;
+        });
     _payloads[guid] = loading;
     while (_payloads.length > _maxPayloads) {
       _payloads.remove(_payloads.keys.first);
@@ -197,7 +208,7 @@ class OpenPigeon {
       keyboard.callback(args);
       return true;
     }
-    final chat = Chat.findOne(guid: args['chatGuid'] as String);
+    final chat = await ChatRepo.findByGuid(args['chatGuid'] as String);
     if (chat == null) {
       Logger.warn("Ignoring an OpenPigeon turn for a chat that isn't saved", tag: 'OpenPigeon');
       return false;
@@ -237,27 +248,28 @@ class OpenPigeon {
     if (image != null && image.length > _maxImageBytes) image = await _shrink(image);
     final type = image == null ? null : imageTypeOf(image);
     if (image != null && (type == null || image.length > _maxImageBytes)) {
-      Logger.warn("Not sending a game whose picture the server won't take (${image.length} bytes)",
-          tag: 'OpenPigeon');
+      Logger.warn("Not sending a game whose picture the server won't take (${image.length} bytes)", tag: 'OpenPigeon');
       showSnackbar("Error", "This game's picture can't be sent", type: SnackbarType.error);
       return false;
     }
     final message = gameMessage(game)..generateTempGuid();
-    await OutgoingMsgHandler.queue(OutgoingAppMessage(
-      chat: chat,
-      message: message,
-      attachment: image == null || type == null
-          ? null
-          : Attachment(
-              guid: message.guid,
-              isOutgoing: true,
-              mimeType: type.mimeType,
-              uti: type.uti,
-              transferName: 'game.${type.extension}',
-              totalBytes: image.length,
-              bytes: image,
-            ),
-    ));
+    await OutgoingMsgHandler.queue(
+      OutgoingAppMessage(
+        chat: chat,
+        message: message,
+        attachment: image == null || type == null
+            ? null
+            : Attachment(
+                guid: message.guid,
+                isOutgoing: true,
+                mimeType: type.mimeType,
+                uti: type.uti,
+                transferName: 'game.${type.extension}',
+                totalBytes: image.length,
+                bytes: image,
+              ),
+      ),
+    );
     return true;
   }
 
@@ -276,22 +288,25 @@ class OpenPigeon {
 
   /// The message [game] becomes once sent, so it can be drawn the same way before then.
   static Message gameMessage(Map<String, dynamic> game) => Message(
-        text: "",
-        dateCreated: DateTime.now(),
-        isFromMe: true,
-        handleId: 0,
-        balloonBundleId: _gameBundleId(game['balloonBundleId']),
-        hasAttachments: gameImage(game) != null,
-        payloadData: PayloadData(type: PayloadType.app, appData: [
-          iMessageAppData(
-            appName: 'GamePigeon',
-            ldText: _string(game['ldText']),
-            url: game['url'] as String?,
-            sessionId: _string(game['session']),
-            userInfo: UserInfo(caption: _string(game['caption'])),
-          ),
-        ]),
-      );
+    text: "",
+    dateCreated: DateTime.now(),
+    isFromMe: true,
+    handleId: 0,
+    balloonBundleId: _gameBundleId(game['balloonBundleId']),
+    hasAttachments: gameImage(game) != null,
+    payloadData: PayloadData(
+      type: PayloadType.app,
+      appData: [
+        iMessageAppData(
+          appName: 'GamePigeon',
+          ldText: _string(game['ldText']),
+          url: game['url'] as String?,
+          sessionId: _string(game['session']),
+          userInfo: UserInfo(caption: _string(game['caption'])),
+        ),
+      ],
+    ),
+  );
 
   /// The balloon id a turn goes out under: the one its game was opened from, so the server threads it into that
   /// session (it matches the id exactly), or GamePigeon's current one for a new game.

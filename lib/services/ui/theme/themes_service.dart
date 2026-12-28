@@ -18,17 +18,7 @@ import 'package:get_it/get_it.dart';
 // ignore: non_constant_identifier_names
 ThemesService get ThemeSvc => GetIt.I<ThemesService>();
 
-enum MaterialYouVariant {
-  base,
-  vibrant,
-  expressive,
-  soft,
-  neutral,
-  lagoon,
-  sunset,
-  neonPop,
-  earthy,
-}
+enum MaterialYouVariant { base, vibrant, expressive, soft, neutral, lagoon, sunset, neonPop, earthy }
 
 class ThemesService {
   static const String materialYouLightName = "Material You (Light)";
@@ -48,29 +38,136 @@ class ThemesService {
   mui_utils.CorePalette? monetPalette;
   Color? desktopAccentColor;
 
-  final Rx<MovieTween> gradientTween = Rx<MovieTween>(MovieTween()
-    ..scene(begin: Duration.zero, duration: const Duration(seconds: 3))
-        .tween("color1", Tween<double>(begin: 0, end: 0.2))
-    ..scene(begin: Duration.zero, duration: const Duration(seconds: 3))
-        .tween("color2", Tween<double>(begin: 0.8, end: 1)));
+  /// In-memory theme cache keyed by [ThemeStruct.name], populated during [init]
+  /// from [ThemeRepo.getAll] and kept in sync by [saveTheme] / [deleteTheme].
+  final Map<String, ThemeStruct> _themesByName = {};
+
+  final Rx<MovieTween> gradientTween = Rx<MovieTween>(
+    MovieTween()
+      ..scene(
+        begin: Duration.zero,
+        duration: const Duration(seconds: 3),
+      ).tween("color1", Tween<double>(begin: 0, end: 0.2))
+      ..scene(
+        begin: Duration.zero,
+        duration: const Duration(seconds: 3),
+      ).tween("color2", Tween<double>(begin: 0.8, end: 1)),
+  );
+
+  static ThemeStruct _cloneTheme(ThemeStruct theme) {
+    return ThemeStruct(
+      id: theme.id,
+      name: theme.name,
+      themeData: theme.data,
+      gradientBg: theme.gradientBg,
+      googleFont: theme.googleFont,
+    );
+  }
+
+  static bool isPresetThemeName(String name) =>
+      defaultThemes.any((e) => e.name == name) || isAdaptiveBackgroundThemeName(name);
+
+  Map<String, ThemeStruct> get _effectiveThemes {
+    if (_themesByName.isNotEmpty) return _themesByName;
+    return {for (final preset in defaultThemes) preset.name: _cloneTheme(preset)};
+  }
+
+  /// Returns all available themes from the in-memory cache (falling back to
+  /// [defaultThemes] if called before [init] completes).
+  List<ThemeStruct> getThemes() => _effectiveThemes.values.toList();
+
+  /// Returns the currently selected light theme (falling back to Bright White).
+  ThemeStruct getLightTheme() {
+    final name = PrefsSvc.theme.getSelectedLightTheme() ?? "Bright White";
+    return findByName(name) ??
+        findByName("Bright White") ??
+        _cloneTheme(defaultThemes.firstWhere((t) => t.name == "Bright White"));
+  }
+
+  /// Returns the currently selected dark theme (falling back to OLED Dark).
+  ThemeStruct getDarkTheme() {
+    final name = PrefsSvc.theme.getSelectedDarkTheme() ?? "OLED Dark";
+    return findByName(name) ??
+        findByName("OLED Dark") ??
+        _cloneTheme(defaultThemes.firstWhere((t) => t.name == "OLED Dark"));
+  }
+
+  /// Looks up a theme by exact [name] in the in-memory cache.
+  ThemeStruct? findByName(String name) => _effectiveThemes[name];
+
+  /// Resolves [name] to a [ThemeStruct], falling back to the global theme for [brightness].
+  ThemeStruct resolveByName(String? name, Brightness brightness) {
+    final fallback = brightness == Brightness.dark ? getDarkTheme() : getLightTheme();
+    if (name == null || name.isEmpty) return fallback;
+    final found = findByName(name);
+    if (found != null) return found;
+    for (final preset in defaultThemes) {
+      if (preset.name == name) return _cloneTheme(preset);
+    }
+    return fallback;
+  }
+
+  /// Persists [theme] via [ThemeRepo.upsertTheme] and updates the in-memory cache.
+  /// When [updateIfNotAbsent] is `false` and a theme with [theme.name] already exists,
+  /// returns the existing theme without overwriting it.
+  Future<ThemeStruct> saveTheme(ThemeStruct theme, {bool updateIfNotAbsent = true}) async {
+    if (!updateIfNotAbsent) {
+      final cached = _themesByName[theme.name];
+      if (cached != null) return cached;
+      if (GetIt.I.isRegistered<ThemeRepository>()) {
+        final existing = await ThemeRepo.findByName(theme.name);
+        if (existing != null) {
+          _themesByName[existing.name] = existing;
+          return existing;
+        }
+      }
+    }
+
+    ThemeStruct saved = theme;
+    if (GetIt.I.isRegistered<ThemeRepository>()) {
+      saved = await ThemeRepo.upsertTheme(theme);
+    }
+    _themesByName[saved.name] = saved;
+    return saved;
+  }
+
+  /// Deletes a non-preset theme by [name] from Drift and removes it from the cache.
+  Future<void> deleteTheme(String name) async {
+    if (isPresetThemeName(name)) return;
+    if (GetIt.I.isRegistered<ThemeRepository>()) {
+      await ThemeRepo.deleteByName(name);
+    }
+    _themesByName.remove(name);
+  }
 
   Future<void> init() async {
     // on Linux these block the GTK thread and freeze the splash
     // spinner; defer to initDynamicColorsDeferred (post-splash) instead.
-    if (!(kIsDesktop && Platform.isLinux)) {
+    if (!kIsWeb && !(kIsDesktop && Platform.isLinux)) {
       monetPalette = await DynamicColorPlugin.getCorePalette();
       if (kIsDesktop) {
         desktopAccentColor = await DynamicColorPlugin.getAccentColor();
       }
     }
 
-    // Re-save preset themes so any stale DB values (e.g. old surfaceContainerHighest)
-    // are always overwritten with the current static definitions.
-    if (!kIsWeb) {
-      for (final preset in defaultThemes) {
-        preset.save(updateIfNotAbsent: true);
+    if (GetIt.I.isRegistered<ThemeRepository>()) {
+      final existing = await ThemeRepo.getAll();
+      for (final theme in existing) {
+        _themesByName[theme.name] = theme;
       }
-      _refreshMaterialYouThemePresets();
+
+      // Re-save preset themes so any stale DB values (e.g. old surfaceContainerHighest)
+      // are always overwritten with the current static definitions.
+      final savedPresets = await ThemeRepo.bulkUpsertThemes(defaultThemes);
+      for (final preset in savedPresets) {
+        _themesByName[preset.name] = preset;
+      }
+
+      await _refreshMaterialYouThemePresets();
+    } else {
+      for (final preset in defaultThemes) {
+        _themesByName[preset.name] = _cloneTheme(preset);
+      }
     }
   }
 
@@ -79,57 +176,61 @@ class ThemesService {
     if (!(kIsDesktop && Platform.isLinux)) return;
     monetPalette = await DynamicColorPlugin.getCorePalette();
     desktopAccentColor = await DynamicColorPlugin.getAccentColor();
-    _refreshMaterialYouThemePresets();
+    await _refreshMaterialYouThemePresets();
   }
 
-  static final oledDarkTheme = FlexColorScheme(
-    textTheme: Typography.englishLike2021.merge(Typography.whiteMountainView),
-    colorScheme: ColorScheme.fromSeed(
-      seedColor: Colors.blue,
-      surface: Colors.black,
-      surfaceContainerHighest: HexColor("323332"),
-      error: Colors.red,
-      brightness: Brightness.dark,
-    ),
-    useMaterial3: true,
-  ).toTheme.copyWith(splashFactory: InkSparkle.splashFactory, extensions: [
-    BubbleColors(
-      iMessageBubbleColor: HexColor("1982FC"),
-      oniMessageBubbleColor: Colors.white,
-      smsBubbleColor: HexColor("43CC47"),
-      onSmsBubbleColor: Colors.white,
-      receivedBubbleColor: HexColor("323332"),
-      onReceivedBubbleColor: Colors.white,
-    ),
-    BubbleText(
-      bubbleText: Typography.englishLike2021.bodyMedium!.copyWith(
-        fontSize: ThemeStruct.defaultTextSizes["bubbleText"],
-        height: Typography.englishLike2021.bodyMedium!.height! * 0.85,
-        color: Colors.white,
-      ),
-    ),
-  ]);
+  static final oledDarkTheme =
+      FlexColorScheme(
+        textTheme: Typography.englishLike2021.merge(Typography.whiteMountainView),
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: Colors.blue,
+          surface: Colors.black,
+          surfaceContainerHighest: HexColor("323332"),
+          error: Colors.red,
+          brightness: Brightness.dark,
+        ),
+        useMaterial3: true,
+      ).toTheme.copyWith(
+        splashFactory: InkSparkle.splashFactory,
+        extensions: [
+          BubbleColors(
+            iMessageBubbleColor: HexColor("1982FC"),
+            oniMessageBubbleColor: Colors.white,
+            smsBubbleColor: HexColor("43CC47"),
+            onSmsBubbleColor: Colors.white,
+            receivedBubbleColor: HexColor("323332"),
+            onReceivedBubbleColor: Colors.white,
+          ),
+          BubbleText(
+            bubbleText: Typography.englishLike2021.bodyMedium!.copyWith(
+              fontSize: ThemeStruct.defaultTextSizes["bubbleText"],
+              height: Typography.englishLike2021.bodyMedium!.height! * 0.85,
+              color: Colors.white,
+            ),
+          ),
+        ],
+      );
 
-  static final nordDarkTheme = FlexColorScheme(
-    textTheme: Typography.englishLike2021.merge(Typography.whiteMountainView),
-    colorScheme: ColorScheme.fromSwatch(
-      primarySwatch: createMaterialColor(HexColor("5E81AC")),
-      accentColor: HexColor("88C0D0"),
-      brightness: Brightness.dark,
-    ).copyWith(
-      surface: HexColor("3B4252"),
-      primaryContainer: HexColor("49688e"),
-      outline: Colors.grey,
-    ),
-    useMaterial3: true,
-  ).toTheme.copyWith(splashFactory: InkSparkle.splashFactory, extensions: [
-    BubbleText(
-      bubbleText: Typography.englishLike2021.bodyMedium!.copyWith(
-        fontSize: ThemeStruct.defaultTextSizes["bubbleText"],
-        height: Typography.englishLike2021.bodyMedium!.height! * 0.85,
-      ),
-    ),
-  ]);
+  static final nordDarkTheme =
+      FlexColorScheme(
+        textTheme: Typography.englishLike2021.merge(Typography.whiteMountainView),
+        colorScheme: ColorScheme.fromSwatch(
+          primarySwatch: createMaterialColor(HexColor("5E81AC")),
+          accentColor: HexColor("88C0D0"),
+          brightness: Brightness.dark,
+        ).copyWith(surface: HexColor("3B4252"), primaryContainer: HexColor("49688e"), outline: Colors.grey),
+        useMaterial3: true,
+      ).toTheme.copyWith(
+        splashFactory: InkSparkle.splashFactory,
+        extensions: [
+          BubbleText(
+            bubbleText: Typography.englishLike2021.bodyMedium!.copyWith(
+              fontSize: ThemeStruct.defaultTextSizes["bubbleText"],
+              height: Typography.englishLike2021.bodyMedium!.height! * 0.85,
+            ),
+          ),
+        ],
+      );
 
   static final whiteLightTheme = () {
     final base = FlexColorScheme(
@@ -144,10 +245,7 @@ class ThemesService {
     ).toTheme;
     return base.copyWith(
       splashFactory: InkSparkle.splashFactory,
-      colorScheme: base.colorScheme.copyWith(
-        surface: Colors.white,
-        surfaceContainerHighest: HexColor('F2F2F6'),
-      ),
+      colorScheme: base.colorScheme.copyWith(surface: Colors.white, surfaceContainerHighest: HexColor('F2F2F6')),
       extensions: [
         BubbleColors(
           iMessageBubbleColor: HexColor("1982FC"),
@@ -176,10 +274,12 @@ class ThemesService {
 
   static bool isMaterialYouThemeName(String name) {
     return MaterialYouVariant.values
-        .expand((variant) => [
-              materialYouThemeName(variant, Brightness.light),
-              materialYouThemeName(variant, Brightness.dark),
-            ])
+        .expand(
+          (variant) => [
+            materialYouThemeName(variant, Brightness.light),
+            materialYouThemeName(variant, Brightness.dark),
+          ],
+        )
         .contains(name);
   }
 
@@ -398,10 +498,7 @@ class ThemesService {
 
     final base = FlexColorScheme(
       textTheme: Typography.englishLike2021.merge(isDark ? Typography.whiteMountainView : Typography.blackMountainView),
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: primary,
-        brightness: brightness,
-      ).copyWith(
+      colorScheme: ColorScheme.fromSeed(seedColor: primary, brightness: brightness).copyWith(
         primary: primary,
         onPrimary: onPrimary,
         primaryContainer: primaryContainer,
@@ -457,57 +554,71 @@ class ThemesService {
   }
 
   static List<ThemeStruct> get defaultThemes => [
-        ThemeStruct(name: "Bright White", themeData: whiteLightTheme),
-        ThemeStruct(name: "OLED Dark", themeData: oledDarkTheme),
-        ...MaterialYouVariant.values.expand((variant) => [
-              ThemeStruct(
-                  name: materialYouThemeName(variant, Brightness.light),
-                  themeData: materialYouTheme(Brightness.light, variant: variant)),
-              ThemeStruct(
-                  name: materialYouThemeName(variant, Brightness.dark),
-                  themeData: materialYouTheme(Brightness.dark, variant: variant)),
-            ]),
-        ThemeStruct(name: "Nord Theme", themeData: nordDarkTheme),
-        ThemeStruct(name: "Music Theme ☀", themeData: whiteLightTheme),
-        ThemeStruct(name: "Music Theme 🌙", themeData: oledDarkTheme),
-        ...FlexScheme.values
-            .where((e) => e != FlexScheme.custom)
-            .map((e) => [
-                  ThemeStruct(
-                    name: "${e.name.split(RegExp(r"(?=[A-Z])")).join(" ").capitalize} ☀",
-                    themeData: FlexThemeData.light(
-                            scheme: e, surfaceMode: FlexSurfaceMode.highSurfaceLowScaffold, blendLevel: 40)
-                        .copyWith(
-                            textTheme: Typography.englishLike2021.merge(Typography.blackMountainView),
-                            splashFactory: InkSparkle.splashFactory,
-                            extensions: [
-                          BubbleText(
-                            bubbleText: Typography.englishLike2021.bodyMedium!.copyWith(
-                              fontSize: ThemeStruct.defaultTextSizes["bubbleText"],
-                              height: Typography.englishLike2021.bodyMedium!.height! * 0.85,
-                            ),
-                          ),
-                        ]),
+    ThemeStruct(name: "Bright White", themeData: whiteLightTheme),
+    ThemeStruct(name: "OLED Dark", themeData: oledDarkTheme),
+    ...MaterialYouVariant.values.expand(
+      (variant) => [
+        ThemeStruct(
+          name: materialYouThemeName(variant, Brightness.light),
+          themeData: materialYouTheme(Brightness.light, variant: variant),
+        ),
+        ThemeStruct(
+          name: materialYouThemeName(variant, Brightness.dark),
+          themeData: materialYouTheme(Brightness.dark, variant: variant),
+        ),
+      ],
+    ),
+    ThemeStruct(name: "Nord Theme", themeData: nordDarkTheme),
+    ThemeStruct(name: "Music Theme ☀", themeData: whiteLightTheme),
+    ThemeStruct(name: "Music Theme 🌙", themeData: oledDarkTheme),
+    ...FlexScheme.values
+        .where((e) => e != FlexScheme.custom)
+        .map(
+          (e) => [
+            ThemeStruct(
+              name: "${e.name.split(RegExp(r"(?=[A-Z])")).join(" ").capitalize} ☀",
+              themeData:
+                  FlexThemeData.light(
+                    scheme: e,
+                    surfaceMode: FlexSurfaceMode.highSurfaceLowScaffold,
+                    blendLevel: 40,
+                  ).copyWith(
+                    textTheme: Typography.englishLike2021.merge(Typography.blackMountainView),
+                    splashFactory: InkSparkle.splashFactory,
+                    extensions: [
+                      BubbleText(
+                        bubbleText: Typography.englishLike2021.bodyMedium!.copyWith(
+                          fontSize: ThemeStruct.defaultTextSizes["bubbleText"],
+                          height: Typography.englishLike2021.bodyMedium!.height! * 0.85,
+                        ),
+                      ),
+                    ],
                   ),
-                  ThemeStruct(
-                    name: "${e.name.split(RegExp(r"(?=[A-Z])")).join(" ").capitalize} 🌙",
-                    themeData: FlexThemeData.dark(
-                            scheme: e, surfaceMode: FlexSurfaceMode.highSurfaceLowScaffold, blendLevel: 40)
-                        .copyWith(
-                            textTheme: Typography.englishLike2021.merge(Typography.whiteMountainView),
-                            splashFactory: InkSparkle.splashFactory,
-                            extensions: [
-                          BubbleText(
-                            bubbleText: Typography.englishLike2021.bodyMedium!.copyWith(
-                              fontSize: ThemeStruct.defaultTextSizes["bubbleText"],
-                              height: Typography.englishLike2021.bodyMedium!.height! * 0.85,
-                            ),
-                          ),
-                        ]),
+            ),
+            ThemeStruct(
+              name: "${e.name.split(RegExp(r"(?=[A-Z])")).join(" ").capitalize} 🌙",
+              themeData:
+                  FlexThemeData.dark(
+                    scheme: e,
+                    surfaceMode: FlexSurfaceMode.highSurfaceLowScaffold,
+                    blendLevel: 40,
+                  ).copyWith(
+                    textTheme: Typography.englishLike2021.merge(Typography.whiteMountainView),
+                    splashFactory: InkSparkle.splashFactory,
+                    extensions: [
+                      BubbleText(
+                        bubbleText: Typography.englishLike2021.bodyMedium!.copyWith(
+                          fontSize: ThemeStruct.defaultTextSizes["bubbleText"],
+                          height: Typography.englishLike2021.bodyMedium!.height! * 0.85,
+                        ),
+                      ),
+                    ],
                   ),
-                ])
-            .flattened,
-      ];
+            ),
+          ],
+        )
+        .flattened,
+  ];
 
   Skins get skin => SettingsSvc.settings.skin.value;
 
@@ -519,13 +630,9 @@ class ThemesService {
 
   ScrollPhysics get scrollPhysics {
     if (SettingsSvc.settings.skin.value == Skins.iOS) {
-      return const AlwaysScrollableScrollPhysics(
-        parent: CustomBouncingScrollPhysics(),
-      );
+      return const AlwaysScrollableScrollPhysics(parent: CustomBouncingScrollPhysics());
     } else {
-      return const AlwaysScrollableScrollPhysics(
-        parent: ClampingScrollPhysics(),
-      );
+      return const AlwaysScrollableScrollPhysics(parent: ClampingScrollPhysics());
     }
   }
 
@@ -538,31 +645,40 @@ class ThemesService {
 
   bool isGradientBg(BuildContext context) {
     if (inDarkMode(context)) {
-      return ThemeStruct.getDarkTheme().gradientBg;
+      return getDarkTheme().gradientBg;
     } else {
-      return ThemeStruct.getLightTheme().gradientBg;
+      return getLightTheme().gradientBg;
     }
   }
 
   Future<void> refreshMonet(BuildContext context) async {
     monetPalette = await DynamicColorPlugin.getCorePalette();
-    _refreshMaterialYouThemePresets();
+    await _refreshMaterialYouThemePresets();
     if (!context.mounted) return;
     _loadTheme(context);
   }
 
-  void _refreshMaterialYouThemePresets() {
+  Future<void> _refreshMaterialYouThemePresets() async {
     if (kIsWeb) return;
+    final toUpsert = <ThemeStruct>[];
     for (final variant in MaterialYouVariant.values) {
-      final light = ThemeStruct.findOne(materialYouThemeName(variant, Brightness.light));
+      final light = findByName(materialYouThemeName(variant, Brightness.light));
       if (light != null) {
         light.data = materialYouTheme(Brightness.light, palette: monetPalette, variant: variant);
-        light.save();
+        _themesByName[light.name] = light;
+        toUpsert.add(light);
       }
-      final dark = ThemeStruct.findOne(materialYouThemeName(variant, Brightness.dark));
+      final dark = findByName(materialYouThemeName(variant, Brightness.dark));
       if (dark != null) {
         dark.data = materialYouTheme(Brightness.dark, palette: monetPalette, variant: variant);
-        dark.save();
+        _themesByName[dark.name] = dark;
+        toUpsert.add(dark);
+      }
+    }
+    if (toUpsert.isNotEmpty && GetIt.I.isRegistered<ThemeRepository>()) {
+      final saved = await ThemeRepo.bulkUpsertThemes(toUpsert);
+      for (final theme in saved) {
+        _themesByName[theme.name] = theme;
       }
     }
   }
@@ -573,14 +689,14 @@ class ThemesService {
     _loadTheme(context);
   }
 
-  void updateMusicTheme(BuildContext context, Uint8List art) async {
-    final darkTheme = ThemeStruct.getThemes().firstWhere((e) => e.name == "Music Theme 🌙");
-    final lightTheme = ThemeStruct.getThemes().firstWhere((e) => e.name == "Music Theme ☀");
+  Future<void> updateMusicTheme(BuildContext context, Uint8List art) async {
+    final darkTheme = getThemes().firstWhere((e) => e.name == "Music Theme 🌙");
+    final lightTheme = getThemes().firstWhere((e) => e.name == "Music Theme ☀");
     final lightScheme = await ColorScheme.fromImageProvider(provider: MemoryImage(art), brightness: Brightness.light);
     final darkScheme = await ColorScheme.fromImageProvider(provider: MemoryImage(art), brightness: Brightness.dark);
     lightTheme.data = lightTheme.data.copyWith(colorScheme: lightScheme);
     darkTheme.data = darkTheme.data.copyWith(colorScheme: darkScheme);
-    changeTheme(Get.context!, light: lightTheme, dark: darkTheme);
+    await changeTheme(Get.context!, light: lightTheme, dark: darkTheme);
   }
 
   // ---------------------------------------------------------------------------
@@ -614,10 +730,7 @@ class ThemesService {
 
     // Extract the dominant color via Flutter's built-in quantizer.
     final provider = FileImage(File(imagePath));
-    final lightScheme = await ColorScheme.fromImageProvider(
-      provider: provider,
-      brightness: Brightness.light,
-    );
+    final lightScheme = await ColorScheme.fromImageProvider(provider: provider, brightness: Brightness.light);
 
     // Build a CorePalette from the dominant seed color so we can reuse all 9
     // existing variant algorithms in materialYouTheme().
@@ -640,44 +753,52 @@ class ThemesService {
     required String scopeKey,
   }) async {
     final generated = await generateAdaptiveThemesFromImage(imagePath);
-    final results = <ThemeStruct>[];
+    final toSave = <ThemeStruct>[];
 
     for (final variant in MaterialYouVariant.values) {
       final pair = generated[variant]!;
       for (final brightness in [Brightness.light, Brightness.dark]) {
-        final name = adaptiveBackgroundThemeName(
-          scopeKey,
-          variant: variant,
-          brightness: brightness,
-        );
+        final name = adaptiveBackgroundThemeName(scopeKey, variant: variant, brightness: brightness);
         final data = brightness == Brightness.dark ? pair.dark : pair.light;
-        final struct = ThemeStruct.findOne(name) ?? ThemeStruct(name: name, themeData: data);
+        final existing = GetIt.I.isRegistered<ThemesService>() ? ThemeSvc.findByName(name) : null;
+        final struct = existing ?? ThemeStruct(name: name, themeData: data);
         struct
           ..name = name
           ..data = data
           ..gradientBg = false
           ..googleFont = 'Default';
-        struct.save();
-        results.add(struct);
+        toSave.add(struct);
       }
     }
 
-    return results;
+    if (GetIt.I.isRegistered<ThemeRepository>()) {
+      final saved = await ThemeRepo.bulkUpsertThemes(toSave);
+      if (GetIt.I.isRegistered<ThemesService>()) {
+        for (final theme in saved) {
+          ThemeSvc._themesByName[theme.name] = theme;
+        }
+      }
+      return saved;
+    }
+
+    if (GetIt.I.isRegistered<ThemesService>()) {
+      for (final theme in toSave) {
+        ThemeSvc._themesByName[theme.name] = theme;
+      }
+    }
+    return toSave;
   }
 
   void _loadTheme(BuildContext context, {ThemeStruct? lightOverride, ThemeStruct? darkOverride}) {
     // Set the theme to match those of the settings
-    ThemeData light = (lightOverride ?? ThemeStruct.getLightTheme()).data;
-    ThemeData dark = (darkOverride ?? ThemeStruct.getDarkTheme()).data;
+    ThemeData light = (lightOverride ?? getLightTheme()).data;
+    ThemeData dark = (darkOverride ?? getDarkTheme()).data;
 
     final pair = getStructsFromData(light, dark);
     light = pair.light;
     dark = pair.dark;
 
-    AdaptiveTheme.of(context).setTheme(
-      light: light,
-      dark: dark,
-    );
+    AdaptiveTheme.of(context).setTheme(light: light, dark: dark);
   }
 
   ThemePair getStructsFromData(ThemeData light, ThemeData dark) {
@@ -685,7 +806,7 @@ class ThemesService {
   }
 
   Future<ThemeStruct> revertToPreviousDarkTheme() async {
-    List<ThemeStruct> allThemes = ThemeStruct.getThemes();
+    List<ThemeStruct> allThemes = getThemes();
     final darkName = PrefsSvc.theme.getPreviousDarkTheme();
     ThemeStruct? previous = allThemes.firstWhereOrNull((e) => e.name == darkName);
 
@@ -698,7 +819,7 @@ class ThemesService {
   }
 
   Future<ThemeStruct> revertToPreviousLightTheme() async {
-    List<ThemeStruct> allThemes = ThemeStruct.getThemes();
+    List<ThemeStruct> allThemes = getThemes();
     final lightName = PrefsSvc.theme.getPreviousLightTheme();
     ThemeStruct? previous = allThemes.firstWhereOrNull((e) => e.name == lightName);
 
@@ -711,12 +832,9 @@ class ThemesService {
   }
 
   Future<void> changeTheme(BuildContext context, {ThemeStruct? light, ThemeStruct? dark}) async {
-    light?.save();
-    dark?.save();
-    await PrefsSvc.theme.setSelectedThemes(
-      lightTheme: light?.name,
-      darkTheme: dark?.name,
-    );
+    if (light != null) await saveTheme(light);
+    if (dark != null) await saveTheme(dark);
+    await PrefsSvc.theme.setSelectedThemes(lightTheme: light?.name, darkTheme: dark?.name);
 
     if (!context.mounted) return;
     _loadTheme(context);

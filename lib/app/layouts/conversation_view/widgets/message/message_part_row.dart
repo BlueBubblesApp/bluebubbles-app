@@ -95,10 +95,9 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
   Message? get replyTo => message.threadOriginatorGuid == null
       ? null
       : SettingsSvc.settings.repliesToPrevious.value
-          ? (service.struct
-                  .getPreviousReply(message.threadOriginatorGuid!, message.normalizedThreadPart, message) ??
-              service.struct.getThreadOriginator(message.threadOriginatorGuid!))
-          : service.struct.getThreadOriginator(message.threadOriginatorGuid!);
+      ? (service.struct.getPreviousReply(message.threadOriginatorGuid!, message.normalizedThreadPart, message) ??
+            service.struct.getThreadOriginator(message.threadOriginatorGuid!))
+      : service.struct.getThreadOriginator(message.threadOriginatorGuid!);
 
   Chat get chat => widget.cvController.chat;
 
@@ -255,7 +254,8 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
         final isLast = index == messageParts.length - 1;
         final isFromMe = controller.message.isFromMe!;
         // The quoted message, shown above the first part on iOS when the row above isn't part of the same thread
-        final showReplyPreview = isFirst &&
+        final showReplyPreview =
+            isFirst &&
             iOS &&
             !widget.isReplyThread &&
             olderMessage != null &&
@@ -266,8 +266,7 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
         // Thread lines are painted by the list (ThreadLineSliver); labels the line passes through move out of its way
         final threadLines = iOS && !widget.isReplyThread;
         final metrics = TranscriptMetrics.current;
-        final avatarInset =
-            metrics.avatarInset(showAvatars: showAvatar || alwaysShowAvatars, avatarScale: avatarScale);
+        final avatarInset = metrics.avatarInset(showAvatars: showAvatar || alwaysShowAvatars, avatarScale: avatarScale);
         // The bubble's shape, decided once for every clip and effect that draws it
         final bubbleStyle = BubbleStyle.forPart(controller, e, newer: newerMessage);
 
@@ -316,10 +315,10 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
                   e.part == (messageParts.firstWhereOrNull((e) => !e.isUnsent)?.part))
                 Padding(
                   padding: EdgeInsets.only(
-                    left: avatarInset +
+                    left:
+                        avatarInset +
                         (threadLines &&
-                                ThreadLines.labelInsetAbove(message, olderMessage,
-                                    showsReplyPreview: showReplyPreview)
+                                ThreadLines.labelInsetAbove(message, olderMessage, showsReplyPreview: showReplyPreview)
                             ? metrics.threadLabelInset
                             : 0),
                   ),
@@ -356,14 +355,16 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
                     Padding(
                       padding: EdgeInsets.only(left: metrics.avatarLeading),
                       child: ContactAvatarWidget(
-                        handle: message.handleRelation.target,
+                        handle: message.handle,
                         size: metrics.avatarSize,
                         fontSize: context.theme.textTheme.bodyLarge!.fontSize!,
                         borderThickness: 0.1,
                       ),
                     ),
                   Padding(
-                    padding: !(message.isGroupEvent || e.isUnsent) ? EdgeInsets.only(left: avatarInset) : EdgeInsets.zero,
+                    padding: !(message.isGroupEvent || e.isUnsent)
+                        ? EdgeInsets.only(left: avatarInset)
+                        : EdgeInsets.zero,
                     child: ThreadLineAnchor(
                       state: controller,
                       kind: ThreadLineAnchorKind.bubble,
@@ -385,8 +386,7 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
                                   _content(e, bubbleStyle, isFromMe, constraints),
                                 // swipe to reply
                                 if (canSwipeToReply && !message.isGroupEvent && !e.isUnsent && !widget.isReplyThread)
-                                  Obx(() => SlideToReply(
-                                      width: replyOffset.value.abs(), isFromMe: message.isFromMe!)),
+                                  Obx(() => SlideToReply(width: replyOffset.value.abs(), isFromMe: message.isFromMe!)),
                               ].conditionalReverse(message.isFromMe!),
                             ),
                           ),
@@ -399,9 +399,9 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
               // message properties (replies, edits, effect)
               Padding(
                 padding: EdgeInsets.only(
-                  left: avatarInset +
-                      (threadLines &&
-                              ThreadLines.labelInsetBelow(message, newerMessage, part: e, isLastPart: isLast)
+                  left:
+                      avatarInset +
+                      (threadLines && ThreadLines.labelInsetBelow(message, newerMessage, part: e, isLastPart: isLast)
                           ? metrics.threadLabelInset
                           : 0),
                 ),
@@ -434,7 +434,8 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
                           DeliveredIndicatorObserver(
                             cvController: widget.cvController,
                             // Below the last part: in the way only if the run continues to the row below
-                            threadLineInset: threadLines &&
+                            threadLineInset:
+                                threadLines &&
                                 ThreadLines.labelInsetBelow(message, newerMessage, part: e, isLastPart: true),
                           ),
                       ],
@@ -467,12 +468,14 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
           Padding(
             padding: const EdgeInsets.only(bottom: 6.0),
             child: ClipPath(
-              clipper: TailClipper(bubbleStyle.copyWith(
-                hasTail: false,
-                // The collection grid tightens its top corners against this subject (hasSubjectAbove), so the
-                // subject tightens its bottom to match.
-                tightenBottom: bubbleStyle.tightenBottom || (!iOS && e.isMediaCollection),
-              )),
+              clipper: TailClipper(
+                bubbleStyle.copyWith(
+                  hasTail: false,
+                  // The collection grid tightens its top corners against this subject (hasSubjectAbove), so the
+                  // subject tightens its bottom to match.
+                  tightenBottom: bubbleStyle.tightenBottom || (!iOS && e.isMediaCollection),
+                ),
+              ),
               child: TextBubble(
                 subjectOnly: true,
                 message: MessagePart(subject: message.subject, part: e.part),
@@ -524,19 +527,21 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
                                 if (message.isFromMe!)
                                   Obx(() {
                                     final editStuff = widget.cvController.editing.firstWhereOrNull(
-                                        (e2) => e2.message.guid == message.guid! && e2.part.part == e.part);
+                                      (e2) => e2.message.guid == message.guid! && e2.part.part == e.part,
+                                    );
                                     return AnimatedSize(
-                                        duration: const Duration(milliseconds: 250),
-                                        alignment: Alignment.centerRight,
-                                        curve: Curves.easeOutBack,
-                                        child: editStuff == null
-                                            ? const SizedBox.shrink()
-                                            : MessageEditField(
-                                                part: e.part,
-                                                editController: editStuff.controller,
-                                                cvController: widget.cvController,
-                                                onComplete: completeEdit,
-                                              ));
+                                      duration: const Duration(milliseconds: 250),
+                                      alignment: Alignment.centerRight,
+                                      curve: Curves.easeOutBack,
+                                      child: editStuff == null
+                                          ? const SizedBox.shrink()
+                                          : MessageEditField(
+                                              part: e.part,
+                                              editController: editStuff.controller,
+                                              cvController: widget.cvController,
+                                              onComplete: completeEdit,
+                                            ),
+                                    );
                                   }),
                               ],
                             );

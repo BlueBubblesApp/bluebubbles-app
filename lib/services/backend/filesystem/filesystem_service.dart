@@ -124,12 +124,9 @@ class FilesystemService {
     final directory = Directory(join(customBackgroundsPath, sanitizedGuid));
     if (!directory.existsSync()) return null;
 
-    final candidates = directory
-        .listSync()
-        .whereType<File>()
-        .where((file) => basename(file.path).startsWith('background'))
-        .toList()
-      ..sort((a, b) => b.lastModifiedSync().compareTo(a.lastModifiedSync()));
+    final candidates =
+        directory.listSync().whereType<File>().where((file) => basename(file.path).startsWith('background')).toList()
+          ..sort((a, b) => b.lastModifiedSync().compareTo(a.lastModifiedSync()));
 
     return candidates.isEmpty ? null : candidates.first.path;
   }
@@ -153,8 +150,18 @@ class FilesystemService {
         final exeSegments = split(Platform.resolvedExecutable);
         final fullNameParts = exeSegments[exeSegments.indexOf('WindowsApps') + 1].split('_');
         final packageFamilyName = '${fullNameParts.first}_${fullNameParts.last}';
-        final Directory msixLocation = Directory(join(appDataRoot, "Local", "Packages", packageFamilyName, "LocalCache",
-            "Roaming", "BlueBubbles", "bluebubbles"));
+        final Directory msixLocation = Directory(
+          join(
+            appDataRoot,
+            "Local",
+            "Packages",
+            packageFamilyName,
+            "LocalCache",
+            "Roaming",
+            "BlueBubbles",
+            "bluebubbles",
+          ),
+        );
         // Check if the non-msix directory exists
         final Directory nonMsixLocation = Directory(join(appDataRoot, "Roaming", "BlueBubbles", "bluebubbles"));
         if (!msixLocation.existsSync() && nonMsixLocation.existsSync()) {
@@ -184,35 +191,37 @@ class FilesystemService {
         fontExistsOnDisk.value = true;
         final fontLoader = FontLoader("Apple Color Emoji");
         final cachedFontBytes = ByteData.view(bytes.buffer);
-        fontLoader.addFont(
-          Future<ByteData>.value(cachedFontBytes),
-        );
+        fontLoader.addFont(Future<ByteData>.value(cachedFontBytes));
         await fontLoader.load();
       }
     } else {
       final idbFactory = idbFactoryBrowser;
-      idbFactory.open("BlueBubbles.db", version: 1, onUpgradeNeeded: (idb.VersionChangeEvent e) {
-        final db = (e.target as idb.OpenDBRequest).result;
-        if (!db.objectStoreNames.contains("BBStore")) {
-          db.createObjectStore("BBStore");
-        }
-      }).then((_db) async {
-        webDb = _db;
-        final txn = webDb.transaction("BBStore", idb.idbModeReadOnly);
-        final store = txn.objectStore("BBStore");
-        Uint8List? bytes = await store.getObject("iosFont") as Uint8List?;
-        await txn.completed;
+      idbFactory
+          .open(
+            "BlueBubbles.db",
+            version: 1,
+            onUpgradeNeeded: (idb.VersionChangeEvent e) {
+              final db = (e.target as idb.OpenDBRequest).result;
+              if (!db.objectStoreNames.contains("BBStore")) {
+                db.createObjectStore("BBStore");
+              }
+            },
+          )
+          .then((_db) async {
+            webDb = _db;
+            final txn = webDb.transaction("BBStore", idb.idbModeReadOnly);
+            final store = txn.objectStore("BBStore");
+            Uint8List? bytes = await store.getObject("iosFont") as Uint8List?;
+            await txn.completed;
 
-        if (!isNullOrEmpty(bytes)) {
-          fontExistsOnDisk.value = true;
-          final fontLoader = FontLoader("Apple Color Emoji");
-          final cachedFontBytes = ByteData.view(bytes!.buffer);
-          fontLoader.addFont(
-            Future<ByteData>.value(cachedFontBytes),
-          );
-          await fontLoader.load();
-        }
-      });
+            if (!isNullOrEmpty(bytes)) {
+              fontExistsOnDisk.value = true;
+              final fontLoader = FontLoader("Apple Color Emoji");
+              final cachedFontBytes = ByteData.view(bytes!.buffer);
+              fontLoader.addFont(Future<ByteData>.value(cachedFontBytes));
+              await fontLoader.load();
+            }
+          });
     }
   }
 
@@ -284,11 +293,7 @@ class FilesystemService {
     } else {
       // On Android, use MediaStore.Downloads (API 29+) or direct file copy (older).
       try {
-        await MethodChannelSvc.actions.saveFileToDownloads(
-          filePath: file.path,
-          fileName: filename,
-          mimeType: mimeType,
-        );
+        await MethodChannelSvc.actions.saveFileToDownloads(filePath: file.path, fileName: filename, mimeType: mimeType);
         return filename;
       } catch (_) {
         // Fallback: direct file copy to the public Downloads directory.

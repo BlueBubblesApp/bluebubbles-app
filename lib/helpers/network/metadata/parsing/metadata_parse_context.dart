@@ -34,11 +34,7 @@ class MetadataParseContext {
   /// redirects to belongs to the destination host, not to `t.co`.
   final Uri baseUri;
 
-  factory MetadataParseContext({
-    required Document document,
-    required Uri requestUri,
-    required Uri finalUri,
-  }) {
+  factory MetadataParseContext({required Document document, required Uri requestUri, required Uri finalUri}) {
     return MetadataParseContext._(
       document: document,
       metaTags: MetaTagIndex.fromDocument(document),

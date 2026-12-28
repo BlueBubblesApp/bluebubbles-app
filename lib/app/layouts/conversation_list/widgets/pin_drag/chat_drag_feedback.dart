@@ -53,8 +53,10 @@ class ChatDragFeedback extends StatelessWidget {
                 transitionBuilder: (child, animation) => FadeTransition(
                   opacity: animation,
                   child: ScaleTransition(
-                    scale: Tween(begin: 0.3, end: 1.0)
-                        .animate(CurvedAnimation(parent: animation, curve: Curves.easeOutCubic)),
+                    scale: Tween(
+                      begin: 0.3,
+                      end: 1.0,
+                    ).animate(CurvedAnimation(parent: animation, curve: Curves.easeOutCubic)),
                     child: child,
                   ),
                 ),
@@ -94,8 +96,10 @@ class _PinLook extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.center,
             // Pins' titles render at 0.95 (ChatTitle).
-            style: context.theme.textTheme.bodyMedium!
-                .apply(color: context.theme.colorScheme.outline, fontSizeFactor: 0.95),
+            style: context.theme.textTheme.bodyMedium!.apply(
+              color: context.theme.colorScheme.outline,
+              fontSizeFactor: 0.95,
+            ),
           ),
         ],
       ),
@@ -115,7 +119,7 @@ class _ListTileLook extends StatelessWidget {
     // Like the tiles, which go transparent under a desktop window effect.
     final opaque = SettingsSvc.settings.windowEffect.value == WindowEffect.disabled;
     final title = chatState?.title.value ?? chat.getTitle();
-    final subtitle = chatState?.subtitle.value ?? chat.dbLatestMessage.target?.getNotificationText();
+    final subtitle = chatState?.subtitle.value ?? chat.latestMessage?.getNotificationText();
     final textTheme = context.theme.textTheme;
     return Material(
       elevation: opaque ? 6 : 0,

@@ -101,15 +101,12 @@ class SendMessageActions {
         name,
         onSendProgress: (count, total) {
           if (total <= 0) return;
-          IsolateEventEmitter.emit(
-            IsolateEvent.attachmentUploadProgress,
-            {
-              'chatGuid': chatGuid,
-              'messageGuid': tempGuid,
-              'attachmentGuid': attachmentGuid,
-              'progress': count / total,
-            },
-          );
+          IsolateEventEmitter.emit(IsolateEvent.attachmentUploadProgress, {
+            'chatGuid': chatGuid,
+            'messageGuid': tempGuid,
+            'attachmentGuid': attachmentGuid,
+            'progress': count / total,
+          });
         },
       );
       parts.add({'partIndex': index, 'attachment': upload.data['data']['path'], 'name': name});
@@ -169,11 +166,7 @@ class SendMessageActions {
     final response = await (chunked ? HttpSvc.message.sendAttachmentChunked : HttpSvc.message.sendAttachment)(
       chatGuid,
       tempGuid,
-      PlatformFile(
-        name: fileName,
-        path: filePath,
-        size: fileSize,
-      ),
+      PlatformFile(name: fileName, path: filePath, size: fileSize),
       method: method,
       effectId: effectId,
       subject: subject,
@@ -182,14 +175,11 @@ class SendMessageActions {
       isAudioMessage: isAudioMessage,
       onSendProgress: (count, total) {
         if (total <= 0) return;
-        IsolateEventEmitter.emit(
-          IsolateEvent.attachmentUploadProgress,
-          {
-            'chatGuid': chatGuid,
-            'messageGuid': tempGuid,
-            'progress': count / total,
-          },
-        );
+        IsolateEventEmitter.emit(IsolateEvent.attachmentUploadProgress, {
+          'chatGuid': chatGuid,
+          'messageGuid': tempGuid,
+          'progress': count / total,
+        });
       },
     );
     return response.data as Map<String, dynamic>;

@@ -20,6 +20,6 @@ class ThemeColors {
     AccentColor,
     DividerColor,
     BackgroundColor,
-    PrimaryColor
+    PrimaryColor,
   ];
 }

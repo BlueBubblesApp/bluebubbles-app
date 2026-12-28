@@ -15,11 +15,7 @@ class TwitterCardParser extends MetadataDocumentParser {
 
   /// `twitter:image:src` is the pre-2015 spelling; a surprising number of
   /// long-lived pages still only emit that one.
-  static const List<String> _imageKeys = [
-    'twitter:image',
-    'twitter:image:src',
-    'twitter:image0',
-  ];
+  static const List<String> _imageKeys = ['twitter:image', 'twitter:image:src', 'twitter:image0'];
 
   @override
   UrlMetadata parse(MetadataParseContext context) {

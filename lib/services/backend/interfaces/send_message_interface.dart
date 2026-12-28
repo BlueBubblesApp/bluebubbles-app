@@ -86,8 +86,10 @@ class SendMessageInterface {
     if (isIsolate) {
       return await SendMessageActions.sendMultipartMessage(data);
     }
-    return await GetIt.I<GlobalIsolate>()
-        .send<Map<String, dynamic>>(IsolateRequestType.sendMultipartMessage, input: data);
+    return await GetIt.I<GlobalIsolate>().send<Map<String, dynamic>>(
+      IsolateRequestType.sendMultipartMessage,
+      input: data,
+    );
   }
 
   /// Sends [files] (`{guid, path, name}`, in order) as one message and returns the server's response body.
@@ -112,8 +114,10 @@ class SendMessageInterface {
     if (isIsolate) {
       return await SendMessageActions.sendMultiAttachmentMessage(data);
     }
-    return await GetIt.I<GlobalIsolate>()
-        .send<Map<String, dynamic>>(IsolateRequestType.sendMultiAttachmentMessage, input: data);
+    return await GetIt.I<GlobalIsolate>().send<Map<String, dynamic>>(
+      IsolateRequestType.sendMultiAttachmentMessage,
+      input: data,
+    );
   }
 
   /// Sends an iMessage app balloon and returns the decoded server response body. The isolate reads the picture at
@@ -185,7 +189,9 @@ class SendMessageInterface {
     if (isIsolate) {
       return await SendMessageActions.sendAttachmentMessage(data);
     }
-    return await GetIt.I<GlobalIsolate>()
-        .send<Map<String, dynamic>>(IsolateRequestType.sendAttachmentMessage, input: data);
+    return await GetIt.I<GlobalIsolate>().send<Map<String, dynamic>>(
+      IsolateRequestType.sendAttachmentMessage,
+      input: data,
+    );
   }
 }

@@ -19,8 +19,11 @@ Future<void> remindLater(MessagePopupActionContext ctx) async {
     if (denied && !permanentlyDenied) {
       await Permission.scheduleExactAlarm.request();
     } else if (permanentlyDenied) {
-      ctx.showSnack("Error", "You must enable the manage alarm permission to use this feature",
-          type: SnackbarType.error);
+      ctx.showSnack(
+        "Error",
+        "You must enable the manage alarm permission to use this feature",
+        type: SnackbarType.error,
+      );
       return;
     }
   }
@@ -51,8 +54,8 @@ Future<void> remindLater(MessagePopupActionContext ctx) async {
 Future<void> createContact(MessagePopupActionContext ctx) async {
   ctx.popDetails();
   await MethodChannelSvc.actions.openContactForm(
-    address: ctx.message.handleRelation.target!.address,
-    isEmail: ctx.message.handleRelation.target!.address.isEmail,
+    address: ctx.message.handle!.address,
+    isEmail: ctx.message.handle!.address.isEmail,
   );
 }
 
@@ -95,19 +98,22 @@ void messageInfo(MessagePopupActionContext ctx) {
   const encoder = JsonEncoder.withIndent("     ");
   final Map map = ctx.message.toMap();
   if (map["dateCreated"] is int) {
-    map["dateCreated"] =
-        DateFormat("MMMM d, yyyy h:mm:ss a").format(DateTime.fromMillisecondsSinceEpoch(map["dateCreated"]));
+    map["dateCreated"] = DateFormat(
+      "MMMM d, yyyy h:mm:ss a",
+    ).format(DateTime.fromMillisecondsSinceEpoch(map["dateCreated"]));
   }
   if (map["dateDelivered"] is int) {
-    map["dateDelivered"] =
-        DateFormat("MMMM d, yyyy h:mm:ss a").format(DateTime.fromMillisecondsSinceEpoch(map["dateDelivered"]));
+    map["dateDelivered"] = DateFormat(
+      "MMMM d, yyyy h:mm:ss a",
+    ).format(DateTime.fromMillisecondsSinceEpoch(map["dateDelivered"]));
   }
   if (map["dateRead"] is int) {
     map["dateRead"] = DateFormat("MMMM d, yyyy h:mm:ss a").format(DateTime.fromMillisecondsSinceEpoch(map["dateRead"]));
   }
   if (map["dateEdited"] is int) {
-    map["dateEdited"] =
-        DateFormat("MMMM d, yyyy h:mm:ss a").format(DateTime.fromMillisecondsSinceEpoch(map["dateEdited"]));
+    map["dateEdited"] = DateFormat(
+      "MMMM d, yyyy h:mm:ss a",
+    ).format(DateTime.fromMillisecondsSinceEpoch(map["dateEdited"]));
   }
   final String str = encoder.convert(map);
   final adaptiveTheme = Theme.of(ctx.context);
@@ -127,9 +133,7 @@ void messageInfo(MessagePopupActionContext ctx) {
               color: adaptiveTheme.colorScheme.surface,
               borderRadius: const BorderRadius.all(Radius.circular(10)),
             ),
-            child: SingleChildScrollView(
-              child: SelectableText(str, style: adaptiveTheme.textTheme.bodyLarge),
-            ),
+            child: SingleChildScrollView(child: SelectableText(str, style: adaptiveTheme.textTheme.bodyLarge)),
           ),
         ),
         actions: [

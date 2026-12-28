@@ -147,20 +147,22 @@ class NetworkTasks {
     final subnet = wifiIP.substring(0, wifiIP.lastIndexOf('.'));
     final hosts = <ActiveHost>{};
     final completer = Completer<void>();
-    HostScannerService.instance.scanDevicesForSinglePort(subnet, int.parse(port)).listen(
-      (host) => hosts.add(host),
-      onDone: () async {
-        setOriginOverride(await _probeAddresses(hosts.map((h) => h.address).toList(), port));
-        if (createSnackbar && HttpSvc.originOverride != null) {
-          showToast('Connected to ${HttpSvc.originOverride}');
-        }
-        completer.complete();
-      },
-      onError: (_, _) {
-        setOriginOverride(null);
-        completer.complete();
-      },
-    );
+    HostScannerService.instance
+        .scanDevicesForSinglePort(subnet, int.parse(port))
+        .listen(
+          (host) => hosts.add(host),
+          onDone: () async {
+            setOriginOverride(await _probeAddresses(hosts.map((h) => h.address).toList(), port));
+            if (createSnackbar && HttpSvc.originOverride != null) {
+              showToast('Connected to ${HttpSvc.originOverride}');
+            }
+            completer.complete();
+          },
+          onError: (_, _) {
+            setOriginOverride(null);
+            completer.complete();
+          },
+        );
     await completer.future;
   }
 

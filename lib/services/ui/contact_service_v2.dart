@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:bluebubbles/database/database.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/backend/interfaces/contact_v2_interface.dart';
@@ -153,7 +152,11 @@ class ContactServiceV2 {
   /// count and matched-contact count — used by the Contacts Management
   /// page's manual refresh for diagnostic display.
   Future<Map<String, dynamic>> syncContactsToHandlesWithStats() async {
-    const Map<String, dynamic> empty = {'affectedHandleIds': <int>[], 'deviceContactCount': 0, 'matchedContactCount': 0};
+    const Map<String, dynamic> empty = {
+      'affectedHandleIds': <int>[],
+      'deviceContactCount': 0,
+      'matchedContactCount': 0,
+    };
 
     final access = await hasContactAccess;
     if (!access) return empty;
@@ -161,7 +164,7 @@ class ContactServiceV2 {
     try {
       final raw = await ContactV2Interface.syncContactsToHandlesWithStats();
       final affectedHandleIds = (raw['affectedHandleIds'] as List).cast<int>();
-      notifyHandlesUpdated(affectedHandleIds);
+      await notifyHandlesUpdated(affectedHandleIds);
       return {
         'affectedHandleIds': affectedHandleIds,
         'deviceContactCount': raw['deviceContactCount'] as int? ?? 0,
@@ -254,16 +257,19 @@ class ContactServiceV2 {
 
       if (wait) {
         affectedHandleIds = await ContactV2Interface.syncContactsToHandles();
-        notifyHandlesUpdated(affectedHandleIds);
+        await notifyHandlesUpdated(affectedHandleIds);
       } else {
         // Fire and forget
-        ContactV2Interface.syncContactsToHandles().then((affectedHandleIds) {
-          Logger.info(
-              '[ContactServiceV2] Completed contact sync, notifying UI of ${affectedHandleIds.length} affected handles');
-          notifyHandlesUpdated(affectedHandleIds);
-        }).catchError((e, stack) {
-          Logger.error('[ContactServiceV2] Error in async contact fetch and match', error: e, trace: stack);
-        });
+        ContactV2Interface.syncContactsToHandles()
+            .then((affectedHandleIds) {
+              Logger.info(
+                '[ContactServiceV2] Completed contact sync, notifying UI of ${affectedHandleIds.length} affected handles',
+              );
+              unawaited(notifyHandlesUpdated(affectedHandleIds));
+            })
+            .catchError((e, stack) {
+              Logger.error('[ContactServiceV2] Error in async contact fetch and match', error: e, trace: stack);
+            });
       }
 
       Logger.info('[ContactServiceV2] Completed contact fetch and match');
@@ -274,18 +280,15 @@ class ContactServiceV2 {
     }
   }
 
-  /// Get a ContactV2 for a specific handle ID
-  /// This retrieves the contact from the isolate/database
+  /// Get a ContactV2 for a specific handle ID from Drift.
   Future<ContactV2?> getContactForHandle(int handleId) async {
     final access = await hasContactAccess;
     if (!access) return null;
 
     try {
-      final contacts = await ContactV2Interface.getContactsForHandles(
-        handleIds: [handleId],
-      );
-
-      if (contacts.isEmpty) return null;
+      final map = await ContactRepo.getContactsForHandleIds([handleId]);
+      final contacts = map[handleId];
+      if (contacts == null || contacts.isEmpty) return null;
       return contacts.first;
     } catch (e, stack) {
       Logger.error('[ContactServiceV2] Error getting contact for handle $handleId', error: e, trace: stack);
@@ -293,15 +296,23 @@ class ContactServiceV2 {
     }
   }
 
-  /// Get ContactV2 entities for multiple handle IDs
+  /// Get ContactV2 entities for multiple handle IDs from Drift.
   Future<List<ContactV2>> getContactsForHandles(List<int> handleIds) async {
     final access = await hasContactAccess;
     if (!access) return [];
 
     try {
-      return await ContactV2Interface.getContactsForHandles(
-        handleIds: handleIds,
-      );
+      final map = await ContactRepo.getContactsForHandleIds(handleIds);
+      final seenIds = <int>{};
+      final result = <ContactV2>[];
+      for (final contacts in map.values) {
+        for (final contact in contacts) {
+          if (seenIds.add(contact.id)) {
+            result.add(contact);
+          }
+        }
+      }
+      return result;
     } catch (e, stack) {
       Logger.error('[ContactServiceV2] Error getting contacts for handles', error: e, trace: stack);
       return [];
@@ -310,37 +321,33 @@ class ContactServiceV2 {
 
   /// Notify the UI that certain handles have been updated.
   /// Pushes fresh DB data into the HandleState registry so reactive Obx() widgets rebuild.
-  void notifyHandlesUpdated(List<int> handleIds) {
+  Future<void> notifyHandlesUpdated(List<int> handleIds) async {
     if (handleIds.isEmpty) return;
 
-    // Push refreshed Handle data into the HandleState registry
-    if (!kIsWeb) {
-      final refreshed = handleIds.map((id) => Database.handles.get(id)).whereType<Handle>().toList();
+    try {
+      // Push refreshed Handle data (with hydrated contacts) into the HandleState registry
+      final refreshed = await HandleRepo.findManyByIds(handleIds, hydrateContacts: true);
       if (refreshed.isNotEmpty) HandleSvc.updateHandleStates(refreshed);
-    }
 
-    // Update chats that have these handles as participants
-    // This ensures chat titles and headers reflect the new contact names
-    if (!kIsWeb) {
-      _updateChatsForHandles(handleIds);
+      // Update chats that have these handles as participants
+      // This ensures chat titles and headers reflect the new contact names
+      await _updateChatsForHandles(handleIds);
+    } catch (e, stack) {
+      Logger.error('[ContactServiceV2] Error notifying handles updated', error: e, trace: stack);
     }
   }
 
   /// Update chats that contain the affected handles
-  void _updateChatsForHandles(List<int> handleIds) {
+  Future<void> _updateChatsForHandles(List<int> handleIds) async {
     try {
       // Check if ChatsService is available yet (it might not be during initial startup)
       if (!GetIt.I.isRegistered<ChatsService>()) {
         return;
       }
 
-      // Single pass: load chats once and match participants against the handle
-      // ID set, instead of re-querying all chats (and lazily loading each
-      // chat's handles) once per affected handle.
+      // Single pass: load active chats once and match participants against the handle ID set.
       final idSet = handleIds.toSet();
-      final query = Database.chats.query(Chat_.dateDeleted.isNull()).build();
-      final allChats = query.find();
-      query.close();
+      final allChats = await ChatRepo.getActiveChats();
 
       final ChatsService chats = GetIt.I<ChatsService>();
       for (final chat in allChats) {
@@ -359,7 +366,7 @@ class ContactServiceV2 {
   /// This will search through all contacts to find a match
   Future<ContactV2?> getContact(String address) async {
     try {
-      return await ContactV2Interface.getContactByAddress(address: address);
+      return await ContactRepo.findByAddress(address);
     } catch (e, stack) {
       Logger.error('[ContactServiceV2] Error getting contact by address', error: e, trace: stack);
       return null;
@@ -384,7 +391,7 @@ class ContactServiceV2 {
   /// Returns a list of all ContactV2 entities
   Future<List<ContactV2>> getAllContacts() async {
     try {
-      return await ContactV2Interface.getAllContacts();
+      return await ContactRepo.getAll();
     } catch (e, stack) {
       Logger.error('[ContactServiceV2] Error getting all contacts', error: e, trace: stack);
       return [];

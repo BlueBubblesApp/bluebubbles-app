@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:bluebubbles/app/layouts/settings/pages/server/connection_panel/connection_panel.dart';
 import 'package:bluebubbles/database/database.dart';
 import 'package:bluebubbles/app/wrappers/stateful_boilerplate.dart';
-import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/models/models.dart' show ServerDetails;
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/foundation.dart';
@@ -107,15 +106,18 @@ class ServerManagementPanelController extends StatefulController {
       hasCheckedStats.value = true;
     }
 
-    await HttpSvc.server.info().then((response) {
-      serverDetails.value = ServerDetails.fromServerInfo(response.data['data']);
-      unawaited(SettingsSvc.updateServerDetails(serverDetails.value));
-      helperBundleStatus.value = response.data['data']['helper_connected'] ?? false;
-      timeSync.value = response.data['data']['macos_time_sync'];
-      hasCheckedStats.value = true;
-    }).catchError((_) {
-      hasCheckedStats.value = null;
-    });
+    await HttpSvc.server
+        .info()
+        .then((response) {
+          serverDetails.value = ServerDetails.fromServerInfo(response.data['data']);
+          unawaited(SettingsSvc.updateServerDetails(serverDetails.value));
+          helperBundleStatus.value = response.data['data']['helper_connected'] ?? false;
+          timeSync.value = response.data['data']['macos_time_sync'];
+          hasCheckedStats.value = true;
+        })
+        .catchError((_) {
+          hasCheckedStats.value = null;
+        });
   }
 
   Future<bool> refreshServerStats() async {
@@ -159,35 +161,16 @@ class ServerManagementPanelController extends StatefulController {
 
     try {
       await Database.waitForInit();
-      final statsMap = Database.runInTransaction(TxMode.read, () {
-        final messageQuery = Database.messages.query(Message_.dateDeleted.isNull()).build();
-        final chatQuery = Database.chats.query(Chat_.dateDeleted.isNull()).build();
-        final attachmentQuery = Database.attachments.query(Attachment_.mimeType.notNull()).build();
-        final imageQuery = Database.attachments.query(Attachment_.mimeType.startsWith("image/")).build();
-        final videoQuery = Database.attachments.query(Attachment_.mimeType.startsWith("video/")).build();
-        final locationQuery = Database.attachments
-            .query(Attachment_.mimeType.equals("text/x-vlocation").or(Attachment_.uti.equals("public.vlocation")))
-            .build();
-
-        try {
-          return <String, dynamic>{
-            'messages': messageQuery.count(),
-            'chats': chatQuery.count(),
-            'handles': Database.handles.count(),
-            'attachments': attachmentQuery.count(),
-            'images': imageQuery.count(),
-            'videos': videoQuery.count(),
-            'locations': locationQuery.count(),
-          };
-        } finally {
-          messageQuery.close();
-          chatQuery.close();
-          attachmentQuery.close();
-          imageQuery.close();
-          videoQuery.close();
-          locationQuery.close();
-        }
-      });
+      final counts = await StatsRepo.getGlobalCounts();
+      final statsMap = <String, dynamic>{
+        'messages': counts.messages,
+        'chats': counts.chats,
+        'handles': counts.handles,
+        'attachments': counts.attachments,
+        'images': counts.images,
+        'videos': counts.videos,
+        'locations': counts.locations,
+      };
 
       localStats
         ..clear()

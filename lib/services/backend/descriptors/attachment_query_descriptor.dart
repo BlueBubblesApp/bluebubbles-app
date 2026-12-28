@@ -1,39 +1,28 @@
-import 'package:bluebubbles/database/models.dart';
+import 'package:bluebubbles/database/drift/app_database.dart';
+import 'package:drift/drift.dart';
 
-/// Serializable query descriptor for Attachment queries that can cross isolate boundaries.
-/// Since ObjectBox Condition objects cannot be serialized, this class provides a way to
-/// describe queries that can be reconstructed on the isolate side.
+/// Serializable query descriptor for Attachment queries.
 class AttachmentQueryDescriptor {
   final List<AttachmentQueryCondition> conditions;
   final AttachmentQueryLogic logic;
 
-  AttachmentQueryDescriptor({
-    required this.conditions,
-    this.logic = AttachmentQueryLogic.and,
-  });
+  AttachmentQueryDescriptor({required this.conditions, this.logic = AttachmentQueryLogic.and});
 
-  /// Build an ObjectBox Condition from this descriptor
-  Condition<Attachment>? buildCondition() {
+  /// Build a Drift SQL [Expression] from this descriptor.
+  Expression<bool>? buildExpression($AttachmentsTableTable t) {
     if (conditions.isEmpty) return null;
 
-    Condition<Attachment>? result = conditions.first.buildCondition();
-
+    Expression<bool> result = conditions.first.buildExpression(t);
     for (int i = 1; i < conditions.length; i++) {
-      final condition = conditions[i].buildCondition();
-      if (result != null) {
-        result = logic == AttachmentQueryLogic.and ? result.and(condition) : result.or(condition);
-      }
+      final expr = conditions[i].buildExpression(t);
+      result = logic == AttachmentQueryLogic.and ? (result & expr) : (result | expr);
     }
-
     return result;
   }
 
   /// Convert to a serializable map
   Map<String, dynamic> toMap() {
-    return {
-      'conditions': conditions.map((c) => c.toMap()).toList(),
-      'logic': logic.name,
-    };
+    return {'conditions': conditions.map((c) => c.toMap()).toList(), 'logic': logic.name};
   }
 
   /// Create from a serialized map
@@ -48,10 +37,7 @@ class AttachmentQueryDescriptor {
   }
 }
 
-enum AttachmentQueryLogic {
-  and,
-  or,
-}
+enum AttachmentQueryLogic { and, or }
 
 /// Individual query condition for attachment fields
 class AttachmentQueryCondition {
@@ -59,102 +45,98 @@ class AttachmentQueryCondition {
   final AttachmentQueryOperator operator;
   final dynamic value;
 
-  AttachmentQueryCondition({
-    required this.field,
-    required this.operator,
-    required this.value,
-  });
+  AttachmentQueryCondition({required this.field, required this.operator, required this.value});
 
-  /// Build an ObjectBox Condition from this descriptor
-  Condition<Attachment> buildCondition() {
+  /// Build a Drift SQL [Expression] from this condition.
+  Expression<bool> buildExpression($AttachmentsTableTable t) {
     switch (field) {
       case AttachmentQueryField.id:
-        return _buildIntCondition(Attachment_.id, value);
+        return _buildIntExpression(t.id, value);
       case AttachmentQueryField.originalROWID:
-        return _buildIntCondition(Attachment_.originalROWID, value);
+        return _buildIntExpression(t.originalRowid, value);
       case AttachmentQueryField.guid:
-        return _buildStringCondition(Attachment_.guid, value);
+        return _buildStringExpression(t.guid, value);
       case AttachmentQueryField.uti:
-        return _buildStringCondition(Attachment_.uti, value);
+        return _buildStringExpression(t.uti, value);
       case AttachmentQueryField.mimeType:
-        return _buildStringCondition(Attachment_.mimeType, value);
+        return _buildStringExpression(t.mimeType, value);
       case AttachmentQueryField.isOutgoing:
-        return _buildBoolCondition(Attachment_.isOutgoing, value);
+        return _buildBoolExpression(t.isOutgoing, value);
       case AttachmentQueryField.transferName:
-        return _buildStringCondition(Attachment_.transferName, value);
+        return _buildStringExpression(t.transferName, value);
       case AttachmentQueryField.totalBytes:
-        return _buildIntCondition(Attachment_.totalBytes, value);
+        return _buildIntExpression(t.totalBytes, value);
       case AttachmentQueryField.height:
-        return _buildIntCondition(Attachment_.height, value);
+        return _buildIntExpression(t.height, value);
       case AttachmentQueryField.width:
-        return _buildIntCondition(Attachment_.width, value);
+        return _buildIntExpression(t.width, value);
       case AttachmentQueryField.hasLivePhoto:
-        return _buildBoolCondition(Attachment_.hasLivePhoto, value);
+        return _buildBoolExpression(t.hasLivePhoto, value);
     }
   }
 
-  Condition<Attachment> _buildIntCondition(QueryIntegerProperty<Attachment> property, dynamic value) {
+  Expression<bool> _buildIntExpression(GeneratedColumn<int> column, dynamic value) {
     switch (operator) {
       case AttachmentQueryOperator.equals:
-        return property.equals(value as int);
+        return column.equals(value as int);
       case AttachmentQueryOperator.notEquals:
-        return property.notEquals(value as int);
+        return column.isNotValue(value as int);
       case AttachmentQueryOperator.greaterThan:
-        return property.greaterThan(value as int);
+        return column.isBiggerThanValue(value as int);
       case AttachmentQueryOperator.lessThan:
-        return property.lessThan(value as int);
+        return column.isSmallerThanValue(value as int);
       case AttachmentQueryOperator.greaterOrEqual:
-        return property.greaterOrEqual(value as int);
+        return column.isBiggerOrEqualValue(value as int);
       case AttachmentQueryOperator.lessOrEqual:
-        return property.lessOrEqual(value as int);
+        return column.isSmallerOrEqualValue(value as int);
       case AttachmentQueryOperator.between:
         final values = value as List;
-        return property.between(values[0] as int, values[1] as int);
+        return column.isBetweenValues(values[0] as int, values[1] as int);
       case AttachmentQueryOperator.oneOf:
-        return property.oneOf(List<int>.from(value as List));
+        return column.isIn(List<int>.from(value as List));
       case AttachmentQueryOperator.notOneOf:
-        return property.notOneOf(List<int>.from(value as List));
+        return column.isNotIn(List<int>.from(value as List));
       default:
         throw UnsupportedError('Operator ${operator.name} not supported for int fields');
     }
   }
 
-  Condition<Attachment> _buildStringCondition(QueryStringProperty<Attachment> property, dynamic value) {
+  Expression<bool> _buildStringExpression(GeneratedColumn<String> column, dynamic value) {
+    final lowered = column.lower();
     switch (operator) {
       case AttachmentQueryOperator.equals:
-        return property.equals(value as String, caseSensitive: false);
+        return lowered.equals((value as String).toLowerCase());
       case AttachmentQueryOperator.notEquals:
-        return property.notEquals(value as String, caseSensitive: false);
+        return lowered.equals((value as String).toLowerCase()).not();
       case AttachmentQueryOperator.contains:
-        return property.contains(value as String, caseSensitive: false);
+        return lowered.like('%${_escapeLike((value as String).toLowerCase())}%');
       case AttachmentQueryOperator.startsWith:
-        return property.startsWith(value as String, caseSensitive: false);
+        return lowered.like('${_escapeLike((value as String).toLowerCase())}%');
       case AttachmentQueryOperator.endsWith:
-        return property.endsWith(value as String, caseSensitive: false);
+        return lowered.like('%${_escapeLike((value as String).toLowerCase())}');
       case AttachmentQueryOperator.oneOf:
-        return property.oneOf(List<String>.from(value as List), caseSensitive: false);
+        final loweredValues = List<String>.from(value as List).map((e) => e.toLowerCase()).toList();
+        return lowered.isIn(loweredValues);
       default:
         throw UnsupportedError('Operator ${operator.name} not supported for string fields');
     }
   }
 
-  Condition<Attachment> _buildBoolCondition(QueryBooleanProperty<Attachment> property, dynamic value) {
+  Expression<bool> _buildBoolExpression(GeneratedColumn<bool> column, dynamic value) {
     switch (operator) {
       case AttachmentQueryOperator.equals:
-        return property.equals(value as bool);
+        return column.equals(value as bool);
       case AttachmentQueryOperator.notEquals:
-        return property.notEquals(value as bool);
+        return column.isNotValue(value as bool);
       default:
         throw UnsupportedError('Operator ${operator.name} not supported for bool fields');
     }
   }
 
+  static String _escapeLike(String input) => input.replaceAll('%', r'\%').replaceAll('_', r'\_');
+
   Map<String, dynamic> toMap() {
-    return {
-      'field': field.name,
-      'operator': operator.name,
-      'value': value,
-    };
+    return {'field': field.name, 'operator': operator.name, 'value': value};
   }
 
   factory AttachmentQueryCondition.fromMap(Map<String, dynamic> map) {

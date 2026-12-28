@@ -101,10 +101,7 @@ class AppUpdateService {
         ],
       ),
       actions: [
-        BBDialogAction(
-          text: "Not Now",
-          onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
-        ),
+        BBDialogAction(text: "Not Now", onPressed: () => Navigator.of(context, rootNavigator: true).pop()),
         if (info.latestRelease?.htmlUrl != null)
           BBDialogAction(
             text: "Changelog",

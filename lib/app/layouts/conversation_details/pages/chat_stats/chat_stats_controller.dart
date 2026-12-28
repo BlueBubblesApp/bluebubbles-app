@@ -1,9 +1,7 @@
 import 'dart:async';
 import 'dart:isolate';
 
-import 'package:bluebubbles/database/database.dart';
 import 'package:bluebubbles/database/models.dart';
-import 'package:bluebubbles/helpers/ui/async_task.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/services/ui/chat/chat_stats/chat_stats_computer.dart';
 import 'package:bluebubbles/services/ui/chat/chat_stats/chat_stats_models.dart';
@@ -130,7 +128,7 @@ class ChatStatsController extends GetxController {
 
   Future<void> init() async {
     // Cheap size probe decides how the whole page behaves.
-    final count = await runAsync(() => ChatStatsQueries.messageCountForTier(chat));
+    final count = await ChatStatsQueries.messageCountForTier(chat);
     tier = tierFor(count);
     if (tier == StatsDetailTier.large) {
       bucketSize.value = StatsBucketSize.month; // coarser default
@@ -172,13 +170,15 @@ class ChatStatsController extends GetxController {
       // `??=` on both makes this safe no matter which caller (a tab's
       // `initState`, or `init()`'s small-tier kickoff) reaches it first, and
       // never clobbers data another in-flight call already produced.
-      _cacheKey ??= await runAsync(() => ChatStatsQueries.cacheKey(chat));
+      _cacheKey ??= await ChatStatsQueries.cacheKey(chat);
       stats.value ??= ChatStatsCache.get(_cacheEntryKey, _cacheKey!);
       final currentTimeframe = timeframe.value;
       if (_byParticipant == null || _byParticipantTimeframe != currentTimeframe) {
         final fetchWatch = Stopwatch()..start();
-        _byParticipant = await runAsync(
-          () => ChatStatsQueries.timestampsByParticipant(chat, _resolver, sinceMillis: currentTimeframe.cutoffMillis()),
+        _byParticipant = await ChatStatsQueries.timestampsByParticipant(
+          chat,
+          _resolver,
+          sinceMillis: currentTimeframe.cutoffMillis(),
         );
         _byParticipantTimeframe = currentTimeframe;
         Logger.debug(
@@ -226,12 +226,12 @@ class ChatStatsController extends GetxController {
   }
 
   bool _isComputed(StatsStage stage) => switch (stage) {
-        StatsStage.computingOverview => stats.value?.overview != null,
-        StatsStage.computingActivity => stats.value?.activity != null,
-        StatsStage.computingEngagement => stats.value?.engagement != null,
-        StatsStage.computingContent => stats.value?.content != null,
-        _ => false,
-      };
+    StatsStage.computingOverview => stats.value?.overview != null,
+    StatsStage.computingActivity => stats.value?.activity != null,
+    StatsStage.computingEngagement => stats.value?.engagement != null,
+    StatsStage.computingContent => stats.value?.content != null,
+    _ => false,
+  };
 
   /// The stats object every section's `copyWith` builds on — either what's
   /// already loaded/cached, or a fresh empty shell keyed for this source state.
@@ -248,10 +248,10 @@ class ChatStatsController extends GetxController {
     // necessarily `timeframe.value` — the two could momentarily diverge if
     // `timeframe` changes again while this section is still computing.
     final sinceMillis = _byParticipantTimeframe!.cutoffMillis();
-    final attachments = await runAsync(() => ChatStatsQueries.attachmentMessageCount(chat, sinceMillis: sinceMillis));
-    final unattributed = await runAsync(() => ChatStatsQueries.unattributedCount(chat, sinceMillis: sinceMillis));
+    final attachments = await ChatStatsQueries.attachmentMessageCount(chat, sinceMillis: sinceMillis);
+    final unattributed = await ChatStatsQueries.unattributedCount(chat, sinceMillis: sinceMillis);
     if (!_firstTrackedMessageMillisResolved) {
-      _firstTrackedMessageMillis = await runAsync(() => ChatStatsQueries.firstMessageMillis(chat));
+      _firstTrackedMessageMillis = await ChatStatsQueries.firstMessageMillis(chat);
       _firstTrackedMessageMillisResolved = true;
     }
 
@@ -272,13 +272,8 @@ class ChatStatsController extends GetxController {
     final byParticipant = _byParticipant!;
     final group = isGroup;
     final sinceMillis = _byParticipantTimeframe!.cutoffMillis();
-    final readMillis =
-        group ? <int>[] : await runAsync(() => ChatStatsQueries.readTimestamps(chat, sinceMillis: sinceMillis));
-    return _isolateEngagement(
-      byParticipant: byParticipant,
-      readMillis: readMillis,
-      isGroup: group,
-    );
+    final readMillis = group ? <int>[] : await ChatStatsQueries.readTimestamps(chat, sinceMillis: sinceMillis);
+    return _isolateEngagement(byParticipant: byParticipant, readMillis: readMillis, isGroup: group);
   }
 
   /// Switches the page-level window and recomputes every section that was
@@ -307,38 +302,48 @@ class ChatStatsController extends GetxController {
 
   Future<ContentStats> _computeContent() async {
     final comparisonId = comparisonParticipantId.value;
-    final coverage = await runAsync(() => ChatStatsQueries.textCoverage(chat));
+    final coverage = await ChatStatsQueries.textCoverage(chat);
     final cap = tier == StatsDetailTier.large ? kContentMessageCapLarge : kContentMessageCap;
-    final myTexts = await runAsync(() => ChatStatsQueries.recentTexts(chat, _resolver, fromMe: true, limit: cap));
-    final theirTexts = await runAsync(
-      () => ChatStatsQueries.recentTexts(chat, _resolver, fromMe: false, limit: cap, participantId: comparisonId),
+    final myTexts = await ChatStatsQueries.recentTexts(chat, _resolver, fromMe: true, limit: cap);
+    final theirTexts = await ChatStatsQueries.recentTexts(
+      chat,
+      _resolver,
+      fromMe: false,
+      limit: cap,
+      participantId: comparisonId,
     );
     final windowed = myTexts.length >= cap || theirTexts.length >= cap;
     // Scoped to the page-level timeframe (unlike the rest of Content, which
     // reads full history) — the longest/shortest leaderboards should honor
     // the same window the other tabs do.
-    final lengthsByParticipant = await runAsync(
-      () => ChatStatsQueries.textLengthsByParticipant(
-        chat,
-        _resolver,
-        sinceMillis: timeframe.value.cutoffMillis(),
-        limitPerParticipant: cap,
-      ),
+    final lengthsByParticipant = await ChatStatsQueries.textLengthsByParticipant(
+      chat,
+      _resolver,
+      sinceMillis: timeframe.value.cutoffMillis(),
+      limitPerParticipant: cap,
     );
-    final reactions = await runAsync(() => ChatStatsQueries.reactions(chat, _resolver));
-    final mimeTypes = await runAsync(() => ChatStatsQueries.attachmentMimeTypes(chat));
-    final effectIds = await runAsync(() => ChatStatsQueries.expressiveSendStyleIds(chat));
-    final edited = await runAsync(() => ChatStatsQueries.editedCount(chat, _resolver));
-    final unsent = await runAsync(() => ChatStatsQueries.unsentCount(chat, _resolver));
-    final editedMine = await runAsync(() => ChatStatsQueries.editedCount(chat, _resolver, fromMe: true));
-    final editedTheirs =
-        await runAsync(() => ChatStatsQueries.editedCount(chat, _resolver, fromMe: false, participantId: comparisonId));
-    final unsentMine = await runAsync(() => ChatStatsQueries.unsentCount(chat, _resolver, fromMe: true));
-    final unsentTheirs =
-        await runAsync(() => ChatStatsQueries.unsentCount(chat, _resolver, fromMe: false, participantId: comparisonId));
-    final sentMine = await runAsync(() => ChatStatsQueries.sentCount(chat));
-    final receivedTheirs = await runAsync(() => ChatStatsQueries.receivedCount(chat, _resolver, participantId: comparisonId));
-    final audio = await runAsync(() => ChatStatsQueries.audioStats(chat));
+    final reactions = await ChatStatsQueries.reactions(chat, _resolver);
+    final mimeTypes = await ChatStatsQueries.attachmentMimeTypes(chat);
+    final effectIds = await ChatStatsQueries.expressiveSendStyleIds(chat);
+    final edited = await ChatStatsQueries.editedCount(chat, _resolver);
+    final unsent = await ChatStatsQueries.unsentCount(chat, _resolver);
+    final editedMine = await ChatStatsQueries.editedCount(chat, _resolver, fromMe: true);
+    final editedTheirs = await ChatStatsQueries.editedCount(
+      chat,
+      _resolver,
+      fromMe: false,
+      participantId: comparisonId,
+    );
+    final unsentMine = await ChatStatsQueries.unsentCount(chat, _resolver, fromMe: true);
+    final unsentTheirs = await ChatStatsQueries.unsentCount(
+      chat,
+      _resolver,
+      fromMe: false,
+      participantId: comparisonId,
+    );
+    final sentMine = await ChatStatsQueries.sentCount(chat);
+    final receivedTheirs = await ChatStatsQueries.receivedCount(chat, _resolver, participantId: comparisonId);
+    final audio = await ChatStatsQueries.audioStats(chat);
 
     return _isolateContent(
       myTexts: myTexts,
@@ -365,7 +370,7 @@ class ChatStatsController extends GetxController {
   }
 
   /// Group event timeline — cheap, single query, no isolate hop needed.
-  Future<List<GroupEventRecord>> loadGroupEvents() => runAsync(() => ChatStatsQueries.groupEvents(chat, _resolver));
+  Future<List<GroupEventRecord>> loadGroupEvents() => ChatStatsQueries.groupEvents(chat, _resolver);
 
   /// Opt-in who-reacts-to-whom matrix (Members tab). Not part of [stats] / the
   /// cache — it's windowed and explicitly user-triggered, so it's held only
@@ -378,8 +383,8 @@ class ChatStatsController extends GetxController {
     reactionMatrixLoading.value = true;
     try {
       final since = DateTime.now().subtract(Duration(days: months * 30)).millisecondsSinceEpoch;
-      final raw = await runAsync(() => ChatStatsQueries.reactionMatrixData(chat, _resolver, sinceMillis: since));
-      final ids = [kMeParticipantId, ...await runAsync(() => ChatStatsQueries.participantIds(chat, _resolver))];
+      final raw = await ChatStatsQueries.reactionMatrixData(chat, _resolver, sinceMillis: since);
+      final ids = [kMeParticipantId, ...await ChatStatsQueries.participantIds(chat, _resolver)];
       reactionMatrix.value = await _isolateReactionMatrix(
         reactionRows: raw.reactionRows,
         guidToSender: raw.guidToSender,
@@ -397,7 +402,7 @@ class ChatStatsController extends GetxController {
   /// backs the per-participant deep dive. Reuses the already-fetched
   /// `_byParticipant` map rather than issuing a new DB query.
   Future<ActivityStats> activityForParticipant(int participantId) async {
-    _byParticipant ??= await runAsync(() => ChatStatsQueries.timestampsByParticipant(chat, _resolver));
+    _byParticipant ??= await ChatStatsQueries.timestampsByParticipant(chat, _resolver);
     final timestamps = _byParticipant![participantId] ?? const <int>[];
     return _isolateActivity(byParticipant: {participantId: timestamps});
   }
@@ -405,12 +410,17 @@ class ChatStatsController extends GetxController {
   /// Resolves display names/avatars once per participant id. The computer
   /// never sees names — only ids — which is what keeps it isolate-portable.
   Future<void> _resolveParticipants() async {
-    final ids = await runAsync(() => ChatStatsQueries.participantIds(chat, _resolver));
+    final ids = await ChatStatsQueries.participantIds(chat, _resolver);
     final resolved = <int, ParticipantInfo>{
       kMeParticipantId: const ParticipantInfo(id: kMeParticipantId, displayName: 'You'),
     };
+    final handles = await HandleRepo.findManyByIds(ids);
+    final handlesById = {
+      for (final h in handles)
+        if (h.id != null) h.id!: h,
+    };
     for (final id in ids) {
-      final handle = await runAsync(() => Database.handles.get(id));
+      final handle = handlesById[id];
       if (handle == null) continue;
       final handleState = HandleSvc.getOrCreateHandleState(handle);
       resolved[id] = ParticipantInfo(
@@ -447,12 +457,14 @@ class ChatStatsController extends GetxController {
     required int unattributedCount,
     int? firstTrackedMessageMillis,
   }) {
-    return Isolate.run(() => computeOverview(
-          byParticipant: byParticipant,
-          attachments: attachments,
-          unattributedCount: unattributedCount,
-          firstTrackedMessageMillis: firstTrackedMessageMillis,
-        ));
+    return Isolate.run(
+      () => computeOverview(
+        byParticipant: byParticipant,
+        attachments: attachments,
+        unattributedCount: unattributedCount,
+        firstTrackedMessageMillis: firstTrackedMessageMillis,
+      ),
+    );
   }
 
   static Future<ActivityStats> _isolateActivity({required Map<int, List<int>> byParticipant}) {
@@ -464,11 +476,7 @@ class ChatStatsController extends GetxController {
     required List<int> readMillis,
     required bool isGroup,
   }) {
-    return Isolate.run(() => computeEngagement(
-          byParticipant: byParticipant,
-          readMillis: readMillis,
-          isGroup: isGroup,
-        ));
+    return Isolate.run(() => computeEngagement(byParticipant: byParticipant, readMillis: readMillis, isGroup: isGroup));
   }
 
   static Future<ContentStats> _isolateContent({
@@ -493,28 +501,30 @@ class ChatStatsController extends GetxController {
     required bool windowed,
     int? comparisonParticipantId,
   }) {
-    return Isolate.run(() => computeContent(
-          myTexts: myTexts,
-          theirTexts: theirTexts,
-          lengthsByParticipant: lengthsByParticipant,
-          reactions: reactions,
-          attachmentMimeTypes: attachmentMimeTypes,
-          expressiveSendStyleIds: expressiveSendStyleIds,
-          editedCount: editedCount,
-          unsentCount: unsentCount,
-          editedCountMine: editedCountMine,
-          editedCountTheirs: editedCountTheirs,
-          unsentCountMine: unsentCountMine,
-          unsentCountTheirs: unsentCountTheirs,
-          sentCountMine: sentCountMine,
-          receivedCountTheirs: receivedCountTheirs,
-          audioSent: audioSent,
-          audioReceived: audioReceived,
-          audioPlayedRatio: audioPlayedRatio,
-          textCoverage: textCoverage,
-          windowed: windowed,
-          comparisonParticipantId: comparisonParticipantId,
-        ));
+    return Isolate.run(
+      () => computeContent(
+        myTexts: myTexts,
+        theirTexts: theirTexts,
+        lengthsByParticipant: lengthsByParticipant,
+        reactions: reactions,
+        attachmentMimeTypes: attachmentMimeTypes,
+        expressiveSendStyleIds: expressiveSendStyleIds,
+        editedCount: editedCount,
+        unsentCount: unsentCount,
+        editedCountMine: editedCountMine,
+        editedCountTheirs: editedCountTheirs,
+        unsentCountMine: unsentCountMine,
+        unsentCountTheirs: unsentCountTheirs,
+        sentCountMine: sentCountMine,
+        receivedCountTheirs: receivedCountTheirs,
+        audioSent: audioSent,
+        audioReceived: audioReceived,
+        audioPlayedRatio: audioPlayedRatio,
+        textCoverage: textCoverage,
+        windowed: windowed,
+        comparisonParticipantId: comparisonParticipantId,
+      ),
+    );
   }
 
   static Future<ReactionMatrixStats> _isolateReactionMatrix({
@@ -523,11 +533,13 @@ class ChatStatsController extends GetxController {
     required List<int> participantIds,
     required int windowMonths,
   }) {
-    return Isolate.run(() => computeReactionMatrix(
-          reactionRows: reactionRows,
-          guidToSender: guidToSender,
-          participantIds: participantIds,
-          windowMonths: windowMonths,
-        ));
+    return Isolate.run(
+      () => computeReactionMatrix(
+        reactionRows: reactionRows,
+        guidToSender: guidToSender,
+        participantIds: participantIds,
+        windowMonths: windowMonths,
+      ),
+    );
   }
 }

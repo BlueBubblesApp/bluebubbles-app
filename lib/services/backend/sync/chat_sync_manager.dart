@@ -1,6 +1,7 @@
 import 'package:async_task/async_task_extension.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
+import 'package:bluebubbles/services/backend/interfaces/chat_interface.dart';
 import 'package:bluebubbles/services/backend/sync/sync_manager_impl.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
@@ -66,7 +67,9 @@ class ChatSyncManager extends SyncManager {
 
         addToOutput('Saving chunk of ${serverChats.length} chats(s)...');
 
-        await Chat.bulkSyncChats(serverChats);
+        if (serverChats.isNotEmpty) {
+          await ChatInterface.bulkSyncChats(chatsData: serverChats.map((e) => e.toMap()).toList());
+        }
         chatsSynced += serverChats.length;
 
         addToOutput('Fetching group chat icons from the server...');
@@ -74,7 +77,7 @@ class ChatSyncManager extends SyncManager {
           if (!chat.isGroup) continue;
 
           try {
-            await Chat.getIcon(chat, force: false);
+            await ChatInterface.getIcon(chat, force: false);
           } catch (_) {
             // If we fail to get the icon, just continue
           }
@@ -139,13 +142,16 @@ class ChatSyncManager extends SyncManager {
     for (int i = 0; i < batches; i++) {
       // Fetch the handles and throw an error if we don't get back a good response.
       // Throwing an error should cancel the sync
-      Response chatPage = await HttpSvc.chat.query(offset: i * countPerBatch, limit: countPerBatch, withQuery: [
-        "participants",
-      ]);
+      Response chatPage = await HttpSvc.chat.query(
+        offset: i * countPerBatch,
+        limit: countPerBatch,
+        withQuery: ["participants"],
+      );
       dynamic data = chatPage.data;
       if (chatPage.statusCode != 200) {
         throw ChatRequestException(
-            '${data["error"]?["type"] ?? "API_ERROR"}: data["message"] ?? data["error"]["message"]}');
+          '${data["error"]?["type"] ?? "API_ERROR"}: data["message"] ?? data["error"]["message"]}',
+        );
       }
 
       // Convert the returned handle dictionaries to a list of Handle Objects

@@ -135,8 +135,10 @@ class StickerLibraryService extends RemoteLibraryCache<LibrarySticker> {
       final bytes = await HttpSvc.sticker.image(identifier, size: _thumbnailPixels);
       // A server from before it converted sends HEIC regardless: a placeholder beats a crash
       if (isHeif(bytes)) {
-        Logger.warn("Not caching sticker $identifier: the server sent HEIC, which can't be drawn safely here",
-            tag: logTag);
+        Logger.warn(
+          "Not caching sticker $identifier: the server sent HEIC, which can't be drawn safely here",
+          tag: logTag,
+        );
         return;
       }
       await thumbnailFile(identifier).writeAsBytes(bytes, flush: true);

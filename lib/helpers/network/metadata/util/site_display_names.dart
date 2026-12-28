@@ -135,7 +135,7 @@ abstract final class SiteDisplayNames {
     'claude.ai': 'Claude',
     'openai.com': 'OpenAI',
     'midjourney.com': 'MidJourney',
-    'dall-e.com': 'DALL·E'
+    'dall-e.com': 'DALL·E',
   };
 
   /// The name mapped to [host], or `null` when there is none and the caller

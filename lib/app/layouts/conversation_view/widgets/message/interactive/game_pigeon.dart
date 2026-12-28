@@ -3,7 +3,6 @@ import 'dart:typed_data';
 import 'package:bluebubbles/app/state/message_state_scope.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
-import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:universal_io/io.dart';
@@ -14,11 +13,7 @@ class GamePigeon extends StatefulWidget {
   /// The picture to show instead of the message's attachment, for a game that isn't a message yet
   final Uint8List? image;
 
-  const GamePigeon({
-    super.key,
-    required this.data,
-    this.image,
-  });
+  const GamePigeon({super.key, required this.data, this.image});
 
   @override
   State<StatefulWidget> createState() => _GamePigeonState();
@@ -41,15 +36,19 @@ class _GamePigeonState extends State<GamePigeon> with AutomaticKeepAliveClientMi
     if (content == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        final attachment = MessageStateScope.messageOf(context).dbAttachments.firstOrNull;
+        final attachment = MessageStateScope.messageOf(context).attachments.firstOrNull;
         if (attachment != null) {
-          content = AttachmentsSvc.getContent(attachment, autoDownload: true, onComplete: (file) {
-            if (mounted) {
-              setState(() {
-                content = file;
-              });
-            }
-          });
+          content = AttachmentsSvc.getContent(
+            attachment,
+            autoDownload: true,
+            onComplete: (file) {
+              if (mounted) {
+                setState(() {
+                  content = file;
+                });
+              }
+            },
+          );
           if (content != null && mounted) setState(() {});
         }
       });
@@ -99,9 +98,13 @@ class _GamePigeonState extends State<GamePigeon> with AutomaticKeepAliveClientMi
               ),
             ),
           ),
-        Obx(() => !OpenPigeon.installed.value && OpenPigeon.supported
-            ? const Center(child: TextButton(onPressed: OpenPigeon.openStore, child: Text("Play with OpenPigeon")))
-            : const SizedBox.shrink()),
+        Obx(
+          () => !OpenPigeon.installed.value && OpenPigeon.supported
+              ? const Center(
+                  child: TextButton(onPressed: OpenPigeon.openStore, child: Text("Play with OpenPigeon")),
+                )
+              : const SizedBox.shrink(),
+        ),
       ],
     );
   }

@@ -13,12 +13,7 @@ import 'package:get/get.dart';
 import 'package:universal_io/io.dart';
 
 class PinnedTileTextBubble extends CustomStateful<ConversationTileController> {
-  const PinnedTileTextBubble({
-    super.key,
-    required this.chat,
-    required this.size,
-    required super.parentController,
-  });
+  const PinnedTileTextBubble({super.key, required this.chat, required this.size, required super.parentController});
 
   final Chat chat;
   final double size;
@@ -129,12 +124,12 @@ class PinnedTileTextBubbleState extends CustomState<PinnedTileTextBubble, void, 
     if (!SettingsSvc.settings.colorfulAvatars.value &&
         SettingsSvc.settings.colorfulBubbles.value &&
         !lastMessage.isFromMe!) {
-      if (lastMessage.handleRelation.target?.color == null) {
-        bubbleColors = toColorGradient(lastMessage.handleRelation.target?.address);
+      if (lastMessage.handle?.color == null) {
+        bubbleColors = toColorGradient(lastMessage.handle?.address);
       } else {
         bubbleColors = [
-          HexColor(lastMessage.handleRelation.target!.color!),
-          HexColor(lastMessage.handleRelation.target!.color!).lightenAmount(0.075),
+          HexColor(lastMessage.handle!.color!),
+          HexColor(lastMessage.handle!.color!).lightenAmount(0.075),
         ];
       }
     }
@@ -148,7 +143,9 @@ class PinnedTileTextBubbleState extends CustomState<PinnedTileTextBubble, void, 
       final lastMessage = chatState.latestMessage.value;
       // The subtitle keeps a U+FFFC per Genmoji for the chat list, which this plain text can't draw
       final rawSubtitle = chatState.subtitle.value ?? '';
-      final subtitle = rawSubtitle.contains(objectReplacementChar) ? withoutInlineAttachments(rawSubtitle) : rawSubtitle;
+      final subtitle = rawSubtitle.contains(objectReplacementChar)
+          ? withoutInlineAttachments(rawSubtitle)
+          : rawSubtitle;
 
       final unread = chatState.hasUnreadMessage.value;
       // Null-safe isFromMe: treat null as false (unknown sender → show the bubble)
@@ -159,20 +156,19 @@ class PinnedTileTextBubbleState extends CustomState<PinnedTileTextBubble, void, 
 
       final attachments = lastMessage == null ? const <Attachment>[] : _previewAttachments(lastMessage);
       final previewAttachment = AttachmentPreview.firstPreviewableAttachment(attachments);
-      final showPreview = previewAttachment != null &&
-          AttachmentPreview.canShow(previewAttachment, generateVideoThumbnail: true);
+      final showPreview =
+          previewAttachment != null && AttachmentPreview.canShow(previewAttachment, generateVideoThumbnail: true);
       // Prefer a real "1 Photo" label over the stale "Attachment" fallback when
       // we had to re-query attachments that the cached latest message missed.
-      final label = showPreview
-          ? subtitle
-          : _attachmentLabel(attachments, lastMessage) ?? subtitle;
+      final label = showPreview ? subtitle : _attachmentLabel(attachments, lastMessage) ?? subtitle;
 
       final background = getBubbleColors(lastMessage).first.withValues(alpha: 0.95);
       return Align(
         // Groups: bubble grows up from its Positioned anchor → top-left align.
         // DMs: center the bubble on the appropriate side.
-        alignment:
-            chat.isGroup ? Alignment.topLeft : (effectiveLeftSide ? Alignment.centerLeft : Alignment.centerRight),
+        alignment: chat.isGroup
+            ? Alignment.topLeft
+            : (effectiveLeftSide ? Alignment.centerLeft : Alignment.centerRight),
         child: Padding(
           padding: EdgeInsets.only(
             left: effectiveLeftSide ? size * 0.04 : size * 0.01,
@@ -205,13 +201,8 @@ class PinnedTileTextBubbleState extends CustomState<PinnedTileTextBubble, void, 
                           vertical: showPreview ? 2.0 : 3.0,
                           horizontal: showPreview ? 2.0 : 6.0,
                         ),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(size * 0.125),
-                          color: background,
-                        ),
-                        child: showPreview
-                            ? _previewContent(previewAttachment)
-                            : _subtitleText(label, lastMessage),
+                        decoration: BoxDecoration(borderRadius: BorderRadius.circular(size * 0.125), color: background),
+                        child: showPreview ? _previewContent(previewAttachment) : _subtitleText(label, lastMessage),
                       ),
                     ),
                   ),
@@ -244,9 +235,10 @@ class PinnedTileTextBubbleState extends CustomState<PinnedTileTextBubble, void, 
   /// [message]'s attachments to preview. Genmoji drawn inside the text read as that text, so they aren't any.
   List<Attachment> _previewAttachments(Message message) {
     final inline = message.inlineAttachmentGuids;
-    return AttachmentPreview.attachmentsFor(message, chatGuid: chat.guid)
-        .where((a) => !inline.contains(a.guid))
-        .toList();
+    return AttachmentPreview.attachmentsFor(
+      message,
+      chatGuid: chat.guid,
+    ).where((a) => !inline.contains(a.guid)).toList();
   }
 
   /// In-memory "1 Photo" text from [attachments] when the cached subtitle is
@@ -257,7 +249,8 @@ class PinnedTileTextBubbleState extends CustomState<PinnedTileTextBubble, void, 
       text: lastMessage?.text,
       subject: lastMessage?.subject,
       hasAttachments: true,
-    )..dbAttachments.addAll(attachments);
+      attachments: attachments,
+    );
     return msg.getNotificationText();
   }
 
@@ -279,10 +272,7 @@ class PinnedTileTextBubbleState extends CustomState<PinnedTileTextBubble, void, 
       maxLines: clampDouble((size ~/ 30).toDouble(), 1, 2).toInt(),
       textAlign: TextAlign.center,
       style: context.theme.textTheme.bodySmall!.copyWith(
-        fontSize: (size / 12).clamp(
-          context.theme.textTheme.bodySmall!.fontSize! * 0.85,
-          double.infinity,
-        ),
+        fontSize: (size / 12).clamp(context.theme.textTheme.bodySmall!.fontSize! * 0.85, double.infinity),
         color: SettingsSvc.settings.colorfulBubbles.value
             ? getBubbleColors(lastMessage).first.oppositeLightenOrDarken(75)
             : context.theme.colorScheme.onSurfaceVariant,
@@ -292,11 +282,7 @@ class PinnedTileTextBubbleState extends CustomState<PinnedTileTextBubble, void, 
 }
 
 class TailPainter extends CustomPainter {
-  TailPainter({
-    Key? key,
-    required this.leftSide,
-    required this.background,
-  });
+  TailPainter({Key? key, required this.leftSide, required this.background});
 
   final bool leftSide;
   final Color background;
@@ -308,27 +294,75 @@ class TailPainter extends CustomPainter {
 
     if (leftSide) {
       path.moveTo(size.width * 0.9355556, size.height * 0.1489091);
-      path.cubicTo(size.width, size.height * 0.3262727, size.width * 0.6313889, size.height * 0.5667273,
-          size.width * 0.7722222, size.height * 0.8181818);
-      path.cubicTo(size.width * 0.8054444, size.height * 0.8875455, size.width * 0.9209444, size.height, size.width,
-          size.height);
+      path.cubicTo(
+        size.width,
+        size.height * 0.3262727,
+        size.width * 0.6313889,
+        size.height * 0.5667273,
+        size.width * 0.7722222,
+        size.height * 0.8181818,
+      );
+      path.cubicTo(
+        size.width * 0.8054444,
+        size.height * 0.8875455,
+        size.width * 0.9209444,
+        size.height,
+        size.width,
+        size.height,
+      );
       path.cubicTo(size.width * 0.7504167, size.height, size.width * 0.2523611, size.height, 0, size.height);
-      path.cubicTo(size.width * 0.2253889, size.height * 0.9245455, size.width * 0.2102778, size.height * 0.6476364,
-          size.width * 0.5255556, size.height * 0.3018182);
-      path.cubicTo(size.width * 0.7247778, size.height * 0.0966364, size.width * 0.8862222, size.height * 0.0308182,
-          size.width * 0.9355556, size.height * 0.1489091);
+      path.cubicTo(
+        size.width * 0.2253889,
+        size.height * 0.9245455,
+        size.width * 0.2102778,
+        size.height * 0.6476364,
+        size.width * 0.5255556,
+        size.height * 0.3018182,
+      );
+      path.cubicTo(
+        size.width * 0.7247778,
+        size.height * 0.0966364,
+        size.width * 0.8862222,
+        size.height * 0.0308182,
+        size.width * 0.9355556,
+        size.height * 0.1489091,
+      );
       path.close();
     } else {
       path.moveTo(size.width * 0.0644444, size.height * 0.1489091);
-      path.cubicTo(0, size.height * 0.3262727, size.width * 0.3686111, size.height * 0.5667273, size.width * 0.2277778,
-          size.height * 0.8181818);
       path.cubicTo(
-          size.width * 0.1945556, size.height * 0.8875455, size.width * 0.0790556, size.height, 0, size.height);
+        0,
+        size.height * 0.3262727,
+        size.width * 0.3686111,
+        size.height * 0.5667273,
+        size.width * 0.2277778,
+        size.height * 0.8181818,
+      );
+      path.cubicTo(
+        size.width * 0.1945556,
+        size.height * 0.8875455,
+        size.width * 0.0790556,
+        size.height,
+        0,
+        size.height,
+      );
       path.cubicTo(size.width * 0.2495833, size.height, size.width * 0.7476389, size.height, size.width, size.height);
-      path.cubicTo(size.width * 0.7746111, size.height * 0.9245455, size.width * 0.7987222, size.height * 0.6476364,
-          size.width * 0.4744444, size.height * 0.3018182);
-      path.cubicTo(size.width * 0.2752222, size.height * 0.0966364, size.width * 0.1137778, size.height * 0.0308182,
-          size.width * 0.0644444, size.height * 0.1489091);
+      path.cubicTo(
+        size.width * 0.7746111,
+        size.height * 0.9245455,
+        size.width * 0.7987222,
+        size.height * 0.6476364,
+        size.width * 0.4744444,
+        size.height * 0.3018182,
+      );
+      path.cubicTo(
+        size.width * 0.2752222,
+        size.height * 0.0966364,
+        size.width * 0.1137778,
+        size.height * 0.0308182,
+        size.width * 0.0644444,
+        size.height * 0.1489091,
+      );
       path.close();
     }
     canvas.drawPath(path, paint);

@@ -18,12 +18,7 @@ class ReplyBubble extends StatefulWidget {
   /// Space around the iOS quoted preview's bubble inside its box. Thread lines end at the bubble, not the box.
   static const double iosPreviewPadding = 10;
 
-  const ReplyBubble({
-    super.key,
-    required this.part,
-    required this.showAvatar,
-    required this.cvController,
-  });
+  const ReplyBubble({super.key, required this.part, required this.showAvatar, required this.cvController});
 
   final int part;
   final bool showAvatar;
@@ -64,13 +59,14 @@ class _ReplyBubbleState extends State<ReplyBubble> with ThemeHelpers {
     if (part == null) return "Failed to parse thread parts!";
     // A Genmoji sits inside the text, so the part reads as that text
     final inline = part.hasInlineAttachments;
-    final previewMessage = Message(
-      text: inline ? withoutInlineAttachments(part.text!) : part.text,
-      subject: part.subject,
-      hasAttachments: !inline && part.attachments.isNotEmpty,
-    )
-      ..dbAttachments.addAll(inline ? const <Attachment>[] : part.attachments)
-      ..mergeWith(message);
+    final previewMessage =
+        Message(
+            text: inline ? withoutInlineAttachments(part.text!) : part.text,
+            subject: part.subject,
+            hasAttachments: !inline && part.attachments.isNotEmpty,
+          )
+          ..attachments.addAll(inline ? const <Attachment>[] : part.attachments)
+          ..mergeWith(message);
     final redacted = SettingsSvc.settings.redactedMode.value;
     return previewMessage.getNotificationText(
       hideContactInfo: redacted && SettingsSvc.settings.hideContactInfo.value,
@@ -87,10 +83,7 @@ class _ReplyBubbleState extends State<ReplyBubble> with ThemeHelpers {
       return MouseRegion(
         cursor: MouseCursor.defer,
         child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: TranscriptMetrics.current.maxBubbleWidth(context) - 30,
-            minHeight: 30,
-          ),
+          constraints: BoxConstraints(maxWidth: TranscriptMetrics.current.maxBubbleWidth(context) - 30, minHeight: 30),
           child: GestureDetector(
             onTap: () => _openReplyThread(context, chatGuid, resolvedPart),
             child: Container(
@@ -102,23 +95,29 @@ class _ReplyBubbleState extends State<ReplyBubble> with ThemeHelpers {
                     )
                   : null,
               // Obx: redacted-mode toggles and sender-name changes update the preview in place.
-              child: Obx(() => Text.rich(
-                    TextSpan(children: [
+              child: Obx(
+                () => Text.rich(
+                  TextSpan(
+                    children: [
                       TextSpan(
                         text: controller.senderDisplayName,
-                        style: context.textTheme.bodyMedium!
-                            .copyWith(fontWeight: FontWeight.w400, color: context.theme.colorScheme.outline),
+                        style: context.textTheme.bodyMedium!.copyWith(
+                          fontWeight: FontWeight.w400,
+                          color: context.theme.colorScheme.outline,
+                        ),
                       ),
                       const TextSpan(text: "\n"),
                       TextSpan(
                         text: _previewText(resolvedPart),
                         style: context.textTheme.bodyMedium!.apply(fontSizeFactor: 1.15),
                       ),
-                    ]),
-                    style: context.textTheme.labelLarge!.copyWith(color: context.theme.colorScheme.onSurface),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  )),
+                    ],
+                  ),
+                  style: context.textTheme.labelLarge!.copyWith(color: context.theme.colorScheme.onSurface),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
             ),
           ),
         ),
@@ -147,7 +146,7 @@ class _ReplyBubbleState extends State<ReplyBubble> with ThemeHelpers {
                     children: [
                       if (widget.showAvatar)
                         ContactAvatarWidget(
-                          handle: message.handleRelation.target,
+                          handle: message.handle,
                           size: 30,
                           fontSize: context.theme.textTheme.bodyLarge!.fontSize!,
                           borderThickness: 0.1,
@@ -170,72 +169,70 @@ class _ReplyBubbleState extends State<ReplyBubble> with ThemeHelpers {
                                   ),
                                   child: Padding(
                                     padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 15).add(
-                                        EdgeInsets.only(
-                                            left: message.isFromMe! ? 0 : 10, right: message.isFromMe! ? 10 : 0)),
+                                      EdgeInsets.only(
+                                        left: message.isFromMe! ? 0 : 10,
+                                        right: message.isFromMe! ? 10 : 0,
+                                      ),
+                                    ),
                                     child: Text(
                                       "Failed to parse thread parts!",
                                       style: (context.theme.extensions[BubbleText] as BubbleText).bubbleText.apply(
-                                            color: context.theme.colorScheme.onErrorContainer,
-                                          ),
+                                        color: context.theme.colorScheme.onErrorContainer,
+                                      ),
                                     ),
                                   ),
                                 ),
                               )
                             : message.hasApplePayloadData || message.isLegacyUrlPreview || message.isInteractive
-                                ? ConstrainedBox(
-                                    constraints: const BoxConstraints(maxHeight: 100),
-                                    child: ReplyScope(
-                                      child: InteractiveHolder(
-                                        message: resolvedPart,
+                            ? ConstrainedBox(
+                                constraints: const BoxConstraints(maxHeight: 100),
+                                child: ReplyScope(child: InteractiveHolder(message: resolvedPart)),
+                              )
+                            : resolvedPart.attachments.isEmpty || resolvedPart.hasInlineAttachments
+                            ? Container(
+                                color: hasBackground
+                                    ? (message.isFromMe! ? context.theme.colorScheme.primary : getBubbleColor())
+                                          .withValues(alpha: 0.4)
+                                    : null,
+                                constraints: BoxConstraints(
+                                  maxWidth: TranscriptMetrics.current.maxBubbleWidth(context) - 30,
+                                  minHeight: 30,
+                                ),
+                                child: CustomPaint(
+                                  painter: TailPainter(
+                                    style: BubbleStyle.current(isFromMe: message.isFromMe!, hasTail: true),
+                                    color: message.isFromMe! ? context.theme.colorScheme.primary : getBubbleColor(),
+                                  ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 15).add(
+                                      EdgeInsets.only(
+                                        left: message.isFromMe! ? 0 : 10,
+                                        right: message.isFromMe! ? 10 : 0,
                                       ),
                                     ),
-                                  )
-                                : resolvedPart.attachments.isEmpty || resolvedPart.hasInlineAttachments
-                                    ? Container(
-                                        color: hasBackground
-                                            ? (message.isFromMe! ? context.theme.colorScheme.primary : getBubbleColor())
-                                                .withValues(alpha: 0.4)
-                                            : null,
-                                        constraints: BoxConstraints(
-                                          maxWidth:
-                                              TranscriptMetrics.current.maxBubbleWidth(context) - 30,
-                                          minHeight: 30,
-                                        ),
-                                        child: CustomPaint(
-                                          painter: TailPainter(
-                                            style: BubbleStyle.current(isFromMe: message.isFromMe!, hasTail: true),
-                                            color:
-                                                message.isFromMe! ? context.theme.colorScheme.primary : getBubbleColor(),
-                                          ),
-                                          child: Padding(
-                                            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 15).add(
-                                                EdgeInsets.only(
-                                                    left: message.isFromMe! ? 0 : 10,
-                                                    right: message.isFromMe! ? 10 : 0)),
-                                            child: Obx(() => RichText(
-                                                  text: TextSpan(
-                                                    children: messageSpansFor(
-                                                      context,
-                                                      resolvedPart,
-                                                      message,
-                                                      colorOverride: (message.isFromMe!
-                                                              ? context.theme.colorScheme.primary
-                                                              : getBubbleColor())
-                                                          .themeLightenOrDarken(context, hasBackground ? 70 : 30),
-                                                    ).value,
-                                                  ),
-                                                )),
-                                          ),
-                                        ),
-                                      )
-                                    : ConstrainedBox(
-                                        constraints: const BoxConstraints(maxHeight: 100),
-                                        child: ReplyScope(
-                                          child: AttachmentHolder(
-                                            message: resolvedPart,
-                                          ),
+                                    child: Obx(
+                                      () => RichText(
+                                        text: TextSpan(
+                                          children: messageSpansFor(
+                                            context,
+                                            resolvedPart,
+                                            message,
+                                            colorOverride:
+                                                (message.isFromMe!
+                                                        ? context.theme.colorScheme.primary
+                                                        : getBubbleColor())
+                                                    .themeLightenOrDarken(context, hasBackground ? 70 : 30),
+                                          ).value,
                                         ),
                                       ),
+                                    ),
+                                  ),
+                                ),
+                              )
+                            : ConstrainedBox(
+                                constraints: const BoxConstraints(maxHeight: 100),
+                                child: ReplyScope(child: AttachmentHolder(message: resolvedPart)),
+                              ),
                       ),
                     ],
                   ),
@@ -251,10 +248,7 @@ class _ReplyBubbleState extends State<ReplyBubble> with ThemeHelpers {
 }
 
 class ReplyScope extends InheritedWidget {
-  const ReplyScope({
-    super.key,
-    required super.child,
-  });
+  const ReplyScope({super.key, required super.child});
 
   static ReplyScope? maybeOf(BuildContext context) {
     return context.dependOnInheritedWidgetOfExactType<ReplyScope>();

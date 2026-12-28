@@ -77,7 +77,7 @@ class _ReactionTypePickerState extends State<ReactionTypePicker> {
     // All drawn as received tapbacks, so selecting one doesn't move or recolor it; the highlight shows the selection.
     // The received color comes from the saved theme, as a chat reads it: the app's theme doesn't carry it.
     final brightness = ThemeSvc.inDarkMode(context) ? Brightness.dark : Brightness.light;
-    final saved = _savedThemes[brightness] ??= ThemeStruct.resolveByName(null, brightness).data;
+    final saved = _savedThemes[brightness] ??= ThemeSvc.resolveByName(null, brightness).data;
     final chatTheme = Theme.of(context).copyWith(extensions: saved.extensions.values);
     // On the selected emoji, so it can be changed: picking the selected option again doesn't reach onChanged everywhere
     final editPencil = GestureDetector(
@@ -111,11 +111,7 @@ class _ReactionTypePickerState extends State<ReactionTypePicker> {
           child: Row(mainAxisSize: MainAxisSize.min, children: [widget, editPencil]),
         );
       }
-      return Padding(
-        key: ValueKey(reaction),
-        padding: const EdgeInsets.symmetric(vertical: 7.5),
-        child: widget,
-      );
+      return Padding(key: ValueKey(reaction), padding: const EdgeInsets.symmetric(vertical: 7.5), child: widget);
     }).toList();
 
     return SettingsOptions<String>(

@@ -22,8 +22,14 @@ void launchIntent(bool video, String address) async {
   }
 }
 
-void showAddressPicker(ContactV2? contact, Handle handle, BuildContext context,
-    {bool isEmail = false, bool video = false, bool isLongPressed = false}) async {
+void showAddressPicker(
+  ContactV2? contact,
+  Handle handle,
+  BuildContext context, {
+  bool isEmail = false,
+  bool video = false,
+  bool isLongPressed = false,
+}) async {
   if (contact == null) {
     launchIntent(video, handle.address);
   } else {
@@ -48,19 +54,19 @@ void showAddressPicker(ContactV2? contact, Handle handle, BuildContext context,
             children: [
               for (int i = 0; i < items.length; i++)
                 TextButton(
-                  child: Text(
-                    items[i],
-                    style: context.theme.textTheme.bodyLarge,
-                    textAlign: TextAlign.start,
-                  ),
+                  child: Text(items[i], style: context.theme.textTheme.bodyLarge, textAlign: TextAlign.start),
                   onPressed: () {
                     if (data.value) {
                       if (isEmail) {
                         handle.defaultEmail = items[i];
-                        handle.updateDefaultEmail(items[i]);
+                        if (handle.id != null) {
+                          HandleRepo.updateDefaults(handle.id!, defaultEmail: items[i]);
+                        }
                       } else {
                         handle.defaultPhone = items[i];
-                        handle.updateDefaultPhone(items[i]);
+                        if (handle.id != null) {
+                          HandleRepo.updateDefaults(handle.id!, defaultPhone: items[i]);
+                        }
                       }
                     }
                     launchIntent(video, items[i]);
@@ -82,14 +88,14 @@ void showAddressPicker(ContactV2? contact, Handle handle, BuildContext context,
                   ),
                   ElevatedButton(
                     style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.transparent, padding: const EdgeInsets.only(left: 5), elevation: 0.0),
+                      backgroundColor: Colors.transparent,
+                      padding: const EdgeInsets.only(left: 5),
+                      elevation: 0.0,
+                    ),
                     onPressed: () {
                       data = data.toggle();
                     },
-                    child: Text(
-                      "Remember my selection",
-                      style: context.theme.textTheme.bodyMedium,
-                    ),
+                    child: Text("Remember my selection", style: context.theme.textTheme.bodyMedium),
                   ),
                 ],
               ),

@@ -51,7 +51,7 @@ class _TypographyEditorState extends State<TypographyEditor> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _FontPickerTile(
-                    currentFont: theme.googleFont,
+                    currentFont: theme.googleFont ?? 'Default',
                     editable: editable,
                     onChanged: (value) => ctrl.updateFont(context, value),
                   ),
@@ -125,8 +125,10 @@ class _TypographyEditorState extends State<TypographyEditor> {
                             Icon(Icons.format_size, size: 20, color: context.theme.colorScheme.primary),
                             const SizedBox(width: 12),
                             Expanded(
-                              child: Text("Individual Sizes",
-                                  style: context.theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+                              child: Text(
+                                "Individual Sizes",
+                                style: context.theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                              ),
                             ),
                             AnimatedRotation(
                               turns: _sizesExpanded ? 0.5 : 0,
@@ -179,9 +181,7 @@ class _FontPreviewBanner extends StatelessWidget {
       ),
       child: Text(
         "The quick brown fox jumps over the lazy dog. 0123456789",
-        style: activeTheme.data.textTheme.bodyMedium?.copyWith(
-          color: context.theme.colorScheme.onSurface,
-        ),
+        style: activeTheme.data.textTheme.bodyMedium?.copyWith(color: context.theme.colorScheme.onSurface),
       ),
     );
   }
@@ -190,22 +190,13 @@ class _FontPreviewBanner extends StatelessWidget {
 // ─── Size preset row ──────────────────────────────────────────────────────────
 
 class _SizePresetRow extends StatelessWidget {
-  const _SizePresetRow({
-    required this.label,
-    required this.currentMultiplier,
-    required this.onChanged,
-  });
+  const _SizePresetRow({required this.label, required this.currentMultiplier, required this.onChanged});
 
   final String label;
   final double currentMultiplier;
   final ValueChanged<double> onChanged;
 
-  static const Map<String, double> _presets = {
-    'Small': 0.85,
-    'Normal': 1.0,
-    'Large': 1.15,
-    'XL': 1.30,
-  };
+  static const Map<String, double> _presets = {'Small': 0.85, 'Normal': 1.0, 'Large': 1.15, 'XL': 1.30};
 
   String get _selected {
     for (final entry in _presets.entries) {
@@ -223,11 +214,7 @@ class _SizePresetRow extends StatelessWidget {
         children: [
           SizedBox(
             width: 90,
-            child: Text(
-              label,
-              style: context.theme.textTheme.bodyMedium,
-              overflow: TextOverflow.ellipsis,
-            ),
+            child: Text(label, style: context.theme.textTheme.bodyMedium, overflow: TextOverflow.ellipsis),
           ),
           Expanded(
             child: SegmentedButton<String>(
@@ -256,11 +243,7 @@ List<String>? _cachedFontNames;
 List<String> _getFontNames() => _cachedFontNames ??= ['Default', ...GoogleFonts.asMap().keys];
 
 class _FontPickerTile extends StatelessWidget {
-  const _FontPickerTile({
-    required this.currentFont,
-    required this.editable,
-    required this.onChanged,
-  });
+  const _FontPickerTile({required this.currentFont, required this.editable, required this.onChanged});
 
   final String currentFont;
   final bool editable;
@@ -271,10 +254,7 @@ class _FontPickerTile extends StatelessWidget {
       context: context,
       backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,
       isScrollControlled: true,
-      builder: (_) => _FontPickerSheet(
-        currentFont: currentFont,
-        onSelected: onChanged,
-      ),
+      builder: (_) => _FontPickerSheet(currentFont: currentFont, onSelected: onChanged),
     );
   }
 
@@ -293,10 +273,7 @@ class _FontPickerTile extends StatelessWidget {
                 opacity: editable ? 1.0 : 0.5,
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(8),
-                    color: context.headerColor,
-                  ),
+                  decoration: BoxDecoration(borderRadius: BorderRadius.circular(8), color: context.headerColor),
                   child: Row(
                     children: [
                       Expanded(

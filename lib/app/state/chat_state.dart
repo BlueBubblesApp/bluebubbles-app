@@ -85,51 +85,52 @@ class ChatState {
   late final String _cachedFakeName;
 
   ChatState(this.chat)
-      : isPinned = (chat.isPinned ?? false).obs,
-        pinIndex = RxnInt(chat.pinIndex),
-        hasUnreadMessage = (chat.hasUnreadMessage ?? false).obs,
-        muteType = RxnString(chat.muteType),
-        muteArgs = RxnString(chat.muteArgs),
-        isArchived = (chat.isArchived ?? false).obs,
-        displayName = RxnString(chat.displayName),
-        customAvatarPath = RxnString(chat.customAvatarPath),
-        customBackgroundPath = RxnString(FilesystemSvc.getExistingChatBackgroundPath(chat.guid)),
-        // Placeholder; recomputed from live participant state once [participants]
-        // is populated below, so a contact link resolved concurrently with chat
-        // creation isn't missed by a one-shot snapshot of chat.getTitle().
-        title = RxnString(null),
-        chatCreatorSubtitle = RxnString(chat.isGroup
+    : isPinned = (chat.isPinned ?? false).obs,
+      pinIndex = RxnInt(chat.pinIndex),
+      hasUnreadMessage = (chat.hasUnreadMessage ?? false).obs,
+      muteType = RxnString(chat.muteType),
+      muteArgs = RxnString(chat.muteArgs),
+      isArchived = (chat.isArchived ?? false).obs,
+      displayName = RxnString(chat.displayName),
+      customAvatarPath = RxnString(chat.customAvatarPath),
+      customBackgroundPath = RxnString(FilesystemSvc.getExistingChatBackgroundPath(chat.guid)),
+      // Placeholder; recomputed from live participant state once [participants]
+      // is populated below, so a contact link resolved concurrently with chat
+      // creation isn't missed by a one-shot snapshot of chat.getTitle().
+      title = RxnString(null),
+      chatCreatorSubtitle = RxnString(
+        chat.isGroup
             ? chat.getChatCreatorSubtitle()
-            : (chat.handles.isNotEmpty ? (chat.handles.first.formattedAddress ?? chat.handles.first.address) : null)),
-        subtitle = RxnString(chat.dbLatestMessage.target?.getNotificationText(keepInlineAttachments: true)),
-        latestMessage = Rxn<Message>(chat.dbLatestMessage.target),
-        latestMessageStatus = Rx<MessageStatusIndicator>(
-          chat.dbLatestMessage.target?.isFromMe != true
-              ? MessageStatusIndicator.NONE
-              : (chat.dbLatestMessage.target?.indicatorToShow ?? MessageStatusIndicator.NONE),
-        ),
-        textFieldText = RxnString(chat.textFieldText),
-        textFieldRuns = RxnString(chat.textFieldRuns),
-        textFieldAttachments = chat.textFieldAttachments.obs,
-        autoSendReadReceipts = RxnBool(chat.autoSendReadReceipts),
-        autoSendTypingIndicators = RxnBool(chat.autoSendTypingIndicators),
-        lockChatName = chat.lockChatName.obs,
-        lockChatIcon = chat.lockChatIcon.obs,
-        lastReadMessageGuid = RxnString(chat.lastReadMessageGuid),
-        dateDeleted = Rxn<DateTime>(chat.dateDeleted),
-        customThemeLight = RxnString(chat.customThemeLight),
-        customThemeDark = RxnString(chat.customThemeDark),
-        themeVersion = 0.obs,
-        wallpaperType = Rx<ChatWallpaperType>(ChatWallpaperType.resolve(
-          chat.wallpaperType,
-          FilesystemSvc.getExistingChatBackgroundPath(chat.guid),
-        )),
-        dynamicWallpaperId = RxnString(chat.dynamicWallpaperId),
-        dynamicWallpaperConfig = Rx<Map<String, dynamic>?>(WallpaperConfigCodec.decode(chat.dynamicWallpaperConfig)),
-        isActive = false.obs,
-        isAlive = false.obs,
-        shouldHideAttachments =
-            (SettingsSvc.settings.redactedMode.value && SettingsSvc.settings.hideAttachments.value).obs {
+            : (chat.handles.isNotEmpty ? (chat.handles.first.formattedAddress ?? chat.handles.first.address) : null),
+      ),
+      subtitle = RxnString(chat.latestMessage?.getNotificationText(keepInlineAttachments: true)),
+      latestMessage = Rxn<Message>(chat.latestMessage),
+      latestMessageStatus = Rx<MessageStatusIndicator>(
+        chat.latestMessage?.isFromMe != true
+            ? MessageStatusIndicator.NONE
+            : (chat.latestMessage?.indicatorToShow ?? MessageStatusIndicator.NONE),
+      ),
+      textFieldText = RxnString(chat.textFieldText),
+      textFieldRuns = RxnString(chat.textFieldRuns),
+      textFieldAttachments = chat.textFieldAttachments.obs,
+      autoSendReadReceipts = RxnBool(chat.autoSendReadReceipts),
+      autoSendTypingIndicators = RxnBool(chat.autoSendTypingIndicators),
+      lockChatName = chat.lockChatName.obs,
+      lockChatIcon = chat.lockChatIcon.obs,
+      lastReadMessageGuid = RxnString(chat.lastReadMessageGuid),
+      dateDeleted = Rxn<DateTime>(chat.dateDeleted),
+      customThemeLight = RxnString(chat.customThemeLight),
+      customThemeDark = RxnString(chat.customThemeDark),
+      themeVersion = 0.obs,
+      wallpaperType = Rx<ChatWallpaperType>(
+        ChatWallpaperType.resolve(chat.wallpaperType, FilesystemSvc.getExistingChatBackgroundPath(chat.guid)),
+      ),
+      dynamicWallpaperId = RxnString(chat.dynamicWallpaperId),
+      dynamicWallpaperConfig = Rx<Map<String, dynamic>?>(WallpaperConfigCodec.decode(chat.dynamicWallpaperConfig)),
+      isActive = false.obs,
+      isAlive = false.obs,
+      shouldHideAttachments =
+          (SettingsSvc.settings.redactedMode.value && SettingsSvc.settings.hideAttachments.value).obs {
     // Populate participants from handles and wire up ever() listeners so the
     // chatCreatorSubtitle stays live when contacts sync.
     participants.addAll(chat.people.map((h) => HandleSvc.getOrCreateHandleState(h)));
@@ -146,8 +147,9 @@ class ChatState {
     // state rather than the one-shot chat.getTitle() snapshot.
     title.value = _computeTitle();
     // Cache fake name for consistent redacted-mode display.
-    _cachedFakeName =
-        chat.isGroup ? chat.fakeName : (participants.isNotEmpty ? participants.first.fakeName : 'Unknown');
+    _cachedFakeName = chat.isGroup
+        ? chat.fakeName
+        : (participants.isNotEmpty ? participants.first.fakeName : 'Unknown');
     // Apply redaction if redacted mode is enabled on initialization
     if (SettingsSvc.settings.redactedMode.value) {
       redactFields();
@@ -285,10 +287,7 @@ class ChatState {
       (customBackgroundPath.value?.isNotEmpty ?? false) || wallpaperType.value == ChatWallpaperType.dynamic;
 
   Future<void> _refreshAdaptiveCustomThemes(String imagePath) async {
-    await ThemesService.upsertAdaptiveBackgroundThemesFromImage(
-      imagePath,
-      scopeKey: chat.guid,
-    );
+    await ThemesService.upsertAdaptiveBackgroundThemesFromImage(imagePath, scopeKey: chat.guid);
     bumpThemeVersion();
   }
 
@@ -349,7 +348,7 @@ class ChatState {
   /// must be shown in full. Mirrors [Handle.shortName].
   String _shortNameFor(HandleState p) {
     final name = p.reactionDisplayName.value ?? '';
-    return p.handle.contactsV2.isNotEmpty ? name.firstWord : name;
+    return p.handle.contacts.isNotEmpty ? name.firstWord : name;
   }
 
   /// Compute the subtitle for [message] respecting the current redacted-mode settings.
@@ -368,18 +367,16 @@ class ChatState {
 
   /// Rebuild [participants] from [handles] (or this chat's own handles if omitted), one per person,
   /// then recompute subtitle. Pass [handles] when calling from [updateFromChat] so
-  /// the fresh DB handles are used instead of the potentially stale cached [ToMany].
+  /// the fresh DB handles are used instead of the potentially stale list on [chat].
   void _updateParticipantsInternal([List<Handle>? handles]) {
     final newHandles = Chat.peopleIn(handles ?? chat.handles);
 
     // Skip the RxList rebuild when the participant set is unchanged — clearing
     // and re-adding notifies every watching Obx (avatars, titles) even though
     // nothing changed, causing needless rebuild storms after contact syncs.
-    final unchanged = participants.length == newHandles.length &&
-        listEquals(
-          participants.map((hs) => hs.handle.id).toList(),
-          newHandles.map((h) => h.id).toList(),
-        );
+    final unchanged =
+        participants.length == newHandles.length &&
+        listEquals(participants.map((hs) => hs.handle.id).toList(), newHandles.map((h) => h.id).toList());
     if (unchanged) {
       updateChatCreatorSubtitleInternal(_computeCreatorSubtitle());
       return;
@@ -453,24 +450,32 @@ class ChatState {
     updateCustomBackgroundPathInternal(FilesystemSvc.getExistingChatBackgroundPath(updatedChat.guid));
     updateCustomThemeLightInternal(updatedChat.customThemeLight);
     updateCustomThemeDarkInternal(updatedChat.customThemeDark);
-    updateWallpaperTypeInternal(ChatWallpaperType.resolve(
-      updatedChat.wallpaperType,
-      FilesystemSvc.getExistingChatBackgroundPath(updatedChat.guid),
-    ));
+    updateWallpaperTypeInternal(
+      ChatWallpaperType.resolve(
+        updatedChat.wallpaperType,
+        FilesystemSvc.getExistingChatBackgroundPath(updatedChat.guid),
+      ),
+    );
     updateDynamicWallpaperInternal(
       updatedChat.dynamicWallpaperId,
       WallpaperConfigCodec.decode(updatedChat.dynamicWallpaperConfig),
     );
     // Rebuild participants from the fresh DB handles on the incoming chat object so
-    // we never read the stale cached ToMany on the original ChatState.chat.
+    // we never read a stale handles list on the original ChatState.chat.
+    if (updatedChat.handles.isNotEmpty) {
+      chat.handles = List<Handle>.from(updatedChat.handles);
+    }
     _updateParticipantsInternal(updatedChat.handles.toList());
     // Don't blank an existing preview when the incoming chat arrives without its
-    // dbLatestMessage relation loaded (e.g. a bare DB re-query). The latest
-    // message only moves forward; updateChatLatestMessage sets it authoritatively.
-    final incomingLatest = updatedChat.dbLatestMessage.target;
+    // latestMessage hydrated (e.g. a bare DB re-query). The latest message only
+    // moves forward; updateChatLatestMessage sets it authoritatively.
+    final incomingLatest = updatedChat.latestMessage;
     if (incomingLatest != null) {
       updateLatestMessageInternal(incomingLatest);
       updateSubtitleInternal(_computeSubtitle(incomingLatest));
+      chat.latestMessage = incomingLatest;
+      chat.latestMessageId = updatedChat.latestMessageId ?? incomingLatest.id;
+      chat.latestMessageDate = updatedChat.latestMessageDate ?? incomingLatest.dateCreated;
     }
     // Refresh the title so it reflects any updated handle display names
     // (e.g. a group-event whose sender handle was just added to the DB).
