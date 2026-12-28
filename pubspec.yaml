@@ -133,11 +133,15 @@ dependencies:
   network_info_plus: ^8.2.1
   network_tools: ^6.0.3
   numberpicker: ^2.1.2
-  objectbox: ^5.3.1
+  drift: ^2.35.3
+  drift_flutter: ^0.3.0
+  objectbox: ^5.3.1 # retained strictly for native ObjectBox -> Drift one-time migration reader
   objectbox_flutter_libs: any
   passkit: any
   passkit_ui: any
-  sqlite3_flutter_libs: ^0.5.24 # required for network_tools drift/ARP service on Android
+  sqlite3: ^3.8.0
+  sqlite3_flutter_libs: ^0.6.0+eol # native SQLite3 now bundled by sqlite3 3.x code assets
+  web: ^1.1.0
   open_filex: ^5.0.0
   package_info_plus: ^10.2.2
   particles_flutter: ^3.2.0
@@ -248,7 +252,8 @@ dev_dependencies:
   flutter_launcher_icons: ^0.14.3
   flutter_lints: ^6.0.0
   peanut: ^6.0.0
-  objectbox_generator: any
+  drift_dev: ^2.35.3
+  # objectbox_generator removed: legacy objectbox.g.dart is frozen for read-only migration only
 
 flutter_icons:
   android: true
