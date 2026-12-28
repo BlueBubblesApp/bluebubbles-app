@@ -100,8 +100,49 @@ class ComposerSuggestions extends StatefulWidget {
 class _ComposerSuggestionsState extends State<ComposerSuggestions> {
   late final bool _isIOS = SettingsSvc.settings.skin.value == Skins.iOS;
 
-  // Always shown: what it shows (nothing, most of the time) is up to the Obx inside
-  final _portal = OverlayPortalController()..show();
+  // Only shown with suggestions: while it is, its layout runs again every frame
+  final _portal = OverlayPortalController();
+  late final Worker _matchesWorker;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncPortal();
+    _matchesWorker = everAll([widget.controller.emojiMatches, widget.controller.mentionMatches], (_) => _syncPortal());
+  }
+
+  @override
+  void dispose() {
+    _matchesWorker.dispose();
+    super.dispose();
+  }
+
+  void _syncPortal() {
+    final show = widget.controller.emojiMatches.isNotEmpty || widget.controller.mentionMatches.isNotEmpty;
+    if (show == _portal.isShowing) return;
+    show ? _portal.show() : _portal.hide();
+  }
+
+  /// [child] popping up from the composer as the suggestions open.
+  Widget _popIn(BuildContext context, Widget child) {
+    final still = SettingsSvc.settings.reduceMotion.value || MediaQuery.disableAnimationsOf(context);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: still ? Duration.zero : const Duration(milliseconds: 140),
+      curve: Curves.easeOutCubic,
+      builder: (context, shown, child) => Opacity(
+        opacity: shown,
+        child: Transform.scale(
+          scale: 0.92 + 0.08 * shown,
+          alignment: Alignment.bottomCenter,
+          // Scales it as an image. Drawn at each size instead, the text jitters
+          filterQuality: shown < 1 ? FilterQuality.medium : null,
+          child: child,
+        ),
+      ),
+      child: child,
+    );
+  }
 
   Future<void> _selectMention(int index, bool custom) async {
     final controller = widget.controller;
@@ -132,20 +173,23 @@ class _ComposerSuggestionsState extends State<ComposerSuggestions> {
               width: info.childSize.width,
               bottom: info.overlaySize.height - origin.dy,
               // In the field's tap group, so picking one doesn't count as tapping away from the field
-              child: TextFieldTapRegion(
-                child: Obx(() {
-                  if (widget.controller.emojiMatches.isNotEmpty) {
-                    return _EmojiSuggestions(controller: widget.controller, isIOS: _isIOS);
-                  }
-                  if (widget.controller.mentionMatches.isNotEmpty) {
-                    return _MentionSuggestions(
-                      controller: widget.controller,
-                      isIOS: _isIOS,
-                      onSelect: _selectMention,
-                    );
-                  }
-                  return const SizedBox.shrink();
-                }),
+              child: _popIn(
+                context,
+                TextFieldTapRegion(
+                  child: Obx(() {
+                    if (widget.controller.emojiMatches.isNotEmpty) {
+                      return _EmojiSuggestions(controller: widget.controller, isIOS: _isIOS);
+                    }
+                    if (widget.controller.mentionMatches.isNotEmpty) {
+                      return _MentionSuggestions(
+                        controller: widget.controller,
+                        isIOS: _isIOS,
+                        onSelect: _selectMention,
+                      );
+                    }
+                    return const SizedBox.shrink();
+                  }),
+                ),
               ),
             ),
           ],
