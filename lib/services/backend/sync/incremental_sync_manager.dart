@@ -94,8 +94,8 @@ class IncrementalSyncManager extends SyncManager {
     this.changeMessageGuids,
     this.onProgress,
     this.onComplete,
-    bool saveLogs = false,
-  }) : super("Incremental", saveLogs: saveLogs) {
+    super.saveLogs,
+  }) : super("Incremental") {
     if (startRowId == null && startTimestamp == null) {
       throw Exception("Must provide either a startRowId or startTimestamp");
     }
