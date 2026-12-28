@@ -319,10 +319,9 @@ mixin ConnectionPanelHelpersMixin {
       mainAxisSize: MainAxisSize.min,
       children: [
         SettingsHeader(iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Connection & Sync"),
-        Obx(
-          () => SettingsSection(
-            backgroundColor: tileColor,
-            children: [
+        SettingsSection(
+          backgroundColor: tileColor,
+          children: [
               SettingsTile(
                 title: "Re-configure with BlueBubbles Server",
                 subtitle: !Capabilities.hasNativeCameraScanner
@@ -571,28 +570,35 @@ mixin ConnectionPanelHelpersMixin {
                     },
                   ),
                 ),
-              if (Capabilities.hasLocalNetworkScan && SettingsSvc.settings.localhostPort.value != null)
-                const SettingsDivider(),
-              if (Capabilities.hasLocalNetworkScan && SettingsSvc.settings.localhostPort.value != null)
-                SettingsSwitch(
-                  initialVal: SettingsSvc.settings.useLocalIpv6.value,
-                  title: "Use IPv6",
-                  subtitle: "Do not enable this unless your environment supports IPv6",
-                  isThreeLine: true,
-                  onChanged: (bool val) async {
-                    SettingsSvc.settings.useLocalIpv6.value = val;
-                    await SettingsSvc.settings.saveOneAsync('useLocalIpv6');
-                    NetworkTasks.detectLocalhost(createSnackbar: true);
-                  },
-                  leading: const SettingsLeadingIcon(
-                    iosIcon: CupertinoIcons.globe,
-                    materialIcon: Icons.network_check_outlined,
-                    containerColor: Colors.blue,
-                  ),
+              if (Capabilities.hasLocalNetworkScan)
+                Obx(
+                  () => SettingsSvc.settings.localhostPort.value == null
+                      ? const SizedBox.shrink()
+                      : Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const SettingsDivider(),
+                            SettingsSwitch(
+                              initialVal: SettingsSvc.settings.useLocalIpv6.value,
+                              title: "Use IPv6",
+                              subtitle: "Do not enable this unless your environment supports IPv6",
+                              isThreeLine: true,
+                              onChanged: (bool val) async {
+                                SettingsSvc.settings.useLocalIpv6.value = val;
+                                await SettingsSvc.settings.saveOneAsync('useLocalIpv6');
+                                NetworkTasks.detectLocalhost(createSnackbar: true);
+                              },
+                              leading: const SettingsLeadingIcon(
+                                iosIcon: CupertinoIcons.globe,
+                                materialIcon: Icons.network_check_outlined,
+                                containerColor: Colors.blue,
+                              ),
+                            ),
+                          ],
+                        ),
                 ),
             ],
           ),
-        ),
       ],
     );
   }

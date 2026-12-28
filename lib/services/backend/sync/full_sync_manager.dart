@@ -93,7 +93,7 @@ class FullSyncManager extends SyncManager {
         // 2: For each chat, get the messages.
         // We will stream the messages by page
         for (final chat in chats) {
-          if (kIsWeb || (chat.chatIdentifier ?? "").startsWith("urn:biz")) continue;
+          if ((chat.chatIdentifier ?? "").startsWith("urn:biz")) continue;
           try {
             await for (final messageEvent in streamChatMessages(chat.guid, messageCount, batchSize: messageCount)) {
               List<Map<String, dynamic>> newMessages = messageEvent.messages;

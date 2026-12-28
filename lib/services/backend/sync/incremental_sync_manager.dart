@@ -639,11 +639,18 @@ class IncrementalSyncManager extends SyncManager {
       await SettingsSvc.settings.saveManyAsync(toSave);
     }
 
+    // Re-hydrate synced chats from Drift so `latestMessage` / `latestMessageDate`
+    // written during `bulkSyncData` are immediately pushed into live ChatStates.
+    final List<Chat> chatsToNotify = !isIsolate && syncedChats.isNotEmpty
+        ? await ChatRepo.findByGuids(syncedChats.keys.toList())
+        : syncedChats.values.toList();
+
     // Update the chat service with the latest chats.
     // Use addChat for chats we haven't seen locally yet — updateChat is a no-op
     // when no ChatState exists, which leaves brand-new chats invisible in the
     // list (and their latestMessage unset) until the app restarts.
-    for (var chat in syncedChats.values) {
+    for (var chat in chatsToNotify) {
+      syncedChats[chat.guid] = chat;
       if (ChatsSvc.getChatState(chat.guid) == null) {
         await ChatsSvc.addChat(chat, immediate: true);
       } else {

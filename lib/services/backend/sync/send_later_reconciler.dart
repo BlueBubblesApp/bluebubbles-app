@@ -19,7 +19,7 @@ class SendLaterReconciler {
 
   /// Looks up every pending message and applies what the server has, through the same path as a live update.
   static Future<void> run() async {
-    if (kIsWeb || _running || !GetIt.I.isRegistered<IncomingMessageHandler>()) return;
+    if (_running || !GetIt.I.isRegistered<IncomingMessageHandler>()) return;
     _running = true;
     try {
       final pending = await _pendingMessages();
