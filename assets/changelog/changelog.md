@@ -75,6 +75,7 @@ This update brings polls, text effects, hover actions on Desktop, better bubbles
 - [Linux] Unread badge on the dock and launcher icons (@chapelsoftware)
 - [Linux] `imessage://` links now open in the app
 - [Linux] Newer graphics drivers in the Snap
+- [Linux] Snap updates no longer copy every attachment, so they're faster and take up less space
 
 ### Bug Fixes
 
@@ -135,6 +136,7 @@ This update brings polls, text effects, hover actions on Desktop, better bubbles
 - [Linux] Fixes "Quit" in the dock not closing the app (@NelsonScott)
 - [Linux] Fixes notifications losing their line breaks on GNOME
 - [Linux] Fixes portrait videos and Live Photos playing sideways
+- [Linux] Fixes group photos disappearing after Snap updates
 
 Plus tons of other fixes & small improvements!
 
