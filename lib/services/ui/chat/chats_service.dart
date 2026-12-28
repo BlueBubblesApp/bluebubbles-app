@@ -1283,22 +1283,11 @@ class ChatsService {
       return chat;
     }
 
-    // Determine actual parameters based on active status
-    bool actualClearNotifications = clearLocalNotifications;
-    bool actualPrivateMark = privateMark;
-    bool actualForce = force;
-
-    if (isActive) {
-      // Force mark as read if chat is active
-      actualForce = true;
-      actualPrivateMark = true;
-    }
-
-    // Perform DB operation with adjusted parameters
+    // Keep the caller's privateMark: the server echoes every read back, so marking again here would loop.
     await chat.toggleHasUnreadAsync(hasUnread,
-        force: actualForce,
-        clearLocalNotifications: actualClearNotifications,
-        privateMark: actualPrivateMark,
+        force: force || isActive,
+        clearLocalNotifications: clearLocalNotifications,
+        privateMark: privateMark,
         readBefore: readBefore);
 
     // Update service state
