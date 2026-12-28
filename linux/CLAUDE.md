@@ -17,7 +17,7 @@ C++ code: `main.cc` + `my_application.cc/h` — standard GTK-based Flutter app w
 
 ## Distribution Packages (project root)
 - `flatpak/` — Flatpak package (`app.bluebubbles.BlueBubbles`)
-- `snap/` — Snap package (`snapcraft.yaml`); core24 base, amd64/arm64, GNOME extension
+- `snap/` — Snap package (`snapcraft.yaml`); core26 base, amd64/arm64, GNOME extension
 
 ## Notable Dependencies
 - `desktop_webview_auth` — WebKit2GTK 4.1 (custom fork) for OAuth WebView

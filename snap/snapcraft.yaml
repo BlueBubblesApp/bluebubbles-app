@@ -10,7 +10,7 @@ issues: https://github.com/BlueBubblesApp/bluebubbles-app/issues
 donation: https://bluebubbles.app/donate
 contact: https://discord.gg/6nrGRHT
 confinement: strict
-base: core24
+base: core26
 grade: stable
 
 platforms:
@@ -18,16 +18,6 @@ platforms:
   arm64:
 
 layout:
-  /usr/share/libdrm:
-    bind: $SNAP/graphics/libdrm
-  /usr/share/drirc.d:
-    symlink: $SNAP/graphics/drirc.d
-  /usr/share/X11/XErrorDB:
-    symlink: $SNAP/graphics/X11/XErrorDB
-  /usr/share/X11/locale:
-    symlink: $SNAP/graphics/X11/locale
-  /usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/webkit2gtk-4.1:
-    bind: $SNAP/gnome-platform/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/webkit2gtk-4.1
   /usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/alsa-lib:
     bind: $SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/alsa-lib
   /usr/share/alsa:
@@ -37,7 +27,6 @@ apps:
   bluebubbles:
     command: bin/bluebubbles
     command-chain:
-      - bin/gpu-2404-wrapper
       - snap/command-chain/alsa-launch
     extensions:
       - gnome
@@ -57,7 +46,7 @@ apps:
       - audio-playback
       - audio-record
     environment:
-      LD_LIBRARY_PATH: $LD_LIBRARY_PATH:$SNAP/bin/lib:$SNAP/gnome-platform/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/blas:$SNAP/gnome-platform/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/lapack
+      LD_LIBRARY_PATH: $LD_LIBRARY_PATH:$SNAP/bin/lib
       ALWAYS_USE_PULSEAUDIO: '1'
       GIO_USE_PROXY_RESOLVER: libproxy
 
@@ -117,12 +106,6 @@ parts:
       - -usr/lib/*/libflite_cmu_time_awb*
       - -usr/lib/*/libflite_cmu_grapheme*
       - -usr/lib/*/libflite_cmu_indic*
-      - -usr/lib/*/liblua5.2*
-      - -usr/lib/*/libmujs*
-      - -usr/lib/*/libsixel*
-      - -usr/lib/*/libuchardet*
-      - -usr/lib/*/libdvdnav*
-      - -usr/lib/*/libdvdread*
       - -usr/lib/*/libpsl*
       - -usr/lib/*/libpixman-1*
       - -usr/lib/*/libfftw3_threads*
@@ -131,7 +114,8 @@ parts:
       - -usr/lib/*/libjacknet*
       - -usr/lib/*/libjackserver*
       - -usr/lib/*/libasound*
-      - -usr/lib/*/libmpv.so*
+      - -usr/lib/*/libLLVM*
+      - -usr/lib/*/libz3*
       - -usr/lib/*/libgtk-3*
       - -usr/lib/*/libgdk-3*
       - -usr/lib/*/libgdk_pixbuf-2.0*
@@ -141,67 +125,17 @@ parts:
       - -usr/lib/*/libcairo*
       - -usr/lib/*/libharfbuzz*
 
-  mpv:
-    plugin: meson
-    source: https://github.com/mpv-player/mpv.git
-    source-tag: v0.41.0
-    source-depth: 1
-    meson-parameters:
-      - --prefix=/usr
-      - -Dlibmpv=true
-      - -Dcplayer=false
-      - -Dmanpage-build=disabled
-      - -Dalsa=disabled
-      - -Db_ndebug=true
-    build-packages:
-      - pkg-config
-      - libavcodec-dev
-      - libavfilter-dev
-      - libavformat-dev
-      - libavutil-dev
-      - libswresample-dev
-      - libswscale-dev
-      - libass-dev
-      - libplacebo-dev
-      - libdrm-dev
-      - libegl1-mesa-dev
-      - libgbm-dev
-      - libgl-dev
-      - libx11-dev
-      - libxext-dev
-      - libxkbcommon-dev
-      - libxpresent-dev
-      - libxrandr-dev
-      - libxss-dev
-      - libxv-dev
-      - libpulse-dev
-      - libjpeg-dev
-    prime:
-      - usr/lib/*/libmpv.so*
-      - usr/lib/libmpv.so*
-
-  gpu-2404:
-    after:
-      - bluebubbles
-    source: https://github.com/canonical/gpu-snap.git
-    plugin: dump
-    override-prime: |
-      craftctl default
-      ${CRAFT_PART_SRC}/bin/gpu-2404-cleanup mesa-2404 nvidia-2404
-    prime:
-      - bin/gpu-2404-wrapper
-
   cleanup:
     after:
       - bluebubbles
     plugin: nil
     build-snaps:
-      - core24
-      - gnome-46-2404
+      - core26
+      - gnome-core26
       - gtk-common-themes
     override-prime: |
       set -eux
-      for snap in "core24" "gnome-46-2404" "gtk-common-themes"; do
+      for snap in "core26" "gnome-core26" "gtk-common-themes"; do
           cd "/snap/$snap/current" && find . -type f,l -exec rm -f "$SNAPCRAFT_PRIME/{}" \;
       done
 
