@@ -468,7 +468,7 @@ class ChatsService {
     _customGroupsListener?.cancel();
     _customGroupsListener = CustomGroupsSvc.groups.listen((_) => _scheduleListVersionUpdate());
 
-    if (kIsDesktop && Platform.isWindows) {
+    if (kIsDesktop) {
       /* ----- IMESSAGE:// HANDLER ----- */
       final _appLinks = AppLinks();
       _appLinks.stringLinkStream.listen((String string) async {
