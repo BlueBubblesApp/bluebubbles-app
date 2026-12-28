@@ -114,6 +114,7 @@ This update brings polls, text effects, hover actions on Desktop, better bubbles
 - Fixes the Private API prompt never showing after setup
 - Fixes missing video thumbnails in the photo picker
 - Fixes `.mov` videos and Live Photos not saving or not showing in the gallery (@brndn-do)
+- Fixes the message box losing focus after sending with a physical keyboard's Enter key
 - Fixes website icons shrinking in link previews
 - Fixes contact photos not showing for some contacts
 - Fixes newer emoji not showing large when sent on their own
