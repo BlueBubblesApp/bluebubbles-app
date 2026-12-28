@@ -128,11 +128,17 @@ class _CupertinoConversationTileState extends CustomState<CupertinoConversationT
                     longPressPosition = details.globalPosition;
                   },
                   child: Padding(
-                    padding: EdgeInsets.symmetric(
-                      vertical: 10.0,
-                      horizontal: (NavigationSvc.width(context) - 100) / 2,
-                    ).add(const EdgeInsets.only(right: 15)),
-                    child: leading,
+                    padding: const EdgeInsets.symmetric(vertical: 10.0, horizontal: 4.0),
+                    child: Center(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Padding(
+                          // Counterbalance the unread dot slot on the left so the avatar sits centered.
+                          padding: const EdgeInsets.only(right: 12.0),
+                          child: leading,
+                        ),
+                      ),
+                    ),
                   ),
                 )
               : child,
@@ -236,20 +242,23 @@ class _UnreadIconState extends CustomState<UnreadIcon, void, ConversationTileCon
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 8.0, right: 6.0),
-      child: Obx(
-        () => (ChatsSvc.getChatState(controller.chat.guid)?.hasUnreadMessage.value ?? false)
+    return Obx(() {
+      NavigationSvc.listener.value;
+      final compact = NavigationSvc.isAvatarOnly(context);
+      final dotSize = compact ? 10.0 : 12.0;
+      return Padding(
+        padding: EdgeInsets.only(left: compact ? 2.0 : 8.0, right: compact ? 4.0 : 6.0),
+        child: (ChatsSvc.getChatState(controller.chat.guid)?.hasUnreadMessage.value ?? false)
             ? Container(
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(35),
                   color: context.theme.colorScheme.primary,
                 ),
-                width: 12,
-                height: 12,
+                width: dotSize,
+                height: dotSize,
               )
-            : const SizedBox(width: 12),
-      ),
-    );
+            : SizedBox(width: dotSize),
+      );
+    });
   }
 }

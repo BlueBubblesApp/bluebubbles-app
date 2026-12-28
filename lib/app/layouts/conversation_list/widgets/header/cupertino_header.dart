@@ -27,14 +27,18 @@ class CupertinoHeader extends StatelessWidget {
       child: FadeOnScroll(
         scrollController: controller.iosScrollController,
         zeroOpacityOffset: topMargin + 15,
-        child: Container(
-          margin: EdgeInsets.only(top: topMargin, left: 20, right: 20, bottom: 5),
-          child: Obx(() {
-            NavigationSvc.listener.value;
-            return Row(
-              mainAxisAlignment: NavigationSvc.isAvatarOnly(context)
-                  ? MainAxisAlignment.center
-                  : MainAxisAlignment.spaceBetween,
+        child: Obx(() {
+          NavigationSvc.listener.value;
+          final avatarOnly = NavigationSvc.isAvatarOnly(context);
+          return Container(
+            margin: EdgeInsets.only(
+              top: topMargin,
+              left: avatarOnly ? 8 : 20,
+              right: avatarOnly ? 8 : 20,
+              bottom: 5,
+            ),
+            child: Row(
+              mainAxisAlignment: avatarOnly ? MainAxisAlignment.center : MainAxisAlignment.spaceBetween,
               children: <Widget>[
                 if (!NavigationSvc.isAvatarOnly(context)) Expanded(child: HeaderText(controller: controller)),
                 if (NavigationSvc.isAvatarOnly(context))
@@ -125,9 +129,9 @@ class CupertinoHeader extends StatelessWidget {
                     ],
                   ),
               ],
-            );
-          }),
-        ),
+            ),
+          );
+        }),
       ),
     );
   }
@@ -155,6 +159,9 @@ class CupertinoMiniHeader extends StatelessWidget {
             filter: ImageFilter.blur(sigmaX: 15, sigmaY: 15),
             child: Obx(() {
               NavigationSvc.listener.value;
+              if (NavigationSvc.isAvatarOnly(context)) {
+                return const SizedBox.shrink();
+              }
               return Container(
                 width: NavigationSvc.width(context),
                 height: (topMargin - 20).clamp(Capabilities.hasWindowControls ? 65 : 40, double.infinity),

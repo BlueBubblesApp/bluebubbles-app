@@ -163,8 +163,14 @@ class _TabletModeWrapperState extends State<TabletModeWrapper> with ThemeHelpers
                                 ),
                               ),
                               onPanUpdate: (DragUpdateDetails details) {
-                                _ratio.value = (_ratio.value + (details.delta.dx / _maxWidth!))
-                                    .clamp(widget.minRatio, widget.maxRatio);
+                                final double minRatio = widget.minWidthLeft != null && _maxWidth! > 0
+                                    ? max(widget.minRatio, (widget.minWidthLeft! / _maxWidth!).clamp(0.0, widget.maxRatio))
+                                    : widget.minRatio;
+                                final double maxRatio = widget.maxWidthLeft != null && _maxWidth! > 0
+                                    ? min(widget.maxRatio, (widget.maxWidthLeft! / _maxWidth!).clamp(minRatio, 1.0))
+                                    : widget.maxRatio;
+                                final double currentRatio = (_width1 / _maxWidth!).clamp(minRatio, maxRatio);
+                                _ratio.value = (currentRatio + (details.delta.dx / _maxWidth!)).clamp(minRatio, maxRatio);
                                 NavigationSvc.listener.refresh();
                               },
                             ),

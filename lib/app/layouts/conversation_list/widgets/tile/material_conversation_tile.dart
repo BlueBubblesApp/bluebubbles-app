@@ -97,8 +97,9 @@ class _MaterialConversationTileState extends CustomState<MaterialConversationTil
       chatState: controller.chatState,
       child: Obx(() {
         NavigationSvc.listener.value;
+        final avatarOnly = NavigationSvc.isAvatarOnly(context);
         return AnimatedContainer(
-          padding: const EdgeInsets.only(left: 10),
+          padding: avatarOnly ? EdgeInsets.zero : const EdgeInsets.only(left: 10),
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
             borderRadius: const BorderRadius.only(
@@ -116,7 +117,7 @@ class _MaterialConversationTileState extends CustomState<MaterialConversationTil
                             : null,
           ),
           duration: const Duration(milliseconds: 100),
-          child: NavigationSvc.isAvatarOnly(context)
+          child: avatarOnly
               ? InkWell(
                   mouseCursor: MouseCursor.defer,
                   onTap: () => controller.onTap(context),
@@ -128,8 +129,10 @@ class _MaterialConversationTileState extends CustomState<MaterialConversationTil
                     bottomLeft: Radius.circular(20),
                   ),
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 10.0, horizontal: 15.0),
-                    child: Center(child: leading),
+                    padding: const EdgeInsets.symmetric(vertical: 10.0, horizontal: 6.0),
+                    child: Center(
+                      child: FittedBox(fit: BoxFit.scaleDown, child: leading),
+                    ),
                   ),
                 )
               : child,

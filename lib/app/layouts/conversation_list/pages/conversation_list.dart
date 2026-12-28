@@ -296,8 +296,8 @@ class _ConversationListState extends CustomState<ConversationList, void, Convers
       resizeToAvoidBottomInset: false,
       body: TabletModeWrapper(
         initialRatio: 0.4,
-        minWidthLeft: AppLayout.usesDesktopUi(context) ? 150 : null,
-        minRatio: AppLayout.usesDesktopUi(context) ? 0.1 : 0.33,
+        minWidthLeft: AppLayout.usesDesktopUi(context) ? 80 : null,
+        minRatio: AppLayout.usesDesktopUi(context) ? 0.0 : 0.33,
         maxRatio: 0.5,
         allowResize: true,
         rightOpen: NavigationSvc.chatPaneOpen,

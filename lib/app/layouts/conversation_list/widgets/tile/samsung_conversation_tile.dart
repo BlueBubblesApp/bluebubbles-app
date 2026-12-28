@@ -90,8 +90,10 @@ class _SamsungConversationTileState extends CustomState<SamsungConversationTile,
                   onSecondaryTapUp: (details) => controller.onSecondaryTap(Get.context!, details),
                   onLongPress: controller.onLongPress,
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 10.0, horizontal: 15),
-                    child: Center(child: leading),
+                    padding: const EdgeInsets.symmetric(vertical: 10.0, horizontal: 6.0),
+                    child: Center(
+                      child: FittedBox(fit: BoxFit.scaleDown, child: leading),
+                    ),
                   ),
                 )
               : child,

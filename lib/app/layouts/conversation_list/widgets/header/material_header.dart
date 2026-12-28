@@ -49,9 +49,15 @@ class _MaterialHeaderState extends CustomState<MaterialHeader, void, Conversatio
                             : Colors.transparent,
                       ),
                       child: Padding(
-                        padding: const EdgeInsets.only(left: 5.0, top: 6.0, bottom: 6.0),
+                        padding: EdgeInsets.only(
+                          left: NavigationSvc.isAvatarOnly(context) ? 0.0 : 5.0,
+                          top: 6.0,
+                          bottom: 6.0,
+                        ),
                         child: Row(
-                          mainAxisAlignment: MainAxisAlignment.start,
+                          mainAxisAlignment: NavigationSvc.isAvatarOnly(context)
+                              ? MainAxisAlignment.center
+                              : MainAxisAlignment.start,
                           children: [
                             if (NavigationSvc.isAvatarOnly(context))
                               Material(
