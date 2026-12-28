@@ -341,14 +341,18 @@ class _MessageHoverBarState extends State<MessageHoverBar> with ThemeHelpers {
     }
   }
 
+  bool get _hasText => !isNullOrEmptyString(widget.part.fullText);
+
+  bool get _hasFile => !_message.isInteractive && _state.canSave(widget.part);
+
   /// What [action] runs, or null when it doesn't apply to this message.
   void Function(MessagePopupActionContext)? _handler(DetailsMenuAction action) => switch (action) {
     DetailsMenuAction.Edit when _state.isEditable(widget.part) && _state.isRecentEnoughToEdit => _edit,
     DetailsMenuAction.Reply when _state.canReply(_chat) => navigation_actions.reply,
     DetailsMenuAction.Forward when !_message.isInteractive => navigation_actions.forward,
-    DetailsMenuAction.CopyText when !isNullOrEmptyString(widget.part.fullText) => text_actions.copyText,
-    DetailsMenuAction.Save when !_message.isInteractive && _state.canSave(widget.part) =>
-      media_actions.downloadAttachment,
+    DetailsMenuAction.CopyText when _hasText => text_actions.copyText,
+    DetailsMenuAction.CopyText when _hasFile => media_actions.copyAttachment,
+    DetailsMenuAction.Save when _hasFile => media_actions.downloadAttachment,
     DetailsMenuAction.Bookmark => message_actions.toggleBookmark,
     DetailsMenuAction.RemindLater => message_actions.remindLater,
     DetailsMenuAction.SelectMultiple => (ctx) {
@@ -449,9 +453,11 @@ class _MessageHoverBarState extends State<MessageHoverBar> with ThemeHelpers {
           HoverBarButton.action(
             context,
             action,
-            tooltip: action != DetailsMenuAction.Bookmark
-                ? null
-                : (_message.isBookmarked ? 'Remove Bookmark' : 'Add Bookmark'),
+            tooltip: switch (action) {
+              DetailsMenuAction.Bookmark => _message.isBookmarked ? 'Remove Bookmark' : 'Add Bookmark',
+              DetailsMenuAction.CopyText when !_hasText => DetailsMenuAction.CopyAttachment.text,
+              _ => null,
+            },
             onTap: () => _run(action, handler),
           ),
       HoverBarButton.icon(Icons.more_horiz, tooltip: 'More', onTap: _openPopup),
