@@ -1949,10 +1949,11 @@ packages:
   media_kit_video:
     dependency: "direct main"
     description:
-      name: media_kit_video
-      sha256: afaa509e7b7e0bf247557a3a740cde903a52c34ace9810f94500e127bd7b043d
-      url: "https://pub.dev"
-    source: hosted
+      path: media_kit_video
+      ref: "5c533691f0f1d75747b5cdad2456cc09de91ec9b"
+      resolved-ref: "5c533691f0f1d75747b5cdad2456cc09de91ec9b"
+      url: "https://github.com/jjoelj/media-kit.git"
+    source: git
     version: "2.0.1"
   meta:
     dependency: "direct overridden"
