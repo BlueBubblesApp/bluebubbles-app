@@ -113,6 +113,7 @@ This update brings polls, text effects, hover actions on Desktop, better bubbles
 - Fixes restoring a settings backup overwriting settings specific to this device, such as the server address and sync progress
 - Fixes the Private API prompt never showing after setup
 - Fixes missing video thumbnails in the photo picker
+- Fixes `.mov` videos and Live Photos not saving or not showing in the gallery (@brndn-do)
 - Fixes website icons shrinking in link previews
 - Fixes contact photos not showing for some contacts
 - Fixes newer emoji not showing large when sent on their own
