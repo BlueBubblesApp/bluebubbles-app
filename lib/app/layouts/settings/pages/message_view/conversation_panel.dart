@@ -422,6 +422,10 @@ class _ConversationPanelState extends State<ConversationPanel> with ThemeHelpers
                                 divisions: 100,
                                 formatValue: (val) => "${val.toInt()}",
                                 update: (val) => SettingsSvc.settings.soundVolume.value = val.toInt(),
+                                onChangeEnd: (val) async {
+                                  SettingsSvc.settings.soundVolume.value = val.toInt();
+                                  await SettingsSvc.settings.saveOneAsync('soundVolume');
+                                },
                               )),
                         ],
                       ),
