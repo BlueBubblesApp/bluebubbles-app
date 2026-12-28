@@ -692,7 +692,7 @@ class TextFieldComponentState extends State<TextFieldComponent> {
 
     // Check which key was pressed
     final isEscapeKey = ev.logicalKey == LogicalKeyboardKey.escape;
-    final isTabOrEnter = ev.logicalKey == LogicalKeyboardKey.tab || ev.logicalKey == LogicalKeyboardKey.enter;
+    final isTabOrEnter = ev.logicalKey == LogicalKeyboardKey.tab || ev.logicalKey.isEnter;
     final isDownArrow = ev.logicalKey == LogicalKeyboardKey.arrowDown;
     final isUpArrow = ev.logicalKey == LogicalKeyboardKey.arrowUp;
 
@@ -727,6 +727,15 @@ class TextFieldComponentState extends State<TextFieldComponent> {
     // Try keyboard shortcut handler (escape, enter, etc.)
     KeyEventResult shortcutResult = keyboardHandler?.handleKeyEvent(ev) ?? KeyEventResult.ignored;
     if (shortcutResult == KeyEventResult.handled) return KeyEventResult.handled;
+
+    // A new chat has no shortcut handler yet. Not initState's sendMessage: the chat creator swaps it out mid-send
+    if (controller == null &&
+        (kIsDesktop || kIsWeb) &&
+        ev.logicalKey.isEnter &&
+        !HardwareKeyboard.instance.isShiftPressed) {
+      widget.sendMessage();
+      return KeyEventResult.handled;
+    }
 
     // Escape: clear picker state if not handled by handlers above
     if (isEscapeKey) {

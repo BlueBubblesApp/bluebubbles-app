@@ -87,8 +87,8 @@ class _NotificationPanelState extends State<NotificationPanel> with SingleTicker
                   await SettingsSvc.settings.saveOneAsync('notifyReactions');
                 },
                 initialVal: SettingsSvc.settings.notifyReactions.value,
-                title: "Notify for Reactions",
-                subtitle: "Sends notifications for incoming reactions",
+                title: "Notify for Tapbacks",
+                subtitle: "Sends notifications for incoming tapbacks",
                 backgroundColor: tileColor,
               ),
               const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
@@ -173,8 +173,8 @@ class _NotificationPanelState extends State<NotificationPanel> with SingleTicker
                                 await SettingsSvc.settings.saveOneAsync('notificationReactionAction');
                               },
                               initialVal: SettingsSvc.settings.notificationReactionAction.value,
-                              title: "Quick Reaction from Notifications",
-                              subtitle: "Add a quick reaction button to your notifications (requires Private API)",
+                              title: "Quick Tapback from Notifications",
+                              subtitle: "Add a quick tapback button to your notifications (requires Private API)",
                               backgroundColor: tileColor,
                               isThreeLine: true,
                             )),
@@ -187,7 +187,7 @@ class _NotificationPanelState extends State<NotificationPanel> with SingleTicker
                     child: Padding(
                       padding: const EdgeInsets.only(bottom: 5.0),
                       child: Obx(() => ReactionTypePicker(
-                            title: "Notification Reaction Type",
+                            title: "Notification Tapback Type",
                             currentValue: SettingsSvc.settings.notificationReactionActionType.value,
                             reactions: [ReactionTypes.LOVE, ReactionTypes.LIKE],
                             onChanged: (val) async {

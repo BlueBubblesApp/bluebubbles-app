@@ -88,11 +88,11 @@ class CustomBouncingScrollPhysics extends ScrollPhysics {
   Simulation? createBallisticSimulation(ScrollMetrics position, double velocity) {
     final Tolerance tolerance = toleranceFor(position);
     if (velocity.abs() >= tolerance.velocity || position.outOfRange) {
-      return BouncingScrollSimulation(
+      return _ScaledScrollSimulation(
+        speed: SettingsSvc.settings.scrollVelocity.value,
         spring: spring,
         position: position.pixels,
-        velocity: velocity * SettingsSvc.settings.scrollVelocity.value,
-        // 0.90 is the default
+        velocity: velocity,
         leadingExtent: position.minScrollExtent,
         trailingExtent: position.maxScrollExtent,
         tolerance: tolerance,
@@ -130,4 +130,23 @@ class CustomBouncingScrollPhysics extends ScrollPhysics {
   // from the natural motion of lifting the finger after a scroll.
   @override
   double get dragStartDistanceMotionThreshold => 3.5;
+}
+
+/// A [BouncingScrollSimulation] at [speed] times the velocity. It reports the velocity without [speed]: a list whose
+/// size changes mid-fling carries on from that with a new simulation, which would slow it down again every time.
+class _ScaledScrollSimulation extends BouncingScrollSimulation {
+  _ScaledScrollSimulation({
+    required this.speed,
+    required super.position,
+    required double velocity,
+    required super.leadingExtent,
+    required super.trailingExtent,
+    required super.spring,
+    super.tolerance,
+  }) : super(velocity: velocity * speed);
+
+  final double speed;
+
+  @override
+  double dx(double time) => super.dx(time) / speed;
 }

@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:bluebubbles/app/components/custom_text_editing_controllers.dart';
+import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -78,7 +79,7 @@ class MentionAutocompleteHandler {
       final tc = controller.textController;
       final typedAt = tc.selection.baseOffset >= 0 &&
           RegExp(r"@[^\s@]*$").hasMatch(tc.text.substring(0, tc.selection.baseOffset));
-      if (logicalKey == LogicalKeyboardKey.enter && !typedAt) return false;
+      if (logicalKey.isEnter && !typedAt) return false;
 
       if (!controller.textController.addMention(controller.mentionMatches[controller.mentionSelectedIndex.value])) {
         // If user moved cursor before inserting, reset picker
