@@ -27,14 +27,15 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:get/get.dart';
 import 'package:klipy_flutter/klipy_flutter.dart';
 import 'package:hand_signature/signature.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:universal_io/io.dart';
 
 /// The composer's "add something" actions, shared by the mobile attachment picker
 /// (`AttachmentPicker`) and the desktop `+` menu (`showDesktopAttachmentMenu`), so both offer
 /// the same features with the same rules.
 ///
-/// Camera and the photo-library grid stay in the mobile picker: they need `image_picker`'s
-/// camera and `photo_manager`, which have no desktop implementation.
+/// Camera and gallery are mobile only: `image_picker`'s camera has no desktop implementation.
 class AttachmentActions {
   AttachmentActions._();
 
@@ -62,6 +63,33 @@ class AttachmentActions {
           bytes: kIsDesktop ? await file.readAsBytes() : null,
         ),
       );
+    }
+  }
+
+  /// Adds the file at [path] to the draft. Its bytes are read when it's sent.
+  static Future<void> addPath(ConversationViewController controller, String path) async {
+    final size = await File(path).length();
+    if (size > _maxFileBytes) return _tooLarge();
+    controller.pickedAttachments.add(PlatformFile(path: path, name: path.split('/').last, size: size, bytes: null));
+  }
+
+  static Future<void> openCamera(ConversationViewController controller, {bool video = false}) async {
+    if (!(await Permission.camera.request()).isGranted) {
+      return showSnackbar("Error", "Camera access was denied!", type: SnackbarType.error);
+    }
+    if (video && !(await Permission.microphone.request()).isGranted) {
+      return showSnackbar("Error", "Microphone access was denied!", type: SnackbarType.error);
+    }
+
+    final file = video
+        ? await ImagePicker().pickVideo(source: ImageSource.camera)
+        : await ImagePicker().pickImage(source: ImageSource.camera);
+    if (file != null) await addPath(controller, file.path);
+  }
+
+  static Future<void> pickFromGallery(ConversationViewController controller) async {
+    for (final file in await ImagePicker().pickMultiImage()) {
+      await addPath(controller, file.path);
     }
   }
 
