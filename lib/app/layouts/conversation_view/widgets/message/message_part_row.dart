@@ -463,6 +463,7 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
 
   /// Whether [e] is a single received photo or video; collections place their own button.
   bool _hasSaveButton(MessagePart e) =>
+      !kIsDesktop &&
       CollectionDownloadButton.isSupported &&
       !message.isFromMe! &&
       !message.isGroupEvent &&

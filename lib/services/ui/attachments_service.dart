@@ -250,7 +250,8 @@ class AttachmentsService extends GetxService {
   /// that can't be fetched from the server (still sending, or no GUID) and have no local file count as failed.
   ///
   /// A single attachment goes through [saveToDisk], so it keeps the one-file flow (desktop "Save As").
-  Future<void> saveAllToDisk(Iterable<Attachment> attachments) async {
+  /// [onSaved] is called once every attachment is saved.
+  Future<void> saveAllToDisk(Iterable<Attachment> attachments, {VoidCallback? onSaved}) async {
     final list = attachments.toList();
     if (list.isEmpty) return;
 
@@ -258,7 +259,7 @@ class AttachmentsService extends GetxService {
       // Web (deprecated) can only hand the browser one download per file.
       for (final attachment in list) {
         final file = await _resolveForSave(attachment);
-        if (file != null) await saveToDisk(file, isDocument: _isDocument(attachment));
+        if (file != null) await saveToDisk(file, isDocument: _isDocument(attachment), onSaved: onSaved);
       }
       return;
     }
@@ -304,6 +305,7 @@ class AttachmentsService extends GetxService {
     }
 
     final failed = list.length - saved;
+    if (failed == 0) onSaved?.call();
     if (saved == 0) {
       return showSnackbar('Error', 'Failed to save ${_attachmentCount(list.length)}!', type: SnackbarType.error);
     }
@@ -447,7 +449,8 @@ class AttachmentsService extends GetxService {
     return savePath;
   }
 
-  Future<void> saveToDisk(PlatformFile file, {bool isAutoDownload = false, bool isDocument = false}) async {
+  Future<void> saveToDisk(PlatformFile file,
+      {bool isAutoDownload = false, bool isDocument = false, VoidCallback? onSaved}) async {
     if (kIsWeb) {
       final content = base64.encode(file.bytes!);
       // create a fake download element and "click" it
@@ -507,6 +510,7 @@ class AttachmentsService extends GetxService {
             type: SnackbarType.success);
       }
     }
+    onSaved?.call();
   }
 
   /// Whether auto-download is allowed by settings (and optional storage permission).

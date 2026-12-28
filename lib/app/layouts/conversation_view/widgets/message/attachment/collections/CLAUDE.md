@@ -17,7 +17,7 @@ when `MessagePart.isMediaCollection`. Consecutive media-only parts are merged fi
 | `collection_attachment_card.dart` | Shared card chrome + `fill` media + per-attachment reactions; `.gridCell` for grid tiles |
 | `collection_style.dart` | `CollectionStyle` — card radius, connected-corner radius, iOS card shadow, width limits |
 | `collection_title.dart` | “X Photos/Videos/Items” label; `CollectionTitledLayout` places it (iOS skin only) |
-| `collection_download_button.dart` | Incoming download control — iOS only (`CollectionDownloadButton.wrap`). `message_part_row.dart` puts it beside a single photo or video |
+| `collection_download_button.dart` | Incoming download control — iOS only (`CollectionDownloadButton.wrap`). `message_part_row.dart` puts it beside a single photo or video on mobile |
 | `media_collection.dart` | `MediaCollection` value (media, title, `openGallery`) + `MediaCollectionScope` |
 | `collection_media_grid_page.dart` | Full-page collection gallery (`MediaGridSection`; no avatars; tapback overlays) |
 
