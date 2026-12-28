@@ -82,6 +82,9 @@ class _MessageHoverBarState extends State<MessageHoverBar> with ThemeHelpers {
   Timer? _aimTimer;
   ScrollPosition? _scroll;
 
+  /// Where the bubble was when the bar was last placed beside it.
+  Rect? _placedBeside;
+
   /// The bar's width before Shift or Add Tapback changed its buttons.
   double _fullWidth = 0;
   bool _hovering = false;
@@ -100,6 +103,13 @@ class _MessageHoverBarState extends State<MessageHoverBar> with ThemeHelpers {
   Message get _message => _state.message;
   Chat get _chat => widget.cvController.chat;
   bool get _isFromMe => _message.isFromMe!;
+
+  /// Not left to [dispose], which is after the bar could rebuild without its bubble.
+  @override
+  void deactivate() {
+    _hide();
+    super.deactivate();
+  }
 
   @override
   void dispose() {
@@ -245,10 +255,27 @@ class _MessageHoverBarState extends State<MessageHoverBar> with ThemeHelpers {
     final themes = InheritedTheme.capture(from: context, to: messages.context);
     _entry = OverlayEntry(builder: (_) => themes.wrap(Builder(builder: (context) => _bar(context, overlay))));
     overlay.insert(_entry!);
+    _follow(_entry!, overlay);
     // Recent sticker tapbacks draw from it
     if (_canSendStickers && !StickerLibrarySvc.loaded.value) {
       StickerLibrarySvc.load().then((_) => _entry?.markNeedsBuild());
     }
+  }
+
+  /// Keeps the bar beside the bubble as it moves or changes size, like when its image loads. Only checks on frames drawn
+  /// anyway.
+  void _follow(OverlayEntry entry, OverlayState overlay) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_entry != entry || !mounted) return;
+      if (_bubbleRect(overlay) != _placedBeside) entry.markNeedsBuild();
+      _follow(entry, overlay);
+    });
+  }
+
+  Rect _bubbleRect(OverlayState overlay) {
+    final box = context.findRenderObject() as RenderBox;
+    final overlayBox = overlay.context.findRenderObject() as RenderBox;
+    return overlayBox.globalToLocal(box.localToGlobal(Offset.zero)) & box.size;
   }
 
   void _hide() {
@@ -506,9 +533,8 @@ class _MessageHoverBarState extends State<MessageHoverBar> with ThemeHelpers {
   Widget _bar(BuildContext context, OverlayState overlay) {
     // Read here so the bar follows tapbacks and sending while it's up
     return Obx(() {
-      final box = this.context.findRenderObject() as RenderBox;
       final overlayBox = overlay.context.findRenderObject() as RenderBox;
-      final bubble = overlayBox.globalToLocal(box.localToGlobal(Offset.zero)) & box.size;
+      final bubble = _placedBeside = _bubbleRect(overlay);
       final gap = _state.tapbacksForPartId(widget.part.part).isEmpty ? _gap : _tapbackGap;
       final edge = _isFromMe ? bubble.right : overlayBox.size.width - bubble.left;
       final fit = HoverBarFit.beside(bubble.width, room: edge, gap: gap);
