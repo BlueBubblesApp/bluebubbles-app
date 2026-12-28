@@ -33,12 +33,13 @@ class ContactAvatarWidget extends StatefulWidget {
   /// The one image provider every avatar file is drawn and precached with. `fit` keeps the
   /// photo's aspect ratio (fits it inside avatarDecodeSize²); callers crop with BoxFit.cover.
   /// Decoding to an exact square squashed portrait/landscape contact photos.
-  static ImageProvider avatarImage(String path) => ResizeImage(
-    FileImage(File(path)),
-    width: avatarDecodeSize,
-    height: avatarDecodeSize,
-    policy: ResizeImagePolicy.fit,
-  );
+  static ImageProvider avatarImage(String path) {
+    final cached = CachedAssetImageProvider.parseUri(path);
+    final ImageProvider base = cached != null
+        ? CachedAssetImageProvider(cached.namespace, cached.key)
+        : FileImage(File(path));
+    return ResizeImage(base, width: avatarDecodeSize, height: avatarDecodeSize, policy: ResizeImagePolicy.fit);
+  }
 
   final Handle? handle;
   final ContactV2? contact;

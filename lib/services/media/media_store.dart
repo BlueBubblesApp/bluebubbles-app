@@ -7,6 +7,7 @@ import 'package:get_it/get_it.dart';
 import 'attachment_source.dart';
 
 export 'attachment_source.dart';
+export 'cached_asset_image_provider.dart';
 export 'media_store_native.dart' if (dart.library.js_interop) 'media_store_web.dart';
 
 /// Shorthand accessor for the registered [MediaStore] singleton.

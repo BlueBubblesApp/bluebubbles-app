@@ -120,8 +120,8 @@ class ContactV2Actions {
       bool sourceRead = false;
       final staleAvatarPaths = <String>[];
 
-      if (kIsDesktop) {
-        // Step 1: Fetch contacts from server
+      if (!Capabilities.hasNativeContacts) {
+        // Step 1: Fetch contacts from server (Desktop & Web)
         Logger.info('[ContactV2] Starting contact fetch from server...');
         final serverContacts = await HttpSvc.contact.fetchAllPages(
           isV2Server: dataMap['isV2Server'] as bool? ?? false,
@@ -496,10 +496,15 @@ class ContactV2Actions {
       });
 
       for (final path in staleAvatarPaths) {
-        try {
-          File(path).deleteSync();
-        } on FileSystemException catch (e) {
-          Logger.warn('Could not delete avatar of removed contact: ${e.message}', tag: 'ContactV2Actions');
+        final cached = CachedAssetImageProvider.parseUri(path);
+        if (cached != null) {
+          await MediaStoreSvc.deleteCachedAsset(cached.namespace, cached.key);
+        } else if (Capabilities.hasLocalFileSystem) {
+          try {
+            File(path).deleteSync();
+          } on FileSystemException catch (e) {
+            Logger.warn('Could not delete avatar of removed contact: ${e.message}', tag: 'ContactV2Actions');
+          }
         }
       }
 
@@ -512,7 +517,7 @@ class ContactV2Actions {
 
       final stats = _ContactSyncStats(
         affectedHandleIds: uniqueAffected,
-        deviceContactCount: deviceContacts.length,
+        deviceContactCount: !Capabilities.hasNativeContacts ? networkContacts.length : deviceContacts.length,
         matchedContactCount: matchedContactCount,
       );
 
@@ -611,6 +616,18 @@ class ContactV2Actions {
   /// - Falls back to hash comparison if sizes match
   static Future<String?> _saveContactAvatar(String contactId, Uint8List avatarData) async {
     try {
+      final fileName = '${sanitizeFileName(contactId)}.jpg';
+      if (!Capabilities.hasLocalFileSystem) {
+        final existingData = await MediaStoreSvc.readCachedAsset('contact_avatars', fileName);
+        if (existingData != null && existingData.length == avatarData.length) {
+          if (sha256.convert(existingData) == sha256.convert(avatarData)) {
+            return CachedAssetImageProvider.formatUri('contact_avatars', fileName);
+          }
+        }
+        await MediaStoreSvc.writeCachedAsset('contact_avatars', fileName, avatarData);
+        return CachedAssetImageProvider.formatUri('contact_avatars', fileName);
+      }
+
       final avatarsDir = Directory(FilesystemSvc.contactAvatarsPath);
 
       // Create the directory if it doesn't exist
@@ -622,7 +639,7 @@ class ContactV2Actions {
       // it isn't ours: macOS record IDs look like `<uuid>:ABPerson`, and the fallback
       // when the server sends no ID is the display name. A reserved character there
       // yields a path that later breaks anything parsing it as a URI (Windows toasts).
-      final avatarFile = File(p.join(avatarsDir.path, '${sanitizeFileName(contactId)}.jpg'));
+      final avatarFile = File(p.join(avatarsDir.path, fileName));
 
       // Check if avatar already exists and compare it to avoid unnecessary writes
       if (await avatarFile.exists()) {
@@ -673,9 +690,13 @@ class ContactV2Actions {
     final nativeContactId = dataMap['nativeContactId'] as String;
 
     try {
+      if (!Capabilities.hasLocalFileSystem) {
+        return await MediaStoreSvc.readCachedAsset('contact_avatars', '${sanitizeFileName(nativeContactId)}.jpg');
+      }
+
       // First try to get from disk (if we've already saved it)
       final avatarsDir = Directory(FilesystemSvc.contactAvatarsPath);
-      final avatarFile = File(p.join(avatarsDir.path, '$nativeContactId.jpg'));
+      final avatarFile = File(p.join(avatarsDir.path, '${sanitizeFileName(nativeContactId)}.jpg'));
 
       if (await avatarFile.exists()) {
         return await avatarFile.readAsBytes();
