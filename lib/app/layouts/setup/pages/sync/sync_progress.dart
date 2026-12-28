@@ -70,7 +70,7 @@ class _SyncProgressState extends State<SyncProgress> {
               : Column(
                   children: [
                     Obx(() => Text(
-                          "${(syncManager.progress.value * 100).toInt()}%",
+                          "${(syncManager.progress.value * 100).round()}%",
                           style: context.theme.textTheme.bodyLarge!
                               .apply(
                                 fontSizeDelta: 1.5,
