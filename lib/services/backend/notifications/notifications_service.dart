@@ -8,8 +8,10 @@ import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/helpers/ui/facetime_helpers.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:bluebubbles/database/models.dart';
+import 'package:bluebubbles/services/backend/interfaces/image_interface.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:collection/collection.dart';
+import 'package:dio/dio.dart' hide Response;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart' hide Message;
@@ -281,7 +283,56 @@ class NotificationsService {
           showReactionAction: showReactionAction,
           reactionType: reactionType,
         );
+        photosAdded = Future.wait([photosAdded, _addPhoto(chat, message)]);
       }
+    }
+  }
+
+  /// Done when every photo is on its notification or was given up on. A push waits for it, as its engine is shut
+  /// down after.
+  Future<void> photosAdded = Future.value();
+
+  /// Adds the first photo of [message] to its notification, which is already showing.
+  Future<void> _addPhoto(Chat chat, Message message) async {
+    final settings = SettingsSvc.settings;
+    // The server can't shrink GIFs
+    final photo = message.dbAttachments.firstWhereOrNull((a) =>
+        a.mimeStart == "image" && a.mimeType != "image/gif" && !message.inlineAttachmentGuids.contains(a.guid));
+    if (photo?.guid == null || message.isReaction || message.isInteractive) return;
+    if (hideContent || (settings.redactedMode.value && settings.hideAttachments.value)) return;
+    if (message.expressiveSendStyleId == effectMap["invisible ink"]) return;
+
+    final cancelToken = CancelToken();
+    final startToken = CancelToken();
+    final timeout = Timer(const Duration(seconds: 20), () {
+      startToken.cancel();
+      cancelToken.cancel();
+    });
+    try {
+      if (!await AttachmentsSvc.canAutoDownload(requestStoragePermission: false)) return;
+      // Not to the attachment's own path, or the chat would show the small copy
+      final path = join(FilesystemSvc.sysTempPath, "notification_photos", photo!.guid!.replaceAll("/", "_"));
+      int? orientation;
+      if (!SettingsSvc.serverDetails.isV2Server) {
+        // A v1 server drops the orientation from the small copy, so get it from the start of the photo
+        await HttpSvc.attachment.download(photo.guid!, savePath: path, maxBytes: 64 * 1024, cancelToken: startToken);
+        // Or the rest would still come in
+        startToken.cancel();
+        orientation = (await ImageInterface.readExifOrientation(path))?['orientation'];
+      }
+      await HttpSvc.attachment.download(photo.guid!, savePath: path, width: 400, cancelToken: cancelToken);
+      // What a v1 server sends for a WebP
+      if (await File(path).length() == 0) return;
+      await MethodChannelSvc.actions.addNotificationPhoto(
+        chatId: chat.id!,
+        messageDate: message.dateCreated!.millisecondsSinceEpoch,
+        path: path,
+        rotation: const {3: 180, 6: 90, 8: 270}[orientation] ?? 0,
+      );
+    } catch (e, s) {
+      Logger.warn("No photo in the notification for ${message.guid}", error: e, trace: s, tag: "NotificationsService");
+    } finally {
+      timeout.cancel();
     }
   }
 
