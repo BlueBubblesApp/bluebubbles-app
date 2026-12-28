@@ -54,6 +54,8 @@ This update brings polls, text effects, hover actions on Desktop, better bubbles
 - Emoji and mention suggestions show up without a delay
 - Opening Settings or Find My in the split view no longer closes the current chat
 - Screen readers can now reach the chat list in the split view
+- The error for a message that failed to send can be selected and copied
+- Clearing the logs asks for confirmation first (@4o4R)
 
 #### Android Only
 
@@ -61,14 +63,18 @@ This update brings polls, text effects, hover actions on Desktop, better bubbles
 - Bubbles stay up to date while they're collapsed, and stay open when their chat is read
 - Messages have some give while scrolling, like Apple's Messages (iOS skin only)
 - The chat background stays full screen when the keyboard opens
+- The attachment picker loads faster and shows all photos, not just the newest 24 (@usaidbinshafqat)
+- A save button shows next to received photos and videos (iOS skin only) (@usaidbinshafqat)
 
 #### Desktop Only
 
 - Arrange the text field buttons by dragging them, and choose which ones go in the + menu
 - Easier editing of notification buttons, with a live preview on Windows
 - Voice messages show their transcript
+- [Windows] Pictures copied from a message can be pasted into apps that only take images, like Paint (@Snake98bm)
 - [Linux] Unread badge on the dock and launcher icons (@chapelsoftware)
 - [Linux] `imessage://` links now open in the app
+- [Linux] Newer graphics drivers in the Snap
 
 ### Bug Fixes
 
@@ -89,6 +95,10 @@ This update brings polls, text effects, hover actions on Desktop, better bubbles
 - Fixes contact photos looking stretched (@gi-os)
 - Fixes image previews losing their transparency
 - Fixes Hide Message Content turning off after a restart
+- Fixes the send and receive sound volume resetting after a restart (@4o4R)
+- Fixes an open chat being marked as read over and over (@usaidbinshafqat)
+- Fixes texts from short codes showing an unrelated contact's name (@NelsonScott)
+- Fixes the server password showing in error messages and logs (@hippi345)
 
 #### Android Only
 
@@ -105,6 +115,7 @@ This update brings polls, text effects, hover actions on Desktop, better bubbles
 - Fixes website icons shrinking in link previews
 - Fixes contact photos not showing for some contacts
 - Fixes newer emoji not showing large when sent on their own
+- Fixes videos and HEIC photos not showing a check mark when picked in the attachment picker (@usaidbinshafqat)
 
 #### Desktop Only
 
@@ -112,10 +123,18 @@ This update brings polls, text effects, hover actions on Desktop, better bubbles
 - Fixes the message box not accepting text after resizing the window between the single and split view
 - Fixes FaceTime notifications ringing forever (@nickwolf)
 - Fixes reactions showing full names instead of first names
+- Fixes contact nicknames not showing
+- Fixes Enter adding a new line instead of sending in a new chat (@4o4R)
+- Fixes the number pad's Enter not sending messages (@4o4R)
+- Fixes pasting in the subject field going into the message field
+- Fixes the arrow keys and Escape not working in the fullscreen viewer (@omeyz)
+- Fixes mentions showing a click cursor when clicking them does nothing (@4o4R)
+- Fixes some menus staying open after clicking the other side of the split view
 - [Windows] Fixes the window turning white or freezing after sleep
 - [Windows] Fixes the app staying open when Windows shuts down or an update is installed
 - [Linux] Fixes "Quit" in the dock not closing the app (@NelsonScott)
 - [Linux] Fixes notifications losing their line breaks on GNOME
+- [Linux] Fixes portrait videos and Live Photos playing sideways
 
 Plus tons of other fixes & small improvements!
 
