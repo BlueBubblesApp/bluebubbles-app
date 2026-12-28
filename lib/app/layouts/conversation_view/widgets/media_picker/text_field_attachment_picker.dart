@@ -80,8 +80,8 @@ class _AttachmentPickerState extends State<AttachmentPicker> with ThemeHelpers {
     });
 
     try {
-      // Wait for opening animation to complete
-      await Future.delayed(const Duration(milliseconds: 250));
+      // Let the picker paint its first frame before the permission check and the gallery query
+      await WidgetsBinding.instance.endOfFrame;
 
       final PermissionState ps = await PhotoManager.requestPermissionExtend();
       if (!ps.hasAccess) {
