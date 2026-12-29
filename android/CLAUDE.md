@@ -44,6 +44,8 @@ starts on the chat list and opens its chat from the intent. Closing matters, not
 intent arrives on the stream path, where `openChat` skips a chat that is still active. When the
 activity lets go of the kept engine (`cleanUpFlutterEngine`), it re-registers the method channel
 with the application context so the idle engine doesn't keep the destroyed activity alive.
+Plugins must set their channel handler again when the next bubble attaches; `open_filex` doesn't, so
+`configureFlutterEngine` replaces it. Check this when adding a plugin that works with the activity.
 
 The kept engine is destroyed when Android asks for memory back (`onTrimMemory` at
 `TRIM_MEMORY_BACKGROUND` or worse, the pre-Android 14 `RUNNING_LOW`/`RUNNING_CRITICAL`, or

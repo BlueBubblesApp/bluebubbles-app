@@ -668,21 +668,7 @@ class IncomingMessageHandler {
 
     if (alreadyPresent != null) {
       // The replacement record already exists (parallel delivery).
-      // Only overwrite if the incoming payload is newer, or re-links the message: an iMessage app turn becomes type 3
-      // when a newer turn replaces it, which changes none of the dates isNewerThan compares. A stale copy that would
-      // take a replaced turn back to type 2 doesn't count.
-      final scheduleUpdate = alreadyPresent.scheduleUpdateFrom(replacement);
-      final relinkedType = AppSessionTypes.mergedType(alreadyPresent.balloonBundleId,
-          alreadyPresent.associatedMessageType, replacement.associatedMessageType);
-      // An equally recent copy replaces it too when it has fields the stored one lacks (a push copy saved first).
-      // A Send Later message is moved, canceled or sent without any date getting later, so its schedule decides alone.
-      if (scheduleUpdate != ScheduleUpdate.stale &&
-          (scheduleUpdate == ScheduleUpdate.apply ||
-              (!alreadyPresent.isNewerThan(replacement) && replacement.fillsGapsIn(alreadyPresent)) ||
-              replacement.isNewerThan(alreadyPresent) ||
-              relinkedType != alreadyPresent.associatedMessageType ||
-              (relinkedType == replacement.associatedMessageType &&
-                  replacement.associatedMessageGuid != alreadyPresent.associatedMessageGuid))) {
+      if (alreadyPresent.shouldTake(replacement)) {
         await Message.replaceMessage(replacement.guid, replacement);
         written = true;
       }

@@ -10,6 +10,7 @@ import 'package:bluebubbles/helpers/types/helpers/message_helper.dart';
 import 'package:bluebubbles/helpers/types/helpers/string_helpers.dart';
 import 'package:bluebubbles/helpers/ui/message_effect_helpers.dart';
 import 'package:bluebubbles/helpers/ui/reaction_helpers.dart';
+import 'package:bluebubbles/database/database.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/services/backend/interfaces/chat_interface.dart';
@@ -22,6 +23,7 @@ import 'package:bluebubbles/models/models.dart' show AttachmentUploadProgress, M
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart' hide Response;
+import 'package:rxdart/rxdart.dart' show ThrottleExtensions;
 
 MessagesService? maybeFindMessagesSvc(String chatGuid) =>
     Get.isRegistered<MessagesService>(tag: chatGuid) ? Get.find<MessagesService>(tag: chatGuid) : null;
@@ -68,6 +70,14 @@ class MessagesService extends GetxController {
   static final Map<String, Size> cachedBubbleSizes = {};
   late Chat chat;
   StreamSubscription? _webMessageSub;
+  StreamSubscription? _savedMessagesSub;
+
+  /// The [refreshFromDb] that's running, if any, and whether something was saved since it started.
+  Future<void>? _refresh;
+  bool _refreshAgain = false;
+
+  /// Goes up when the loaded messages are dropped, so a refresh that's still running stops.
+  int _loadGeneration = 0;
   final ChatMessages struct = ChatMessages();
   late Function(Message) newFunc;
   late Function(Message, {String? oldGuid, bool moved}) updateFunc;
@@ -741,7 +751,7 @@ class MessagesService extends GetxController {
     jumpToMessage = jumpToMessageFunc;
     this.messagesRef = messagesRef;
 
-    // watch for new messages (web only; native platforms use explicit addNewMessage calls)
+    // watch for new messages (web and bubbles only; the rest use explicit addNewMessage calls)
     if (!_init) {
       if (kIsWeb) {
         _webMessageSub = WebListeners.newMessage.listen((tuple) {
@@ -749,6 +759,12 @@ class MessagesService extends GetxController {
             _handleNewMessage(tuple.message);
           }
         });
+      } else if (LifecycleSvc.isBubble) {
+        // Pushes only go to the main or worker engine, so nothing else tells a bubble what they save
+        _savedMessagesSub = Database.store
+            .watch<Message>()
+            .throttleTime(const Duration(milliseconds: 100), leading: false, trailing: true)
+            .listen((_) => unawaited(refreshFromDb()));
       }
     }
     _init = true;
@@ -795,10 +811,12 @@ class MessagesService extends GetxController {
 
   @override
   void onClose() {
+    _loadGeneration++;
     _effectTimer?.cancel();
     _scheduledEffectState = null;
     if (_init) {
       _webMessageSub?.cancel();
+      _savedMessagesSub?.cancel();
       _redactedModeListener?.cancel();
       _hideMessageContentListener?.cancel();
       _hideAttachmentsListener?.cancel();
@@ -814,6 +832,7 @@ class MessagesService extends GetxController {
   }
 
   void close({bool force = false}) {
+    _loadGeneration++;
     String? lastChat = lastReloadedChat();
     if (force || lastChat != tag) {
       Get.delete<MessagesService>(tag: tag, force: true);
@@ -860,21 +879,76 @@ class MessagesService extends GetxController {
     await addNewMessage(message);
   }
 
-  /// Shows messages another engine saved while this one was away, from the newest one showing onwards. A bubble
-  /// misses everything pushed while it was collapsed: its socket is disconnected and nothing tells it about them.
-  Future<void> addMissedFromDb() async {
+  /// Takes in what another engine saved since the oldest message showing: new messages (which can be older than some
+  /// already showing), changes to the ones showing, and deletions. One runs at a time: a call during one has it go
+  /// over everything once more.
+  Future<void> refreshFromDb() {
+    _refreshAgain = true;
+    return _refresh ??= _runRefreshes();
+  }
+
+  Future<void> _runRefreshes() async {
+    try {
+      while (_refreshAgain) {
+        _refreshAgain = false;
+        await _refreshOnce();
+      }
+    } finally {
+      _refresh = null;
+    }
+  }
+
+  Future<void> _refreshOnce() async {
     if (chat.id == null) return;
-    final newest = _loadedDates.fold<DateTime?>(null, (n, d) => n == null || d.isAfter(n) ? d : n);
-    if (newest == null) return;
-    final missed = await ChatInterface.getMessagesAsync(
+    final generation = _loadGeneration;
+    final oldest = _loadedDates.fold<DateTime?>(null, (o, d) => o == null || d.isBefore(o) ? d : o);
+    if (oldest == null) return;
+    final ids = await ChatInterface.getMessageIds(
       chatId: chat.id!,
       chatGuid: chat.guid,
       participantsData: chat.handles.map((e) => e.toMap()).toList(),
-      since: newest.millisecondsSinceEpoch,
+      since: oldest.millisecondsSinceEpoch,
     );
-    for (final message in missed.reversed) {
-      await addNewMessage(message);
+    for (final batch in ids.reversed.slices(25)) {
+      if (generation != _loadGeneration) return;
+      final showing = {for (final m in struct.messages.followedBy(struct.reactions)) ?m.id: m};
+      for (final saved in Database.messages.getMany(batch).whereType<Message>()) {
+        final shown = showing[saved.id];
+        if (shown == null) {
+          await addNewMessage(saved);
+        } else if (shown.guid != saved.guid) {
+          // Sent from here, but the main app saved the server's copy first
+          updateMessage(saved, oldGuid: shown.guid);
+        } else if (_hasChanged(shown, saved)) {
+          updateMessage(saved);
+        }
+      }
+      // Lets frames run between batches
+      await Future<void>.delayed(Duration.zero);
     }
+    if (generation != _loadGeneration) return;
+    final found = ids.toSet();
+    for (final shown in struct.messages.where((m) => m.id != null && !m.isSending && !found.contains(m.id))) {
+      if (Database.messages.get(shown.id!)?.dateDeleted != null) await _removeDeletedMessage(shown);
+    }
+  }
+
+  /// Whether [saved], the stored copy of [shown], has anything new.
+  static bool _hasChanged(Message shown, Message saved) {
+    // [Message.shouldTake] takes every copy of a pending Send Later message, changed or not
+    if (shown.isSendLater && saved.isSendLater) {
+      return saved.text != shown.text ||
+          saved.dateCreated != shown.dateCreated ||
+          saved.scheduleType != shown.scheduleType ||
+          saved.scheduleState != shown.scheduleState;
+    }
+    if (saved.error != shown.error) {
+      // A failed edit or unsend is only noted in memory, so the stored message never has it
+      final onlyInMemory = shown.error == ClientMessageError.editFailed.code ||
+          shown.error == ClientMessageError.unsendFailed.code;
+      if (saved.error != 0 || !onlyInMemory) return true;
+    }
+    return shown.shouldTake(saved);
   }
 
   /// The on-screen half of [MessageActions.retireEarlierTurns]: a turn that arrives while this chat is open, live, by
@@ -992,6 +1066,10 @@ class MessagesService extends GetxController {
     final previousDateEdited = toUpdate.dateEdited;
     final previousDateDeleted = toUpdate.dateDeleted;
     final previousDateCreated = toUpdate.dateCreated;
+    // A push copy lacks these, and the full copy that brings them changes no date
+    final fillsContent = (updated.attributedBody.isNotEmpty && toUpdate.attributedBody.isEmpty) ||
+        (updated.messageSummaryInfo.isNotEmpty && toUpdate.messageSummaryInfo.isEmpty) ||
+        (updated.payloadData != null && toUpdate.payloadData == null);
 
     // Preserve authoritative fields before merging — Message.merge is written for
     // existing(older).merge(newMessage(newer)), but here we call it inverted:
@@ -1036,6 +1114,7 @@ class MessagesService extends GetxController {
       // A Send Later message's text changes without an edit date.
       if (updated.dateEdited != previousDateEdited ||
           updated.dateDeleted != previousDateDeleted ||
+          fillsContent ||
           scheduleUpdate == ScheduleUpdate.apply) {
         messageState.buildMessageParts(force: true);
       }
