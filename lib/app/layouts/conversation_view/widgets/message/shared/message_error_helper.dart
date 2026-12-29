@@ -65,7 +65,7 @@ class MessageErrorDialog extends StatelessWidget {
     return AlertDialog(
       backgroundColor: context.theme.colorScheme.surfaceContainerHighest,
       title: Text(title ?? ErrorHelper.getErrorTitle(errorCode), style: context.theme.textTheme.titleLarge),
-      content: Text(errorText, style: context.theme.textTheme.bodyLarge),
+      content: SelectableText(errorText, style: context.theme.textTheme.bodyLarge),
       actions: <Widget>[
         if (onRetry != null)
           TextButton(
