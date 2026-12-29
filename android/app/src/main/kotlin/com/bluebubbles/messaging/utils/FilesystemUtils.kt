@@ -96,8 +96,10 @@ object FilesystemUtils {
                     val columnIndex = cursor.getColumnIndexOrThrow(column)
                     val fileName = cursor.getString(columnIndex)
                     PersistentLog.i(context, "FileDirectory", "File name: $fileName")
-                    if (fileName != null) {
-                        targetFile = File(context.cacheDir, fileName)
+                    // The sending app picks this name, so drop any path that would leave the cache directory
+                    val baseName = fileName?.let { File(it).name }
+                    if (!baseName.isNullOrBlank() && baseName != "." && baseName != "..") {
+                        targetFile = File(context.cacheDir, baseName)
                     }
                 }
             } finally {
