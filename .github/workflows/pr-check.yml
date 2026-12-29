@@ -1,8 +1,8 @@
 name: PR Check
 
-# Gate for pull requests: static analysis + an unsigned compile of every platform we
-# ship (Windows, Linux x86_64/aarch64, Android). No signing with the real key, no
-# packaging, no release/VirusTotal - those live in desktop-builds.yml and
+# Gate for pull requests: static analysis, unit/widget tests, and an unsigned compile of
+# every platform we ship (Windows, Linux x86_64/aarch64, Android, Web). No signing with
+# the real key, no packaging, no release/VirusTotal - those live in desktop-builds.yml and
 # android-builds.yml and run on tags. Analyze on its own won't catch a broken build,
 # hence the compiles.
 #
@@ -54,6 +54,8 @@ env:
   # Matches the pin in windows/build.ps1 and linux/build.sh.
   FLUTTER_VERSION: "3.50.4"
   FVM_VERSION: "4.3.2"
+  # Matches the objectbox package version in pubspec.lock for dual-engine unit tests.
+  OBJECTBOX_C_VERSION: "5.3.2"
   # Android toolchain, mirroring android-builds.yml and android/app/build.gradle.
   ANDROID_NDK_VERSION: "28.2.13676358"
   # sdkmanager names API 37's platform with its minor version.
@@ -87,6 +89,61 @@ jobs:
       # (analyze otherwise re-runs pub get without --enforce-lockfile).
       - name: Analyze
         run: fvm flutter analyze --no-pub --no-fatal-infos
+
+  test:
+    # Runs alongside analyze (including on draft PRs) for fast regression feedback.
+    # Heavy stress tests are tagged `stress` and skipped by default via dart_test.yaml.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Setup Flutter
+        uses: ./.github/actions/setup-flutter
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          fvm-version: ${{ env.FVM_VERSION }}
+
+      - name: Write .env
+        run: echo "KLIPY_API_KEY=" > .env
+        shell: bash
+
+      - name: Install ObjectBox C library for unit tests
+        run: |
+          mkdir -p /tmp/obx
+          curl -fsSL -o /tmp/obx/obx.tar.gz \
+            "https://github.com/objectbox/objectbox-c/releases/download/v${OBJECTBOX_C_VERSION}/objectbox-linux-x64.tar.gz"
+          tar -xzf /tmp/obx/obx.tar.gz -C /tmp/obx
+          cp /tmp/obx/lib/libobjectbox.so lib/libobjectbox.so
+          rm -rf /tmp/obx
+        shell: bash
+
+      - name: Run tests
+        run: fvm flutter test --no-pub
+
+  build-web:
+    # Skip the compile on draft PRs; analyze and test still run for fast feedback.
+    needs: analyze
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Setup Flutter
+        uses: ./.github/actions/setup-flutter
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          fvm-version: ${{ env.FVM_VERSION }}
+
+      - name: Write .env
+        run: echo "KLIPY_API_KEY=" > .env
+        shell: bash
+
+      - name: Build Web
+        run: fvm flutter build web --release --no-pub
 
   build-windows:
     # Skip the heavy compile on draft PRs; analyze still runs for fast feedback.
