@@ -599,7 +599,9 @@ class MessageApi {
           "payload": {
             "chatGuid": chatGuid,
             "message": message,
-            "method": SettingsSvc.settings.privateAPISend.value ? 'private-api' : "apple-script",
+            "method": (SettingsSvc.settings.enablePrivateAPI.value && SettingsSvc.settings.privateAPISend.value)
+                ? 'private-api'
+                : "apple-script",
           },
           "scheduledFor": date.millisecondsSinceEpoch,
           "schedule": schedule,
@@ -625,7 +627,13 @@ class MessageApi {
         cancelToken: cancelToken,
         data: {
           "type": "send-message",
-          "payload": {"chatGuid": chatGuid, "message": message, "method": "apple-script"},
+          "payload": {
+            "chatGuid": chatGuid,
+            "message": message,
+            "method": (SettingsSvc.settings.enablePrivateAPI.value && SettingsSvc.settings.privateAPISend.value)
+                ? 'private-api'
+                : "apple-script",
+          },
           "scheduledFor": date.millisecondsSinceEpoch,
           "schedule": schedule,
         },

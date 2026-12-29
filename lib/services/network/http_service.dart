@@ -53,11 +53,14 @@ class HttpService implements BaseApi {
 
   /// Get the URL origin from the current server address
   @override
-  String get origin =>
-      originOverride ??
-      (Uri.parse(SettingsSvc.settings.serverAddress.value).hasScheme
-          ? Uri.parse(SettingsSvc.settings.serverAddress.value).origin
-          : '');
+  String get origin {
+    if (originOverride != null) return originOverride!;
+    final uri = Uri.tryParse(SettingsSvc.settings.serverAddress.value);
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https') || uri.host.isEmpty) {
+      return '';
+    }
+    return uri.origin;
+  }
   @override
   String get apiRoot => "$origin/api/v1";
   @override

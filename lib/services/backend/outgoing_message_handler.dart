@@ -720,7 +720,7 @@ class OutgoingMessageHandler {
         return sendMessage(typed.chat, typed.message, null, null);
       case QueueType.sendReaction:
         final typed = item as OutgoingReaction;
-        return sendMessage(typed.chat, typed.message, typed.selectedMessage, typed.reaction);
+        return sendMessage(typed.chat, typed.message, typed.selectedMessage, typed.reaction, sticker: typed.sticker);
       case QueueType.sendMultipart:
         final typed = item as OutgoingMultipartMessage;
         return sendMultipart(typed.chat, typed.message, null, null);
@@ -759,16 +759,17 @@ class OutgoingMessageHandler {
 
     if (!SettingsSvc.serverDetails.isMinBigSur && r == null) {
       // Split URL messages on OS X to prevent message matching glitches.
-      String mainText = m.text!;
+      final sourceText = m.text ?? '';
+      String mainText = sourceText;
       String? secondaryText;
-      final match = parseLinks(m.text!.replaceAll('\n', ' ')).firstOrNull;
+      final match = parseLinks(sourceText.replaceAll('\n', ' ')).firstOrNull;
       if (match != null) {
         if (match.start == 0) {
-          mainText = m.text!.substring(0, match.end).trimRight();
-          secondaryText = m.text!.substring(match.end).trimLeft();
-        } else if (match.end == m.text!.length) {
-          mainText = m.text!.substring(0, match.start).trimRight();
-          secondaryText = m.text!.substring(match.start).trimLeft();
+          mainText = sourceText.substring(0, match.end).trimRight();
+          secondaryText = sourceText.substring(match.end).trimLeft();
+        } else if (match.end == sourceText.length) {
+          mainText = sourceText.substring(0, match.start).trimRight();
+          secondaryText = sourceText.substring(match.start).trimLeft();
         }
       }
 
@@ -826,6 +827,11 @@ class OutgoingMessageHandler {
             clearNotificationsIfFromMe: clearNotificationsIfFromMe,
             attachments: [?sticker],
           )).message;
+      // Preserve in-memory sticker bytes on platforms without local disk storage (Web),
+      // since SQLite hydration drops Attachment.bytes.
+      if (!Capabilities.hasLocalFileSystem && sticker?.bytes != null && hydrated.attachments.isNotEmpty) {
+        hydrated.attachments.first.bytes ??= sticker!.bytes;
+      }
       saved.add(hydrated);
 
       final msgSvcRegistered = Get.isRegistered<MessagesService>(tag: c.guid);
@@ -972,7 +978,7 @@ class OutgoingMessageHandler {
   }
 
   /// Sends a text message (or a reaction/tapback) to [c].
-  Future<void> sendMessage(Chat c, Message m, Message? selected, String? r) {
+  Future<void> sendMessage(Chat c, Message m, Message? selected, String? r, {Attachment? sticker}) {
     ChatsSvc.updateChat(c);
 
     // Only update latest message if the failed message is the current latest message.
@@ -993,16 +999,16 @@ class OutgoingMessageHandler {
           ? SendMessageInterface.sendTextMessage(
               chatGuid: c.guid,
               tempGuid: tempGuid,
-              message: m.text!,
+              message: m.text ?? '',
               method: _resolveMethod(m),
               selectedMessageGuid: m.threadOriginatorGuid,
               effectId: m.expressiveSendStyleId,
               subject: m.subject,
               partIndex: int.tryParse(m.threadOriginatorPart?.split(':').firstOrNull ?? ''),
-              ddScan: SettingsSvc.serverDetails.supportsLinkScan && m.text!.hasUrl,
+              ddScan: SettingsSvc.serverDetails.supportsLinkScan && (m.text ?? '').hasUrl,
             )
           : ReactionTypes.sendsSticker(r)
-          ? _sendSticker(c, m, selected!, r)
+          ? _sendSticker(c, m, selected!, r, fallbackSticker: sticker)
           : r == AppSessionTypes.POLL_VOTE
           ? _sendPollVote(c, m, selected!)
           : SendMessageInterface.sendTapback(
@@ -1084,9 +1090,15 @@ class OutgoingMessageHandler {
 
   /// A sticker tapback, its removal, or a placed sticker sends the sticker image itself: the temp reaction's
   /// attachment, which also carries a placed sticker's placement.
-  Future<Map<String, dynamic>> _sendSticker(Chat c, Message m, Message selected, String r) async {
-    final sticker = m.attachments.firstOrNull;
-    Uint8List? bytes = sticker?.bytes;
+  Future<Map<String, dynamic>> _sendSticker(
+    Chat c,
+    Message m,
+    Message selected,
+    String r, {
+    Attachment? fallbackSticker,
+  }) async {
+    final sticker = m.attachments.firstOrNull ?? fallbackSticker;
+    Uint8List? bytes = sticker?.bytes ?? fallbackSticker?.bytes;
     if (bytes == null && sticker != null && Capabilities.hasLocalFileSystem) {
       final file = File(sticker.path);
       if (await file.exists()) {
@@ -1696,7 +1708,10 @@ class OutgoingMessageHandler {
     _queueReleases.clear();
 
     for (final entry in _allEntries) {
-      entry.item.completer?.completeError(StateError('OutgoingMessageHandler disposed before item was processed'));
+      final completer = entry.item.completer;
+      if (completer != null && !completer.isCompleted) {
+        completer.completeError(StateError('OutgoingMessageHandler disposed before item was processed'));
+      }
     }
     for (final q in _queues.values) {
       q.clear();

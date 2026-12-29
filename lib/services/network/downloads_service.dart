@@ -131,7 +131,10 @@ class AttachmentDownloadService extends GetxService {
   }
 
   void _addToQueue(AttachmentDownloadController downloader) {
-    downloaders.add(downloader.attachment.guid!);
+    final guid = downloader._registeredGuid;
+    if (!downloaders.contains(guid)) {
+      downloaders.add(guid);
+    }
     final chatGuid = downloader.attachment.message?.chat?.guid ?? "unknown";
     if (_downloaders.containsKey(chatGuid)) {
       _downloaders[chatGuid]!.add(downloader);
@@ -142,11 +145,26 @@ class AttachmentDownloadService extends GetxService {
   }
 
   void _removeFromQueue(AttachmentDownloadController downloader) {
-    downloaders.remove(downloader.attachment.guid!);
     final chatGuid = downloader.attachment.message?.chat?.guid ?? "unknown";
-    _downloaders[chatGuid]?.removeWhere((e) => e.attachment.guid == downloader.attachment.guid);
+    _downloaders[chatGuid]?.removeWhere((e) => identical(e, downloader));
     if (_downloaders[chatGuid]?.isEmpty ?? false) _downloaders.remove(chatGuid);
-    Get.delete<AttachmentDownloadController>(tag: downloader.attachment.guid!);
+
+    final guidsToCheck = <String>{
+      downloader._registeredGuid,
+      if (downloader.attachment.guid != null) downloader.attachment.guid!,
+    };
+    for (final guid in guidsToCheck) {
+      final stillQueued = _downloaders.values.flattened.any(
+        (e) => e._registeredGuid == guid || e.attachment.guid == guid,
+      );
+      if (!stillQueued) {
+        downloaders.remove(guid);
+      }
+      if (Get.isRegistered<AttachmentDownloadController>(tag: guid) &&
+          identical(Get.find<AttachmentDownloadController>(tag: guid), downloader)) {
+        Get.delete<AttachmentDownloadController>(tag: guid);
+      }
+    }
     _fetchNext();
   }
 
@@ -194,6 +212,10 @@ class AttachmentDownloadController extends GetxController {
   /// and the checks that follow it can't run the error path twice.
   bool _failed = false;
 
+  /// Original GUID under which this controller was registered in GetX and [AttachmentDownloadService.downloaders].
+  /// Retained separately from `attachment.guid` because `_repairStaleGuid` can mutate `attachment.guid` on 404.
+  late final String _registeredGuid = attachment.guid!;
+
   /// A 404 tries [_repairStaleGuid] once per controller.
   bool _repairTried = false;
 
@@ -231,7 +253,10 @@ class AttachmentDownloadController extends GetxController {
 
     Logger.error("Attachment download failed for ${attachment.guid} ($reason)", error: error, trace: trace);
 
-    if (Capabilities.hasLocalFileSystem && tempPath != null) {
+    final ownedByReplacement =
+        Get.isRegistered<AttachmentDownloadController>(tag: _registeredGuid) &&
+        !identical(Get.find<AttachmentDownloadController>(tag: _registeredGuid), this);
+    if (Capabilities.hasLocalFileSystem && tempPath != null && !ownedByReplacement) {
       try {
         final tempFile = File(tempPath);
         if (await tempFile.exists()) await tempFile.delete();
@@ -288,7 +313,14 @@ class AttachmentDownloadController extends GetxController {
   }
 
   Future<void> fetchAttachment() async {
-    if (attachment.guid == null || attachment.guid!.contains("temp")) return;
+    if (attachment.guid == null || attachment.guid!.contains("temp")) {
+      // Transition out of `queued` synchronously so `_fetchNext()` never stalls on
+      // this controller, then defer `_failDownload` to a microtask so `Get.delete`
+      // does not run synchronously inside `Get.put`'s `onInit()` lifecycle.
+      state.value = AttachmentDownloadState.error;
+      Future.microtask(() => _failDownload(null, 'Invalid or temporary attachment GUID'));
+      return;
+    }
     if (_fetchStarted) return;
     _fetchStarted = true;
     state.value = AttachmentDownloadState.downloading;

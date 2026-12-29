@@ -459,16 +459,24 @@ class SettingsService {
   Future<Map<String, dynamic>> _getDesktopUpdateDict() async {
     // Platform-only tags (v2.1.3+desktop.93, v2.1.5+android.95) are skipped by the other platform.
     final release = await _findAppRelease(
-      (release) =>
-          !(release.isPrerelease ?? false) &&
-          !(Capabilities.isDesktopOs && release.tagName!.split('+').last.contains('android')),
+      (release) {
+        if (release.isPrerelease ?? false) return false;
+        final tag = _parseReleaseTag(release.tagName!);
+        if (_parseVersion(tag.version) == null) return false;
+        if (Capabilities.isDesktopOs && release.tagName!.contains('+') && release.tagName!.split('+').last.contains('android')) {
+          return false;
+        }
+        return true;
+      },
     );
     if (release == null) return _updateDict(available: false);
 
     final tag = _parseReleaseTag(release.tagName!);
     final latest = _parseVersion(tag.version);
+    final installed = _parseVersion(FilesystemSvc.packageInfo.version);
+    if (latest == null || installed == null) return _updateDict(available: false);
     final available =
-        _parseVersion(FilesystemSvc.packageInfo.version) < latest &&
+        installed < latest &&
         PrefsSvc.server.getClientUpdateCheckCode() != tag.code &&
         await _isReleaseInStore(latest);
     return _updateDict(available: available, release: release, tag: tag);
@@ -482,12 +490,15 @@ class SettingsService {
 
     ReleaseAsset? apk;
     final installed = _parseVersion(FilesystemSvc.packageInfo.version);
+    if (installed == null) return _updateDict(available: false);
     final release = await _findAppRelease((release) {
       final tag = _parseReleaseTag(release.tagName!);
+      final version = _parseVersion(tag.version);
+      if (version == null) return false;
       if (tag.isDesktopRelease) return false;
       if (!channel.matches(release.tagName!, isPrerelease: release.isPrerelease ?? false)) return false;
       // A fix for an older version can have a higher build number than a newer version's beta
-      if (_parseVersion(tag.version) < installed) return false;
+      if (version < installed) return false;
       apk = release.assets?.firstWhereOrNull((asset) => (asset.name ?? '').toLowerCase().endsWith('.apk'));
       return apk != null;
     });
@@ -495,7 +506,8 @@ class SettingsService {
 
     final tag = _parseReleaseTag(release.tagName!);
     // android/app/build.gradle adds 20002000 to the build number for the version code
-    final build = int.parse(FilesystemSvc.packageInfo.buildNumber) % 1000;
+    final rawBuild = int.tryParse(FilesystemSvc.packageInfo.buildNumber) ?? 0;
+    final build = rawBuild >= 20002000 ? rawBuild - 20002000 : rawBuild % 1000;
     return _updateDict(
       available: (int.tryParse(tag.code) ?? 0) > build,
       release: release,
@@ -520,19 +532,26 @@ class SettingsService {
   }
 
   ({String version, String code, bool isDesktopRelease}) _parseReleaseTag(String tagName) {
-    final build = tagName.split("+").last;
+    final plusIdx = tagName.indexOf('+');
+    final versionPart = (plusIdx == -1 ? tagName : tagName.substring(0, plusIdx)).replaceAll("v", "");
+    final build = plusIdx == -1 ? '' : tagName.substring(plusIdx + 1);
     return (
-      version: tagName.split("+").first.replaceAll("v", ""),
+      version: versionPart,
       // The build after the "+", without a platform prefix: v2.1.5+95 and v2.1.5+android.95 are both 95
-      code: build.split('-').first.split('.').last,
+      code: build.isEmpty ? '' : build.split('-').first.split('.').last,
       isDesktopRelease: build.contains('desktop'),
     );
   }
 
   /// The three numbers of [version], leaving out a suffix such as the "-b.6" of the old tag v2.0.0-b.6.
-  Version _parseVersion(String version) {
+  Version? _parseVersion(String version) {
     final parts = version.split("-").first.split(".");
-    return Version(int.parse(parts[0]), int.parse(parts[1]), int.parse(parts[2]));
+    if (parts.length < 3) return null;
+    final major = int.tryParse(parts[0]);
+    final minor = int.tryParse(parts[1]);
+    final patch = int.tryParse(parts[2]);
+    if (major == null || minor == null || patch == null) return null;
+    return Version(major, minor, patch);
   }
 
   Map<String, dynamic> _updateDict({

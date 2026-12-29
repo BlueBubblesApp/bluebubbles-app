@@ -18,7 +18,6 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:photo_manager/photo_manager.dart';
-import 'package:universal_io/io.dart';
 
 /// Optimized attachment picker that avoids loading bytes until absolutely necessary
 /// This significantly improves performance and reduces memory usage

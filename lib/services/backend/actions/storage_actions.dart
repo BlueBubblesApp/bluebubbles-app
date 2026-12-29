@@ -268,6 +268,7 @@ class StorageActions {
     final attachmentsPath = data['attachmentsPath'] as String;
     final urlPreviewsPath = data['urlPreviewsPath'] as String?;
 
+    final filtered = chatGuid != null || ageFilter != StorageAgeFilter.all;
     final guids = await _indexAttachments(chatGuid: chatGuid, ageFilter: ageFilter);
 
     var bytesFreed = 0;
@@ -280,7 +281,7 @@ class StorageActions {
     // exists and re-fetches on demand, so a cleared preview simply reloads the
     // next time it is shown — subject to the same sender policy as any other
     // fetch.
-    if (segments.contains(StorageSegmentType.urlPreviews) && urlPreviewsPath != null) {
+    if (!filtered && segments.contains(StorageSegmentType.urlPreviews) && urlPreviewsPath != null) {
       final removed = await _deleteFlatDir(urlPreviewsPath);
       bytesFreed += removed.bytes;
       filesDeleted += removed.files;
@@ -291,7 +292,7 @@ class StorageActions {
       return {'bytesFreed': bytesFreed, 'filesDeleted': filesDeleted, 'attachmentsReset': 0, 'guids': <String>[]};
     }
 
-    final deleteOrphans = segments.contains(StorageSegmentType.orphaned);
+    final deleteOrphans = !filtered && segments.contains(StorageSegmentType.orphaned);
     final deleteDerivedOnly = segments.contains(StorageSegmentType.thumbnailsAndConversions);
     // Global segments (orphans, link previews) are handled separately and must
     // not make this true on their own, or a previews-only selection would walk

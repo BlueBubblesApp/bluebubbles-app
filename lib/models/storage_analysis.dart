@@ -20,7 +20,10 @@ extension StorageSegmentTypeX on StorageSegmentType {
   /// Whether files in this segment map to a DB row that must be reset on delete.
   /// false only for [StorageSegmentType.thumbnailsAndConversions] (touches an existing row's
   /// derived files, not the tracked original) and [StorageSegmentType.orphaned] (no row at all).
-  bool get resetsAttachmentRow => this != StorageSegmentType.orphaned && this != StorageSegmentType.urlPreviews;
+  bool get resetsAttachmentRow =>
+      this != StorageSegmentType.thumbnailsAndConversions &&
+      this != StorageSegmentType.orphaned &&
+      this != StorageSegmentType.urlPreviews;
 
   /// Whether this segment lives outside the per-chat attachment tree, so a
   /// chat or age filter cannot narrow it and the scan skips it entirely.

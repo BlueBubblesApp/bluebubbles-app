@@ -353,10 +353,18 @@ class SocketService {
         s.on("participant-removed", (data) => MessageHandlerSvc.handleEvent("participant-removed", data, 'DartSocket')),
         s.on("participant-added", (data) => MessageHandlerSvc.handleEvent("participant-added", data, 'DartSocket')),
         s.on("participant-left", (data) => MessageHandlerSvc.handleEvent("participant-left", data, 'DartSocket')),
-        s.on(
-          "incoming-facetime",
-          (data) => MessageHandlerSvc.handleEvent("incoming-facetime", jsonDecode(data), 'DartSocket'),
-        ),
+        s.on("incoming-facetime", (data) {
+          try {
+            final decoded = data is Map
+                ? Map<String, dynamic>.from(data)
+                : (data is String ? jsonDecode(data) : null);
+            if (decoded != null) {
+              MessageHandlerSvc.handleEvent("incoming-facetime", decoded, 'DartSocket');
+            }
+          } catch (e, s) {
+            Logger.warn(tag: _tag, "Failed to parse incoming-facetime payload", error: e, trace: s);
+          }
+        }),
       ]);
     }
 
@@ -431,6 +439,7 @@ class SocketService {
     _cancelUrlDiscovery();
     // No connectivity events arrive while backgrounded.
     _networkAvailable = true;
+    startSocket();
     _checkConnectivity();
   }
 

@@ -166,7 +166,7 @@ class MetadataHttpClient {
 
   Future<FetchedResource> _fetchChain(Uri uri, {required int maxBytes, Set<FetchedContentKind>? accept}) async {
     var current = uri;
-    final visited = <String>{};
+    final visited = <String>{uri.toString()};
 
     for (var hop = 0; hop <= maxRedirects; hop++) {
       final blocked = await UrlSafetyGuard.checkResolved(current);
@@ -293,11 +293,18 @@ class MetadataHttpClient {
 
     try {
       await for (final chunk in body.stream) {
-        builder.add(chunk);
-        if (builder.length >= maxBytes) {
+        if (chunk.isEmpty) continue;
+        final remaining = maxBytes - builder.length;
+        if (remaining <= 0) {
           truncated = true;
           break;
         }
+        if (chunk.length > remaining) {
+          builder.add(Uint8List.sublistView(chunk, 0, remaining));
+          truncated = true;
+          break;
+        }
+        builder.add(chunk);
       }
     } on DioException catch (ex) {
       if (builder.isEmpty) throw MetadataFetchException(_statusForDioError(ex), cause: ex);

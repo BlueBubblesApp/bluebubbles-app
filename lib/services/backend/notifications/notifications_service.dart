@@ -229,7 +229,7 @@ class NotificationsService {
       await GetIt.I.isReady<LifecycleService>();
     }
 
-    if (chat.shouldMuteNotification(message) || message.isFromMe!) return;
+    if (chat.shouldMuteNotification(message) || (message.isFromMe ?? false)) return;
     final isGroup = chat.isGroup;
     final guid = chat.guid;
     final contactName = message.handle?.displayName ?? "Unknown";
@@ -361,12 +361,9 @@ class NotificationsService {
     } else if (Capabilities.isDesktopOs) {
       _lock.synchronized(() async => await showPersistentDesktopFaceTimeNotif(callUuid, caller, chatIcon, isAudio));
     } else if (Capabilities.hasLocalNotifications) {
-      final numeric = callUuid?.numericOnly();
       await MethodChannelSvc.actions.createIncomingFaceTimeNotification(
         channelId: FACETIME_CHANNEL,
-        notificationId: numeric != null
-            ? int.parse(numeric.substring(0, min(8, numeric.length)))
-            : Random().nextInt(9998) + 1,
+        notificationId: _faceTimeNotificationId(callUuid),
         title: title,
         body: text,
         callerAvatar: chatIcon,
@@ -380,12 +377,22 @@ class NotificationsService {
     if (Capabilities.isDesktopOs) {
       await clearDesktopFaceTimeNotif(callUuid);
     } else if (Capabilities.hasLocalNotifications) {
-      final numeric = callUuid.numericOnly();
       MethodChannelSvc.actions.deleteNotification(
-        notificationId: int.parse(numeric.substring(0, min(8, numeric.length))),
+        notificationId: _faceTimeNotificationId(callUuid),
         tag: NEW_FACETIME_TAG,
       );
     }
+  }
+
+  int _faceTimeNotificationId(String? callUuid) {
+    final numeric = callUuid?.numericOnly();
+    if (numeric != null && numeric.isNotEmpty) {
+      return int.parse(numeric.substring(0, min(8, numeric.length)));
+    }
+    if (callUuid != null && callUuid.isNotEmpty) {
+      return (callUuid.hashCode & 0x7fffffff) % 99999999 + 1;
+    }
+    return Random().nextInt(9998) + 1;
   }
 
   Future<void> showPersistentDesktopFaceTimeNotif(
@@ -547,7 +554,7 @@ class NotificationsService {
         : actionValues
               .map((action) => action == 'mark-read' ? 'Mark Read' : ReactionTypes.reactionToEmoji[action] ?? action)
               .toList();
-    final List<String> toastActions = multipleMessages && showMarkRead ? const ['mark-read'] : actionValues;
+    final List<String> toastActions = multipleMessages ? (showMarkRead ? const ['mark-read'] : const []) : actionValues;
     // Tapbacks as images, so they look as they do in the app; Mark Read stays text
     List<String?> actionImages = const [];
     if (Capabilities.isWindows) {

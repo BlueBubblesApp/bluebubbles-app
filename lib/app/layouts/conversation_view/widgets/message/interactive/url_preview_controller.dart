@@ -169,7 +169,7 @@ class UrlPreviewController {
   /// that ran alongside it was for the title and summary, not to replace it.
   String? get webImageUrl {
     if (Capabilities.hasLocalFileSystem) return null;
-    return data.imageMetadata?.url ?? (content.value != null ? null : fetchedMetadata.value?.imageUrl);
+    return effectiveData.imageMetadata?.url ?? (content.value != null ? null : fetchedMetadata.value?.imageUrl);
   }
 
   /// Web-only fallback for the favicon, for the same reason as [webImageUrl].
@@ -876,7 +876,11 @@ class _CardSnapshot {
 
   /// Whether there was anything here worth restoring.
   bool get hasContent =>
-      metadata != null || previewImagePath != null || iconImagePath != null || content != null || dataOverride != null;
+      (metadata?.hasDisplayableContent ?? false) ||
+      previewImagePath != null ||
+      iconImagePath != null ||
+      content != null ||
+      dataOverride != null;
 
   void restoreTo(UrlPreviewController c) {
     c.fetchedMetadata.value = metadata;

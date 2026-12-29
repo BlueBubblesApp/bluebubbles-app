@@ -601,7 +601,7 @@ extension MessageNotificationExtension on Message {
             }
           }
 
-          return text;
+          return "$sender$text";
         }
       }
 
