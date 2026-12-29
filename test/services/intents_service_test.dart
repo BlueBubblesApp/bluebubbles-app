@@ -230,7 +230,7 @@ void main() {
             originalROWID: 101,
           ),
         );
-        await ContactRepo.replaceHandleLinks(contact.id!, [handle.id!]);
+        await ContactRepo.replaceHandleLinks(contact.id, [handle.id!]);
 
         intentsSvc.handleIntent(
           const Intent(
@@ -336,8 +336,8 @@ void main() {
       expect(navSvc.pushed, hasLength(1));
       expect(navSvc.pushed.single.widget, isA<ConversationView>());
       expect(cvc(chat).textController.text, 'Shared note');
-      expect(cvc(chat).pickedAttachments.value, hasLength(1));
-      expect(cvc(chat).pickedAttachments.value.single.name, 'pic1.png');
+      expect(cvc(chat).pickedAttachments, hasLength(1));
+      expect(cvc(chat).pickedAttachments.single.name, 'pic1.png');
     });
 
     testWidgets('updates LifecycleSvc.isBubble on EVERY intent so non-bubble launches clear stale bubble flag', (
