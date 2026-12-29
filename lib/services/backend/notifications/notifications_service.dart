@@ -8,18 +8,18 @@ import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/helpers/ui/facetime_helpers.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:bluebubbles/database/models.dart';
+import 'package:bluebubbles/services/backend/interfaces/chat_interface.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:collection/collection.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart' hide Message;
 import 'package:get/get.dart';
 import 'package:bluebubbles/services/backend/notifications/desktop_notification.dart';
 import 'package:bluebubbles/services/backend/notifications/toast_button_images.dart';
 import 'package:path/path.dart';
+import 'package:bluebubbles/helpers/platform/web_browser_helpers.dart';
 import 'package:synchronized/synchronized.dart';
 import 'package:timezone/timezone.dart';
-import 'package:universal_html/html.dart' hide File, Platform, Navigator;
 import 'package:universal_io/io.dart';
 import 'package:get_it/get_it.dart';
 
@@ -35,8 +35,13 @@ class PendingToastItem {
 
   String get senderText => sender == null ? text : "$sender: $text";
 
-  PendingToastItem(
-      {required this.sender, required this.text, required this.isReaction, required this.isGroupEvent, this.date});
+  PendingToastItem({
+    required this.sender,
+    required this.text,
+    required this.isReaction,
+    required this.isGroupEvent,
+    this.date,
+  });
 }
 
 class NotificationsService {
@@ -97,15 +102,15 @@ class NotificationsService {
   static String get windowsNotificationGuid => isStoreMsix
       ? _storeMsixNotificationGuid
       : isSideloadMsix
-          ? _sideloadMsixNotificationGuid
-          : _exeNotificationGuid;
+      ? _sideloadMsixNotificationGuid
+      : _exeNotificationGuid;
 
   bool get hideContent => SettingsSvc.settings.hideTextPreviews.value;
 
   Future<void> init({bool headless = false}) async {
     this.headless = headless;
-    if (!kIsWeb && !headless) {
-      if (kIsDesktop) {
+    if (Capabilities.hasLocalNotifications && !headless) {
+      if (Capabilities.isDesktopOs) {
         DesktopNotifications.registerMessageInteractionHandler(_handleDesktopMessageInteraction);
       }
       await flnp.initialize(
@@ -128,7 +133,7 @@ class NotificationsService {
         ),
         onDidReceiveNotificationResponse: (NotificationResponse? response) {
           if (response == null) return;
-          if (kIsDesktop) {
+          if (Capabilities.isDesktopOs) {
             DesktopNotifications.handleResponse(response);
           } else if (response.payload != null) {
             if (GetIt.I.isRegistered<IntentsService>()) {
@@ -141,7 +146,7 @@ class NotificationsService {
           }
         },
       );
-      if (kIsDesktop) {
+      if (Capabilities.isDesktopOs) {
         DesktopNotifications.registerPlugin(flnp);
         return;
       }
@@ -166,13 +171,19 @@ class NotificationsService {
   static bool isReminderId(int id) => id >= _reminderIdBase && id < _reminderIdBase + _reminderIdRange;
 
   /// Returns false when the reminder couldn't be scheduled.
-  Future<bool> createReminder(Chat? chat, Message? message, DateTime time,
-      {String? chatTitle, String? messageText}) async {
+  Future<bool> createReminder(
+    Chat? chat,
+    Message? message,
+    DateTime time, {
+    String? chatTitle,
+    String? messageText,
+  }) async {
+    if (!Capabilities.hasLocalNotifications) return false;
     final int id = Random().nextInt(_reminderIdRange) + _reminderIdBase;
     final String title = chatTitle ?? 'Reminder: ${chat!.getTitle()}';
     final String body = messageText ?? (hideContent ? "iMessage" : message!.getNotificationText());
     final TZDateTime scheduledDate = TZDateTime.from(time, local);
-    if (kIsDesktop) {
+    if (Capabilities.isDesktopOs) {
       return DesktopNotifications.scheduleReminder(
         id: id,
         title: title,
@@ -218,26 +229,31 @@ class NotificationsService {
       await GetIt.I.isReady<LifecycleService>();
     }
 
-    if (chat.shouldMuteNotification(message) || message.isFromMe!) return;
+    if (chat.shouldMuteNotification(message) || (message.isFromMe ?? false)) return;
     final isGroup = chat.isGroup;
     final guid = chat.guid;
-    final contactName = message.handleRelation.target?.displayName ?? "Unknown";
+    final contactName = message.handle?.displayName ?? "Unknown";
     final title = isGroup ? (ChatsSvc.getChatState(chat.guid)?.title.value ?? chat.getTitle()) : contactName;
     final text = hideContent ? "iMessage" : message.getNotificationText();
     final isReaction = message.isReaction;
 
-    if (kIsWeb && Notification.permission == "granted") {
+    if (Capabilities.hasWebNotifications && getWebNotificationPermission() == "granted") {
       final chatIcon = await avatarAsBytes(chat: chat, quality: 256);
-      final notif =
-          Notification(title, body: text, icon: "data:image/png;base64,${base64Encode(chatIcon)}", tag: message.guid);
-      notif.onClick.listen((event) async {
-        await IntentsSvc.openChat(guid, isInitialIntent: false);
-      });
-    } else if (kIsDesktop) {
+      showWebNotification(
+        title: title,
+        body: text,
+        iconUrl: "data:image/png;base64,${base64Encode(chatIcon)}",
+        tag: message.guid,
+        onClick: () {
+          unawaited(IntentsSvc.openChat(guid, isInitialIntent: false));
+        },
+      );
+    } else if (Capabilities.isDesktopOs) {
       // Avatar loading is deferred to _buildAndShowToast — don't load it here.
       _lock.synchronized(
-          () => showDesktopNotif(text, chat, title, contactName, message, isReaction, message.isGroupEvent));
-    } else {
+        () => showDesktopNotif(text, chat, title, contactName, message, isReaction, message.isGroupEvent),
+      );
+    } else if (Capabilities.hasLocalNotifications) {
       if (message.guid != null && message.dateCreated != null) {
         if (!GetIt.I.isRegistered<MethodChannelService>()) {
           Logger.warn('MethodChannelService not registered; skipping incoming message notification');
@@ -252,14 +268,16 @@ class NotificationsService {
             : await avatarAsBytes(
                 participantsOverride: !chat.isGroup
                     ? null
-                    : chat.people.where((e) => e.address == message.handleRelation.target?.address).toList(),
+                    : chat.people.where((e) => e.address == message.handle?.address).toList(),
                 chat: chat,
-                quality: 256);
+                quality: 256,
+              );
         if (chatIcon.isEmpty) chatIcon = personIcon;
         if (contactIcon.isEmpty) contactIcon = personIcon;
 
         // Determine if reaction action should be shown (only if Private API is enabled & not a reaction message)
-        final bool showReactionAction = SettingsSvc.settings.enablePrivateAPI.value &&
+        final bool showReactionAction =
+            SettingsSvc.settings.enablePrivateAPI.value &&
             SettingsSvc.settings.notificationReactionAction.value &&
             !message.isReaction;
         final String reactionType = SettingsSvc.settings.notificationReactionActionType.value;
@@ -286,8 +304,11 @@ class NotificationsService {
   }
 
   Future<void> tryCreateNewMessageNotification(Message message, Chat chat) async {
-    if ((message.isFromMe ?? false) || !message.handleRelation.hasValue) {
-      if (!(message.isFromMe ?? false) && !message.handleRelation.hasValue) {
+    if (message.handle == null && message.handleFk != null) {
+      message.handle = await HandleRepo.findById(message.handleFk!);
+    }
+    if ((message.isFromMe ?? false) || message.handle == null) {
+      if (!(message.isFromMe ?? false) && message.handle == null) {
         Logger.error(
           'Skipping notification for ${message.guid} in chat ${chat.guid} — '
           'handle relation not resolved (handleId=${message.handleId})',
@@ -303,7 +324,7 @@ class NotificationsService {
     if (!headless && LifecycleSvc.isAlive) {
       if (ChatsSvc.isChatActive(chat.guid)) return;
       // Desktop always notifies for inactive chats; this chat-list suppression is mobile-only.
-      if (!kIsDesktop &&
+      if (Capabilities.isMobileOs &&
           ChatsSvc.activeChat == null &&
           NavigationSvc.onChatList &&
           !SettingsSvc.settings.notifyOnChatList.value) {
@@ -315,28 +336,34 @@ class NotificationsService {
   }
 
   Future<void> createIncomingFaceTimeNotification(
-      String? callUuid, String caller, Uint8List? chatIcon, bool isAudio) async {
+    String? callUuid,
+    String caller,
+    Uint8List? chatIcon,
+    bool isAudio,
+  ) async {
     // Set some notification defaults
     String title = caller;
     String text = "${callUuid == null ? "Incoming" : "Answer"} FaceTime ${isAudio ? 'Audio' : 'Video'} Call";
     chatIcon ??= (await rootBundle.load("assets/images/person64.png")).buffer.asUint8List();
 
-    if (kIsWeb && Notification.permission == "granted") {
-      final notif =
-          Notification(title, body: text, icon: "data:image/png;base64,${base64Encode(chatIcon)}", tag: callUuid);
-      if (callUuid != null) {
-        notif.onClick.listen((event) async {
-          await IntentsSvc.answerFaceTime(callUuid);
-        });
-      }
-    } else if (kIsDesktop) {
+    if (Capabilities.hasWebNotifications && getWebNotificationPermission() == "granted") {
+      showWebNotification(
+        title: title,
+        body: text,
+        iconUrl: "data:image/png;base64,${base64Encode(chatIcon)}",
+        tag: callUuid,
+        onClick: callUuid == null
+            ? null
+            : () {
+                unawaited(IntentsSvc.answerFaceTime(callUuid));
+              },
+      );
+    } else if (Capabilities.isDesktopOs) {
       _lock.synchronized(() async => await showPersistentDesktopFaceTimeNotif(callUuid, caller, chatIcon, isAudio));
-    } else {
-      final numeric = callUuid?.numericOnly();
+    } else if (Capabilities.hasLocalNotifications) {
       await MethodChannelSvc.actions.createIncomingFaceTimeNotification(
         channelId: FACETIME_CHANNEL,
-        notificationId:
-            numeric != null ? int.parse(numeric.substring(0, min(8, numeric.length))) : Random().nextInt(9998) + 1,
+        notificationId: _faceTimeNotificationId(callUuid),
         title: title,
         body: text,
         callerAvatar: chatIcon,
@@ -347,15 +374,25 @@ class NotificationsService {
   }
 
   Future<void> clearFaceTimeNotification(String callUuid) async {
-    if (kIsDesktop) {
+    if (Capabilities.isDesktopOs) {
       await clearDesktopFaceTimeNotif(callUuid);
-    } else if (!kIsWeb) {
-      final numeric = callUuid.numericOnly();
+    } else if (Capabilities.hasLocalNotifications) {
       MethodChannelSvc.actions.deleteNotification(
-        notificationId: int.parse(numeric.substring(0, min(8, numeric.length))),
+        notificationId: _faceTimeNotificationId(callUuid),
         tag: NEW_FACETIME_TAG,
       );
     }
+  }
+
+  int _faceTimeNotificationId(String? callUuid) {
+    final numeric = callUuid?.numericOnly();
+    if (numeric != null && numeric.isNotEmpty) {
+      return int.parse(numeric.substring(0, min(8, numeric.length)));
+    }
+    if (callUuid != null && callUuid.isNotEmpty) {
+      return (callUuid.hashCode & 0x7fffffff) % 99999999 + 1;
+    }
+    return Random().nextInt(9998) + 1;
   }
 
   Future<void> showPersistentDesktopFaceTimeNotif(
@@ -420,20 +457,29 @@ class NotificationsService {
   }
 
   void showDesktopNotif(
-      String text, Chat chat, String title, String contactName, Message message, bool isReaction, bool isGroupEvent) {
-    if (kIsDesktop && !SettingsSvc.settings.desktopNotifications.value) return;
+    String text,
+    Chat chat,
+    String title,
+    String contactName,
+    Message message,
+    bool isReaction,
+    bool isGroupEvent,
+  ) {
+    if (Capabilities.isDesktopOs && !SettingsSvc.settings.desktopNotifications.value) return;
 
     final String guid = chat.guid;
 
     pendingMessages[guid] ??= [];
 
-    pendingMessages[guid]!.add(PendingToastItem(
+    pendingMessages[guid]!.add(
+      PendingToastItem(
         sender: chat.isGroup && !isReaction ? contactName.split(" ").first : null,
         text: text,
         isReaction: isReaction,
         isGroupEvent: isGroupEvent,
         date: message.dateCreated,
-    ));
+      ),
+    );
 
     // Cancel and clean up old timer
     final oldTimer = debounceTimers[guid];
@@ -508,12 +554,13 @@ class NotificationsService {
         : actionValues
               .map((action) => action == 'mark-read' ? 'Mark Read' : ReactionTypes.reactionToEmoji[action] ?? action)
               .toList();
-    final List<String> toastActions = multipleMessages && showMarkRead ? const ['mark-read'] : actionValues;
+    final List<String> toastActions = multipleMessages ? (showMarkRead ? const ['mark-read'] : const []) : actionValues;
     // Tapbacks as images, so they look as they do in the app; Mark Read stays text
     List<String?> actionImages = const [];
-    if (Platform.isWindows) {
+    if (Capabilities.isWindows) {
       actionImages = await Future.wait(
-          toastActions.map((action) async => action == 'mark-read' ? null : await ToastButtonImages.forAction(action)));
+        toastActions.map((action) async => action == 'mark-read' ? null : await ToastButtonImages.forAction(action)),
+      );
       // All of the tapbacks or none, so a failed image doesn't leave one button looking different
       if (actionImages.whereIndexed((i, image) => image == null && toastActions[i] != 'mark-read').isNotEmpty) {
         actionImages = const [];
@@ -567,14 +614,12 @@ class NotificationsService {
   /// [persistPath] when the file must outlive this run (appTemp is wiped on startup).
   Future<(String, bool)> _chatAvatarPath(Chat chat, {String? persistPath}) async {
     if (chat.people.length == 1 && chat.customAvatarPath == null) {
-      final avatarPath = chat.handles.first.contactsV2.map((c) => c.avatarPath).nonNulls.firstOrNull;
+      final avatarPath = chat.handles.first.contacts.map((c) => c.avatarPath).nonNulls.firstOrNull;
       // A reserved character in the file name means a row written before avatar
       // names were sanitized (macOS contact IDs end in `:ABPerson`). Windows can
       // neither build a file URI for it nor read it back reliably, so regenerate
       // a composite instead of handing the toast a path it will choke on.
-      if (avatarPath != null &&
-          !hasReservedFileNameChars(basename(avatarPath)) &&
-          await File(avatarPath).exists()) {
+      if (avatarPath != null && !hasReservedFileNameChars(basename(avatarPath)) && await File(avatarPath).exists()) {
         return (avatarPath, false);
       }
     }
@@ -602,7 +647,7 @@ class NotificationsService {
 
   Future<void> _handleDesktopMessageInteraction(DesktopMessageInteraction interaction) async {
     final DesktopMessageData data = interaction.data;
-    final Chat? chat = ChatsSvc.findChatByGuid(data.chatGuid) ?? Chat.findOne(guid: data.chatGuid);
+    final Chat? chat = ChatsSvc.findChatByGuid(data.chatGuid) ?? await ChatRepo.findByGuid(data.chatGuid);
     if (chat == null) {
       Logger.warn(
         'Cannot handle desktop notification: chat ${data.chatGuid} no longer exists',
@@ -625,13 +670,15 @@ class NotificationsService {
     }
 
     if (interaction.action == 'mark-read') {
-      chat.toggleHasUnreadAsync(false);
+      await ChatInterface.toggleHasUnreadAsync(chat, false);
       EventDispatcher().emit('refresh', null);
       return;
     }
 
     if (interaction.action != null) {
-      final Message? selectedMessage = data.messageGuid == null ? null : Message.findOne(guid: data.messageGuid);
+      final Message? selectedMessage = data.messageGuid == null
+          ? null
+          : await MessageRepo.findByGuid(data.messageGuid!);
       if (selectedMessage == null) {
         Logger.warn(
           'Cannot react from desktop notification: message ${data.messageGuid} no longer exists',
@@ -696,7 +743,7 @@ class NotificationsService {
         ? "${aliases[0]} has been deregistered!"
         : "The following aliases have been deregistered:\n${aliases.join("\n")}";
 
-    if (kIsDesktop) {
+    if (Capabilities.isDesktopOs) {
       if (aliasesToastText == text) {
         return;
       }
@@ -715,7 +762,7 @@ class NotificationsService {
           await showAndFocusWindow();
         },
       );
-    } else {
+    } else if (Capabilities.hasLocalNotifications) {
       final notifs = await flnp.getActiveNotifications();
 
       //Already have this notification
@@ -728,14 +775,17 @@ class NotificationsService {
         title: title,
         body: text,
         notificationDetails: NotificationDetails(
-          android: AndroidNotificationDetails(ERROR_CHANNEL, 'Errors',
+          android: AndroidNotificationDetails(
+            ERROR_CHANNEL,
+            'Errors',
             channelDescription: 'Displays message send failures, connection failures, and more',
             priority: Priority.max,
             importance: Importance.max,
             color: HexColor("4990de"),
             ongoing: false,
             onlyAlertOnce: false,
-              styleInformation: const BigTextStyleInformation('')),
+            styleInformation: const BigTextStyleInformation(''),
+          ),
         ),
       );
     }
@@ -744,7 +794,7 @@ class NotificationsService {
   Future<void> createFailedToSend(Chat chat, {bool scheduled = false}) async {
     final title = 'Failed to send${scheduled ? " scheduled" : ""} message';
     final subtitle = scheduled ? 'Tap to open scheduled messages list' : 'Tap to see more details or retry';
-    if (kIsDesktop) {
+    if (Capabilities.isDesktopOs) {
       failedToast = await DesktopNotifications.showText(
         title: title,
         body: subtitle,
@@ -758,19 +808,14 @@ class NotificationsService {
               // Still open under Settings or Find My: bring it back into view
               NavigationSvc.closeSections();
             } else {
-              NavigationSvc.pushAndRemoveUntil(
-                Get.context!,
-                ConversationView(
-                  chat: chat,
-                ),
-                (route) => route.isFirst,
-              );
+              NavigationSvc.pushAndRemoveUntil(Get.context!, ConversationView(chat: chat), (route) => route.isFirst);
             }
           }
         },
       );
       return;
     }
+    if (!Capabilities.hasLocalNotifications) return;
     await flnp.show(
       id: (chat.id! + 75000) * (scheduled ? -1 : 1),
       title: title,
@@ -790,12 +835,13 @@ class NotificationsService {
   }
 
   Future<void> clearFailedToSend(int id) async {
-    if (kIsDesktop) {
+    if (Capabilities.isDesktopOs) {
       final int? toastId = failedToast;
       failedToast = null;
       if (toastId != null) await DesktopNotifications.cancel(toastId);
       return;
     }
+    if (!Capabilities.hasLocalNotifications) return;
     await flnp.cancel(id: id);
   }
 

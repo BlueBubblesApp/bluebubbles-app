@@ -1,0 +1,18 @@
+{
+  "status": 504,
+  "headers": {
+    "access-control-allow-origin": "*",
+    "access-control-allow-methods": "GET,HEAD,PUT,POST,DELETE",
+    "content-type": "application/json"
+  },
+  "bodyKind": "json",
+  "body": {
+    "status": 504,
+    "message": "The request timed-out after 300000!",
+    "error": {
+      "type": "Gateway Timeout",
+      "message": "The server took too long to respond and has timed-out!"
+    }
+  },
+  "recordedFrom": "node"
+}

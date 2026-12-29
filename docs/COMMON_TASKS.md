@@ -37,47 +37,23 @@ Step-by-step recipes for the most frequent changes in this codebase. Each recipe
 
 ---
 
-## 2. Add a New Backend Action (Isolate Operation)
+## 2. Add a New Persistence Query or Backend Pipeline
 
-**Files to touch (in order):**
+### Standard DB Read/Write (Preferred — Async Repositories)
+For ordinary CRUD or queries, add a method to the repository contract instead of creating a new `GlobalIsolate` action:
 
-1. **`lib/services/backend/actions/<resource>_actions.dart`** — Add the static method:
-   ```dart
-   static Future<int?> myAction(Map<String, dynamic> data) async {
-     final someId = data['someId'] as int;
-     // Do DB work, return primitive
-     return Database.runInTransaction(TxMode.write, () { ... });
-   }
-   ```
+1. **`lib/database/repositories/interfaces/<resource>_repository.dart`** — Add the async method returning plain Dart domain entities (`lib/database/entities/`).
+2. **`lib/database/repositories/drift/drift_<resource>_repository.dart`** — Implement using Drift (`_db`) + mappers.
+3. **`lib/database/repositories/objectbox/objectbox_<resource>_repository.dart`** — Implement the legacy ObjectBox adapter equivalent (offloading heavy reads via `runObxReadOffMain`).
+4. **Call from the service layer** via the repository shorthand (`ChatRepo`, `MessageRepo`, `AttachmentRepo`, `HandleRepo`, `ContactRepo`, `CustomGroupRepo`, `ThemeRepo`, `FcmRepo`, `StatsRepo`). Wrap multi-repository writes in `Database.runInTransaction(() async { ... })`.
 
-2. **`lib/services/isolates/global_isolate.dart`** — Add to `IsolateRequestType` enum:
-   ```dart
-   myAction,
-   ```
+### Heavy Multi-Step Pipeline (GlobalIsolate / TaskRunner)
+Use `GlobalIsolate` only for stateful multi-step orchestration (sync, contact matching, outgoing HTTP sends, image/EXIF processing, storage analysis):
 
-3. **`lib/services/isolates/isolate_actions.dart`** — Register in the actions map:
-   ```dart
-   IsolateRequestType.myAction: ResourceActions.myAction,
-   ```
-
-4. **`lib/services/backend/interfaces/<resource>_interface.dart`** — Add the interface method with isolate routing:
-   ```dart
-   static Future<MyModel?> myAction({required int someId}) async {
-     final data = {'someId': someId};
-     final int? id;
-     if (isIsolate) {
-       id = await ResourceActions.myAction(data);
-     } else {
-       id = await GetIt.I<GlobalIsolate>().send<int?>(IsolateRequestType.myAction, input: data);
-     }
-     return id != null ? Database.myBox.get(id) : null;
-   }
-   ```
-
-5. **Call from service layer** (never from UI directly):
-   ```dart
-   final result = await ResourceInterface.myAction(someId: id);
-   ```
+1. **`lib/services/backend/actions/<resource>_actions.dart`** — Add the static method using repositories (`ChatRepo`, `MessageRepo`, etc.) and calling `TaskRunnerSvc.yieldIfNeeded()` inside tight loops.
+2. **`lib/services/isolates/global_isolate_types.dart`** — Add to `IsolateRequestType` enum.
+3. **`lib/services/isolates/isolate_actions.dart`** — Register in `IsolateActons.actions`.
+4. **`lib/services/backend/interfaces/<resource>_interface.dart`** — Check `isIsolate` before dispatching to `GetIt.I<GlobalIsolate>().send(...)` (executes inline on Web via `global_isolate_web.dart`).
 
 ---
 
@@ -114,15 +90,16 @@ Step-by-step recipes for the most frequent changes in this codebase. Each recipe
 
 **Files to touch (in order):**
 
-1. **`lib/database/io/chat.dart`** (or `message.dart`) — Add the field to the entity class. Run `dart run build_runner build` after.
+1. **`lib/database/entities/chat_entity.dart`** (or `message_entity.dart`) — Add the field to the plain Dart entity (`fromMap`, `toMap`, `copyWith`). Add the corresponding column in `lib/database/drift/tables/` + bump `AppDatabase.schemaVersion` + add an `onUpgrade` step in `app_database.dart` + update mappers in `lib/database/repositories/mappers/`. Run `dart run build_runner build --delete-conflicting-outputs`.
 
 2. **`lib/app/state/chat_state.dart`** (or `message_state.dart`) — Add the `Rx*` field, initialize it in the constructor, and add an `updateXxxInternal()` method.
 
-3. **`lib/services/ui/chat/chats_service.dart`** (or `messages_service.dart`) — Add the service method that performs the DB write and then calls `updateXxxInternal()`:
+3. **`lib/services/ui/chat/chats_service.dart`** (or `messages_service.dart`) — Add the service method that persists via `ChatRepo` / `MessageRepo` and then calls `updateXxxInternal()`:
    ```dart
-   Future<void> setMyField(String chatGuid, bool value) async {
-     await ChatInterface.saveChat(guid: chatGuid, myField: value, ...);
-     getChatState(chatGuid)?.updateMyFieldInternal(value);
+   Future<void> setMyField(Chat chat, bool value) async {
+     chat.myField = value;
+     await ChatRepo.upsertChat(chat, updateFields: const {ChatUpdateField.myField});
+     getChatState(chat.guid)?.updateMyFieldInternal(value);
    }
    ```
 
@@ -240,6 +217,6 @@ Full component/theming reference: `docs/CUSTOM_COMPONENTS.md`.
 # Auto-fix common lint issues
 bash scripts/dart-fix-common-issues.sh
 
-# Regenerate ObjectBox after editing @Entity classes
-dart run build_runner build
+# Regenerate Drift schema after editing tables or app_database.dart
+dart run build_runner build --delete-conflicting-outputs
 ```

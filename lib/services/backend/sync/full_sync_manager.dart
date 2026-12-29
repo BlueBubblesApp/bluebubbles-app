@@ -5,10 +5,10 @@ import 'package:bluebubbles/models/models.dart';
 import 'package:bluebubbles/services/backend/sync/sync_manager_impl.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
+import 'package:bluebubbles/services/backend/interfaces/chat_interface.dart';
 import 'package:bluebubbles/services/backend/interfaces/sync_interface.dart';
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
-import 'package:universal_io/io.dart';
+import 'package:get_it/get_it.dart';
 import 'package:windows_taskbar/windows_taskbar.dart';
 
 class FullSyncManager extends SyncManager {
@@ -27,15 +27,19 @@ class FullSyncManager extends SyncManager {
   int? syncTimeFilter;
   String? origin;
 
-  FullSyncManager(
-      {int? endTimestamp,
-      this.messageCount = 25,
-      this.skipEmptyChats = true,
-      bool saveLogs = false,
-      this.syncGroupChatIcons = false,
-      this.syncTimeFilter,
-      String? origin})
-      : super("Full", saveLogs: saveLogs);
+  FullSyncManager({
+    int? endTimestamp,
+    this.messageCount = 25,
+    this.skipEmptyChats = true,
+    super.saveLogs,
+    this.syncGroupChatIcons = false,
+    this.syncTimeFilter,
+    this.origin,
+  }) : super("Full") {
+    if (endTimestamp != null) {
+      this.endTimestamp = endTimestamp;
+    }
+  }
 
   @override
   Future<void> start() async {
@@ -46,33 +50,33 @@ class FullSyncManager extends SyncManager {
     }
 
     super.start();
-    if (kIsDesktop && Platform.isWindows) {
+    if (Capabilities.isWindows) {
       await WindowsTaskbar.setProgressMode(TaskbarProgressMode.indeterminate);
     }
     addToOutput('Full sync is starting...');
     addToOutput("Reloading your contacts...");
     addToOutput('Fetching chats from the server...');
 
-    // Get the total chats so we can properly fetch them all
-    Response chatCountResponse = await HttpSvc.chat.getCount();
-    Map<String, dynamic> res = chatCountResponse.data;
-    int? totalChats;
-    if (chatCountResponse.statusCode == 200) {
-      totalChats = res["data"]["total"];
-    }
-
-    addToOutput('Received $totalChats chat(s) from the server!');
-
-    if (totalChats == 0) {
-      return await complete();
-    }
-
     try {
+      // Get the total chats so we can properly fetch them all
+      Response chatCountResponse = await HttpSvc.chat.getCount();
+      Map<String, dynamic> res = chatCountResponse.data;
+      int? totalChats;
+      if (chatCountResponse.statusCode == 200) {
+        totalChats = res["data"]["total"];
+      }
+
+      addToOutput('Received $totalChats chat(s) from the server!');
+
+      if (totalChats == 0) {
+        return await complete();
+      }
+
       // Every page first, as only then is it known how many chats the time filter leaves
       final pages = await streamChatPages(totalChats).toList();
       final chatsToSync = pages.fold(0, (count, page) => count + page.chats.length);
       int completedChats = 0;
-      if (kIsDesktop && Platform.isWindows) {
+      if (Capabilities.isWindows) {
         await WindowsTaskbar.setProgressMode(TaskbarProgressMode.normal);
       }
       for (final page in pages) {
@@ -81,19 +85,20 @@ class FullSyncManager extends SyncManager {
         addToOutput('Saving chunk of ${newChats.length} chat(s)...');
 
         // 1: Asynchronously save the chats
-        // This returns the IDs, so we need to fetch them next
-        List<Chat> chats = await Chat.bulkSyncChats(newChats);
+        List<Chat> chats = newChats.isEmpty
+            ? <Chat>[]
+            : (await ChatInterface.bulkSyncChats(chatsData: newChats.map((e) => e.toMap()).toList())).chats;
 
         // 2: For each chat, get the messages.
         // We will stream the messages by page
         for (final chat in chats) {
           setProgress(completedChats, chatsToSync);
-          if (kIsDesktop && Platform.isWindows) {
+          if (Capabilities.isWindows) {
             await WindowsTaskbar.setProgress(completedChats, chatsToSync);
           }
           // Whether it's then saved, skipped or fails
           completedChats += 1;
-          if (kIsWeb || (chat.chatIdentifier ?? "").startsWith("urn:biz")) continue;
+          if ((chat.chatIdentifier ?? "").startsWith("urn:biz")) continue;
           try {
             await for (final messageEvent in streamChatMessages(chat.guid, messageCount, batchSize: messageCount)) {
               List<Map<String, dynamic>> newMessages = messageEvent.messages;
@@ -114,12 +119,12 @@ class FullSyncManager extends SyncManager {
 
               if (chat.handles.isEmpty) {
                 addToOutput('Deleting chat: $displayName (no participants were found)');
-                ChatsSvc.softDeleteChat(chat);
+                await ChatsSvc.softDeleteChat(chat);
                 continue;
               }
               if (newMessages.isEmpty && skipEmptyChats) {
                 addToOutput('Deleting chat: $displayName (skip empty chats was selected)');
-                ChatsSvc.softDeleteChat(chat);
+                await ChatsSvc.softDeleteChat(chat);
                 continue;
               }
 
@@ -130,7 +135,7 @@ class FullSyncManager extends SyncManager {
               final photos = dropKnownGroupPhotoResends(newMessages, chat.knownGroupPhotoGuid);
               if (photos.known != chat.knownGroupPhotoGuid) {
                 chat.knownGroupPhotoGuid = photos.known;
-                await chat.saveAsync(updateKnownGroupPhotoGuid: true);
+                await ChatRepo.upsertChat(chat, updateFields: const {ChatUpdateField.knownGroupPhotoGuid});
               }
 
               // Asyncronously save the messages
@@ -142,7 +147,7 @@ class FullSyncManager extends SyncManager {
 
               // Fetch group chat icon if available.
               if (syncGroupChatIcons && chat.isGroup) {
-                await Chat.getIcon(chat).catchError((_) {});
+                await ChatInterface.getIcon(chat).catchError((_) {});
               }
 
               chatsSynced += 1;
@@ -157,30 +162,33 @@ class FullSyncManager extends SyncManager {
 
           // If we're supposed to be stopping, break out
           if (status.value == SyncStatus.STOPPING) break;
+          if (GetIt.I.isRegistered<TaskRunner>()) {
+            await TaskRunnerSvc.yieldIfNeeded();
+          }
         }
 
-        if (page.progress >= 1.0) {
-          // When we've hit the last chunk, we're finished
-          await complete();
-          if (kIsDesktop && Platform.isWindows) {
-            await WindowsTaskbar.setProgressMode(TaskbarProgressMode.noProgress);
-            await WindowsTaskbar.setFlashTaskbarAppIcon(mode: TaskbarFlashMode.timernofg);
-          }
-        } else if (status.value == SyncStatus.STOPPING) {
-          // If we are supposed to be stopping, complete the future
+        if (status.value == SyncStatus.STOPPING) {
+          // If we are supposed to be stopping, complete the future without finishing sync
           if (completer != null && !completer!.isCompleted) completer!.complete();
-          if (kIsDesktop && Platform.isWindows) {
+          if (Capabilities.isWindows) {
             await WindowsTaskbar.setProgressMode(TaskbarProgressMode.noProgress);
             await WindowsTaskbar.setFlashTaskbarAppIcon(mode: TaskbarFlashMode.timernofg);
           }
           break;
+        } else if (page.progress >= 1.0) {
+          // When we've hit the last chunk, we're finished
+          await complete();
+          if (Capabilities.isWindows) {
+            await WindowsTaskbar.setProgressMode(TaskbarProgressMode.noProgress);
+            await WindowsTaskbar.setFlashTaskbarAppIcon(mode: TaskbarFlashMode.timernofg);
+          }
         }
       }
     } catch (e, s) {
       addToOutput('Failed to sync chats! Error: ${e.toString()}', level: LogLevel.ERROR);
       addToOutput(s.toString(), level: LogLevel.ERROR);
       completeWithError(e.toString());
-      if (kIsDesktop && Platform.isWindows) {
+      if (Capabilities.isWindows) {
         await WindowsTaskbar.setProgressMode(TaskbarProgressMode.error);
         await WindowsTaskbar.setFlashTaskbarAppIcon(mode: TaskbarFlashMode.timernofg);
       }
@@ -205,15 +213,16 @@ class FullSyncManager extends SyncManager {
       // Fetch the chats and throw an error if we don't get back a good response.
       // Throwing an error should cancel the sync
       Response chatPage = await HttpSvc.chat.query(
-          offset: i * countPerBatch,
-          limit: countPerBatch,
-          sort: kIsWeb ? "lastmessage" : null,
-          withQuery: ["lastMessage"]);
+        offset: i * countPerBatch,
+        limit: countPerBatch,
+        withQuery: ["lastMessage"],
+      );
 
       dynamic data = chatPage.data;
       if (chatPage.statusCode != 200) {
         throw ChatRequestException(
-            '${data["error"]?["type"] ?? "API_ERROR"}: data["message"] ?? data["error"]["message"]}');
+          '${data["error"]?["type"] ?? "API_ERROR"}: ${data["message"] ?? data["error"]?["message"]}',
+        );
       }
 
       // Convert the returned chat dictionaries to a list of Chat Objects
@@ -224,8 +233,8 @@ class FullSyncManager extends SyncManager {
       if (syncTimeFilter != null) {
         final cutoffDate = DateTime.now().subtract(Duration(milliseconds: syncTimeFilter!));
         chats = chats.where((chat) {
-          // Use the latestMessage from the Chat object
-          final latestDate = chat.dbOnlyLatestMessageDate;
+          // Use the latestMessageDate from the Chat object
+          final latestDate = chat.latestMessageDate;
           if (latestDate != null) {
             return latestDate.isAfter(cutoffDate);
           }
@@ -254,17 +263,21 @@ class FullSyncManager extends SyncManager {
     for (int i = 0; i < batches; i++) {
       // Fetch the messages and throw an error if we don't get back a good response.
       // Throwing an error should _not_ cancel the sync
-      Response messagePage = await HttpSvc.chat.getMessages(chatGuid,
-          after: 0,
-          before: endTimestamp,
-          offset: i * countPerBatch,
-          limit: countPerBatch,
-          withQuery: "attachments,handle,message.attributedBody,message.messageSummaryInfo,message.payloadData"
-              "${SettingsSvc.serverDetails.isV2Server ? ",message.appPayload" : ""}");
+      Response messagePage = await HttpSvc.chat.getMessages(
+        chatGuid,
+        after: 0,
+        before: endTimestamp,
+        offset: i * countPerBatch,
+        limit: countPerBatch,
+        withQuery:
+            "attachments,handle,message.attributedBody,message.messageSummaryInfo,message.payloadData"
+            "${SettingsSvc.serverDetails.isV2Server ? ",message.appPayload" : ""}",
+      );
       dynamic data = messagePage.data;
       if (messagePage.statusCode != 200) {
         throw MessageRequestException(
-            '${data["error"]?["type"] ?? "API_ERROR"}: data["message"] ?? data["error"]["message"]}');
+          '${data["error"]?["type"] ?? "API_ERROR"}: ${data["message"] ?? data["error"]?["message"]}',
+        );
       }
 
       // Convert the returned chat dictionaries to a list of Chat Objects

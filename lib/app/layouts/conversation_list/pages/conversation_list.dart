@@ -19,7 +19,6 @@ import 'package:bluebubbles/app/wrappers/stateful_boilerplate.dart';
 import 'package:bluebubbles/app/wrappers/tablet_mode_wrapper.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' hide context;
@@ -29,7 +28,6 @@ import 'package:bluebubbles/app/layouts/conversation_list/pages/cupertino_conver
 import 'package:bluebubbles/app/layouts/conversation_list/pages/material_conversation_list.dart';
 import 'package:bluebubbles/app/layouts/conversation_list/pages/samsung_conversation_list.dart';
 import 'package:bluebubbles/app/wrappers/theme_switcher.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 
@@ -97,14 +95,21 @@ class ConversationListController extends StatefulController {
     final XFile? file = await ImagePicker().pickImage(source: ImageSource.camera);
     if (file == null) return;
 
-    openNewChatCreator(context, existing: [
-      PlatformFile(
-        name: basename(file.path),
-        path: file.path,
-        bytes: await file.readAsBytes(),
-        size: await file.length(),
-      )
-    ]);
+    final bytes = await file.readAsBytes();
+    final size = await file.length();
+    if (!context.mounted) return;
+
+    openNewChatCreator(
+      context,
+      existing: [
+        PlatformFile(
+          name: basename(file.path),
+          path: file.path,
+          bytes: bytes,
+          size: size,
+        ),
+      ],
+    );
   }
 
   void openNewChatCreator(BuildContext context, {List<PlatformFile>? existing}) async {
@@ -118,17 +123,16 @@ class ConversationListController extends StatefulController {
 
 class ConversationList extends CustomStateful<ConversationListController> {
   ConversationList({super.key, required bool showArchivedChats, required bool showUnknownSenders})
-      : super(
-            parentController: Get.put(
-                ConversationListController(
-                  showArchivedChats: showArchivedChats,
-                  showUnknownSenders: showUnknownSenders,
-                ),
-                tag: showArchivedChats
-                    ? "Archived"
-                    : showUnknownSenders
-                        ? "Unknown"
-                        : "Messages"));
+    : super(
+        parentController: Get.put(
+          ConversationListController(showArchivedChats: showArchivedChats, showUnknownSenders: showUnknownSenders),
+          tag: showArchivedChats
+              ? "Archived"
+              : showUnknownSenders
+              ? "Unknown"
+              : "Messages",
+        ),
+      );
 
   @override
   State<StatefulWidget> createState() => _ConversationListState();
@@ -164,14 +168,16 @@ class _ConversationListState extends CustomState<ConversationList, void, Convers
     tag = controller.showArchivedChats
         ? "Archived"
         : controller.showUnknownSenders
-            ? "Unknown"
-            : "Messages";
+        ? "Unknown"
+        : "Messages";
 
-    if (!kIsWeb && !controller.showArchivedChats && !controller.showUnknownSenders) {
+    if (!controller.showArchivedChats && !controller.showUnknownSenders) {
       NavigationSvc.chatPaneObserver.reset();
       _tabletModeWorker = ever(SettingsSvc.settings.tabletMode, (_) => _closeChatIfFoldedBehindSection());
       WidgetsBinding.instance.addObserver(this);
-      ChatsSvc.loadedAllChats.future.then((_) => _precacheAvatars());
+      if (Capabilities.hasLocalFileSystem) {
+        ChatsSvc.loadedAllChats.future.then((_) => _precacheAvatars());
+      }
     }
 
     if (!SettingsSvc.settings.reachedConversationList.value) {
@@ -194,22 +200,16 @@ class _ConversationListState extends CustomState<ConversationList, void, Convers
     }
 
     // Extra safety check to make sure Android doesn't open the last chat when opening the app
-    if (kIsDesktop || kIsWeb) {
+    if (Capabilities.prefersDesktopInteractions) {
       final lastOpenedChat = PrefsSvc.messaging.getLastOpenedChat();
       if (lastOpenedChat != null &&
           showAltLayoutContextless &&
           ChatsSvc.activeChat?.chat.guid != lastOpenedChat &&
           !LifecycleSvc.isBubble) {
         WidgetsBinding.instance.addPostFrameCallback((_) async {
-          if (kIsWeb) {
-            await ChatsSvc.loadedAllChats.future;
-          }
-          NavigationSvc.pushAndRemoveUntil(
-            context,
-            ConversationView(
-                chat: kIsWeb ? (await Chat.findOneWeb(guid: lastOpenedChat))! : Chat.findOne(guid: lastOpenedChat)!),
-            (route) => route.isFirst,
-          );
+          final chat = await ChatRepo.findByGuid(lastOpenedChat);
+          if (chat == null || !mounted) return;
+          NavigationSvc.pushAndRemoveUntil(context, ConversationView(chat: chat), (route) => route.isFirst);
         });
       }
     }
@@ -227,7 +227,7 @@ class _ConversationListState extends CustomState<ConversationList, void, Convers
   /// file decodes. Uses [ContactAvatarWidget.avatarImage], the same provider the
   /// avatar widgets draw with, so the warmed entries are hit.
   void _precacheAvatars() {
-    if (!mounted) return;
+    if (!mounted || !Capabilities.hasLocalFileSystem) return;
     for (final chat in ChatsSvc.allChats.take(30)) {
       final state = ChatsSvc.getChatState(chat.guid);
       if (state == null) continue;
@@ -235,19 +235,13 @@ class _ConversationListState extends CustomState<ConversationList, void, Convers
       if (customPath != null) {
         // Same provider as ContactAvatarGroupWidget, or the warmed entry is
         // never hit and the photo decodes a second time.
-        unawaited(precacheImage(
-          ContactAvatarWidget.avatarImage(customPath),
-          context,
-        ));
+        unawaited(precacheImage(ContactAvatarWidget.avatarImage(customPath), context));
         continue;
       }
       for (final hs in state.participants) {
         final path = hs.avatarPath.value;
         if (path == null) continue;
-        unawaited(precacheImage(
-          ContactAvatarWidget.avatarImage(path),
-          context,
-        ));
+        unawaited(precacheImage(ContactAvatarWidget.avatarImage(path), context));
       }
     }
   }
@@ -305,38 +299,29 @@ class _ConversationListState extends CustomState<ConversationList, void, Convers
       resizeToAvoidBottomInset: false,
       body: TabletModeWrapper(
         initialRatio: 0.4,
-        minWidthLeft: kIsDesktop || kIsWeb ? 150 : null,
-        minRatio: kIsDesktop || kIsWeb ? 0.1 : 0.33,
+        minWidthLeft: AppLayout.usesDesktopUi(context) ? 80 : null,
+        minRatio: AppLayout.usesDesktopUi(context) ? 0.0 : 0.33,
         maxRatio: 0.5,
         allowResize: true,
         rightOpen: NavigationSvc.chatPaneOpen,
-        left: LayoutBuilder(builder: (context, constraints) {
-          NavigationSvc.maxWidthLeft = constraints.maxWidth;
-          return PopScope(
-            canPop: false,
-            onPopInvokedWithResult: <T>(bool _, T? _) {
-              if (!NavigationSvc.back()) SystemNavigator.pop();
-            },
-            child: SafeArea(
-              top: false,
-              left: false,
-              right: false,
+        rightCovered: NavigationSvc.chatPaneCovered,
+        left: LayoutBuilder(
+          builder: (context, constraints) {
+            NavigationSvc.maxWidthLeft = constraints.maxWidth;
+            return PopScope(
+              canPop: false,
+              onPopInvokedWithResult: <T>(bool _, T? _) {
+                if (!NavigationSvc.back()) SystemNavigator.pop();
+              },
               child: Navigator(
                 key: Get.nestedKey(1),
                 requestFocus: false,
-                onPopPage: (route, _) {
-                  return false;
-                },
-                pages: [
-                  MaterialPage(
-                    name: "initial",
-                    child: chatList,
-                  )
-                ],
+                onDidRemovePage: (_) {},
+                pages: [MaterialPage(name: "initial", child: chatList)],
               ),
-            ),
-          );
-        }),
+            );
+          },
+        ),
         right: LayoutBuilder(
           builder: (context, constraints) {
             NavigationSvc.maxWidthRight = constraints.maxWidth;
@@ -344,15 +329,8 @@ class _ConversationListState extends CustomState<ConversationList, void, Convers
             return Navigator(
               key: Get.nestedKey(2),
               observers: [NavigationSvc.chatPaneObserver, NavigationSvc.paneRouteObserver],
-              onPopPage: (route, _) {
-                return false;
-              },
-              pages: [
-                const MaterialPage(
-                  name: "initial",
-                  child: InitialWidgetRight(),
-                ),
-              ],
+              onDidRemovePage: (_) {},
+              pages: const [MaterialPage(name: "initial", child: InitialWidgetRight())],
             );
           },
         ),

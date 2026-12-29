@@ -89,8 +89,8 @@ class MetadataHttpClient {
     this.receiveTimeout = const Duration(seconds: 10),
     this.maxRedirects = 5,
     int maxConcurrent = 6,
-  })  : _dio = dio ?? _buildDio(connectTimeout, receiveTimeout),
-        _limiter = FetchConcurrencyLimiter(maxConcurrent);
+  }) : _dio = dio ?? _buildDio(connectTimeout, receiveTimeout),
+       _limiter = FetchConcurrencyLimiter(maxConcurrent);
 
   final Dio _dio;
   final FetchConcurrencyLimiter _limiter;
@@ -120,28 +120,30 @@ class MetadataHttpClient {
       'BlueBubbles/1.0 (+https://bluebubbles.app)';
 
   static Dio _buildDio(Duration connectTimeout, Duration receiveTimeout) {
-    return Dio(BaseOptions(
-      connectTimeout: connectTimeout,
-      receiveTimeout: receiveTimeout,
-      sendTimeout: connectTimeout,
-      // Redirects are followed by hand in [fetch] so that [UrlSafetyGuard] can
-      // vet every hop. Letting dio follow them internally means only the first
-      // URL is ever checked, and a public URL can 302 into the user's LAN.
-      followRedirects: false,
-      // Report the real status instead of throwing, so the caller can tell a
-      // retryable 503 from a permanent 404 — and so 3xx reaches the redirect
-      // handling below rather than surfacing as an error.
-      validateStatus: (_) => true,
-      headers: const {
-        'User-Agent': userAgent,
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/*;q=0.8,*/*;q=0.7',
-        'Accept-Language': 'en-US,en;q=0.9',
-        // gzip only: it is the one encoding the platform HTTP client inflates
-        // transparently. Advertising deflate/br/zstd would get us a body the
-        // parser sees as binary noise.
-        'Accept-Encoding': 'gzip',
-      },
-    ));
+    return Dio(
+      BaseOptions(
+        connectTimeout: connectTimeout,
+        receiveTimeout: receiveTimeout,
+        sendTimeout: connectTimeout,
+        // Redirects are followed by hand in [fetch] so that [UrlSafetyGuard] can
+        // vet every hop. Letting dio follow them internally means only the first
+        // URL is ever checked, and a public URL can 302 into the user's LAN.
+        followRedirects: false,
+        // Report the real status instead of throwing, so the caller can tell a
+        // retryable 503 from a permanent 404 — and so 3xx reaches the redirect
+        // handling below rather than surfacing as an error.
+        validateStatus: (_) => true,
+        headers: const {
+          'User-Agent': userAgent,
+          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/*;q=0.8,*/*;q=0.7',
+          'Accept-Language': 'en-US,en;q=0.9',
+          // gzip only: it is the one encoding the platform HTTP client inflates
+          // transparently. Advertising deflate/br/zstd would get us a body the
+          // parser sees as binary noise.
+          'Accept-Encoding': 'gzip',
+        },
+      ),
+    );
   }
 
   /// Status codes that carry a `Location` header.
@@ -156,23 +158,15 @@ class MetadataHttpClient {
   ///
   /// Throws [MetadataFetchException] with a specific status for every failure
   /// mode so the orchestrator can decide whether the attempt is retryable.
-  Future<FetchedResource> fetch(
-    Uri uri, {
-    required int maxBytes,
-    Set<FetchedContentKind>? accept,
-  }) {
+  Future<FetchedResource> fetch(Uri uri, {required int maxBytes, Set<FetchedContentKind>? accept}) {
     // The whole redirect chain holds one slot: a chain is one logical fetch,
     // and releasing between hops would let a long chain jump the queue.
     return _limiter.run(() => _fetchChain(uri, maxBytes: maxBytes, accept: accept));
   }
 
-  Future<FetchedResource> _fetchChain(
-    Uri uri, {
-    required int maxBytes,
-    Set<FetchedContentKind>? accept,
-  }) async {
+  Future<FetchedResource> _fetchChain(Uri uri, {required int maxBytes, Set<FetchedContentKind>? accept}) async {
     var current = uri;
-    final visited = <String>{};
+    final visited = <String>{uri.toString()};
 
     for (var hop = 0; hop <= maxRedirects; hop++) {
       final blocked = await UrlSafetyGuard.checkResolved(current);
@@ -299,11 +293,18 @@ class MetadataHttpClient {
 
     try {
       await for (final chunk in body.stream) {
-        builder.add(chunk);
-        if (builder.length >= maxBytes) {
+        if (chunk.isEmpty) continue;
+        final remaining = maxBytes - builder.length;
+        if (remaining <= 0) {
           truncated = true;
           break;
         }
+        if (chunk.length > remaining) {
+          builder.add(Uint8List.sublistView(chunk, 0, remaining));
+          truncated = true;
+          break;
+        }
+        builder.add(chunk);
       }
     } on DioException catch (ex) {
       if (builder.isEmpty) throw MetadataFetchException(_statusForDioError(ex), cause: ex);

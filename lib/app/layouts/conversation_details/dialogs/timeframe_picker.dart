@@ -4,13 +4,16 @@ import 'package:get/get.dart';
 
 Map<String, int> defaultTimeframes = {"1 Hour": 1, "1 Day": 24, "1 Week": 168, "1 Month": 720};
 
-Future<DateTime?> showTimeframePicker(String title, BuildContext context,
-    {bool showHourPicker = true,
-    bool presetsAhead = false,
-    Map<String, int>? customTimeframes,
-    Map<String, int>? additionalTimeframes,
-    String? selectionSuffix,
-    bool useTodayYesterday = false}) async {
+Future<DateTime?> showTimeframePicker(
+  String title,
+  BuildContext context, {
+  bool showHourPicker = true,
+  bool presetsAhead = false,
+  Map<String, int>? customTimeframes,
+  Map<String, int>? additionalTimeframes,
+  String? selectionSuffix,
+  bool useTodayYesterday = false,
+}) async {
   // Sort the selections by the value
   Map<String, int> tfSelections = (customTimeframes ?? defaultTimeframes);
   tfSelections.addAll(additionalTimeframes ?? {});
@@ -63,56 +66,70 @@ Future<DateTime?> showTimeframePicker(String title, BuildContext context,
         }
 
         return InkWell(
-            onTap: () {
-              Navigator.of(dialogContext).pop(tmpDate);
-            },
-            child: Container(
-                padding: const EdgeInsets.symmetric(vertical: 10.0),
-                decoration: BoxDecoration(
-                    border: Border(bottom: BorderSide(color: dialogContext.theme.dividerColor.withValues(alpha: 0.2)))),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          onTap: () {
+            Navigator.of(dialogContext).pop(tmpDate);
+          },
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 10.0),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: dialogContext.theme.dividerColor.withValues(alpha: 0.2))),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
                   children: [
-                    Row(
-                      children: [
-                        Icon(icon, color: dialogContext.theme.colorScheme.secondary),
-                        Container(
-                          constraints: const BoxConstraints(minWidth: 5),
-                        ),
-                        Text("${entry.key}${(selectionSuffix != null ? " $selectionSuffix" : "")}",
-                            style: dialogContext.theme.textTheme.bodyLarge!.copyWith(fontWeight: FontWeight.w400)),
-                      ],
+                    Icon(icon, color: dialogContext.theme.colorScheme.secondary),
+                    Container(constraints: const BoxConstraints(minWidth: 5)),
+                    Text(
+                      "${entry.key}${(selectionSuffix != null ? " $selectionSuffix" : "")}",
+                      style: dialogContext.theme.textTheme.bodyLarge!.copyWith(fontWeight: FontWeight.w400),
                     ),
-                    Container(
-                      constraints: const BoxConstraints(minWidth: 20),
-                    ),
-                    Text(dateStr,
-                        style: dialogContext.theme.textTheme.bodyLarge!
-                            .copyWith(color: dialogContext.theme.colorScheme.secondary),
-                        overflow: TextOverflow.fade),
                   ],
-                )));
+                ),
+                Container(constraints: const BoxConstraints(minWidth: 20)),
+                Text(
+                  dateStr,
+                  style: dialogContext.theme.textTheme.bodyLarge!.copyWith(
+                    color: dialogContext.theme.colorScheme.secondary,
+                  ),
+                  overflow: TextOverflow.fade,
+                ),
+              ],
+            ),
+          ),
+        );
       }).toList();
 
       // Add a custom date picker to the selections list
-      selections.add(InkWell(
+      selections.add(
+        InkWell(
           onTap: () async {
+            final usesDesktopUi = AppLayout.usesDesktopUi(context);
             DateTime? finalDate = await showDatePicker(
-                context: dialogContext,
-                initialDate: DateTime.now().toLocal(),
-                firstDate: DateTime.now().toLocal().subtract(const Duration(days: 365)),
-                lastDate: DateTime.now().toLocal().add(const Duration(days: 365)),
-                initialEntryMode: kIsDesktop ? DatePickerEntryMode.input : DatePickerEntryMode.calendar);
+              context: dialogContext,
+              initialDate: DateTime.now().toLocal(),
+              firstDate: DateTime.now().toLocal().subtract(const Duration(days: 365)),
+              lastDate: DateTime.now().toLocal().add(const Duration(days: 365)),
+              initialEntryMode: usesDesktopUi ? DatePickerEntryMode.input : DatePickerEntryMode.calendar,
+            );
 
+            if (!dialogContext.mounted) return;
             // If the user selected a date and the time picker is enabled, show the time picker
             if (showHourPicker && finalDate != null) {
               final messageTime = await showTimePicker(
-                  context: dialogContext,
-                  initialTime: TimeOfDay.now(),
-                  initialEntryMode: kIsDesktop ? TimePickerEntryMode.input : TimePickerEntryMode.dial);
+                context: dialogContext,
+                initialTime: TimeOfDay.now(),
+                initialEntryMode: usesDesktopUi ? TimePickerEntryMode.input : TimePickerEntryMode.dial,
+              );
               if (messageTime != null) {
-                finalDate =
-                    DateTime(finalDate.year, finalDate.month, finalDate.day, messageTime.hour, messageTime.minute);
+                finalDate = DateTime(
+                  finalDate.year,
+                  finalDate.month,
+                  finalDate.day,
+                  messageTime.hour,
+                  messageTime.minute,
+                );
               } else {
                 finalDate = null;
               }
@@ -128,7 +145,7 @@ Future<DateTime?> showTimeframePicker(String title, BuildContext context,
                 finalDate = null;
               }
 
-              if (finalDate != null) {
+              if (finalDate != null && dialogContext.mounted) {
                 Navigator.of(dialogContext).pop(finalDate);
               }
             } else if (finalDate != null) {
@@ -136,45 +153,45 @@ Future<DateTime?> showTimeframePicker(String title, BuildContext context,
             }
           },
           child: Container(
-              padding: const EdgeInsets.symmetric(vertical: 10.0),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Row(
-                    children: [
-                      Icon(Icons.edit_calendar_outlined, color: dialogContext.theme.colorScheme.secondary),
-                      Container(
-                        constraints: const BoxConstraints(minWidth: 5),
+            padding: const EdgeInsets.symmetric(vertical: 10.0),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.edit_calendar_outlined, color: dialogContext.theme.colorScheme.secondary),
+                    Container(constraints: const BoxConstraints(minWidth: 5)),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        "Custom Date",
+                        style: dialogContext.theme.textTheme.bodyLarge!.copyWith(fontWeight: FontWeight.w400),
                       ),
-                      Padding(
-                          padding: const EdgeInsets.only(top: 2),
-                          child: Text("Custom Date",
-                              style: dialogContext.theme.textTheme.bodyLarge!.copyWith(fontWeight: FontWeight.w400))),
-                    ],
-                  ),
-                  Icon(
-                    Icons.arrow_forward_ios,
-                    size: 14,
-                    color: dialogContext.theme.colorScheme.secondary,
-                  )
-                ],
-              ))));
+                    ),
+                  ],
+                ),
+                Icon(Icons.arrow_forward_ios, size: 14, color: dialogContext.theme.colorScheme.secondary),
+              ],
+            ),
+          ),
+        ),
+      );
 
       return AlertDialog(
-        title: Text(
-          title,
-          style: dialogContext.theme.textTheme.titleLarge,
-        ),
+        title: Text(title, style: dialogContext.theme.textTheme.titleLarge),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10.0)),
         content: Scrollbar(
-            thumbVisibility: true,
+          thumbVisibility: true,
+          controller: controller,
+          radius: const Radius.circular(10.0),
+          child: SingleChildScrollView(
             controller: controller,
-            radius: const Radius.circular(10.0),
-            child: SingleChildScrollView(
-                controller: controller,
-                child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20.0),
-                    child: Column(mainAxisSize: MainAxisSize.min, children: selections)))),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20.0),
+              child: Column(mainAxisSize: MainAxisSize.min, children: selections),
+            ),
+          ),
+        ),
         backgroundColor: dialogContext.theme.colorScheme.surfaceContainerHighest,
       );
     },

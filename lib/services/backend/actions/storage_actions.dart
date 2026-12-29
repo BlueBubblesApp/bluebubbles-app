@@ -1,13 +1,8 @@
-import 'dart:io';
-
-import 'package:bluebubbles/database/database.dart';
-import 'package:bluebubbles/database/models.dart';
-import 'package:bluebubbles/generated/objectbox.g.dart';
 import 'package:bluebubbles/models/models.dart';
-import 'package:bluebubbles/services/isolates/global_isolate.dart';
-import 'package:bluebubbles/services/isolates/isolate_event.dart';
+import 'package:bluebubbles/services/services.dart';
 import 'package:mime_type/mime_type.dart';
 import 'package:path/path.dart' as p;
+import 'package:universal_io/io.dart';
 
 class StorageActions {
   /// data keys: 'chatGuid' (String?), 'ageFilter' (String — StorageAgeFilter
@@ -23,7 +18,7 @@ class StorageActions {
     final filtered = chatGuid != null || ageFilter != StorageAgeFilter.all;
 
     _emit(runId, StorageAnalysisStage.indexing, 0, 0, 0);
-    final guids = _indexAttachments(chatGuid: chatGuid, ageFilter: ageFilter);
+    final guids = await _indexAttachments(chatGuid: chatGuid, ageFilter: ageFilter);
     _emit(runId, StorageAnalysisStage.indexing, 1, 1, 0);
 
     // Preview images are content-addressed and shared by every message linking
@@ -73,37 +68,22 @@ class StorageActions {
     return _DirTotals(bytes: bytes, files: files);
   }
 
-  /// Stage 1 — one filtered ObjectBox query, a single `PropertyQuery` column.
-  /// Never hydrates `Attachment` entities.
-  ///
-  /// Only the GUID is pulled here — **not** `mimeType` alongside it. ObjectBox's
-  /// `PropertyQuery.find()` docs state results come back "in no particular
-  /// order", so two separate `find()` calls on the same `Query` (one per
-  /// property) are not guaranteed to return rows in the same relative order.
-  /// Zipping guid[i] with mime[i] on that assumption silently pairs each
-  /// attachment with an unrelated one's mime type — this was the actual cause
-  /// of the "everything shows up as Videos" bug. Mime classification instead
-  /// happens per-file, by extension, during the stage-2 walk (see
-  /// `_segmentForFile`) — exactly the fallback the plan called for.
-  static Set<String> _indexAttachments({
-    required String? chatGuid,
-    required StorageAgeFilter ageFilter,
-  }) {
-    final cutoff = ageFilter.cutoffMillis();
-    final qb = Database.attachments.query();
-    final mq = qb.link(
-      Attachment_.message,
-      cutoff != null ? Message_.dateCreated.lessThan(cutoff) : null,
-    );
+  /// Stage 1 — lightweight SQLite projection via [StatsRepo.getStorageAttachmentCandidates].
+  /// Never hydrates full `Attachment` entities; MIME classification happens per-file by
+  /// extension during the stage-2 filesystem walk (see [_segmentForFile]).
+  static Future<Set<String>> _indexAttachments({required String? chatGuid, required StorageAgeFilter ageFilter}) async {
+    int? chatId;
     if (chatGuid != null) {
-      mq.link(Message_.chat, Chat_.guid.equals(chatGuid));
+      final chat = await ChatRepo.findByGuid(chatGuid);
+      if (chat?.id == null) return const {};
+      chatId = chat!.id;
     }
-    final q = qb.build();
-    try {
-      return q.property(Attachment_.guid).find(replaceNullWith: '').toSet();
-    } finally {
-      q.close();
-    }
+
+    final rows = await StatsRepo.getStorageAttachmentCandidates(beforeDateMs: ageFilter.cutoffMillis(), chatId: chatId);
+    return {
+      for (final r in rows)
+        if (r.guid != null && r.guid!.isNotEmpty) r.guid!,
+    };
   }
 
   /// Stage 2 — walk `attachments/<guid>/` folders and classify every file.
@@ -274,7 +254,7 @@ class StorageActions {
   }
 
   /// data keys: 'chatGuid' (String?), 'ageFilter' (String), 'segments'
-  /// (List<String> — StorageSegmentType names to delete), 'attachmentsPath'
+  /// (`List<String>` — StorageSegmentType names to delete), 'attachmentsPath'
   /// (String), 'urlPreviewsPath' (String).
   ///
   /// Despite the name this deletes any selected segment, including the
@@ -288,7 +268,8 @@ class StorageActions {
     final attachmentsPath = data['attachmentsPath'] as String;
     final urlPreviewsPath = data['urlPreviewsPath'] as String?;
 
-    final guids = _indexAttachments(chatGuid: chatGuid, ageFilter: ageFilter);
+    final filtered = chatGuid != null || ageFilter != StorageAgeFilter.all;
+    final guids = await _indexAttachments(chatGuid: chatGuid, ageFilter: ageFilter);
 
     var bytesFreed = 0;
     var filesDeleted = 0;
@@ -300,7 +281,7 @@ class StorageActions {
     // exists and re-fetches on demand, so a cleared preview simply reloads the
     // next time it is shown — subject to the same sender policy as any other
     // fetch.
-    if (segments.contains(StorageSegmentType.urlPreviews) && urlPreviewsPath != null) {
+    if (!filtered && segments.contains(StorageSegmentType.urlPreviews) && urlPreviewsPath != null) {
       final removed = await _deleteFlatDir(urlPreviewsPath);
       bytesFreed += removed.bytes;
       filesDeleted += removed.files;
@@ -308,21 +289,15 @@ class StorageActions {
 
     final root = Directory(attachmentsPath);
     if (!await root.exists()) {
-      return {
-        'bytesFreed': bytesFreed,
-        'filesDeleted': filesDeleted,
-        'attachmentsReset': 0,
-        'guids': <String>[],
-      };
+      return {'bytesFreed': bytesFreed, 'filesDeleted': filesDeleted, 'attachmentsReset': 0, 'guids': <String>[]};
     }
 
-    final deleteOrphans = segments.contains(StorageSegmentType.orphaned);
+    final deleteOrphans = !filtered && segments.contains(StorageSegmentType.orphaned);
     final deleteDerivedOnly = segments.contains(StorageSegmentType.thumbnailsAndConversions);
     // Global segments (orphans, link previews) are handled separately and must
     // not make this true on their own, or a previews-only selection would walk
     // the attachment tree looking for matches it can never find.
-    final deleteOriginals =
-        segments.any((s) => s != StorageSegmentType.thumbnailsAndConversions && !s.isGlobal);
+    final deleteOriginals = segments.any((s) => s != StorageSegmentType.thumbnailsAndConversions && !s.isGlobal);
 
     for (final folder in root.listSync().whereType<Directory>()) {
       final guid = p.basename(folder.path);
@@ -370,24 +345,23 @@ class StorageActions {
     }
 
     if (resetGuids.isNotEmpty) {
-      Database.runInTransaction(TxMode.write, () {
-        for (final guid in resetGuids) {
-          final row = Database.attachments.query(Attachment_.guid.equals(guid)).build().findFirst();
-          if (row == null) continue;
-          row.isDownloaded = false;
-          // Must match the keys loadImageProperties actually writes, or the
-          // reset silently fails to force reprocessing on next view.
-          row.metadata
-            ?..remove('_orientation_processed')
-            ..remove('_orientation')
-            ..remove('_raw_width')
-            ..remove('_raw_height');
-          row.height = null;
-          row.width = null;
-          row.exif = null;
-          Database.attachments.put(row);
-        }
-      });
+      final rows = await AttachmentRepo.findByGuids(resetGuids);
+      for (final row in rows) {
+        row.isDownloaded = false;
+        // Must match the keys loadImageProperties actually writes, or the
+        // reset silently fails to force reprocessing on next view.
+        row.metadata
+          ?..remove('_orientation_processed')
+          ..remove('_orientation')
+          ..remove('_raw_width')
+          ..remove('_raw_height');
+        row.height = null;
+        row.width = null;
+        row.exif = null;
+      }
+      if (rows.isNotEmpty) {
+        await AttachmentRepo.bulkUpsertAttachments(rows);
+      }
     }
 
     return {

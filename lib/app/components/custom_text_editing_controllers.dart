@@ -1,4 +1,3 @@
-import "dart:ffi";
 import "dart:math";
 
 import "package:bluebubbles/app/layouts/conversation_view/widgets/message/text/run_text_effects.dart";
@@ -7,14 +6,12 @@ import "package:bluebubbles/database/models.dart";
 import "package:bluebubbles/services/services.dart";
 import 'package:bluebubbles/utils/emoji.dart';
 import "package:bluebubbles/utils/emoticons.dart";
+import "package:bluebubbles/utils/win32_helpers.dart";
 import "package:collection/collection.dart";
-import "package:ffi/ffi.dart";
 import "package:flutter/foundation.dart";
 import "package:flutter/material.dart";
 import "package:get/get.dart";
 import 'package:languagetool_textfield/languagetool_textfield.dart';
-import 'package:universal_io/io.dart';
-import 'package:win32/win32.dart' show GetClipboardOwner, GetCurrentProcessId, GetWindowThreadProcessId;
 import "package:languagetool_textfield/src/utils/closed_range.dart";
 import "package:languagetool_textfield/src/utils/keep_latest_response_service.dart";
 
@@ -27,7 +24,7 @@ class Mentionable {
     // For handles with a real contact, show first name only. For phone numbers
     // without a contact, show the full formatted address — splitting "+1 (555) 123-4567"
     // by space would yield just "+1" (the country code).
-    if (!kIsWeb && handle.contactsV2.isNotEmpty) {
+    if (handle.contacts.isNotEmpty) {
       return handle.displayName.split(" ").first;
     }
     return handle.displayName;
@@ -48,10 +45,11 @@ class Mentionable {
 
 class SpellCheckTextEditingController extends TextEditingController {
   SpellCheckTextEditingController({super.text, this.focusNode}) {
-    assert(focusNode != null || !(kIsDesktop || kIsWeb));
+    assert(focusNode != null || !Capabilities.prefersDesktopInteractions);
     _languageCheckService = DebounceLanguageCheckService(
-        LanguageToolService(LanguageToolClient(language: SettingsSvc.settings.spellcheckLanguage.value)),
-        const Duration(milliseconds: 1000));
+      LanguageToolService(LanguageToolClient(language: SettingsSvc.settings.spellcheckLanguage.value)),
+      const Duration(milliseconds: 1000),
+    );
     _processMistakes(text);
   }
 
@@ -88,7 +86,7 @@ class SpellCheckTextEditingController extends TextEditingController {
     // OPTIMIZATION: Skip processing if only selection changed (cursor moved, no text change)
     if (origText == text && origOffset != selection.start) {
       // Only selection changed, skip all text processing
-      if (kIsDesktop || kIsWeb) {
+      if (Capabilities.prefersDesktopInteractions) {
         _handleSelectionChange(newValue.selection);
         // Only remove tooltip when selection changes
         _mistakeTooltip?.remove();
@@ -132,7 +130,7 @@ class SpellCheckTextEditingController extends TextEditingController {
       );
     }
 
-    if (kIsDesktop || kIsWeb) {
+    if (Capabilities.prefersDesktopInteractions) {
       // Only process text change if text actually changed
       if (newValue.text != text) {
         _handleTextChange(newValue.text);
@@ -144,7 +142,7 @@ class SpellCheckTextEditingController extends TextEditingController {
 
   @override
   set selection(TextSelection newSelection) {
-    if (kIsDesktop || kIsWeb) {
+    if (Capabilities.prefersDesktopInteractions) {
       _handleSelectionChange(newSelection);
     }
     super.selection = newSelection;
@@ -168,6 +166,7 @@ class SpellCheckTextEditingController extends TextEditingController {
     _mistakes = mistakes;
     text = text.replaceRange(mistake.offset, mistake.endOffset, replacement);
     Future.microtask.call(() {
+      if (_disposed) return;
       final newOffset = mistake.offset + replacement.length;
       selection = TextSelection.fromPosition(TextPosition(offset: newOffset));
       focusNode?.requestFocus();
@@ -189,8 +188,9 @@ class SpellCheckTextEditingController extends TextEditingController {
       _selectedMistakeIndex = -1;
       return;
     }
-    final mistakeIndex = _mistakes
-        .indexWhere((e) => (e.offset == newSelection.baseOffset) && (e.endOffset == newSelection.extentOffset));
+    final mistakeIndex = _mistakes.indexWhere(
+      (e) => (e.offset == newSelection.baseOffset) && (e.endOffset == newSelection.extentOffset),
+    );
     if (mistakeIndex != -1) {
       _selectedMistakeIndex = mistakeIndex;
     } else {
@@ -231,24 +231,15 @@ class SpellCheckTextEditingController extends TextEditingController {
       Mistake? newMistake;
 
       newMistake = isSelectionRangeEmpty
-          ? _adjustMistakeOffsetWithCaretCursor(
-              mistake: mistake,
-              lengthDiscrepancy: lengthDiscrepancy,
-            )
-          : _adjustMistakeOffsetWithSelectionRange(
-              mistake: mistake,
-              lengthDiscrepancy: lengthDiscrepancy,
-            );
+          ? _adjustMistakeOffsetWithCaretCursor(mistake: mistake, lengthDiscrepancy: lengthDiscrepancy)
+          : _adjustMistakeOffsetWithSelectionRange(mistake: mistake, lengthDiscrepancy: lengthDiscrepancy);
 
       if (newMistake != null) yield newMistake;
     }
   }
 
   /// Adjusts the mistake offset when the selection is a caret cursor.
-  Mistake? _adjustMistakeOffsetWithCaretCursor({
-    required Mistake mistake,
-    required int lengthDiscrepancy,
-  }) {
+  Mistake? _adjustMistakeOffsetWithCaretCursor({required Mistake mistake, required int lengthDiscrepancy}) {
     final mistakeRange = ClosedRange(mistake.offset, mistake.endOffset);
     final caretLocation = selection.base.offset;
 
@@ -266,10 +257,7 @@ class SpellCheckTextEditingController extends TextEditingController {
   }
 
   /// Adjusts the mistake offset when the selection is a range.
-  Mistake? _adjustMistakeOffsetWithSelectionRange({
-    required Mistake mistake,
-    required int lengthDiscrepancy,
-  }) {
+  Mistake? _adjustMistakeOffsetWithSelectionRange({required Mistake mistake, required int lengthDiscrepancy}) {
     final selectionRange = ClosedRange(selection.start, selection.end);
     final mistakeRange = ClosedRange(mistake.offset, mistake.endOffset);
 
@@ -304,8 +292,10 @@ class SpellCheckTextEditingController extends TextEditingController {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(mistake.type.value.capitalizeFirst!,
-                      style: context.textTheme.titleSmall!.copyWith(color: color)),
+                  Text(
+                    mistake.type.value.capitalizeFirst!,
+                    style: context.textTheme.titleSmall!.copyWith(color: color),
+                  ),
                   Text(
                     "\"$mistakeText\"",
                     style: context.textTheme.bodySmall!.copyWith(color: context.theme.colorScheme.outline),
@@ -363,7 +353,7 @@ class SpellCheckTextEditingController extends TextEditingController {
     TextStyle? style,
   }) {
     // Only spellcheck on desktop/web
-    if (kIsDesktop || kIsWeb) {
+    if (Capabilities.prefersDesktopInteractions) {
       // Check if there are mistakes in this chunk
       int endOffset = offset + chunk.length;
       final mistakes = _mistakes.where((e) => e.offset >= offset && e.endOffset <= endOffset).toList();
@@ -376,8 +366,9 @@ class SpellCheckTextEditingController extends TextEditingController {
           final mistakeEnd = mistake.endOffset - offset;
           final mistakeText = chunk.substring(mistakeStart, mistakeEnd);
           final mistakeStyle = (style ?? const TextStyle()).copyWith(
-            backgroundColor:
-                highlightStyle.colors.colorOf(mistake.type).withValues(alpha: highlightStyle.backgroundOpacity),
+            backgroundColor: highlightStyle.colors
+                .colorOf(mistake.type)
+                .withValues(alpha: highlightStyle.backgroundOpacity),
             decoration: highlightStyle.decoration,
             decorationColor: highlightStyle.colors.colorOf(mistake.type),
             decorationThickness: highlightStyle.mistakeLineThickness,
@@ -398,10 +389,11 @@ class SpellCheckTextEditingController extends TextEditingController {
                   _mistakeTooltip!.remove();
                 }
                 _mistakeTooltip = _createTooltip(
-                    context,
-                    Offset(event.position.dx - NavigationSvc.widthChatListLeft(context), event.position.dy),
-                    mistake,
-                    mistakeText);
+                  context,
+                  Offset(event.position.dx - NavigationSvc.widthChatListLeft(context), event.position.dy),
+                  mistake,
+                  mistakeText,
+                );
                 Overlay.of(context).insert(_mistakeTooltip!);
               },
             ),
@@ -419,7 +411,9 @@ class SpellCheckTextEditingController extends TextEditingController {
       }
     }
 
-    return TextSpan(children: buildAppleEmojiTextSpans(text: chunk, style: style));
+    return TextSpan(
+      children: buildAppleEmojiTextSpans(text: chunk, style: style),
+    );
   }
 
   List<InlineSpan> buildAppleEmojiTextSpans({required String text, required TextStyle? style}) {
@@ -438,9 +432,9 @@ class SpellCheckTextEditingController extends TextEditingController {
       }
       spans.add(
         TextSpan(
-            text: match.group(0),
-            style:
-                style?.copyWith(fontFamily: "Apple Color Emoji") ?? const TextStyle(fontFamily: "Apple Color Emoji")),
+          text: match.group(0),
+          style: style?.copyWith(fontFamily: "Apple Color Emoji") ?? const TextStyle(fontFamily: "Apple Color Emoji"),
+        ),
       );
       lastIndex = match.end;
     }
@@ -452,11 +446,7 @@ class SpellCheckTextEditingController extends TextEditingController {
   }
 
   @override
-  TextSpan buildTextSpan({
-    required BuildContext context,
-    TextStyle? style,
-    required bool withComposing,
-  }) {
+  TextSpan buildTextSpan({required BuildContext context, TextStyle? style, required bool withComposing}) {
     return buildMistakeTextSpans(context: context, chunk: text, offset: 0, style: style);
   }
 }
@@ -474,12 +464,24 @@ class MentionTextEditingController extends SpellCheckTextEditingController {
   Mentionable? mentionableFor(Run run) => mentionables.firstWhereOrNull((m) => m.address == run.attributes?.mention);
 
   void setTextAndRuns(String newText, List<Run> newRuns) {
-    runs = newRuns.where((r) => r.range[0] >= 0 && r.range[0] + r.range[1] <= newText.length).toList()
+    runs = newRuns
+        .where(
+          (r) =>
+              r.attributes != null &&
+              r.range.length >= 2 &&
+              r.range[0] >= 0 &&
+              r.range[1] > 0 &&
+              r.range[0] + r.range[1] <= newText.length,
+        )
+        .toList()
       ..sort((a, b) => a.range[0].compareTo(b.range[0]));
     super.value = TextEditingValue(
       text: newText,
       selection: TextSelection.collapsed(offset: newText.length),
     );
+    if (text != newText) {
+      runs = shiftRuns(newText, text, runs);
+    }
   }
 
   void copyFrom(MentionTextEditingController other) => setTextAndRuns(other.text, other.runs);
@@ -493,8 +495,15 @@ class MentionTextEditingController extends SpellCheckTextEditingController {
     final end = cursor + RegExp(r"^[^\s@]*").firstMatch(text.substring(cursor))!.end;
     final display = name ?? mentionable.displayName;
     final addSpace = !text.substring(end).startsWith(" ");
-    _replace(start, end, display + (addSpace ? " " : ""),
-        run: Run(range: [start, display.length], attributes: Attributes(mention: mentionable.address)));
+    _replace(
+      start,
+      end,
+      display + (addSpace ? " " : ""),
+      run: Run(
+        range: [start, display.length],
+        attributes: Attributes(mention: mentionable.address),
+      ),
+    );
     return true;
   }
 
@@ -503,7 +512,13 @@ class MentionTextEditingController extends SpellCheckTextEditingController {
     final rest = Map<String, dynamic>.of(mention.attributes?.rawAttributes ?? const {})..remove(_mentionAttribute);
     runs = [
       for (final r in runs)
-        if (r != mention) r else if (rest.isNotEmpty) Run(range: r.range, attributes: Attributes(rawAttributes: rest)),
+        if (r != mention)
+          r
+        else if (rest.isNotEmpty)
+          Run(
+            range: r.range,
+            attributes: Attributes(rawAttributes: rest),
+          ),
     ];
     notifyListeners();
   }
@@ -530,6 +545,9 @@ class MentionTextEditingController extends SpellCheckTextEditingController {
       text: newText,
       selection: TextSelection.collapsed(offset: start + insert.length),
     );
+    if (text != newText) {
+      runs = shiftRuns(newText, text, runs);
+    }
   }
 
   /// The text and formatting last copied from a composer or message. The system clipboard only holds plain text, so
@@ -545,7 +563,14 @@ class MentionTextEditingController extends SpellCheckTextEditingController {
     for (final run in runs) {
       final attrs = Map<String, dynamic>.of(run.attributes?.rawAttributes ?? const {})
         ..removeWhere((k, _) => !_pastableAttributes.contains(k));
-      if (attrs.isNotEmpty) kept.add(Run(range: run.range, attributes: Attributes(rawAttributes: attrs)));
+      if (attrs.isNotEmpty) {
+        kept.add(
+          Run(
+            range: run.range,
+            attributes: Attributes(rawAttributes: attrs),
+          ),
+        );
+      }
     }
     richClipboard = (text: text, runs: kept);
   }
@@ -578,11 +603,17 @@ class MentionTextEditingController extends SpellCheckTextEditingController {
     for (final (from, to, attrs) in segments(runs, start, end)) {
       if (attrs.isEmpty) continue;
       final mention = runs.firstWhereOrNull(
-          (r) => r.attributes?.mention != null && r.range[0] <= from && to <= r.range[0] + r.range[1]);
+        (r) => r.attributes?.mention != null && r.range[0] <= from && to <= r.range[0] + r.range[1],
+      );
       final whole = mention == null || (mention.range[0] >= start && mention.range[0] + mention.range[1] <= end);
       final kept = whole ? attrs : (Map<String, dynamic>.of(attrs)..remove(_mentionAttribute));
       if (kept.isEmpty) continue;
-      pieces.add(Run(range: [from - start, to - from], attributes: Attributes(rawAttributes: kept)));
+      pieces.add(
+        Run(
+          range: [from - start, to - from],
+          attributes: Attributes(rawAttributes: kept),
+        ),
+      );
     }
     return pieces;
   }
@@ -603,7 +634,10 @@ class MentionTextEditingController extends SpellCheckTextEditingController {
       ? List.of(runs)
       : [
           for (final run in mentionRuns)
-            Run(range: run.range, attributes: Attributes(mention: run.attributes!.mention)),
+            Run(
+              range: run.range,
+              attributes: Attributes(mention: run.attributes!.mention),
+            ),
         ];
 
   String? _pasting;
@@ -660,7 +694,10 @@ class MentionTextEditingController extends SpellCheckTextEditingController {
       if (address != null && addresses.contains(address)) {
         runs = [
           ...runs,
-          Run(range: [start + run.range[0], run.range[1]], attributes: Attributes(mention: address)),
+          Run(
+            range: [start + run.range[0], run.range[1]],
+            attributes: Attributes(mention: address),
+          ),
         ]..sort((a, b) => a.range[0].compareTo(b.range[0]));
       }
     }
@@ -676,16 +713,7 @@ class MentionTextEditingController extends SpellCheckTextEditingController {
 
   /// Whether another app put what's on the clipboard there, so the same text copied elsewhere doesn't get our
   /// formatting. Only Windows says who copied last; elsewhere, and when it can't tell, the text alone decides.
-  static bool _clipboardFromElsewhere() {
-    if (!Platform.isWindows) return false;
-    final owner = GetClipboardOwner().value;
-    if (owner.address == 0) return false;
-    return using((arena) {
-      final pid = arena<Uint32>();
-      GetWindowThreadProcessId(owner, pid);
-      return pid.value != GetCurrentProcessId();
-    });
-  }
+  static bool _clipboardFromElsewhere() => isWindowsClipboardFromElsewhere();
 
   @override
   set value(TextEditingValue newValue) {
@@ -693,8 +721,9 @@ class MentionTextEditingController extends SpellCheckTextEditingController {
     // inserting what was copied. Desktop pastes all go through pasteText. Typing that composes a word (swiping,
     // dictation) is never one, or swiping a word that was copied would pick up its formatting.
     final clipText = richClipboard?.text;
-    final pasted = _pasting ??
-        (!kIsDesktop &&
+    final pasted =
+        _pasting ??
+        (!Capabilities.isDesktopOs &&
                 clipText != null &&
                 clipText.length > 1 &&
                 selection.start >= 0 &&
@@ -729,8 +758,15 @@ class MentionTextEditingController extends SpellCheckTextEditingController {
     if (pasted != null) {
       final addresses = mentionables.map((m) => m.address).toSet();
       runs = allowFormatting && !_pastingPlain
-          ? pastedRuns(runs, newText.length, pasteAt, pasted, addresses,
-              fromHere: !_clipboardFromElsewhere(), otherRuns: _pastingRuns)
+          ? pastedRuns(
+              runs,
+              newText.length,
+              pasteAt,
+              pasted,
+              addresses,
+              fromHere: !_clipboardFromElsewhere(),
+              otherRuns: _pastingRuns,
+            )
           : pastedRuns(runs, newText.length, pasteAt, pasted, addresses, fromHere: false);
     }
     final before = newText;
@@ -792,7 +828,12 @@ class MentionTextEditingController extends SpellCheckTextEditingController {
           final effect = Attributes(rawAttributes: attrs);
           if (start < prefix) kept.add(Run(range: [start, prefix - start], attributes: effect));
           if (styles.isNotEmpty && start < prefix && end > oldEnd) {
-            kept.add(Run(range: [prefix, newEnd - prefix], attributes: Attributes(rawAttributes: styles)));
+            kept.add(
+              Run(
+                range: [prefix, newEnd - prefix],
+                attributes: Attributes(rawAttributes: styles),
+              ),
+            );
           }
           if (end > oldEnd) kept.add(Run(range: [newEnd, end + delta - newEnd], attributes: effect));
           continue;
@@ -800,7 +841,12 @@ class MentionTextEditingController extends SpellCheckTextEditingController {
         final newStart = start < prefix ? start : newEnd;
         final newRunEnd = end > oldEnd ? end + delta : newEnd;
         if (attrs.isNotEmpty && newRunEnd > newStart) {
-          kept.add(Run(range: [newStart, newRunEnd - newStart], attributes: Attributes(rawAttributes: attrs)));
+          kept.add(
+            Run(
+              range: [newStart, newRunEnd - newStart],
+              attributes: Attributes(rawAttributes: attrs),
+            ),
+          );
         }
       }
     }
@@ -831,8 +877,9 @@ class MentionTextEditingController extends SpellCheckTextEditingController {
   /// Whether a style is toggled on or any of the text is formatted (mentions don't count).
   bool get hasActiveFormatting =>
       activeStyles.isNotEmpty ||
-      runs.any((r) => r.attributes!.rawAttributes.keys
-          .any((k) => k == effectAttribute || styleAttributes.containsValue(k)));
+      runs.any(
+        (r) => r.attributes!.rawAttributes.keys.any((k) => k == effectAttribute || styleAttributes.containsValue(k)),
+      );
 
   /// Called after each send, so the next message starts unformatted.
   @override
@@ -882,8 +929,10 @@ class MentionTextEditingController extends SpellCheckTextEditingController {
         runs = restyle(runs, text.length, start, end, style, null);
       }
     } else if (applied != null) {
-      for (final run in runs.where((r) =>
-          r.attributes?.textEffect != null && r.range[0] < end && r.range[0] + r.range[1] > start).toList()) {
+      for (final run
+          in runs
+              .where((r) => r.attributes?.textEffect != null && r.range[0] < end && r.range[0] + r.range[1] > start)
+              .toList()) {
         runs = restyle(runs, text.length, run.range[0], run.range[0] + run.range[1], effectAttribute, null);
       }
     }
@@ -916,7 +965,12 @@ class MentionTextEditingController extends SpellCheckTextEditingController {
           mapEquals(last.attributes!.rawAttributes, changed)) {
         out[out.length - 1] = Run(range: [last.range[0], to - last.range[0]], attributes: last.attributes);
       } else {
-        out.add(Run(range: [from, to - from], attributes: Attributes(rawAttributes: changed)));
+        out.add(
+          Run(
+            range: [from, to - from],
+            attributes: Attributes(rawAttributes: changed),
+          ),
+        );
       }
     }
     return out;
@@ -929,10 +983,12 @@ class MentionTextEditingController extends SpellCheckTextEditingController {
     int end, [
     Iterable<int> alsoCutAt = const [],
   ]) {
-    final cuts = {start, end, ...alsoCutAt, for (final r in runs) ...[r.range[0], r.range[0] + r.range[1]]}
-        .where((c) => c >= start && c <= end)
-        .toList()
-      ..sort();
+    final cuts = {
+      start,
+      end,
+      ...alsoCutAt,
+      for (final r in runs) ...[r.range[0], r.range[0] + r.range[1]],
+    }.where((c) => c >= start && c <= end).toList()..sort();
     return [
       for (var i = 0; i + 1 < cuts.length; i++)
         (
@@ -1019,8 +1075,8 @@ class MentionTextEditingController extends SpellCheckTextEditingController {
         color: RunTextEffects.supports(a.textEffect)
             ? Colors.transparent
             : a.mention != null
-                ? context.theme.colorScheme.primary
-                : null,
+            ? context.theme.colorScheme.primary
+            : null,
       );
       // The selection highlight is solid primary too (main.dart), so selected mention text inverts to stay visible.
       // Effect text stays transparent: TextEffectOverlay draws it, inverted the same way.
@@ -1032,12 +1088,14 @@ class MentionTextEditingController extends SpellCheckTextEditingController {
           : ({start, selStart.clamp(start, end), selEnd.clamp(start, end), end}.toList()..sort());
       for (var i = 0; i + 1 < cuts.length; i++) {
         final selected = a.mention != null && cuts[i] >= selStart && cuts[i + 1] <= selEnd;
-        children.add(TextSpan(
-          children: buildAppleEmojiTextSpans(
-            text: text.substring(cuts[i], cuts[i + 1]),
-            style: selected ? selectedStyle : runStyle,
+        children.add(
+          TextSpan(
+            children: buildAppleEmojiTextSpans(
+              text: text.substring(cuts[i], cuts[i + 1]),
+              style: selected ? selectedStyle : runStyle,
+            ),
           ),
-        ));
+        );
       }
       pos = end;
     }

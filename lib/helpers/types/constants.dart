@@ -50,45 +50,49 @@ const balloonBundleIdMap = {
     'com.apple.PassbookUIService.PeerPaymentMessagesExtension': 'Apple Pay',
     'com.apple.icloud.apps.messages.business.extension': 'Business Interactive Message',
     'com.google.Maps.MessagesExtension': 'Google Maps',
-  }
+  },
 };
 
 final balloonBundleIdIconMap = {
-  'com.apple.Handwriting.HandwritingProvider':
-      SettingsSvc.settings.skin.value == Skins.iOS ? CupertinoIcons.pencil_outline : Icons.brush_outlined,
-  'com.apple.DigitalTouchBalloonProvider':
-      SettingsSvc.settings.skin.value == Skins.iOS ? CupertinoIcons.scribble : Icons.draw_outlined,
+  'com.apple.Handwriting.HandwritingProvider': SettingsSvc.settings.skin.value == Skins.iOS
+      ? CupertinoIcons.pencil_outline
+      : Icons.brush_outlined,
+  'com.apple.DigitalTouchBalloonProvider': SettingsSvc.settings.skin.value == Skins.iOS
+      ? CupertinoIcons.scribble
+      : Icons.draw_outlined,
   'com.apple.messages.MSMessageExtensionBalloonPlugin': {
-    'com.nearfuturespecialists.imessagepoll.MessagesExtension':
-        SettingsSvc.settings.skin.value == Skins.iOS ? CupertinoIcons.doc_chart : Icons.ballot_outlined,
-    'be.nieldeckx.poll.extension':
-        SettingsSvc.settings.skin.value == Skins.iOS ? CupertinoIcons.doc_chart : Icons.ballot_outlined,
-    'com.apple.messages.Polls':
-        SettingsSvc.settings.skin.value == Skins.iOS ? CupertinoIcons.chart_bar_alt_fill : Icons.poll_outlined,
-    'com.gamerdelights.gamepigeon.ext':
-        SettingsSvc.settings.skin.value == Skins.iOS ? CupertinoIcons.game_controller : Icons.sports_esports_outlined,
-    'com.google.ios.youtube.MessagesExtension':
-        SettingsSvc.settings.skin.value == Skins.iOS ? CupertinoIcons.play_rectangle_fill : Icons.smart_display,
-    'com.shazam.Shazam.imessageextension':
-        SettingsSvc.settings.skin.value == Skins.iOS ? CupertinoIcons.music_mic : Icons.noise_aware,
+    'com.nearfuturespecialists.imessagepoll.MessagesExtension': SettingsSvc.settings.skin.value == Skins.iOS
+        ? CupertinoIcons.doc_chart
+        : Icons.ballot_outlined,
+    'be.nieldeckx.poll.extension': SettingsSvc.settings.skin.value == Skins.iOS
+        ? CupertinoIcons.doc_chart
+        : Icons.ballot_outlined,
+    'com.apple.messages.Polls': SettingsSvc.settings.skin.value == Skins.iOS
+        ? CupertinoIcons.chart_bar_alt_fill
+        : Icons.poll_outlined,
+    'com.gamerdelights.gamepigeon.ext': SettingsSvc.settings.skin.value == Skins.iOS
+        ? CupertinoIcons.game_controller
+        : Icons.sports_esports_outlined,
+    'com.google.ios.youtube.MessagesExtension': SettingsSvc.settings.skin.value == Skins.iOS
+        ? CupertinoIcons.play_rectangle_fill
+        : Icons.smart_display,
+    'com.shazam.Shazam.imessageextension': SettingsSvc.settings.skin.value == Skins.iOS
+        ? CupertinoIcons.music_mic
+        : Icons.noise_aware,
     'com.apple.mobileslideshow.PhotosMessagesApp': SettingsSvc.settings.skin.value == Skins.iOS
         ? CupertinoIcons.slider_horizontal_below_rectangle
         : Icons.slideshow,
     'com.contextoptional.OpenTable.Messages': Icons.dinner_dining_outlined,
-    'com.apple.PassbookUIService.PeerPaymentMessagesExtension':
-        SettingsSvc.settings.skin.value == Skins.iOS ? CupertinoIcons.money_dollar : Icons.attach_money,
-    'com.google.Maps.MessagesExtension':
-        SettingsSvc.settings.skin.value == Skins.iOS ? CupertinoIcons.location_solid : Icons.location_on_outlined,
-  }
+    'com.apple.PassbookUIService.PeerPaymentMessagesExtension': SettingsSvc.settings.skin.value == Skins.iOS
+        ? CupertinoIcons.money_dollar
+        : Icons.attach_money,
+    'com.google.Maps.MessagesExtension': SettingsSvc.settings.skin.value == Skins.iOS
+        ? CupertinoIcons.location_solid
+        : Icons.location_on_outlined,
+  },
 };
 
-const frequencyToText = {
-  "hourly": "hour",
-  "daily": "day",
-  "weekly": "week",
-  "monthly": "month",
-  "yearly": "year",
-};
+const frequencyToText = {"hourly": "hour", "daily": "day", "weekly": "week", "monthly": "month", "yearly": "year"};
 
 enum MessageEffect {
   none,
@@ -121,11 +125,7 @@ enum ClientMessageError {
   userCanceled, // 10008 — manually canceled by the user from conversation details
 }
 
-enum Skins {
-  iOS,
-  Material,
-  Samsung,
-}
+enum Skins { iOS, Material, Samsung }
 
 /// Layout used for multi-attachment media collections.
 /// [skinDefault] follows iOS: collage for small collections / stack for large ones (split at [smallMaxCount]);
@@ -154,10 +154,7 @@ enum MediaCollectionLayout {
   static const String largeRangeLabel = "${smallMaxCount + 1}+ Items";
 }
 
-enum SwipeDirection {
-  LEFT,
-  RIGHT,
-}
+enum SwipeDirection { LEFT, RIGHT }
 
 enum BBTitleBarStyle { native, custom, hidden }
 
@@ -169,9 +166,9 @@ extension AppUpdateChannelInfo on AppUpdateChannel {
   static final _betaTag = RegExp(r'-b(eta)?\b', caseSensitive: false);
 
   String get label => switch (this) {
-        AppUpdateChannel.stable => "Stable",
-        AppUpdateChannel.beta => "Beta",
-      };
+    AppUpdateChannel.stable => "Stable",
+    AppUpdateChannel.beta => "Beta",
+  };
 
   static bool isBeta(String tag) => _betaTag.hasMatch(tag);
 
@@ -183,13 +180,7 @@ extension AppUpdateChannelInfo on AppUpdateChannel {
 }
 
 /// How often the app should automatically check GitHub for a new release.
-enum AppUpdateCheckInterval {
-  every6Hours,
-  every12Hours,
-  daily,
-  every3Days,
-  weekly,
-}
+enum AppUpdateCheckInterval { every6Hours, every12Hours, daily, every3Days, weekly }
 
 extension AppUpdateCheckIntervalDuration on AppUpdateCheckInterval {
   Duration get duration {
@@ -266,18 +257,9 @@ enum LinkPreviewPolicy {
   }
 }
 
-enum MaterialSwipeAction {
-  pin,
-  alerts,
-  delete,
-  mark_read,
-  archive,
-}
+enum MaterialSwipeAction { pin, alerts, delete, mark_read, archive }
 
-enum SecurityLevel {
-  locked,
-  locked_and_secured,
-}
+enum SecurityLevel { locked, locked_and_secured }
 
 enum MessageStatusIndicator { READ, DELIVERED, SENT, NONE }
 
@@ -353,21 +335,25 @@ String mimeTypeToFriendlyName(String? mimeType) {
 }
 
 final urlRegex = RegExp(
-    r"(?:^| )(((((H|h)(T|t)|(F|f))(T|t)(P|p)((S|s)?))\://)|www.)[a-zA-Z0-9\-\.]+\.[a-zA-Z]{2,6}(\:[0-9]{1,5})*(/($|[a-zA-Z0-9\.\,\;\?\'\\\+&amp;%\$#@!^*()\=~_\/-]+))*");
+  r"(?:^| )(((((H|h)(T|t)|(F|f))(T|t)(P|p)((S|s)?))\://)|www.)[a-zA-Z0-9\-\.]+\.[a-zA-Z]{2,6}(\:[0-9]{1,5})*(/($|[a-zA-Z0-9\.\,\;\?\'\\\+&amp;%\$#@!^*()\=~_\/-]+))*",
+);
 
 // Built from the same dataset as :shortcode: search, so detection and search cover the same emoji. Longest first so
 // ZWJ sequences win over their parts; the lookahead skips the alternation on code units no emoji starts with.
 final RegExp emojiRegex = () {
-  final all = UnicodeEmojis.allEmojis
-      .expand((e) => [e, ...?e.skinVariations])
-      .expand((e) => [
-            e.emoji,
-            if (e.nonQualified != null)
-              String.fromCharCodes(e.nonQualified!.split("-").map((c) => int.parse(c, radix: 16))),
-          ])
-      .toSet()
-      .toList()
-    ..sort((a, b) => b.length.compareTo(a.length));
+  final all =
+      UnicodeEmojis.allEmojis
+          .expand((e) => [e, ...?e.skinVariations])
+          .expand(
+            (e) => [
+              e.emoji,
+              if (e.nonQualified != null)
+                String.fromCharCodes(e.nonQualified!.split("-").map((c) => int.parse(c, radix: 16))),
+            ],
+          )
+          .toSet()
+          .toList()
+        ..sort((a, b) => b.length.compareTo(a.length));
   final firsts = all.map((e) => e.codeUnitAt(0)).toSet().map((c) => "\\u${c.toRadixString(16).padLeft(4, "0")}").join();
   // U+1F900–1F9FF and U+1FA70–1FAFF are emoji-only blocks where new emoji land, so catch any the dataset predates
   const unlisted = r"\uD83E[\uDD00-\uDDFF\uDE70-\uDEFF](?:\uD83C[\uDFFB-\uDFFF])?";

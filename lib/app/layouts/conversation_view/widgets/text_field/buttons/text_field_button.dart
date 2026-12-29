@@ -1,10 +1,7 @@
-import 'dart:io';
-
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 /// Composer actions that can sit to the left of the conversation text field.
@@ -26,15 +23,15 @@ const List<TextFieldButton> defaultTextFieldButtons = [
 
 /// (android, windows, linux, web)
 const Map<TextFieldButton, (bool, bool, bool, bool)> _buttonPlatformSupport = {
-  TextFieldButton.Files: (false, true, true, false),
+  TextFieldButton.Files: (false, true, true, true),
   TextFieldButton.Genmoji: (false, true, true, false),
   TextFieldButton.Stickers: (false, true, true, false),
-  TextFieldButton.Handwritten: (false, true, true, false),
-  TextFieldButton.Schedule: (false, true, true, false),
-  TextFieldButton.Location: (false, true, false, false),
-  TextFieldButton.Gif: (false, true, true, false),
+  TextFieldButton.Handwritten: (false, true, true, true),
+  TextFieldButton.Schedule: (false, true, true, true),
+  TextFieldButton.Location: (false, true, false, true),
+  TextFieldButton.Gif: (false, true, true, true),
   TextFieldButton.Emoji: (false, true, true, true),
-  TextFieldButton.Poll: (false, true, true, false),
+  TextFieldButton.Poll: (false, true, true, true),
 };
 
 const Map<TextFieldButton, String> _buttonToText = {
@@ -66,8 +63,7 @@ extension TextFieldButtonExtension on TextFieldButton {
   String get label => _buttonToText[this]!;
 
   /// Follows the current skin, like the real buttons do
-  IconData get icon =>
-      SettingsSvc.settings.skin.value == Skins.iOS ? _buttonToIcon[this]!.$1 : _buttonToIcon[this]!.$2;
+  IconData get icon => SettingsSvc.settings.skin.value == Skins.iOS ? _buttonToIcon[this]!.$1 : _buttonToIcon[this]!.$2;
 
   bool get isPlatformSupported {
     if (this == TextFieldButton.Genmoji && !SettingsSvc.getServerDetails().supportsGenmoji) return false;
@@ -76,9 +72,9 @@ extension TextFieldButtonExtension on TextFieldButton {
     // user placed shouldn't move as those change
     if (this == TextFieldButton.Poll && !SettingsSvc.getServerDetails().supportsPolls) return false;
     final (android, windows, linux, web) = _buttonPlatformSupport[this]!;
-    if (kIsWeb) return web;
-    if (Platform.isAndroid) return android;
-    if (Platform.isWindows) return windows;
+    if (Capabilities.isWeb) return web;
+    if (Capabilities.isAndroid) return android;
+    if (Capabilities.isWindows) return windows;
     return linux;
   }
 }

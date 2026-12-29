@@ -11,11 +11,7 @@ import 'package:get/get.dart';
 /// Isolated widget for delivered indicator
 /// Only rebuilds when the message's receipt is tapped open or closed
 class DeliveredIndicatorObserver extends StatelessWidget {
-  const DeliveredIndicatorObserver({
-    super.key,
-    required this.cvController,
-    this.threadLineInset = false,
-  });
+  const DeliveredIndicatorObserver({super.key, required this.cvController, this.threadLineInset = false});
 
   final ConversationViewController cvController;
   final bool threadLineInset;
@@ -36,11 +32,7 @@ class DeliveredIndicatorObserver extends StatelessWidget {
 /// Isolated widget for error indicator
 /// Only rebuilds when error state changes
 class ErrorIndicatorObserver extends StatelessWidget {
-  const ErrorIndicatorObserver({
-    super.key,
-    required this.chat,
-    required this.service,
-  });
+  const ErrorIndicatorObserver({super.key, required this.chat, required this.service});
 
   final Chat chat;
   final MessagesService service;
@@ -75,19 +67,18 @@ class ErrorIndicatorObserver extends StatelessWidget {
                 // Retrying sends right away, not when the message was scheduled for
                 onRetry: refused
                     ? null
-                    : () => retryMessage(
-                          message: message,
-                          chat: chat,
-                          service: service,
-                          controller: ms,
-                        ),
+                    : () => retryMessage(message: message, chat: chat, service: service, controller: ms),
                 onRemove: () async {
                   // Delete the message from DB and remove from service
                   await service.deleteMessage(message);
                   // Get the "new" latest info
-                  List<Message> latest = await Chat.getMessagesAsync(chat, limit: 1);
-                  ChatsSvc.setChatLatestMessage(chat, latest.first);
-                  await chat.saveAsync();
+                  final latest = chat.id != null ? await MessageRepo.findLatestForChat(chat.id!) : null;
+                  if (latest != null) {
+                    ChatsSvc.setChatLatestMessage(chat, latest);
+                    if (chat.id != null) {
+                      await ChatRepo.updateLatestMessage(chat.id!, latest.id, latest.dateCreated);
+                    }
+                  }
                 },
               ),
             );

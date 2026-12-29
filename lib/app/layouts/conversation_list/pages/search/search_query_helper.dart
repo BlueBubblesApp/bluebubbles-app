@@ -1,8 +1,7 @@
-import 'package:bluebubbles/database/database.dart';
 import 'package:bluebubbles/database/models.dart';
+import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:collection/collection.dart';
-import 'package:objectbox/src/native/query/query.dart' as obx;
 
 import 'search_models.dart';
 
@@ -15,46 +14,38 @@ class SearchQueryHelper {
     required bool isNotFromMe,
     required DateTime? sinceDate,
   }) async {
-    obx.Condition<Message> condition = Message_.text
-        .contains(term, caseSensitive: false)
-        .and(Message.notReactionCondition)
-        .and(Message_.dateDeleted.isNull())
-        .and(Message_.dateCreated.notNull());
+    final rawResults = await MessageRepo.searchMessages(
+      term,
+      chatId: selectedChat?.id,
+      excludeReactions: true,
+      isFromMe: isFromMe ? true : (isNotFromMe ? false : null),
+      handleFk: (!isFromMe && !isNotFromMe) ? selectedHandle?.id : null,
+      handleId: (!isFromMe && !isNotFromMe) ? selectedHandle?.originalROWID : null,
+      sinceMs: sinceDate?.millisecondsSinceEpoch,
+      limit: 50,
+    );
 
-    if (isFromMe) {
-      condition = condition.and(Message_.isFromMe.equals(true));
-    } else if (isNotFromMe) {
-      condition = condition.and(Message_.isFromMe.equals(false));
-    } else if (selectedHandle != null) {
-      condition = condition.and(Message_.handleId.equals(selectedHandle.originalROWID!));
+    final filtered = rawResults.where((m) => m.dateCreated != null).toList();
+
+    final guids = filtered.map((m) => m.guid).whereType<String>().toList();
+    if (guids.isNotEmpty) {
+      final associated = await MessageRepo.findAssociatedMessagesForGuids(guids);
+      final reactions = MessageHelper.normalizedAssociatedMessages(
+        associated.values.expand((list) => list).where((e) => e.dateDeleted == null && e.isReaction).toList(),
+      );
+      for (final m in filtered) {
+        if (m.guid != null) {
+          m.associatedMessages = reactions.where((e) => e.associatedMessageGuid == m.guid).toList();
+        }
+      }
     }
-
-    if (sinceDate != null) {
-      condition = condition.and(Message_.dateCreated.greaterOrEqual(sinceDate.millisecondsSinceEpoch));
-    }
-
-    QueryBuilder<Message> qBuilder = Database.messages.query(condition);
-    if (selectedChat != null) {
-      qBuilder = qBuilder..link(Message_.chat, Chat_.guid.equals(selectedChat.guid));
-    }
-
-    final query = qBuilder.order(Message_.dateCreated, flags: Order.descending).build();
-    query.limit = 50;
-    final results = await query.findAsync();
-    query.close();
-
-    final messages = results.map((e) {
-      e.realAttachments;
-      e.fetchAssociatedMessages();
-      return e;
-    }).toList();
-    final chats = results.map((e) => e.chat.target).toList();
 
     final items = <SearchResultItem>[];
-    chats.forEachIndexed((index, chat) {
-      if (chat == null) return;
-      items.add(SearchResultItem(chat: chat, message: messages[index]));
-    });
+    for (final message in filtered) {
+      final chat = message.chat;
+      if (chat == null) continue;
+      items.add(SearchResultItem(chat: chat, message: message));
+    }
     return items;
   }
 
@@ -69,32 +60,32 @@ class SearchQueryHelper {
     final whereClause = <Map<String, dynamic>>[
       {
         'statement': 'message.text LIKE :term COLLATE NOCASE',
-        'args': {'term': "%$term%"}
+        'args': {'term': "%$term%"},
       },
-      {'statement': 'message.associated_message_guid IS NULL', 'args': null}
+      {'statement': 'message.associated_message_guid IS NULL', 'args': null},
     ];
 
     if (selectedChat != null) {
       whereClause.add({
         'statement': 'chat.guid = :guid',
-        'args': {'guid': selectedChat.guid}
+        'args': {'guid': selectedChat.guid},
       });
     }
 
     if (isFromMe) {
       whereClause.add({
         'statement': 'message.is_from_me = :isFromMe',
-        'args': {'isFromMe': 1}
+        'args': {'isFromMe': 1},
       });
     } else if (isNotFromMe) {
       whereClause.add({
         'statement': 'message.is_from_me = :isFromMe',
-        'args': {'isFromMe': 0}
+        'args': {'isFromMe': 0},
       });
     } else if (selectedHandle != null) {
       whereClause.add({
         'statement': 'handle.id = :addr',
-        'args': {'addr': selectedHandle.address}
+        'args': {'addr': selectedHandle.address},
       });
     }
 
@@ -116,7 +107,7 @@ class SearchQueryHelper {
     }
 
     final chatGuids = itemChats.map((e) => e.guid).toList();
-    final dbChats = Database.chats.query(Chat_.guid.oneOf(chatGuids)).build().find();
+    final dbChats = await ChatRepo.findByGuids(chatGuids);
 
     final items = <SearchResultItem>[];
     for (int i = 0; i < itemChats.length; i++) {

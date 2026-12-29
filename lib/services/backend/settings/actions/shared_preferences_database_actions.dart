@@ -39,4 +39,21 @@ class SharedPreferencesDatabaseActions {
   int getServerV2MigrationsVersion() => service.i.getInt(_serverV2MigrationsKey) ?? 0;
 
   Future<void> setServerV2MigrationsVersion(int version) => service.i.setInt(_serverV2MigrationsKey, version);
+
+  static const String _driftMigrationCompleteKey = 'driftMigrationComplete';
+  bool getDriftMigrationComplete() => service.i.getBool(_driftMigrationCompleteKey) ?? false;
+
+  Future<void> setDriftMigrationComplete(bool value) => service.i.setBool(_driftMigrationCompleteKey, value);
+
+  static const String _storageEngineKey = 'databaseStorageEngine';
+  String? getStorageEngine() => service.i.getString(_storageEngineKey);
+
+  Future<void> setStorageEngine(String? engine) =>
+      engine == null ? service.i.remove(_storageEngineKey) : service.i.setString(_storageEngineKey, engine);
+
+  static const String _startFreshResyncOnlyKey = 'startFreshResyncOnly';
+  bool getStartFreshResyncOnly() => service.i.getBool(_startFreshResyncOnlyKey) ?? false;
+
+  Future<void> setStartFreshResyncOnly(bool value) =>
+      value ? service.i.setBool(_startFreshResyncOnlyKey, true) : service.i.remove(_startFreshResyncOnlyKey);
 }

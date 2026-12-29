@@ -13,8 +13,8 @@ import 'package:bluebubbles/app/layouts/conversation_details/pages/wallpaper_pic
 import 'package:bluebubbles/app/wrappers/theme_switcher.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
+import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:path/path.dart' as p;
@@ -86,7 +86,7 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
   Widget _buildAppearanceGroup(BuildContext context) {
     final rows = <_OptionRow>[
       _OptionRow(
-        enabled: !kIsWeb,
+        enabled: Capabilities.hasLocalFileSystem,
         build: (context) => SettingsTile(
           title: "Change Chat Avatar",
           subtitle: "Set or reset a custom avatar for this chat",
@@ -115,9 +115,9 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
                     isDefault: true,
                     onPressed: () async {
                       Navigator.of(context, rootNavigator: true).pop();
-                      final result = await Navigator.of(context).push<String?>(
-                        ThemeSwitcher.buildPageRoute(builder: (context) => AvatarCrop(chat: chat)),
-                      );
+                      final result = await Navigator.of(
+                        context,
+                      ).push<String?>(ThemeSwitcher.buildPageRoute(builder: (context) => AvatarCrop(chat: chat)));
                       if (result != null) {
                         await ChatsSvc.setChatCustomAvatarPath(chat, result);
                       }
@@ -126,9 +126,9 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
                 ],
               );
             } else {
-              final result = await Navigator.of(context).push<String?>(
-                ThemeSwitcher.buildPageRoute(builder: (context) => AvatarCrop(chat: chat)),
-              );
+              final result = await Navigator.of(
+                context,
+              ).push<String?>(ThemeSwitcher.buildPageRoute(builder: (context) => AvatarCrop(chat: chat)));
               if (result == null) return;
               await ChatsSvc.setChatCustomAvatarPath(chat, result);
             }
@@ -136,7 +136,7 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb,
+        enabled: true,
         build: (context) => SettingsTile(
           title: "Wallpaper",
           subtitle: "Set an image or animated wallpaper for this chat",
@@ -150,7 +150,7 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb,
+        enabled: true,
         build: (context) => SettingsTile(
           title: "Set Custom Theme",
           subtitle: "Choose light and dark chat themes in Theme Studio",
@@ -162,8 +162,8 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
           ),
           trailing: const NextButton(),
           onTap: () {
-            final lightThemeName = chat.customThemeLight ?? ThemeStruct.getLightTheme().name;
-            final darkThemeName = chat.customThemeDark ?? ThemeStruct.getDarkTheme().name;
+            final lightThemeName = chat.customThemeLight ?? ThemeSvc.getLightTheme().name;
+            final darkThemeName = chat.customThemeDark ?? ThemeSvc.getDarkTheme().name;
 
             NavigationSvc.push(
               context,
@@ -174,8 +174,8 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
                   adaptiveImagePath: FilesystemSvc.getExistingChatBackgroundPath(chat.guid),
                   adaptiveThemeScopeKey: chat.guid,
                   onApply: (lightTheme, darkTheme) async {
-                    final globalLight = ThemeStruct.getLightTheme().name;
-                    final globalDark = ThemeStruct.getDarkTheme().name;
+                    final globalLight = ThemeSvc.getLightTheme().name;
+                    final globalDark = ThemeSvc.getDarkTheme().name;
                     await ChatsSvc.setChatCustomThemes(
                       chat,
                       lightTheme: lightTheme.name == globalLight ? null : lightTheme.name,
@@ -198,7 +198,7 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
 
     final rows = <_OptionRow>[
       _OptionRow(
-        enabled: !kIsWeb && !kIsDesktop && (FilesystemSvc.androidInfo?.version.sdkInt ?? 0) >= 30,
+        enabled: Capabilities.isAndroid && (FilesystemSvc.androidInfo?.version.sdkInt ?? 0) >= 30,
         build: (context) => SettingsTile(
           title: "Notification Settings",
           subtitle: "Customize sounds, importance, and more for this chat",
@@ -229,12 +229,7 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
           ),
           initialVal: chatState?.lockChatName.value ?? chat.lockChatName,
           onChanged: (value) {
-            if (chatState != null) {
-              ChatsSvc.setChatLockName(chatState.chat, value);
-            } else {
-              chat.lockChatName = value;
-              chat.saveAsync(updateLockChatName: true);
-            }
+            ChatsSvc.setChatLockName(chatState?.chat ?? chat, value);
           },
         ),
       ),
@@ -250,17 +245,12 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
           ),
           initialVal: chatState?.lockChatIcon.value ?? chat.lockChatIcon,
           onChanged: (value) {
-            if (chatState != null) {
-              ChatsSvc.setChatLockIcon(chatState.chat, value);
-            } else {
-              chat.lockChatIcon = value;
-              chat.saveAsync(updateLockChatIcon: true);
-            }
+            ChatsSvc.setChatLockIcon(chatState?.chat ?? chat, value);
           },
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb,
+        enabled: true,
         build: (context) => SettingsSwitch(
           title: "Pin Conversation",
           subtitle: "Keep this chat pinned to the top of your conversation list",
@@ -277,7 +267,7 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb,
+        enabled: true,
         build: (context) => SettingsSwitch(
           title: "Mute Conversation",
           subtitle: "Silence notifications for this chat",
@@ -286,19 +276,15 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
             materialIcon: Icons.notifications_off_outlined,
             containerColor: Colors.grey,
           ),
-          initialVal: (chatState?.muteType.value ?? chat.muteType) == "mute",
+          initialVal: chatState?.isMuted ?? chat.isMuted,
           onChanged: (value) {
-            if (chatState != null) {
-              ChatsSvc.setChatMuted(chatState.chat, value);
-            } else {
-              chat.toggleMuteAsync(value);
-            }
+            ChatsSvc.setChatMuted(chatState?.chat ?? chat, value);
           },
           backgroundColor: tileColor,
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb,
+        enabled: true,
         build: (context) => SettingsSwitch(
           title: "Archive Conversation",
           subtitle: "Hide this chat from your main conversation list",
@@ -315,7 +301,7 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb && !chat.isGroup && SettingsSvc.settings.enablePrivateAPI.value,
+        enabled: !chat.isGroup && SettingsSvc.settings.enablePrivateAPI.value,
         build: (context) => SettingsSwitch(
           title: "Send Typing Indicators",
           subtitle: "Overrides the global typing indicator setting",
@@ -327,17 +313,13 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
           initialVal:
               chatState?.autoSendTypingIndicators.value ?? SettingsSvc.settings.privateSendTypingIndicators.value,
           onChanged: (value) {
-            if (chatState != null) {
-              ChatsSvc.setChatAutoSendTypingIndicators(chatState.chat, value);
-            } else {
-              chat.toggleAutoTypeAsync(value);
-            }
+            ChatsSvc.setChatAutoSendTypingIndicators(chatState?.chat ?? chat, value);
           },
           backgroundColor: tileColor,
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb && !chat.isGroup && SettingsSvc.settings.enablePrivateAPI.value,
+        enabled: !chat.isGroup && SettingsSvc.settings.enablePrivateAPI.value,
         build: (context) => SettingsSwitch(
           title: "Follow Global Setting",
           subtitle:
@@ -349,19 +331,15 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
           ),
           initialVal: chatState?.autoSendTypingIndicators.value == null,
           onChanged: (value) {
-            if (chatState != null) {
-              ChatsSvc.setChatAutoSendTypingIndicators(
-                chatState.chat,
-                value ? null : SettingsSvc.settings.privateSendTypingIndicators.value,
-              );
-            } else {
-              chat.toggleAutoTypeAsync(value ? null : SettingsSvc.settings.privateSendTypingIndicators.value);
-            }
+            ChatsSvc.setChatAutoSendTypingIndicators(
+              chatState?.chat ?? chat,
+              value ? null : SettingsSvc.settings.privateSendTypingIndicators.value,
+            );
           },
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb && !chat.isGroup && SettingsSvc.settings.enablePrivateAPI.value,
+        enabled: !chat.isGroup && SettingsSvc.settings.enablePrivateAPI.value,
         build: (context) => SettingsSwitch(
           title: "${SettingsSvc.settings.privateManualMarkAsRead.value ? "Automatically " : ""}Send Read Receipts",
           subtitle: "Overrides the global read receipt setting",
@@ -372,17 +350,13 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
           ),
           initialVal: chatState?.autoSendReadReceipts.value ?? SettingsSvc.settings.privateMarkChatAsRead.value,
           onChanged: (value) {
-            if (chatState != null) {
-              ChatsSvc.setChatAutoSendReadReceipts(chatState.chat, value);
-            } else {
-              chat.toggleAutoReadAsync(value);
-            }
+            ChatsSvc.setChatAutoSendReadReceipts(chatState?.chat ?? chat, value);
           },
           backgroundColor: tileColor,
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb && !chat.isGroup && SettingsSvc.settings.enablePrivateAPI.value,
+        enabled: !chat.isGroup && SettingsSvc.settings.enablePrivateAPI.value,
         build: (context) => SettingsSwitch(
           title: "Follow Global Setting",
           subtitle:
@@ -394,14 +368,10 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
           ),
           initialVal: chatState?.autoSendReadReceipts.value == null,
           onChanged: (value) {
-            if (chatState != null) {
-              ChatsSvc.setChatAutoSendReadReceipts(
-                chatState.chat,
-                value ? null : SettingsSvc.settings.privateMarkChatAsRead.value,
-              );
-            } else {
-              chat.toggleAutoReadAsync(value ? null : SettingsSvc.settings.privateMarkChatAsRead.value);
-            }
+            ChatsSvc.setChatAutoSendReadReceipts(
+              chatState?.chat ?? chat,
+              value ? null : SettingsSvc.settings.privateMarkChatAsRead.value,
+            );
           },
         ),
       ),
@@ -413,7 +383,7 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
   Widget _buildContentGroup(BuildContext context) {
     final rows = <_OptionRow>[
       _OptionRow(
-        enabled: !kIsWeb,
+        enabled: true,
         build: (context) => SettingsTile(
           title: "Chat Stats",
           subtitle: "View texting patterns, response times, and activity",
@@ -428,7 +398,7 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb,
+        enabled: Capabilities.hasLocalFileSystem,
         build: (context) => SettingsTile(
           title: "Storage",
           subtitle: "View and free up attachment storage for this chat",
@@ -491,7 +461,7 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
             final updatedChat = await ChatsSvc.fetchChat(chat.guid);
             if (updatedChat != null) {
               if (chat.isGroup) {
-                await Chat.getIcon(updatedChat, force: true);
+                await _fetchChatIcon(updatedChat, force: true);
               }
 
               ChatsSvc.updateChat(updatedChat, override: true);
@@ -523,10 +493,10 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb,
+        enabled: Capabilities.hasDownloadFolder,
         build: (context) => SettingsTile(
           title: "Download Chat Transcript",
-          subtitle: kIsDesktop
+          subtitle: Capabilities.prefersDesktopInteractions
               ? "Left click for a plaintext transcript\nRight click for a PDF transcript"
               : "Tap for a plaintext transcript\nTap and hold for a PDF transcript",
           isThreeLine: true,
@@ -537,7 +507,8 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
           ),
           onTap: () async {
             final date = await showTimeframePicker("Select Timeframe", context, additionalTimeframes: {"6 Hours": 6});
-            if (date == null) return;
+            if (date == null || !context.mounted) return;
+            final rootNavigator = Navigator.of(context, rootNavigator: true);
             showDialog(
               context: context,
               builder: (context) => AlertDialog(
@@ -551,13 +522,14 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
               ),
               barrierDismissible: false,
             );
-            final messages = (await Chat.getMessagesAsync(
-              chat,
-              limit: 0,
-              includeDeleted: true,
-            )).reversed.where((e) => e.dateCreated!.isAfter(date));
+            final messages =
+                (chat.id != null
+                        ? await MessageRepo.getMessagesForChat(chat.id!, limit: -1, includeDeleted: true)
+                        : <Message>[])
+                    .reversed
+                    .where((e) => e.dateCreated != null && e.dateCreated!.isAfter(date));
             if (messages.isEmpty) {
-              Navigator.of(context, rootNavigator: true).pop();
+              rootNavigator.pop();
               showSnackbar("Error", "No messages found!", type: SnackbarType.error);
               return;
             }
@@ -578,12 +550,13 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
             File file = File(filePath);
             await file.create(recursive: true);
             await file.writeAsString(lines.join('\n'));
-            Navigator.of(context, rootNavigator: true).pop();
+            rootNavigator.pop();
             showSnackbar("Success", "Saved transcript to the downloads folder", type: SnackbarType.success);
           },
           onLongPress: () async {
             final date = await showTimeframePicker("Select Timeframe", context, additionalTimeframes: {"6 Hours": 6});
-            if (date == null) return;
+            if (date == null || !context.mounted) return;
+            final rootNavigator = Navigator.of(context, rootNavigator: true);
             showDialog(
               context: context,
               builder: (context) => AlertDialog(
@@ -597,13 +570,14 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
               ),
               barrierDismissible: false,
             );
-            final messages = (await Chat.getMessagesAsync(
-              chat,
-              limit: 0,
-              includeDeleted: true,
-            )).reversed.where((e) => e.dateCreated!.isAfter(date));
+            final messages =
+                (chat.id != null
+                        ? await MessageRepo.getMessagesForChat(chat.id!, limit: -1, includeDeleted: true)
+                        : <Message>[])
+                    .reversed
+                    .where((e) => e.dateCreated != null && e.dateCreated!.isAfter(date));
             if (messages.isEmpty) {
-              Navigator.of(context, rootNavigator: true).pop();
+              rootNavigator.pop();
               showSnackbar("Error", "No messages found!", type: SnackbarType.error);
               return;
             }
@@ -616,7 +590,7 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
               final deliveredStr = m.dateDelivered != null ? "Delivered: ${buildFullDate(m.dateDelivered!)}, " : "";
               final sentStr = "Sent: ${buildFullDate(m.dateCreated!)}";
               if (m.hasAttachments) {
-                final attachments = m.dbAttachments.where(
+                final attachments = m.attachments.where(
                   (e) => e.guid != null && ["image/png", "image/jpg", "image/jpeg"].contains(e.mimeType),
                 );
                 final files = attachments
@@ -698,7 +672,7 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
             File file = File(filePath);
             await file.create(recursive: true);
             await file.writeAsBytes(await doc.save());
-            Navigator.of(context, rootNavigator: true).pop();
+            rootNavigator.pop();
             showSnackbar("Success", "Saved transcript to the downloads folder", type: SnackbarType.success);
           },
         ),
@@ -711,7 +685,7 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
   Widget _buildDangerZoneGroup(BuildContext context) {
     final rows = <_OptionRow>[
       _OptionRow(
-        enabled: !kIsWeb,
+        enabled: true,
         build: (context) => SettingsTile(
           title: "Clear Transcript",
           subtitle: "Delete all messages for this chat on this device",
@@ -733,7 +707,9 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
                   isDefault: true,
                   onPressed: () async {
                     Navigator.of(context, rootNavigator: true).pop();
-                    chat.clearTranscript();
+                    if (chat.id != null) {
+                      await ChatRepo.clearTranscript(chat.id!);
+                    }
                     EventDispatcherSvc.emit("refresh-messagebloc", {"chatGuid": chat.guid});
                   },
                 ),
@@ -823,5 +799,25 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
         ),
       ],
     );
+  }
+}
+
+Future<void> _fetchChatIcon(Chat c, {bool force = false}) async {
+  if (!force && c.lockChatIcon) return;
+  try {
+    final response = await HttpSvc.chat.getIcon(c.guid);
+    if (response.statusCode != 200 || isNullOrEmpty(response.data)) {
+      if (c.customAvatarPath != null) {
+        await ChatsSvc.setChatCustomAvatarPath(c, null);
+      }
+    } else {
+      Logger.debug("Got chat icon for chat ${c.getTitle()}");
+      final file = File(FilesystemSvc.chatAvatarPath(c.guid));
+      await file.create(recursive: true);
+      await file.writeAsBytes(response.data);
+      await ChatsSvc.setChatCustomAvatarPath(c, file.path);
+    }
+  } catch (err, stack) {
+    Logger.error("Failed to get chat icon for chat ${c.getTitle()}", error: err, trace: stack);
   }
 }

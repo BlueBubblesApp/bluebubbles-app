@@ -50,8 +50,8 @@ class _OpenPigeonGameBubbleState extends State<OpenPigeonGameBubble> {
       caption: widget.data.userInfo?.caption,
     );
     if (AppSessionTypes.isEarlierTurn(widget.message)) return compact;
-    if (widget.message.dbAttachments.isNotEmpty) return widget.card;
-    final chat = widget.message.chat.target;
+    if (widget.message.attachments.isNotEmpty) return widget.card;
+    final chat = widget.message.chat;
     if (chat == null) return compact;
     return Obx(() {
       // Both read, unlike canDraw on its own, which stops at the platform check and leaves this Obx observing nothing
@@ -393,8 +393,9 @@ class OpenPigeonPendingGame extends StatelessWidget {
                     if (data.userInfo?.caption != null)
                       Text(
                         data.userInfo!.caption!,
-                        style: context.theme.textTheme.bodySmall!
-                            .copyWith(color: context.theme.colorScheme.onSurfaceVariant),
+                        style: context.theme.textTheme.bodySmall!.copyWith(
+                          color: context.theme.colorScheme.onSurfaceVariant,
+                        ),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),

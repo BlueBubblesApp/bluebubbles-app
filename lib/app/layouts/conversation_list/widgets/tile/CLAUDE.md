@@ -17,7 +17,7 @@ Individual chat row rendered in the conversation list. Each tile displays the ch
 
 ## Controller: `ConversationTileController`
 
-Tag: `chat.guid`. Set `permanent: kIsDesktop || kIsWeb`.
+Tag: `chat.guid`. Set `permanent: Capabilities.prefersDesktopInteractions`.
 
 Key reactive properties:
 - `shouldHighlight` — true when this chat is actively open on desktop (split view)

@@ -1,12 +1,13 @@
 import 'dart:async';
 import 'dart:collection';
-import 'dart:io';
 
 import 'package:audio_waveforms/audio_waveforms.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/env.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
+import 'package:bluebubbles/services/backend/interfaces/attachment_interface.dart';
 import 'package:bluebubbles/services/backend/interfaces/chat_interface.dart';
+import 'package:bluebubbles/services/backend/interfaces/message_interface.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:collection/collection.dart';
@@ -197,6 +198,35 @@ class IncomingMessageHandler {
   /// Number of payloads that are currently executing (occupying a slot).
   int _activeSlots = 0;
 
+  /// When `true`, [_drain] does not dispatch queued entries until [resume] is called
+  /// (used during database engine hot-swap / migration).
+  bool _paused = false;
+
+  Completer<void>? _idleCompleter;
+
+  /// Pauses dispatch of newly queued payloads and waits until all currently executing
+  /// payloads finish writing to the database.
+  Future<void> pauseAndDrain({Duration timeout = const Duration(seconds: 15)}) async {
+    _paused = true;
+    _catchUpTimer?.cancel();
+    _catchUpTimer = null;
+    if (_activeSlots == 0 && _inflightByGuid.isEmpty) return;
+
+    final completer = _idleCompleter ??= Completer<void>();
+    try {
+      await completer.future.timeout(timeout);
+    } on TimeoutException {
+      Logger.warn('Timed out waiting for IncomingMessageHandler to drain ($_activeSlots active)', tag: _tag);
+    }
+  }
+
+  /// Resumes draining queued payloads after [pauseAndDrain].
+  void resume() {
+    if (!_paused) return;
+    _paused = false;
+    _drain();
+  }
+
   /// Observable queue depth — useful for debug UIs or diagnostic logging.
   final RxInt queueDepth = 0.obs;
 
@@ -242,6 +272,7 @@ class IncomingMessageHandler {
 
   /// Starts as many queued entries as concurrency slots allow.
   void _drain() {
+    if (_paused) return;
     while (_activeSlots < maxConcurrency && _incomingQueue.isNotEmpty) {
       final entry = _incomingQueue.removeFirst();
       queueDepth.value = _incomingQueue.length;
@@ -278,13 +309,17 @@ class IncomingMessageHandler {
     }
 
     // Forward completion/error to the caller's future, then free the slot.
-    next
-        .then((_) => entry.completer.complete(), onError: (e, s) => entry.completer.completeError(e, s))
-        .whenComplete(() {
-      _activeSlots--;
-      activeConcurrency.value = _activeSlots;
-      _drain();
-    });
+    next.then((_) => entry.completer.complete(), onError: (e, s) => entry.completer.completeError(e, s)).whenComplete(
+      () {
+        _activeSlots--;
+        activeConcurrency.value = _activeSlots;
+        if (_activeSlots == 0 && _inflightByGuid.isEmpty && _idleCompleter != null && !_idleCompleter!.isCompleted) {
+          _idleCompleter!.complete();
+          _idleCompleter = null;
+        }
+        _drain();
+      },
+    );
   }
 
   Future<void> _dispatchPayload(IncomingPayload payload) async {
@@ -318,8 +353,8 @@ class IncomingMessageHandler {
     // Fail any payloads still waiting in the queue so their futures don't hang.
     while (_incomingQueue.isNotEmpty) {
       _incomingQueue.removeFirst().completer.completeError(
-            StateError('IncomingMessageHandler disposed before payload was processed'),
-          );
+        StateError('IncomingMessageHandler disposed before payload was processed'),
+      );
     }
   }
 
@@ -348,8 +383,8 @@ class IncomingMessageHandler {
     //    saved it before the socket event arrived, or a duplicate delivery),
     //    redirect to the updated-message pipeline for a clean GUID swap or
     //    field refresh.
-    final existsByTempGuid = tempGuid != null ? Message.findOne(guid: tempGuid) : null;
-    final existsByRealGuid = m.guid != null ? Message.findOne(guid: m.guid) : null;
+    final existsByTempGuid = tempGuid != null ? await MessageRepo.findByGuid(tempGuid) : null;
+    final existsByRealGuid = m.guid != null ? await MessageRepo.findByGuid(m.guid!) : null;
     if (existsByTempGuid != null || existsByRealGuid != null) {
       Logger.debug('[new-message] ${m.guid} already in DB — routing to updated-message pipeline', tag: _tag);
       await _processUpdatedMessage(payload.copyWith(type: MessageEventType.updatedMessage));
@@ -361,7 +396,7 @@ class IncomingMessageHandler {
     String? groupPhoto;
     if (m.isGroupPhotoState || m.isGroupPhotoChanged) {
       groupPhoto = await _groupPhotoOf(payload);
-      final known = Chat.findOne(guid: payload.chat.guid)?.knownGroupPhotoGuid;
+      final known = (await ChatRepo.findByGuid(payload.chat.guid))?.knownGroupPhotoGuid;
       if (m.isGroupPhotoState && isKnownGroupPhoto(groupPhoto, known)) {
         Logger.debug('[new-message] ${m.guid} repeats a group photo already shown — not adding it', tag: _tag);
         if (m.guid != null) _markProcessed(m.guid!);
@@ -379,14 +414,15 @@ class IncomingMessageHandler {
     // The photo this event showed is now the known one, so a later resend of it is recognised.
     if (groupPhoto != null && groupPhoto != c.knownGroupPhotoGuid) {
       c.knownGroupPhotoGuid = groupPhoto;
-      await c.saveAsync(updateKnownGroupPhotoGuid: true);
+      await ChatRepo.upsertChat(c, updateFields: const {ChatUpdateField.knownGroupPhotoGuid});
     }
 
     // 4. Persist to DB.
     //    Only suppress the "from me" notification clear for reactions so that a
     //    notification-triggered reaction doesn't lose its source notification.
     final clearNotificationFromMe = (m.isFromMe ?? false) && !m.isReaction;
-    final result = await c.addMessage(
+    final result = await ChatInterface.addMessageToChatFull(
+      c,
       m,
       clearNotificationsIfFromMe: clearNotificationFromMe,
       attachments: incomingAttachments,
@@ -456,10 +492,7 @@ class IncomingMessageHandler {
       await GetIt.I.isReady<NotificationsService>();
       await NotificationsSvc.tryCreateNewMessageNotification(saved, c);
     } else {
-      Logger.warn(
-        'NotificationsService not registered yet; skipping notification for ${saved.guid}',
-        tag: _tag,
-      );
+      Logger.warn('NotificationsService not registered yet; skipping notification for ${saved.guid}', tag: _tag);
     }
 
     // 10.5. Group photo changes — fetch/clear icon from server now that the
@@ -472,13 +505,15 @@ class IncomingMessageHandler {
           unawaited(ChatsSvc.setChatCustomAvatarPath(c, null));
         } else {
           c.customAvatarPath = null;
-          unawaited(c.saveAsync(updateCustomAvatarPath: true));
+          unawaited(ChatRepo.upsertChat(c, updateFields: const {ChatUpdateField.customAvatarPath}));
         }
       } else {
         // Photo added or changed — pull from server.
-        unawaited(Chat.getIcon(c, force: true).then((_) {
-          if (!isIsolate) ChatsSvc.updateChat(c, override: true);
-        }));
+        unawaited(
+          ChatInterface.getIcon(c, force: true).then((_) {
+            if (!isIsolate) ChatsSvc.updateChat(c, override: true);
+          }),
+        );
       }
     }
 
@@ -527,18 +562,15 @@ class IncomingMessageHandler {
     //    Try tempGuid first (outgoing echo), then fall back to the real GUID
     //    (read-receipt, edit, or a re-delivery of an already-saved message).
     Message? existing;
-    if (tempGuid != null) existing = Message.findOne(guid: tempGuid);
-    if (existing == null && m.guid != null) existing = Message.findOne(guid: m.guid);
+    if (tempGuid != null) existing = await MessageRepo.findByGuid(tempGuid);
+    if (existing == null && m.guid != null) existing = await MessageRepo.findByGuid(m.guid!);
 
     // 3. Out-of-order buffering.
     //    The new-message event hasn't arrived yet — park this payload and
     //    wait.  _flushPendingUpdate will re-invoke this method once the
     //    new-message is processed.
     if (existing == null) {
-      Logger.info(
-        'updated-message for ${m.guid} has no DB record yet — buffering',
-        tag: _tag,
-      );
+      Logger.info('updated-message for ${m.guid} has no DB record yet — buffering', tag: _tag);
       await _parkPendingUpdate(payload);
       return;
     }
@@ -575,21 +607,27 @@ class IncomingMessageHandler {
 
     // 5. Persist the GUID swap / field update.
     final existingGuid = tempGuid ?? existing.guid!;
-    final written = await _replaceMessage(c, existingGuid, existing, m);
+    final (:written, :saved) = await _replaceMessage(c, existingGuid, existing, m);
+    final persisted = saved ?? (m..id ??= existing.id);
     // A full copy that adds nothing to the stored one leaves it as complete as written
     if (m.guid != null && (written || (payload.source != MessageSource.methodChannel && !m.fillsGapsIn(existing)))) {
       _notePersisted(m.guid!, payload.source);
     }
 
     // 5b. A Send Later message only counts as its chat's latest once it's sent, and stops counting if it's canceled.
-    final newLatest = scheduleUpdate == ScheduleUpdate.apply ? await c.settleLatestMessage(m.guid!) : null;
+    final newLatest = scheduleUpdate == ScheduleUpdate.apply
+        ? await ChatInterface.settleLatestMessage(c, m.guid!)
+        : null;
 
     // 6. Persist attachment GUID swaps (e.g. temp attachment → real GUID).
     await _replaceAttachments(c, existingGuid, existing, m, replacementAttachments);
+    final dispatchMessage = (replacementAttachments.isNotEmpty && persisted.guid != null)
+        ? (await MessageRepo.findByGuid(persisted.guid!)) ?? persisted
+        : persisted;
 
     // 7. Drive UI reactivity, if not in a background isolate.
     if (!isIsolate) {
-      _dispatchUpdatedMessage(c, m, oldGuid: tempGuid);
+      _dispatchUpdatedMessage(c, dispatchMessage, oldGuid: tempGuid);
 
       // 8. Refresh chat-list ordering and subtitle (only if this message is the latest).
       //
@@ -609,8 +647,10 @@ class IncomingMessageHandler {
       if (scheduleUpdate == ScheduleUpdate.apply) {
         // May be older than the one showing, when that was a Send Later message
         if (newLatest != null) ChatsSvc.updateChatLatestMessage(c.guid, newLatest, allowOlder: true);
-      } else if (chatState != null && chatState.latestMessage.value?.guid == m.guid) {
-        ChatsSvc.updateChatLatestMessage(c.guid, m);
+      } else if (chatState != null &&
+          (chatState.latestMessage.value?.guid == persisted.guid ||
+              chatState.latestMessage.value?.guid == existingGuid)) {
+        ChatsSvc.updateChatLatestMessage(c.guid, persisted);
       }
     }
   }
@@ -634,7 +674,7 @@ class IncomingMessageHandler {
       partial = (await ChatsSvc.fetchChat(partial.guid)) ?? partial;
     } else {
       // If we have a local copy and the local copy has participants, use it — no need to fetch.
-      final local = Chat.findOne(guid: partial.guid);
+      final local = await ChatRepo.findByGuid(partial.guid);
       if (local != null && local.handles.isNotEmpty) {
         return (chat: local, affectedHandleIds: <int>[]);
         // Cases to fetch from the server:
@@ -661,37 +701,40 @@ class IncomingMessageHandler {
   /// Handles the case where a parallel delivery path (e.g. HTTP response +
   /// socket) has already written [replacement.guid] to the DB.
   ///
-  /// Returns whether [replacement] was written.
-  Future<bool> _replaceMessage(Chat chat, String existingGuid, Message existing, Message replacement) async {
-    final alreadyPresent = Message.findOne(guid: replacement.guid);
+  /// Returns whether [replacement] was written and the persisted [Message] with DB ID.
+  Future<({bool written, Message? saved})> _replaceMessage(
+    Chat chat,
+    String existingGuid,
+    Message existing,
+    Message replacement,
+  ) async {
+    final alreadyPresent = replacement.guid != null ? await MessageRepo.findByGuid(replacement.guid!) : null;
     var written = false;
+    Message? saved;
 
     if (alreadyPresent != null) {
       // The replacement record already exists (parallel delivery).
       if (alreadyPresent.shouldTake(replacement)) {
-        await Message.replaceMessage(replacement.guid, replacement);
+        saved = await MessageInterface.replaceMessage(oldGuid: replacement.guid, newMessage: replacement);
         written = true;
+      } else {
+        saved = alreadyPresent;
       }
 
       // Clean up the stale temp record when the real one is now present.
       if (existingGuid != replacement.guid) {
-        final stale = Message.findOne(guid: existingGuid);
-        if (stale != null) Message.delete(stale.guid!);
+        final stale = await MessageRepo.findByGuid(existingGuid);
+        if (stale?.guid != null) await MessageRepo.deleteByGuid(stale!.guid!);
       }
     } else {
       try {
-        await Message.replaceMessage(existingGuid, replacement);
+        saved = await MessageInterface.replaceMessage(oldGuid: existingGuid, newMessage: replacement);
         written = true;
       } catch (ex, st) {
-        Logger.warn(
-          '[_replaceMessage] failed: $existingGuid → ${replacement.guid}',
-          error: ex,
-          trace: st,
-          tag: _tag,
-        );
+        Logger.warn('[_replaceMessage] failed: $existingGuid → ${replacement.guid}', error: ex, trace: st, tag: _tag);
       }
     }
-    return written;
+    return (written: written, saved: saved);
   }
 
   /// Swaps attachment GUIDs on the replacement message's attachments.
@@ -722,30 +765,32 @@ class IncomingMessageHandler {
     Message replacement,
     List<Attachment?> replacementAttachments,
   ) async {
-    final unmatched = existing.dbAttachments.toList();
+    final unmatched = existing.attachments.toList();
     for (int i = 0; i < replacementAttachments.length; i++) {
       final newAttachment = replacementAttachments[i];
       if (newAttachment == null) continue;
 
       // Resolve which local GUID currently owns this attachment slot.
       final String attachmentExistingGuid;
-      if (existingGuid.startsWith('temp-') && existing.dbAttachments.length <= 1) {
+      if (existingGuid.startsWith('temp-') && existing.attachments.length <= 1) {
         attachmentExistingGuid = existingGuid;
       } else if (existingGuid.startsWith('temp-')) {
         // Multi-attachment send: match each temp attachment by message part, then name, then position
         final partGuid = OutgoingMultiAttachment.sentTempGuid(existingGuid, replacement, newAttachment);
-        final match = unmatched.firstWhereOrNull((a) => partGuid != null && a.guid == partGuid) ??
+        final match =
+            unmatched.firstWhereOrNull((a) => partGuid != null && a.guid == partGuid) ??
             unmatched.firstWhereOrNull((a) => a.transferName == newAttachment.transferName) ??
             unmatched.firstOrNull;
         // No attachment carries the message's temp GUID in a multi-attachment send, so there's nothing to replace
         if (match == null) continue;
         unmatched.remove(match);
         attachmentExistingGuid = match.guid!;
-      } else if (existing.dbAttachments.isNotEmpty) {
+      } else if (existing.attachments.isNotEmpty) {
         // Real GUIDs: the server doesn't promise the attachments' order, so match by GUID, then by the GUID Messages
         // renamed it from, and by position only when no server attachment claims the row there
-        final positional = i < existing.dbAttachments.length ? existing.dbAttachments[i] : null;
-        final match = unmatched.firstWhereOrNull((a) => a.guid == newAttachment.guid) ??
+        final positional = i < existing.attachments.length ? existing.attachments[i] : null;
+        final match =
+            unmatched.firstWhereOrNull((a) => a.guid == newAttachment.guid) ??
             unmatched.firstWhereOrNull(
               (a) => newAttachment.originalGuid != null && a.guid == newAttachment.originalGuid,
             ) ??
@@ -764,20 +809,20 @@ class IncomingMessageHandler {
         // Parallel-delivery check: if the real GUID is already in the DB
         // (HTTP response saved it while socket event was in-flight), update
         // that record and clean up the stale temp attachment.
-        final alreadyPresent = await Attachment.findOneAsync(newAttachment.guid!);
+        final alreadyPresent = await AttachmentRepo.findByGuid(newAttachment.guid!);
         if (alreadyPresent != null) {
-          await Attachment.replaceAttachmentAsync(newAttachment.guid, newAttachment);
+          await AttachmentInterface.replaceAttachmentWithDiskRename(newAttachment.guid!, newAttachment);
 
           // Delete the stale temp record if it's distinct from the real one, or the row still under the GUID Messages
           // renamed it from. Any other real GUID is another attachment.
           if (attachmentExistingGuid != newAttachment.guid &&
               (attachmentExistingGuid.startsWith('temp-') || attachmentExistingGuid == newAttachment.originalGuid)) {
-            final staleTemp = await Attachment.findOneAsync(attachmentExistingGuid);
-            if (staleTemp != null) await Attachment.deleteAsync(staleTemp.guid!);
+            final staleTemp = await AttachmentRepo.findByGuid(attachmentExistingGuid);
+            if (staleTemp?.guid != null) await AttachmentRepo.deleteByGuid(staleTemp!.guid!);
           }
         } else {
           // Normal path: rename the temp attachment to the real GUID.
-          await Attachment.replaceAttachmentAsync(attachmentExistingGuid, newAttachment);
+          await AttachmentInterface.replaceAttachmentWithDiskRename(attachmentExistingGuid, newAttachment);
 
           // Rename the AttachmentState so UI listeners get the real GUID.
           if (attachmentExistingGuid != newAttachment.guid && Get.isRegistered<MessagesService>(tag: chat.guid)) {
@@ -786,8 +831,9 @@ class IncomingMessageHandler {
             // (always the temp GUID) so it must remain discoverable while its Obx
             // is live.  _syncAttachmentStates promotes the key to the real GUID
             // once updateMessage updates the message struct.
-            MessagesSvc(chat.guid)
-                .notifyAttachmentSendComplete(existingGuid, replacement.guid!, attachmentExistingGuid, newAttachment);
+            MessagesSvc(
+              chat.guid,
+            ).notifyAttachmentSendComplete(existingGuid, replacement.guid!, attachmentExistingGuid, newAttachment);
           }
         }
         // MessagesService is notified once by _dispatchUpdatedMessage after all
@@ -807,12 +853,11 @@ class IncomingMessageHandler {
     // for this message gets the updated attachment list (real GUIDs replacing temp ones).
     if (replacementAttachments.isNotEmpty && Get.isRegistered<MessagesService>(tag: chat.guid)) {
       // Re-fetch from DB so the attachment relations reflect the post-swap state.
-      final freshMessage = Message.findOne(guid: replacement.guid!);
+      final freshMessage = await MessageRepo.findByGuid(replacement.guid!);
       if (freshMessage != null) {
-        MessagesSvc(chat.guid).updateMessage(
-          freshMessage,
-          oldGuid: existingGuid != freshMessage.guid ? existingGuid : null,
-        );
+        MessagesSvc(
+          chat.guid,
+        ).updateMessage(freshMessage, oldGuid: existingGuid != freshMessage.guid ? existingGuid : null);
       } else {
         Logger.warn(
           '[_replaceAttachments] could not reload message ${replacement.guid} from DB for MessagesService update',
@@ -858,16 +903,15 @@ class IncomingMessageHandler {
       // Pure incoming message (or sent from another device), push it into the
       // active chat view explicitly.
       if (tempGuid != null) {
-        Logger.debug('[_dispatchNewMessage] tempGuid=$tempGuid not in local struct — treating as new message',
-            tag: _tag);
+        Logger.debug(
+          '[_dispatchNewMessage] tempGuid=$tempGuid not in local struct — treating as new message',
+          tag: _tag,
+        );
       }
       await svc.addNewMessage(message);
     }
 
-    EventDispatcherSvc.emit('new-message', {
-      'chatGuid': chat.guid,
-      'message': message,
-    });
+    EventDispatcherSvc.emit('new-message', {'chatGuid': chat.guid, 'message': message});
   }
 
   /// Notifies the UI layer about an update to an existing message.
@@ -882,11 +926,7 @@ class IncomingMessageHandler {
       if (!showing) unawaited(svc.addMissedMessage(message));
     }
 
-    EventDispatcherSvc.emit('updated-message', {
-      'chatGuid': chat.guid,
-      'message': message,
-      'oldGuid': oldGuid,
-    });
+    EventDispatcherSvc.emit('updated-message', {'chatGuid': chat.guid, 'message': message, 'oldGuid': oldGuid});
   }
 
   // ── Out-of-order buffering ──────────────────────────────────────────────
@@ -913,12 +953,9 @@ class IncomingMessageHandler {
 
     // Final safety check: re-query the DB in case the new-message landed
     // between the check in _processUpdatedMessage and now.
-    final raceCheck = Message.findOne(guid: guid);
+    final raceCheck = await MessageRepo.findByGuid(guid);
     if (raceCheck != null) {
-      Logger.debug(
-        'Race resolved: $guid appeared in DB before parking — processing immediately',
-        tag: _tag,
-      );
+      Logger.debug('Race resolved: $guid appeared in DB before parking — processing immediately', tag: _tag);
       await _processUpdatedMessage(payload);
       return;
     }
@@ -928,10 +965,7 @@ class IncomingMessageHandler {
     final existing = _pendingUpdates[guid];
     if (existing != null) {
       existing.expiryTimer?.cancel();
-      Logger.debug(
-        'Replacing buffered update for $guid with newer payload',
-        tag: _tag,
-      );
+      Logger.debug('Replacing buffered update for $guid with newer payload', tag: _tag);
     }
 
     // Evict the oldest pending update if we've hit the hard cap.
@@ -977,14 +1011,11 @@ class IncomingMessageHandler {
     // calling _processUpdatedMessage directly.  This ensures the flushed update
     // chains onto the per-GUID _inflightByGuid future, preventing a race with
     // any same-GUID event already waiting in the queue behind the new-message.
-    unawaited(handle(pending.payload, front: true).catchError((e, st) {
-      Logger.warn(
-        'Failed to flush buffered update for $messageGuid',
-        error: e,
-        trace: st,
-        tag: _tag,
-      );
-    }));
+    unawaited(
+      handle(pending.payload, front: true).catchError((e, st) {
+        Logger.warn('Failed to flush buffered update for $messageGuid', error: e, trace: st, tag: _tag);
+      }),
+    );
   }
 
   // ── Catch-up ─────────────────────────────────────────────────────────────
@@ -1045,16 +1076,16 @@ class IncomingMessageHandler {
   Future<void> _playReceiveSound() async {
     if (SettingsSvc.settings.receiveSoundPath.value == null) return;
     if (SettingsSvc.settings.soundVolume.value == 0) return;
-    if (Platform.isAndroid && !LifecycleSvc.isAlive) return;
+    if (Capabilities.isAndroid && !LifecycleSvc.isAlive) return;
 
-    if (kIsDesktop) {
+    if (Capabilities.isDesktopOs) {
       final player = Player();
       player.stream.completed
           .firstWhere((done) => done)
           .then((_) => Future.delayed(const Duration(milliseconds: 500), player.dispose));
       await player.setVolume(SettingsSvc.settings.soundVolume.value.toDouble());
       await player.open(Media(SettingsSvc.settings.receiveSoundPath.value!));
-    } else if (!kIsWeb) {
+    } else if (Capabilities.isMobileOs) {
       final controller = PlayerController();
       await controller.preparePlayer(
         path: SettingsSvc.settings.receiveSoundPath.value!,
@@ -1065,9 +1096,7 @@ class IncomingMessageHandler {
       // audio resources.  Uses onCompletion (Stream<void>) rather than
       // onPlayerStateChanged so we don't need to reference PlayerState, which
       // is defined in both audio_waveforms and media_kit.
-      unawaited(
-        controller.onCompletion.first.whenComplete(controller.dispose).catchError((Object _) {}),
-      );
+      unawaited(controller.onCompletion.first.whenComplete(controller.dispose).catchError((Object _) {}));
     }
   }
 }

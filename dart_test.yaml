@@ -1,0 +1,10 @@
+# Heavy stress & benchmark suites are skipped during default `flutter test` runs so CI stays fast.
+# Run the 1,000,000-message dual-engine stress test on demand with:
+#   flutter test --run-skipped --tags stress
+# Run the standardized Drift vs ObjectBox benchmark suite with:
+#   ./scripts/run_db_benchmark.sh
+tags:
+  stress:
+    skip: "Heavy stress test excluded from default run; use: flutter test --run-skipped --tags stress"
+  benchmark:
+    skip: "Benchmark suite excluded from default run; use: ./scripts/run_db_benchmark.sh"

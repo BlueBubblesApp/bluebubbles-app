@@ -31,7 +31,7 @@ class _MyWidgetState extends CustomState<MyWidget, void, MyController> {
 
 - Tag controllers with a **stable, unique ID** (e.g., chat GUID). Never use `randomString()` for permanent controllers.
 - Use `randomString()` only for temporary instances (e.g., select-mode overlays).
-- Set `permanent: true` on desktop/web: `Get.put(ctrl, tag: id, permanent: kIsDesktop || kIsWeb)`.
+- Set `permanent: true` on desktop/web: `Get.put(ctrl, tag: id, permanent: Capabilities.prefersDesktopInteractions)`.
 - Check before creating: `Get.isRegistered<MyController>(tag: id) ? Get.find() : Get.put(...)`.
 - In list items: always set `forceDelete = false` so the parent list controls lifecycle.
 
@@ -73,7 +73,12 @@ ThemeSwitcher(
 )
 ```
 
-Check platform booleans (`kIsDesktop`, `kIsWeb`, `kIsIOS`) for layout branches, not user-agent strings.
+## Platform Capabilities, Responsive Layout & Media
+
+- Gate OS/runtime features on **`Capabilities.*`** (`PlatformCapabilities` in `lib/helpers/platform/platform_capabilities.dart`) rather than raw `kIsDesktop`, `kIsWeb`, or `Platform.is*` checks (e.g., `Capabilities.prefersDesktopInteractions`, `Capabilities.hasWindowControls`, `Capabilities.hasLocalFileSystem`, `Capabilities.hasDownloadFolder`, `Capabilities.isMobileOs`, `Capabilities.isDesktopOs`).
+- Make viewport/split-pane layout decisions with **`AppLayout`** (`lib/helpers/platform/app_layout.dart`, e.g., `AppLayout.usesDesktopUi(context)`), so desktop browsers get the split-pane Desktop UI while narrow mobile browsers collapse cleanly.
+- Route attachment rendering, small-asset caching, and browser/disk downloads through **`MediaStoreSvc`** (`lib/services/media/media_store.dart`) instead of assuming `dart:io` `File` paths exist on disk.
+- Keep `dart:io` / `dart:ffi` / `package:win32` isolated behind conditional exports (`*_native.dart` / `*_stub.dart`) so Web compiles cleanly.
 
 ## Theme & Color Access
 

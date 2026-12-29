@@ -11,6 +11,7 @@ import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:collection/collection.dart';
 import 'package:faker/faker.dart';
 import 'package:get/get.dart';
+import 'package:get_it/get_it.dart';
 
 extension EnterKeyHelper on LogicalKeyboardKey {
   bool get isEnter => this == LogicalKeyboardKey.enter || this == LogicalKeyboardKey.numpadEnter;
@@ -239,11 +240,9 @@ extension ChatListHelpers on RxList<Chat> {
   RxList<Chat> unknownSendersHelper(bool unknown) {
     if (!SettingsSvc.settings.filterUnknownSenders.value) return this;
     if (unknown) {
-      return where((e) => !e.isGroup && e.handles.firstOrNull?.contactsV2.isEmpty != false).toList().obs;
+      return where((e) => !e.isGroup && e.handles.firstOrNull?.contacts.isEmpty != false).toList().obs;
     } else {
-      return where((e) => e.isGroup || (!e.isGroup && e.handles.firstOrNull?.contactsV2.isNotEmpty == true))
-          .toList()
-          .obs;
+      return where((e) => e.isGroup || (!e.isGroup && e.handles.firstOrNull?.contacts.isNotEmpty == true)).toList().obs;
     }
   }
 }
@@ -271,7 +270,7 @@ extension LastChars on String {
 }
 
 extension UrlParsing on String {
-  bool get hasUrl => urlRegex.hasMatch(this) && !kIsWeb;
+  bool get hasUrl => urlRegex.hasMatch(this);
 }
 
 /// Bidirectional formatting characters. A string carrying an RTL override
@@ -328,9 +327,9 @@ extension FirstWord on String {
 extension TitleCase on String {
   String toTitleCase() {
     if (isEmpty) return this;
-    return split(' ')
-        .map((word) => word.isEmpty ? word : '${word[0].toUpperCase()}${word.substring(1).toLowerCase()}')
-        .join(' ');
+    return split(
+      ' ',
+    ).map((word) => word.isEmpty ? word : '${word[0].toUpperCase()}${word.substring(1).toLowerCase()}').join(' ');
   }
 }
 
@@ -396,7 +395,7 @@ extension MessageNotificationExtension on Message {
   List<Attachment?> inlineAttachmentsIn([int? part]) {
     final body = attributedBody.firstOrNull;
     if (body == null) return const [];
-    final byGuid = {for (final a in dbAttachments) a.guid: a};
+    final byGuid = {for (final a in attachments) a.guid: a};
     return body.inlineRuns
         .where((r) => part == null || r.attributes?.messagePart == part)
         .sorted((a, b) => a.range.first.compareTo(b.range.first))
@@ -407,10 +406,11 @@ extension MessageNotificationExtension on Message {
   /// [inlineAttachmentsIn] every part, or empty unless every attachment is one.
   List<Attachment?> get inlineAttachments {
     final body = attributedBody.firstOrNull;
-    if (body == null || dbAttachments.isEmpty) return const [];
+    if (body == null || attachments.isEmpty) return const [];
     final guids = inlineAttachmentGuids;
     // Every U+FFFC in the text must be a Genmoji, or the placeholders wouldn't line up with them
-    final onlyInline = dbAttachments.every((a) => guids.contains(a.guid)) &&
+    final onlyInline =
+        attachments.every((a) => guids.contains(a.guid)) &&
         body.runs.where((r) => r.isAttachment).every((r) => guids.contains(r.attributes!.attachmentGuid));
     return onlyInline ? inlineAttachmentsIn() : const [];
   }
@@ -418,17 +418,87 @@ extension MessageNotificationExtension on Message {
   /// The attachments a preview counts and shows: all but the Genmoji drawn inside the text, unless that's all of them.
   List<Attachment> get nonInlineAttachments {
     final guids = inlineAttachmentGuids;
-    final rest = dbAttachments.where((a) => !guids.contains(a.guid)).toList();
-    return rest.isEmpty ? dbAttachments.toList() : rest;
+    final rest = attachments.where((a) => !guids.contains(a.guid)).toList();
+    return rest.isEmpty ? attachments.toList() : rest;
+  }
+
+  /// Resolves [targetGuid] from in-memory [MessagesService] instances without synchronous DB I/O.
+  Message? _findMessageInMemory(String? targetGuid) {
+    if (targetGuid == null) return null;
+    final directChatGuid = chat?.guid;
+    if (directChatGuid != null) {
+      final found = maybeFindMessagesSvc(directChatGuid)?.struct.getMessage(targetGuid);
+      if (found != null) return found;
+    }
+    if (!GetIt.I.isRegistered<ChatsService>()) return null;
+    final activeGuid = ChatsSvc.activeChat?.chat.guid;
+    if (activeGuid != null && activeGuid != directChatGuid) {
+      final found = maybeFindMessagesSvc(activeGuid)?.struct.getMessage(targetGuid);
+      if (found != null) return found;
+    }
+    for (final c in ChatsSvc.allChats) {
+      if (c.guid == directChatGuid || c.guid == activeGuid) continue;
+      final found = maybeFindMessagesSvc(c.guid)?.struct.getMessage(targetGuid);
+      if (found != null) return found;
+    }
+    return null;
+  }
+
+  /// Resolves the removed sticker tapback in-memory for a [ReactionTypes.REMOVED_STICKER] message.
+  Message? _findRemovedStickerTapbackInMemory() {
+    if (associatedMessageGuid == null) return null;
+    Iterable<MessagesService> services() sync* {
+      final seen = <String>{};
+      final directGuid = chat?.guid;
+      if (directGuid != null && seen.add(directGuid)) {
+        final svc = maybeFindMessagesSvc(directGuid);
+        if (svc != null) yield svc;
+      }
+      if (GetIt.I.isRegistered<ChatsService>()) {
+        final activeGuid = ChatsSvc.activeChat?.chat.guid;
+        if (activeGuid != null && seen.add(activeGuid)) {
+          final svc = maybeFindMessagesSvc(activeGuid);
+          if (svc != null) yield svc;
+        }
+        for (final c in ChatsSvc.allChats) {
+          if (seen.add(c.guid)) {
+            final svc = maybeFindMessagesSvc(c.guid);
+            if (svc != null) yield svc;
+          }
+        }
+      }
+    }
+
+    final targetPart = associatedMessagePart ?? 0;
+    final candidates = <Message>[];
+    for (final svc in services()) {
+      for (final m in svc.struct.reactions) {
+        if (m.associatedMessageType != ReactionTypes.STICKER) continue;
+        if (m.associatedMessageGuid != associatedMessageGuid) continue;
+        if ((m.associatedMessagePart ?? 0) != targetPart) continue;
+        if ((m.isFromMe ?? false) != (isFromMe ?? false)) continue;
+        if (!(isFromMe ?? false) && m.handleId != handleId) continue;
+        if (dateCreated != null && m.dateCreated != null && m.dateCreated!.isAfter(dateCreated!)) continue;
+        candidates.add(m);
+      }
+    }
+    if (candidates.isEmpty) return null;
+    candidates.sort(
+      (a, b) => (b.dateCreated?.millisecondsSinceEpoch ?? 0).compareTo(a.dateCreated?.millisecondsSinceEpoch ?? 0),
+    );
+    return candidates.first;
   }
 
   /// The images a preview of this message draws in its text: its own Genmoji, or for a tapback the reacted part's,
-  /// after a sticker tapback's sticker ("reacted U+FFFC to" comes before the reacted text). Hits the DB for tapbacks.
-  List<Attachment?> get previewInlineAttachments {
+  /// after a sticker tapback's sticker ("reacted U+FFFC to" comes before the reacted text).
+  List<Attachment?> get previewInlineAttachments => previewInlineAttachmentsFor();
+
+  /// Like [previewInlineAttachments], optionally accepting a pre-resolved [associatedTarget] message.
+  List<Attachment?> previewInlineAttachmentsFor({Message? associatedTarget}) {
     final own = inlineAttachments;
     if (own.isNotEmpty || associatedMessageGuid == null) return own;
     final sticker = previewSticker;
-    final reacted = Message.findOne(guid: associatedMessageGuid);
+    final reacted = associatedTarget ?? _findMessageInMemory(associatedMessageGuid);
     if (reacted == null) return [?sticker];
     return [
       ?sticker,
@@ -442,9 +512,9 @@ extension MessageNotificationExtension on Message {
   /// without one.
   Attachment? get previewSticker {
     if (!ReactionTypes.isStickerTapback(associatedMessageType)) return null;
-    final own = dbAttachments.firstOrNull;
+    final own = attachments.firstOrNull;
     if (own != null || associatedMessageType != ReactionTypes.REMOVED_STICKER) return own;
-    return Message.findRemovedStickerTapback(this)?.dbAttachments.firstOrNull;
+    return _findRemovedStickerTapbackInMemory()?.attachments.firstOrNull;
   }
 
   /// The text of a message whose only attachments are Genmoji, keeping their U+FFFC when [keepPlaceholders].
@@ -465,14 +535,12 @@ extension MessageNotificationExtension on Message {
   }
 
   /// A vote reads like a tapback: who voted, for which choices of the poll state it names.
-  String _pollVoteText({required bool hideContactInfo}) {
-    final voter = isFromMe!
-        ? "You"
-        : (hideContactInfo ? "Someone" : (handleRelation.target?.reactionDisplayName ?? "Someone"));
+  String _pollVoteText({required bool hideContactInfo, Message? associatedTarget}) {
+    final voter = isFromMe! ? "You" : (hideContactInfo ? "Someone" : (handle?.reactionDisplayName ?? "Someone"));
     final selection = PollPayload.selectionOf(this);
     if (selection == null) return "$voter voted in a poll";
     if (selection.isEmpty) return "$voter removed ${isFromMe! ? "your" : "their"} vote in a poll";
-    final state = associatedMessageGuid == null ? null : Message.findOne(guid: associatedMessageGuid);
+    final state = associatedTarget ?? _findMessageInMemory(associatedMessageGuid);
     final options = state == null ? null : PollPayload.optionsOf(state);
     final chosen = [
       for (final o in options ?? const <PollOption>[])
@@ -488,6 +556,7 @@ extension MessageNotificationExtension on Message {
     bool hideContactInfo = false,
     bool hideMessageContent = false,
     bool keepInlineAttachments = false,
+    Message? associatedTarget,
   }) {
     String compute() {
       if (isGroupEvent) return groupEventText;
@@ -497,12 +566,14 @@ extension MessageNotificationExtension on Message {
 
       final String sender = !withSender
           ? ""
-          : isFromMe! || handleRelation.target == null
-              ? "You: "
-              : (hideContactInfo ? "Someone: " : "${handleRelation.target?.displayName ?? "Someone"}: ");
+          : isFromMe! || handle == null
+          ? "You: "
+          : (hideContactInfo ? "Someone: " : "${handle?.displayName ?? "Someone"}: ");
 
       // A vote is an app message too, but reads like a reaction
-      if (AppSessionTypes.isPollVote(this)) return _pollVoteText(hideContactInfo: hideContactInfo);
+      if (AppSessionTypes.isPollVote(this)) {
+        return _pollVoteText(hideContactInfo: hideContactInfo, associatedTarget: associatedTarget);
+      }
       if (isInteractive) {
         return "$sender$_interactivePreviewText";
       }
@@ -530,7 +601,7 @@ extension MessageNotificationExtension on Message {
             }
           }
 
-          return text;
+          return "$sender$text";
         }
       }
 
@@ -542,7 +613,7 @@ extension MessageNotificationExtension on Message {
       final stickerTapback = ReactionTypes.isStickerTapback(associatedMessageType);
 
       // If there are attachments, return the number of attachments
-      if (!stickerTapback && dbAttachments.isNotEmpty) {
+      if (!stickerTapback && attachments.isNotEmpty) {
         if (isSticker) return "${sender}1 Sticker";
         return "$sender${_getAttachmentText(nonInlineAttachments)}";
       } else if (!stickerTapback && hasAttachments) {
@@ -553,9 +624,9 @@ extension MessageNotificationExtension on Message {
         // It's a reaction message, get the sender
         String reactionSender = isFromMe!
             ? 'You'
-            : (hideContactInfo ? "Someone" : (handleRelation.target?.reactionDisplayName ?? "Someone"));
-        // fetch the associated message object
-        Message? associatedMessage = Message.findOne(guid: associatedMessageGuid);
+            : (hideContactInfo ? "Someone" : (handle?.reactionDisplayName ?? "Someone"));
+        // resolve the associated message object from the supplied target or in-memory cache
+        Message? associatedMessage = associatedTarget ?? _findMessageInMemory(associatedMessageGuid);
         if (associatedMessage != null) {
           String? verb = ReactionTypes.verbFor(this, inlineSticker: keepInlineAttachments && previewSticker != null);
           // we need to check balloonBundleId first because for some reason
@@ -572,22 +643,25 @@ extension MessageNotificationExtension on Message {
               final attrBod = associatedMessage.attributedBody.first;
               // Only Genmoji keep their U+FFFC, so the placeholders line up with previewInlineAttachments
               final ranges = attrBod.runs
-                  .where((e) =>
-                      e.attributes?.messagePart == associatedMessagePart && (!e.isAttachment || e.isEmojiImage))
+                  .where(
+                    (e) => e.attributes?.messagePart == associatedMessagePart && (!e.isAttachment || e.isEmojiImage),
+                  )
                   .map((e) => e.range)
                   .sorted((a, b) => a.first.compareTo(b.first));
               final attachmentGuids = attrBod.runs
                   .where(
-                      (e) => e.attributes?.messagePart == associatedMessagePart && e.attributes?.attachmentGuid != null)
+                    (e) => e.attributes?.messagePart == associatedMessagePart && e.attributes?.attachmentGuid != null,
+                  )
                   .map((e) => e.attributes?.attachmentGuid)
                   .toSet();
               // A Genmoji shares its part with text, and the part reads as that text
               final partHasText = attrBod.runs.any(
-                  (e) => e.attributes?.messagePart == associatedMessagePart && e.attributes?.attachmentGuid == null);
+                (e) => e.attributes?.messagePart == associatedMessagePart && e.attributes?.attachmentGuid == null,
+              );
               if (attachmentGuids.isNotEmpty && !partHasText) {
                 attachment = true;
                 messageText = _getAttachmentText(
-                  associatedMessage.dbAttachments.where((e) => attachmentGuids.contains(e.guid)).toList(),
+                  associatedMessage.attachments.where((e) => attachmentGuids.contains(e.guid)).toList(),
                 );
               } else if (ranges.isNotEmpty) {
                 messageText = "";
@@ -607,7 +681,8 @@ extension MessageNotificationExtension on Message {
                 attachment = true;
                 messageText = _getAttachmentText(associatedMessage.nonInlineAttachments);
               } else {
-                messageText = (associatedMessage.subject ?? "") +
+                messageText =
+                    (associatedMessage.subject ?? "") +
                     (!isNullOrEmpty(associatedMessage.subject?.trim()) ? "\n" : "") +
                     (associatedMessage.text ?? "");
               }
@@ -634,5 +709,17 @@ extension MessageNotificationExtension on Message {
       return faker.lorem.words(result.split(" ").length).join(" ");
     }
     return result;
+  }
+}
+
+/// Convenience extension on GetX observables to avoid redundant rebuild
+/// notifications when assigning an unchanged value.
+extension RxSetIfChanged<T> on Rx<T> {
+  /// Updates [value] only when [next] differs from the current [value].
+  /// Returns `true` if the value changed.
+  bool setIfChanged(T next) {
+    if (value == next) return false;
+    value = next;
+    return true;
   }
 }

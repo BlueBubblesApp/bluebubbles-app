@@ -9,13 +9,11 @@ import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/backend/interfaces/image_interface.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart' as intl;
 import 'package:photo_view/photo_view.dart';
-import 'dart:io';
 
 class FullscreenImage extends StatefulWidget {
   const FullscreenImage({
@@ -46,10 +44,11 @@ class _FullscreenImageState extends State<FullscreenImage>
   bool hasError = false;
   Uint8List? bytes;
   String? compatiblePath; // For converted HEIC/TIFF files
+  ImageProvider? resolvedProvider;
 
   PlatformFile get file => widget.file;
   Attachment get attachment => widget.attachment;
-  Message? get message => attachment.message.target;
+  Message? get message => attachment.message;
 
   // Implement required getter for LivePhotoMixin
   @override
@@ -71,20 +70,25 @@ class _FullscreenImageState extends State<FullscreenImage>
   }
 
   Future<void> initBytes() async {
-    // For web, we need bytes in memory
-    if (kIsWeb || file.path == null) {
+    if (!Capabilities.hasLocalFileSystem || file.path == null) {
       if (attachment.mimeType?.contains("image/tif") ?? false) {
         bytes = await ImageInterface.convertToPng(file);
       } else {
         bytes = file.bytes;
       }
-      setState(() {});
+      resolvedProvider = MediaStoreSvc.imageProviderFor(bytes: bytes, attachment: attachment, preferConverted: true);
+      if (mounted) setState(() {});
       return;
     }
 
-    // For non-web platforms, ensure we have a compatible image path
-    // but don't load bytes into memory - let Image.file handle it
+    // For local-filesystem platforms, ensure we have a compatible image path
+    // without eagerly reading bytes into memory.
     compatiblePath = await AttachmentsSvc.ensureImageCompatibility(attachment, actualPath: file.path!);
+    resolvedProvider = MediaStoreSvc.imageProviderFor(
+      localPath: compatiblePath,
+      attachment: attachment,
+      preferConverted: true,
+    );
     if (mounted) setState(() {});
   }
 
@@ -99,14 +103,20 @@ class _FullscreenImageState extends State<FullscreenImage>
     setState(() {
       bytes = null;
       compatiblePath = null;
+      resolvedProvider = null;
       hasError = false;
     });
     AttachmentsSvc.redownloadAttachment(
       widget.attachment,
       onComplete: (newFile) {
-        if (kIsWeb || newFile.path == null) {
+        if (!Capabilities.hasLocalFileSystem || newFile.path == null) {
           setState(() {
             bytes = newFile.bytes;
+            resolvedProvider = MediaStoreSvc.imageProviderFor(
+              bytes: bytes,
+              attachment: attachment,
+              preferConverted: true,
+            );
           });
         } else {
           initBytes();
@@ -121,7 +131,10 @@ class _FullscreenImageState extends State<FullscreenImage>
   }
 
   Widget _buildPhotoView(BuildContext context) {
-    if (bytes == null && compatiblePath == null) {
+    final provider =
+        resolvedProvider ??
+        MediaStoreSvc.imageProviderFor(bytes: bytes, localPath: compatiblePath, attachment: attachment);
+    if (provider == null) {
       return hasError
           ? Center(child: Text("Failed to load image", style: context.theme.textTheme.bodyLarge))
           : Center(child: buildProgressIndicator(context));
@@ -135,9 +148,7 @@ class _FullscreenImageState extends State<FullscreenImage>
       minScale: PhotoViewComputedScale.contained,
       maxScale: PhotoViewComputedScale.contained * 10,
       controller: controller,
-      imageProvider: bytes != null
-          ? MemoryImage(bytes!) as ImageProvider
-          : FileImage(File(compatiblePath ?? file.path!)),
+      imageProvider: provider,
       loadingBuilder: (BuildContext context, ImageChunkEvent? ev) {
         return Center(child: buildProgressIndicator(context));
       },
@@ -190,7 +201,7 @@ class _FullscreenImageState extends State<FullscreenImage>
                 opacity: showOverlay ? 1.0 : 0.0,
                 duration: const Duration(milliseconds: 125),
                 child: Container(
-                  height: kIsDesktop ? 80 : 100.0,
+                  height: AppLayout.usesDesktopUi(context) ? 80 : 100.0,
                   width: NavigationSvc.width(context),
                   color: context.theme.colorScheme.shadow.withValues(alpha: samsung ? 1 : 0.65),
                   child: SafeArea(
@@ -198,7 +209,7 @@ class _FullscreenImageState extends State<FullscreenImage>
                     right: false,
                     bottom: false,
                     child: SizedBox(
-                      height: kIsDesktop ? 80 : 50,
+                      height: AppLayout.usesDesktopUi(context) ? 80 : 50,
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
@@ -225,7 +236,7 @@ class _FullscreenImageState extends State<FullscreenImage>
                                       Text(
                                         (message?.isFromMe ?? false)
                                             ? 'You'
-                                            : message?.handleRelation.target?.displayName ?? "Unknown",
+                                            : message?.handle?.displayName ?? "Unknown",
                                         style: context.theme.textTheme.titleLarge!.copyWith(color: Colors.white),
                                       ),
                                       if (message?.dateCreated != null)
@@ -318,7 +329,7 @@ class _FullscreenImageState extends State<FullscreenImage>
                             ),
                             onPressed: () => AttachmentsSvc.saveToDisk(widget.file),
                           ),
-                          if (!kIsWeb && !kIsDesktop)
+                          if (Capabilities.hasNativeShare)
                             IconButton(
                               icon: Icon(
                                 CupertinoIcons.share,
@@ -367,7 +378,7 @@ class _FullscreenImageState extends State<FullscreenImage>
                           child: Icon(Icons.file_download_outlined, color: context.theme.colorScheme.onSecondary),
                           onPressed: () => AttachmentsSvc.saveToDisk(widget.file),
                         ),
-                        if (!kIsWeb && !kIsDesktop)
+                        if (Capabilities.hasNativeShare)
                           Padding(
                             padding: const EdgeInsets.only(left: 16.0),
                             child: FloatingActionButton(

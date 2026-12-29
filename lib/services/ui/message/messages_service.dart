@@ -1,56 +1,35 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:bluebubbles/app/state/attachment_state.dart';
 import 'package:bluebubbles/app/state/message_state.dart';
 import 'package:bluebubbles/app/state/poll_state.dart';
-import 'package:bluebubbles/helpers/types/extensions/extensions.dart';
-import 'package:bluebubbles/helpers/types/constants.dart';
-import 'package:bluebubbles/helpers/types/helpers/message_helper.dart';
-import 'package:bluebubbles/helpers/types/helpers/string_helpers.dart';
-import 'package:bluebubbles/helpers/ui/message_effect_helpers.dart';
-import 'package:bluebubbles/helpers/ui/reaction_helpers.dart';
-import 'package:bluebubbles/database/database.dart';
+import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
-import 'package:bluebubbles/services/backend/interfaces/chat_interface.dart';
-import 'package:bluebubbles/services/backend/interfaces/message_interface.dart';
 import 'package:bluebubbles/services/backend/interfaces/sync_interface.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:collection/collection.dart';
 import 'package:dio/dio.dart';
 import 'package:bluebubbles/models/models.dart' show AttachmentUploadProgress, MessageReceiptInfo;
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart' hide Response;
 import 'package:rxdart/rxdart.dart' show ThrottleExtensions;
+import 'package:universal_io/io.dart';
 
 MessagesService? maybeFindMessagesSvc(String chatGuid) =>
     Get.isRegistered<MessagesService>(tag: chatGuid) ? Get.find<MessagesService>(tag: chatGuid) : null;
 
 MessagesService ensureMessagesSvc(String chatGuid) =>
-    maybeFindMessagesSvc(chatGuid) ??
-    Get.put(
-      MessagesService(chatGuid),
-      tag: chatGuid,
-      permanent: true,
-    );
+    maybeFindMessagesSvc(chatGuid) ?? Get.put(MessagesService(chatGuid), tag: chatGuid, permanent: true);
 
 MessagesService registerMessagesSvc(MessagesService service) =>
-    maybeFindMessagesSvc(service.tag) ??
-    Get.put(
-      service,
-      tag: service.tag,
-      permanent: true,
-    );
+    maybeFindMessagesSvc(service.tag) ?? Get.put(service, tag: service.tag, permanent: true);
 
 // ignore: non_constant_identifier_names
 MessagesService MessagesSvc(String chatGuid) {
   final service = maybeFindMessagesSvc(chatGuid);
   if (service == null) {
-    throw StateError(
-      'MessagesService for chat $chatGuid is not registered. Only UI owner code should create it.',
-    );
+    throw StateError('MessagesService for chat $chatGuid is not registered. Only UI owner code should create it.');
   }
   return service;
 }
@@ -69,7 +48,6 @@ String? lastReloadedChat() =>
 class MessagesService extends GetxController {
   static final Map<String, Size> cachedBubbleSizes = {};
   late Chat chat;
-  StreamSubscription? _webMessageSub;
   StreamSubscription? _savedMessagesSub;
 
   /// The [refreshFromDb] that's running, if any, and whether something was saved since it started.
@@ -184,8 +162,10 @@ class MessagesService extends GetxController {
       if (state.hasEffectPlayed.value) return;
       // The chat may have been closed or backgrounded during the delay.
       if (!ChatsSvc.isChatActive(chat.guid)) return;
-      Logger.debug("Auto-playing ${effectNameOf(state.message)} screen effect for message ${state.guid.value}",
-          tag: "MessageEffects");
+      Logger.debug(
+        "Auto-playing ${effectNameOf(state.message)} screen effect for message ${state.guid.value}",
+        tag: "MessageEffects",
+      );
       // Its bubble flags it played as it hands the effect over
       state.triggerEffect();
     });
@@ -194,6 +174,16 @@ class MessagesService extends GetxController {
   // ========== End Screen Effect Auto-Play ==========
 
   // ========== MessageState Management ==========
+
+  void _persistEffectPlayed(String guid) {
+    unawaited(MessageRepo.setEffectPlayed(guid));
+  }
+
+  MessageState _buildMessageState(Message message) {
+    final state = MessageState(message, onEffectPlayed: _persistEffectPlayed);
+    state.onInit();
+    return state;
+  }
 
   /// Get or create a MessageState for a specific message GUID
   /// Creates the state if it doesn't exist
@@ -204,9 +194,7 @@ class MessagesService extends GetxController {
       if (message == null) {
         throw Exception('Cannot create MessageState: Message $guid not found in struct');
       }
-      final state = MessageState(message);
-      state.onInit();
-      messageStates[guid] = state;
+      messageStates[guid] = _buildMessageState(message);
       Logger.debug("Created MessageState for message $guid", tag: "MessageState");
     }
     return messageStates[guid]!;
@@ -217,9 +205,7 @@ class MessagesService extends GetxController {
   MessageState getOrCreateState(Message message) {
     final guid = message.guid!;
     if (!messageStates.containsKey(guid)) {
-      final state = MessageState(message);
-      state.onInit();
-      messageStates[guid] = state;
+      messageStates[guid] = _buildMessageState(message);
       Logger.debug("Created MessageState for message $guid", tag: "MessageState");
     }
     return messageStates[guid]!;
@@ -245,8 +231,8 @@ class MessagesService extends GetxController {
   /// Sync a MessageState from the database
   /// Call this after any external DB update that doesn't go through MessagesService
   /// This ensures MessageState stays in sync with DB changes
-  void syncMessageStateFromDB(String guid) {
-    final message = Message.findOne(guid: guid);
+  Future<void> syncMessageStateFromDB(String guid) async {
+    final message = await MessageRepo.findByGuid(guid);
     if (message != null) {
       final state = messageStates[guid];
       if (state != null) {
@@ -254,7 +240,7 @@ class MessagesService extends GetxController {
         Logger.debug("Synced MessageState from DB for message $guid", tag: "MessageState");
       } else {
         // State doesn't exist, create it
-        messageStates[guid] = MessageState(message);
+        messageStates[guid] = _buildMessageState(message);
         Logger.debug("Created MessageState from DB sync for message $guid", tag: "MessageState");
       }
     }
@@ -265,9 +251,7 @@ class MessagesService extends GetxController {
   void _ensureMessageStates(List<Message> messages) {
     for (final message in messages) {
       if (message.guid != null && !messageStates.containsKey(message.guid)) {
-        final state = MessageState(message);
-        state.onInit();
-        messageStates[message.guid!] = state;
+        messageStates[message.guid!] = _buildMessageState(message);
       }
       // Re-apply uploading state for any attachment that is still actively
       // being sent.  When MessagesService is torn down (user navigates away)
@@ -291,11 +275,10 @@ class MessagesService extends GetxController {
   /// and stale orphaned temp records (upload progress not in tracker) are
   /// left unchanged so existing behavior is undisturbed.
   void _restoreInFlightAttachmentStates(Message message) {
-    if (kIsWeb) return;
     final msgGuid = message.guid;
     if (msgGuid == null) return;
 
-    for (final attachment in message.dbAttachments) {
+    for (final attachment in message.attachments) {
       if (attachment.guid == null || !(attachment.guid!.startsWith('temp'))) continue;
       // Only restore if the upload is actively tracked in the singleton handler.
       // This intentionally skips stale temp records from crashed/killed sessions.
@@ -316,14 +299,14 @@ class MessagesService extends GetxController {
 
       // Populate the preview file so UploadProgressContent can render the
       // image behind the progress overlay immediately on re-entry.
-      if (attState.uploadPreviewFile.value == null && attachment.transferName != null) {
+      if (Capabilities.hasLocalFileSystem &&
+          attState.uploadPreviewFile.value == null &&
+          attachment.transferName != null) {
         final pathName = attachment.path;
         if (File(pathName).existsSync()) {
-          attState.updateUploadPreviewFileInternal(PlatformFile(
-            name: attachment.transferName!,
-            path: pathName,
-            size: attachment.totalBytes ?? 0,
-          ));
+          attState.updateUploadPreviewFileInternal(
+            PlatformFile(name: attachment.transferName!, path: pathName, size: attachment.totalBytes ?? 0),
+          );
         }
       }
 
@@ -360,9 +343,7 @@ class MessagesService extends GetxController {
 
     // Create MessageState if it doesn't exist yet.
     if (!messageStates.containsKey(message.guid!)) {
-      final state = MessageState(message);
-      state.onInit();
-      messageStates[message.guid!] = state;
+      messageStates[message.guid!] = _buildMessageState(message);
       Logger.debug("Created MessageState for outgoing message ${message.guid}", tag: "AttachmentState");
     }
 
@@ -373,21 +354,16 @@ class MessagesService extends GetxController {
     // Populate uploadPreviewFile so the UI can show the image behind the
     // progress overlay while the upload is in flight.  The file was already
     // copied to attachment.path by prepAttachments.
-    if (!kIsWeb && attachment.transferName != null) {
+    if (Capabilities.hasLocalFileSystem && attachment.transferName != null) {
       final path = attachment.path;
       if (path.isNotEmpty && File(path).existsSync()) {
-        attachmentState.updateUploadPreviewFileInternal(PlatformFile(
-          name: attachment.transferName!,
-          path: path,
-          size: attachment.totalBytes ?? 0,
-        ));
+        attachmentState.updateUploadPreviewFileInternal(
+          PlatformFile(name: attachment.transferName!, path: path, size: attachment.totalBytes ?? 0),
+        );
       }
     }
 
-    Logger.debug(
-      "AttachmentState[${attachment.guid}] → uploading (msg ${message.guid})",
-      tag: "AttachmentState",
-    );
+    Logger.debug("AttachmentState[${attachment.guid}] → uploading (msg ${message.guid})", tag: "AttachmentState");
   }
 
   /// Updates the upload progress for an attachment in flight.
@@ -407,10 +383,7 @@ class MessagesService extends GetxController {
 
     AttachmentState attachmentState;
     try {
-      attachmentState = messageState.getOrCreateAttachmentState(
-        attachmentGuid,
-        attachment: ctrl.attachment,
-      );
+      attachmentState = messageState.getOrCreateAttachmentState(attachmentGuid, attachment: ctrl.attachment);
     } catch (_) {
       // Message may not have the attachment object yet; create a bare state.
       attachmentState = AttachmentState(ctrl.attachment);
@@ -423,10 +396,7 @@ class MessagesService extends GetxController {
       _onAttachmentDownloadComplete(messageGuid, attachmentGuid, file);
     });
 
-    Logger.debug(
-      "AttachmentState[$attachmentGuid] → downloading (msg $messageGuid)",
-      tag: "AttachmentState",
-    );
+    Logger.debug("AttachmentState[$attachmentGuid] → downloading (msg $messageGuid)", tag: "AttachmentState");
   }
 
   /// Marks an attachment as fully downloaded and transitions its state to
@@ -439,10 +409,7 @@ class MessagesService extends GetxController {
     state.updateActiveDownloadInternal(null);
     state.updateTransferStateInternal(AttachmentTransferState.complete);
 
-    Logger.debug(
-      "AttachmentState[$attachmentGuid] → complete (msg $messageGuid)",
-      tag: "AttachmentState",
-    );
+    Logger.debug("AttachmentState[$attachmentGuid] → complete (msg $messageGuid)", tag: "AttachmentState");
   }
 
   /// Transitions an attachment to [AttachmentTransferState.error].
@@ -451,10 +418,7 @@ class MessagesService extends GetxController {
         ?.getAttachmentState(attachmentGuid)
         ?.updateTransferStateInternal(AttachmentTransferState.error);
 
-    Logger.debug(
-      "AttachmentState[$attachmentGuid] → error (msg $messageGuid)",
-      tag: "AttachmentState",
-    );
+    Logger.debug("AttachmentState[$attachmentGuid] → error (msg $messageGuid)", tag: "AttachmentState");
   }
 
   /// Re-keys an [AttachmentState] from [oldAttachmentGuid] to
@@ -542,14 +506,18 @@ class MessagesService extends GetxController {
     state.updateFromAttachment(resolvedAttachment);
 
     // Populate resolvedFile if we don't have it yet.
-    if (!kIsWeb && state.resolvedFile.value == null && resolvedAttachment.transferName != null) {
+    if (Capabilities.hasLocalFileSystem &&
+        state.resolvedFile.value == null &&
+        resolvedAttachment.transferName != null) {
       final filePath = resolvedAttachment.path;
       if (File(filePath).existsSync()) {
-        state.updateResolvedFileInternal(PlatformFile(
-          name: resolvedAttachment.transferName!,
-          path: filePath,
-          size: resolvedAttachment.totalBytes ?? 0,
-        ));
+        state.updateResolvedFileInternal(
+          PlatformFile(
+            name: resolvedAttachment.transferName!,
+            path: filePath,
+            size: resolvedAttachment.totalBytes ?? 0,
+          ),
+        );
       } else {
         Logger.warn(
           'notifyAttachmentSendComplete: file not found at $filePath '
@@ -624,9 +592,12 @@ class MessagesService extends GetxController {
       return;
     }
 
-    final content = AttachmentsSvc.getContent(attachment, onComplete: (PlatformFile file) {
-      _onAttachmentDownloadComplete(messageGuid, attachment.guid!, file);
-    });
+    final content = AttachmentsSvc.getContent(
+      attachment,
+      onComplete: (PlatformFile file) {
+        _onAttachmentDownloadComplete(messageGuid, attachment.guid!, file);
+      },
+    );
 
     if (content is PlatformFile) {
       attState.updateResolvedFileInternal(content);
@@ -673,9 +644,12 @@ class MessagesService extends GetxController {
   void _startAttachmentDownload(String messageGuid, Attachment attachment) {
     final msgGuid = messageGuid;
     final attGuid = attachment.guid!;
-    final ctrl = AttachmentDownloader.startDownload(attachment, onComplete: (PlatformFile file) {
-      _onAttachmentDownloadComplete(msgGuid, attGuid, file);
-    });
+    final ctrl = AttachmentDownloader.startDownload(
+      attachment,
+      onComplete: (PlatformFile file) {
+        _onAttachmentDownloadComplete(msgGuid, attGuid, file);
+      },
+    );
 
     final msgState = messageStates[messageGuid];
     if (msgState == null) return;
@@ -749,12 +723,15 @@ class MessagesService extends GetxController {
 
   /// [onUpdatedMessage]'s `moved`: the message's date changed, so it may belong elsewhere in the list.
   void init(
-      Chat c,
-      Function(Message) onNewMessage,
-      Function(Message, {String? oldGuid, bool moved}) onUpdatedMessage,
-      Function(Message) onDeletedMessage, Function(String) jumpToMessageFunc, List<Message> messagesRef) {
+    Chat c,
+    Function(Message) onNewMessage,
+    Function(Message, {String? oldGuid, bool moved}) onUpdatedMessage,
+    Function(Message) onDeletedMessage,
+    Function(String) jumpToMessageFunc,
+    List<Message> messagesRef,
+  ) {
     chat = c;
-    Get.put<String>(tag, tag: 'lastReloadedChat');
+    _setLastReloadedChat(tag);
 
     updateFunc = onUpdatedMessage;
     removeFunc = onDeletedMessage;
@@ -762,21 +739,12 @@ class MessagesService extends GetxController {
     jumpToMessage = jumpToMessageFunc;
     this.messagesRef = messagesRef;
 
-    // watch for new messages (web and bubbles only; the rest use explicit addNewMessage calls)
-    if (!_init) {
-      if (kIsWeb) {
-        _webMessageSub = WebListeners.newMessage.listen((tuple) {
-          if (tuple.chat?.guid == chat.guid) {
-            _handleNewMessage(tuple.message);
-          }
-        });
-      } else if (LifecycleSvc.isBubble) {
-        // Pushes only go to the main or worker engine, so nothing else tells a bubble what they save
-        _savedMessagesSub = Database.store
-            .watch<Message>()
-            .throttleTime(const Duration(milliseconds: 100), leading: false, trailing: true)
-            .listen((_) => unawaited(refreshFromDb()));
-      }
+    // Watch for persisted message changes in Android bubbles (pushes only go to the main or
+    // worker engine, so nothing else tells a bubble what they save).
+    if (!_init && LifecycleSvc.isBubble) {
+      _savedMessagesSub = MessageRepo.watchMessageChanges()
+          .throttleTime(const Duration(milliseconds: 100), leading: false, trailing: true)
+          .listen((_) => unawaited(refreshFromDb()));
     }
     _init = true;
     _setupRedactedModeListeners();
@@ -826,7 +794,6 @@ class MessagesService extends GetxController {
     _effectTimer?.cancel();
     _scheduledEffectState = null;
     if (_init) {
-      _webMessageSub?.cancel();
       _savedMessagesSub?.cancel();
       _redactedModeListener?.cancel();
       _hideMessageContentListener?.cancel();
@@ -839,6 +806,8 @@ class MessagesService extends GetxController {
     }
     messageStates.clear();
     pollStates.clear();
+    _lastReadInfo = null;
+    _lastDeliveredInfo = null;
     super.onClose();
   }
 
@@ -859,12 +828,21 @@ class MessagesService extends GetxController {
     }
     messageStates.clear();
     pollStates.clear();
+    _lastReadInfo = null;
+    _lastDeliveredInfo = null;
   }
 
   void reload() {
     messagesLoaded = false;
-    Get.put<String>(tag, tag: 'lastReloadedChat');
+    _setLastReloadedChat(tag);
     Get.reload<MessagesService>(tag: tag, force: true);
+  }
+
+  static void _setLastReloadedChat(String guid) {
+    if (Get.isRegistered<String>(tag: 'lastReloadedChat')) {
+      Get.delete<String>(tag: 'lastReloadedChat', force: true);
+    }
+    Get.put<String>(guid, tag: 'lastReloadedChat');
   }
 
   /// Adds [message] to the active chat view if it is not already present.
@@ -913,17 +891,18 @@ class MessagesService extends GetxController {
     if (chat.id == null) return;
     final generation = _loadGeneration;
     final oldest = _loadedDates.fold<DateTime?>(null, (o, d) => o == null || d.isBefore(o) ? d : o);
-    if (oldest == null) return;
-    final ids = await ChatInterface.getMessageIds(
-      chatId: chat.id!,
-      chatGuid: chat.guid,
-      participantsData: chat.handles.map((e) => e.toMap()).toList(),
-      since: oldest.millisecondsSinceEpoch,
-    );
+    final ids = oldest != null
+        ? await MessageRepo.findIdsForChat(chat.id!, since: oldest.millisecondsSinceEpoch)
+        : await MessageRepo.findIdsForChat(chat.id!, limit: 25);
+    if (generation != _loadGeneration) return;
+
+    // Build showing map once before iterating slices so refresh is O(M), not O(M²/25).
+    final showing = {for (final m in struct.messages.followedBy(struct.reactions)) ?m.id: m};
     for (final batch in ids.reversed.slices(25)) {
       if (generation != _loadGeneration) return;
-      final showing = {for (final m in struct.messages.followedBy(struct.reactions)) ?m.id: m};
-      for (final saved in Database.messages.getMany(batch).whereType<Message>()) {
+      final savedBatch = await MessageRepo.findManyByIds(batch);
+      if (generation != _loadGeneration) return;
+      for (final saved in savedBatch) {
         final shown = showing[saved.id];
         if (shown == null) {
           await addNewMessage(saved);
@@ -933,14 +912,27 @@ class MessagesService extends GetxController {
         } else if (_hasChanged(shown, saved)) {
           updateMessage(saved);
         }
+        if (saved.id != null) showing[saved.id!] = saved;
       }
       // Lets frames run between batches
       await Future<void>.delayed(Duration.zero);
     }
     if (generation != _loadGeneration) return;
     final found = ids.toSet();
-    for (final shown in struct.messages.where((m) => m.id != null && !m.isSending && !found.contains(m.id))) {
-      if (Database.messages.get(shown.id!)?.dateDeleted != null) await _removeDeletedMessage(shown);
+    final missing = struct.messages.where((m) => m.id != null && !m.isSending && !found.contains(m.id)).toList();
+    if (missing.isEmpty) return;
+    final fetchedMissing = await MessageRepo.findManyByIds([for (final m in missing) m.id!]);
+    if (generation != _loadGeneration) return;
+    final survivingById = {
+      for (final m in fetchedMissing)
+        if (m.id != null) m.id!: m,
+    };
+    for (final shown in missing) {
+      final fetched = survivingById[shown.id];
+      // Evict both soft-deleted rows (dateDeleted != null) and hard-deleted rows (absent from DB).
+      if (fetched == null || fetched.dateDeleted != null) {
+        await _removeDeletedMessage(shown);
+      }
     }
   }
 
@@ -969,7 +961,9 @@ class MessagesService extends GetxController {
     for (final state in messageStates.values) {
       if (!AppSessionTypes.isReplacedBy(state.message, turn)) continue;
       state.updateAssociatedMessageInfoInternal(
-          associatedMessageGuid: turn.associatedMessageGuid, associatedMessageType: AppSessionTypes.SUPERSEDED);
+        associatedMessageGuid: turn.associatedMessageGuid,
+        associatedMessageType: AppSessionTypes.SUPERSEDED,
+      );
     }
   }
 
@@ -982,9 +976,7 @@ class MessagesService extends GetxController {
     // watch fired), update the metadata rather than overwriting transfer states.
     if (message.guid != null) {
       if (!messageStates.containsKey(message.guid!)) {
-        final state = MessageState(message);
-        state.onInit();
-        messageStates[message.guid!] = state;
+        messageStates[message.guid!] = _buildMessageState(message);
         Logger.debug("Created MessageState for new message ${message.guid}", tag: "MessageState");
       } else {
         messageStates[message.guid!]!.updateFromMessage(message);
@@ -1006,15 +998,19 @@ class MessagesService extends GetxController {
         final parentState = messageStates[message.associatedMessageGuid!];
         if (parentState != null) {
           parentState.addAssociatedMessageInternal(message);
-          Logger.debug("Added reaction ${message.guid} to MessageState of parent ${message.associatedMessageGuid}",
-              tag: "MessageState");
+          Logger.debug(
+            "Added reaction ${message.guid} to MessageState of parent ${message.associatedMessageGuid}",
+            tag: "MessageState",
+          );
         }
 
         // Notify UI of update (no longer need to call controller methods)
         triggerMessageUpdate(message.associatedMessageGuid!);
       } else {
-        Logger.warn("Parent message not found for reaction ${message.guid} (parent: ${message.associatedMessageGuid})",
-            tag: "MessageReactivity");
+        Logger.warn(
+          "Parent message not found for reaction ${message.guid} (parent: ${message.associatedMessageGuid})",
+          tag: "MessageReactivity",
+        );
       }
     }
 
@@ -1025,8 +1021,10 @@ class MessagesService extends GetxController {
       if (originatorState != null) {
         final currentCount = originatorState.threadReplyCount.value;
         originatorState.updateThreadReplyCountInternal(currentCount + 1);
-        Logger.debug("Incremented thread reply count for ${message.threadOriginatorGuid} to ${currentCount + 1}",
-            tag: "MessageState");
+        Logger.debug(
+          "Incremented thread reply count for ${message.threadOriginatorGuid} to ${currentCount + 1}",
+          tag: "MessageState",
+        );
       }
 
       // Notify UI of update
@@ -1101,7 +1099,7 @@ class MessagesService extends GetxController {
     if (incomingSummaryInfo.isNotEmpty) updated.messageSummaryInfo = incomingSummaryInfo;
     if (incomingPayloadData != null) updated.payloadData = incomingPayloadData;
     struct.removeMessage(oldGuid ?? updated.guid!);
-    struct.removeAttachments(toUpdate.dbAttachments.map((e) => e.guid!));
+    struct.removeAttachments(toUpdate.attachments.map((e) => e.guid).whereType<String>());
     struct.addMessages([updated]);
     // Our own turn arrives here, as the swap from its temp GUID, rather than as a new message
     _retireEarlierTurns(updated);
@@ -1148,9 +1146,7 @@ class MessagesService extends GetxController {
       }
     } else if (updated.guid != null) {
       // State doesn't exist, create it
-      final state = MessageState(updated);
-      state.onInit();
-      messageStates[updated.guid!] = state;
+      messageStates[updated.guid!] = _buildMessageState(updated);
     }
 
     // Trigger granular update for this specific message
@@ -1171,7 +1167,7 @@ class MessagesService extends GetxController {
       pollState.removeMessageInternal(toRemove.guid!);
     }
     struct.removeMessage(toRemove.guid!);
-    struct.removeAttachments(toRemove.dbAttachments.map((e) => e.guid!));
+    struct.removeAttachments(toRemove.attachments.map((e) => e.guid).whereType<String>());
     messageUpdateTrigger.remove(toRemove.guid!);
 
     // Dispose attachment states and remove MessageState
@@ -1209,9 +1205,30 @@ class MessagesService extends GetxController {
       _lastReadInfo = MessageReceiptInfo(newGuid, date: _lastReadInfo!.date, createdDate: _lastReadInfo!.createdDate);
     }
     if (_lastDeliveredInfo?.guid == oldGuid) {
-      _lastDeliveredInfo =
-          MessageReceiptInfo(newGuid, date: _lastDeliveredInfo!.date, createdDate: _lastDeliveredInfo!.createdDate);
+      _lastDeliveredInfo = MessageReceiptInfo(
+        newGuid,
+        date: _lastDeliveredInfo!.date,
+        createdDate: _lastDeliveredInfo!.createdDate,
+      );
     }
+  }
+
+  /// Returns true when [candidateDate] is strictly newer than [storedDate],
+  /// breaking ties on identical receipt timestamps (e.g. batch read receipts)
+  /// in favor of the more recently created message.
+  static bool _isNewerReceipt(
+    DateTime? candidateDate,
+    DateTime? candidateCreated,
+    DateTime? storedDate,
+    DateTime? storedCreated,
+  ) {
+    if (candidateDate == null) return false;
+    if (storedDate == null) return true;
+    if (candidateDate.isAfter(storedDate)) return true;
+    if (candidateDate.isAtSameMomentAs(storedDate)) {
+      return candidateCreated != null && (storedCreated == null || candidateCreated.isAfter(storedCreated));
+    }
+    return false;
   }
 
   /// Incrementally updates indicator ownership for a single outgoing [message].
@@ -1231,17 +1248,11 @@ class MessagesService extends GetxController {
 
     final guid = message.guid!;
 
-    // Helper: returns true when [candidate] is strictly newer than [stored].
-    bool isNewer(DateTime? candidate, DateTime? stored) {
-      if (candidate == null) return false;
-      if (stored == null) return true;
-      return candidate.isAfter(stored);
-    }
-
-    // ---- Read tier: compare by dateRead ----
+    // ---- Read tier: compare by dateRead (tie-break by dateCreated) ----
     if (message.dateRead != null) {
       final current = _lastReadInfo;
-      if (current?.guid != guid && isNewer(message.dateRead, current?.date)) {
+      if (current?.guid != guid &&
+          _isNewerReceipt(message.dateRead, message.dateCreated, current?.date, current?.createdDate)) {
         messageStates[current?.guid]?.updateShowReadIndicatorInternal(false);
         _lastReadInfo = MessageReceiptInfo(guid, date: message.dateRead, createdDate: message.dateCreated);
         messageStates[guid]?.updateShowReadIndicatorInternal(true);
@@ -1255,7 +1266,8 @@ class MessagesService extends GetxController {
     if (hasDelivered && message.dateRead == null) {
       final effectiveDate = message.dateDelivered ?? message.dateCreated;
       final current = _lastDeliveredInfo;
-      if (current?.guid != guid && isNewer(effectiveDate, current?.date)) {
+      if (current?.guid != guid &&
+          _isNewerReceipt(effectiveDate, message.dateCreated, current?.date, current?.createdDate)) {
         messageStates[current?.guid]?.updateShowDeliveredIndicatorInternal(false);
         _lastDeliveredInfo = MessageReceiptInfo(guid, date: effectiveDate, createdDate: message.dateCreated);
         messageStates[guid]?.updateShowDeliveredIndicatorInternal(true);
@@ -1280,7 +1292,7 @@ class MessagesService extends GetxController {
     for (final m in struct.messages.where((e) => e.isFromMe == true && !e.isSendLater)) {
       if ((m.dateDelivered == null && !m.isDelivered) || m.dateRead != null) continue;
       final effectiveDate = m.dateDelivered ?? m.dateCreated;
-      if (best == null || (effectiveDate != null && (bestDate == null || effectiveDate.isAfter(bestDate)))) {
+      if (best == null || _isNewerReceipt(effectiveDate, m.dateCreated, bestDate, best.dateCreated)) {
         best = m;
         bestDate = effectiveDate;
       }
@@ -1317,14 +1329,32 @@ class MessagesService extends GetxController {
   /// when the removed message may have been an indicator owner.  Prefer
   /// [_updateIndicatorsForMessage] for add/update events.
   void _recomputeDeliveredIndicators() {
-    final outgoing = struct.messages.where((e) => e.isFromMe == true && !e.isSendLater).toList()..sort(Message.sort);
-
-    // ---- Read tier: find message with newest dateRead ----
+    // Single O(M) linear pass across loaded outgoing messages (no O(M log M) sort needed).
     Message? newLastRead;
-    for (final m in outgoing) {
-      if (m.dateRead == null) continue;
-      if (newLastRead == null || m.dateRead!.isAfter(newLastRead.dateRead!)) newLastRead = m;
+    Message? newLastDelivered;
+    DateTime? newLastDeliveredDate;
+
+    for (final m in struct.messages) {
+      if (m.isFromMe != true || m.isSendLater) continue;
+
+      // ---- Read tier: find message with newest dateRead (tie-break by dateCreated) ----
+      if (m.dateRead != null &&
+          (newLastRead == null ||
+              _isNewerReceipt(m.dateRead, m.dateCreated, newLastRead.dateRead, newLastRead.dateCreated))) {
+        newLastRead = m;
+      }
+
+      // ---- Delivered tier: delivered but NOT yet read ----
+      if ((m.dateDelivered != null || m.isDelivered) && m.dateRead == null) {
+        final effectiveDate = m.dateDelivered ?? m.dateCreated;
+        if (newLastDelivered == null ||
+            _isNewerReceipt(effectiveDate, m.dateCreated, newLastDeliveredDate, newLastDelivered.dateCreated)) {
+          newLastDelivered = m;
+          newLastDeliveredDate = effectiveDate;
+        }
+      }
     }
+
     if (newLastRead?.guid != _lastReadInfo?.guid) {
       messageStates[_lastReadInfo?.guid]?.updateShowReadIndicatorInternal(false);
       _lastReadInfo = newLastRead != null
@@ -1333,25 +1363,14 @@ class MessagesService extends GetxController {
       if (_lastReadInfo != null) messageStates[_lastReadInfo!.guid]?.updateShowReadIndicatorInternal(true);
     }
 
-    // ---- Delivered tier: find message with newest effective delivery date.
-    //      Only considers messages that are delivered but NOT yet read — a read
-    //      message should exit the delivered tier so the read tier owns it. ----
-    Message? newLastDelivered;
-    DateTime? newLastDeliveredDate;
-    for (final m in outgoing) {
-      if ((m.dateDelivered == null && !m.isDelivered) || m.dateRead != null) continue;
-      final effectiveDate = m.dateDelivered ?? m.dateCreated;
-      if (newLastDelivered == null ||
-          (effectiveDate != null && (newLastDeliveredDate == null || effectiveDate.isAfter(newLastDeliveredDate)))) {
-        newLastDelivered = m;
-        newLastDeliveredDate = effectiveDate;
-      }
-    }
     if (newLastDelivered?.guid != _lastDeliveredInfo?.guid) {
       messageStates[_lastDeliveredInfo?.guid]?.updateShowDeliveredIndicatorInternal(false);
       _lastDeliveredInfo = newLastDelivered != null
-          ? MessageReceiptInfo(newLastDelivered.guid!,
-              date: newLastDeliveredDate, createdDate: newLastDelivered.dateCreated)
+          ? MessageReceiptInfo(
+              newLastDelivered.guid!,
+              date: newLastDeliveredDate,
+              createdDate: newLastDelivered.dateCreated,
+            )
           : null;
       if (_lastDeliveredInfo != null) {
         messageStates[_lastDeliveredInfo!.guid]?.updateShowDeliveredIndicatorInternal(true);
@@ -1378,9 +1397,12 @@ class MessagesService extends GetxController {
     message.dateRead = null;
 
     // Delete old errored message from DB and save with new temp GUID
-    await Message.delete(guidToDelete);
+    await MessageRepo.deleteByGuid(guidToDelete);
     message.id = null;
-    message.save(chat: chat);
+    message.chatId = chat.id;
+    message.chat = chat;
+    final saved = await MessageRepo.upsertMessage(message);
+    message.id = saved.id;
 
     // Update struct using the proper map API (struct.messages returns a copy, not the backing map)
     struct.removeMessage(guidToDelete);
@@ -1435,7 +1457,7 @@ class MessagesService extends GetxController {
     // The attachment.guid == message.guid invariant is established in
     // send_animation.dart for initial sends; we must restore it on retry.
     // In the order they were created, which is the order they were sent in
-    final attachments = message.dbAttachments.toList()..sort((a, b) => (a.id ?? 0).compareTo(b.id ?? 0));
+    final attachments = message.attachments.toList()..sort((a, b) => (a.id ?? 0).compareTo(b.id ?? 0));
     final isMultiAttachment = attachments.length > 1;
     for (int i = 0; i < attachments.length; i++) {
       final a = attachments[i];
@@ -1443,15 +1465,15 @@ class MessagesService extends GetxController {
       // A multi-attachment message gives each attachment its own temp GUID
       final newAttGuid = isMultiAttachment ? OutgoingMultiAttachment.tempGuidFor(message.guid!, i) : message.guid!;
 
-      // Read bytes while the file is still at the old (pre-rename) path.
-      a.bytes = await File(a.path).readAsBytes();
+      if (Capabilities.hasLocalFileSystem) {
+        // Read bytes while the file is still at the old (pre-rename) path.
+        a.bytes = await File(a.path).readAsBytes();
 
-      // Move the attachment directory so the file is immediately accessible
-      // at the new guid-based path.  This lets _restoreInFlightAttachmentStates
-      // populate uploadPreviewFile even before prepAttachments runs.
-      if (!kIsWeb) {
-        final oldDir = Directory("${Attachment.baseDirectory}/$oldAttGuid");
-        final newDir = Directory("${Attachment.baseDirectory}/$newAttGuid");
+        // Move the attachment directory so the file is immediately accessible
+        // at the new guid-based path.  This lets _restoreInFlightAttachmentStates
+        // populate uploadPreviewFile even before prepAttachments runs.
+        final oldDir = Directory("${FilesystemSvc.attachmentsPath}/$oldAttGuid");
+        final newDir = Directory("${FilesystemSvc.attachmentsPath}/$newAttGuid");
         if (oldDir.existsSync() && !newDir.existsSync()) {
           oldDir.renameSync(newDir.path);
         }
@@ -1459,13 +1481,12 @@ class MessagesService extends GetxController {
 
       // Sync attachment GUID with the new temp message GUID.
       a.guid = newAttGuid;
+      a.messageId = message.id;
+      a.message = message;
 
-      // Persist the updated GUID to DB immediately (in-place update via
-      // existing ObjectBox ID).  Without this there is a window between
-      // retryFailedMessage returning and prepAttachments's c.addMessage call
-      // where message.dbAttachments is empty, causing _restoreInFlightAttachmentStates
-      // to skip the message on re-entry and the progress overlay to never show.
-      await a.saveAsync(message);
+      // Persist the updated GUID to DB immediately so _restoreInFlightAttachmentStates
+      // sees the attachment on re-entry before prepAttachments runs.
+      await AttachmentRepo.upsertAttachment(a);
 
       // Pre-register in attachmentProgress so _restoreInFlightAttachmentStates
       // finds the entry the moment the user re-enters, even before prepAttachments
@@ -1487,40 +1508,24 @@ class MessagesService extends GetxController {
     // Queue for sending (message already in UI, just updated)
     if (AppSessionTypes.isGame(message)) {
       OutgoingMsgHandler.queue(
-        OutgoingAppMessage(
-          chat: chat,
-          message: message,
-          attachment: message.dbAttachments.firstOrNull,
-          isRetry: true,
-        ),
+        OutgoingAppMessage(chat: chat, message: message, attachment: message.attachments.firstOrNull, isRetry: true),
       );
     } else if (isMultiAttachment) {
       OutgoingMsgHandler.queue(
-        OutgoingMultiAttachment(
-          chat: chat,
-          message: message,
-          attachments: attachments,
-          isRetry: true,
-        ),
+        OutgoingMultiAttachment(chat: chat, message: message, attachments: attachments, isRetry: true),
       );
-    } else if (message.dbAttachments.isNotEmpty) {
+    } else if (message.attachments.isNotEmpty) {
       OutgoingMsgHandler.queue(
         OutgoingAttachment(
           chat: chat,
           message: message,
-          attachment: message.dbAttachments.first,
+          attachment: message.attachments.first,
           isAudioMessage: message.itemType == 5,
           isRetry: true,
         ),
       );
     } else {
-      OutgoingMsgHandler.queue(
-        OutgoingMessage(
-          chat: chat,
-          message: message,
-          isRetry: true,
-        ),
-      );
+      OutgoingMsgHandler.queue(OutgoingMessage(chat: chat, message: message, isRetry: true));
     }
 
     // The retried message always gets dateCreated = now, making it the newest
@@ -1534,7 +1539,7 @@ class MessagesService extends GetxController {
   /// in both the database and reactive state.
   Future<void> deleteMessage(Message message) async {
     final deletedGuid = message.guid!;
-    await Message.delete(deletedGuid);
+    await MessageRepo.deleteByGuid(deletedGuid);
     removeMessage(message);
     await _updateLatestMessageAfterDeletion(deletedGuid);
   }
@@ -1544,7 +1549,7 @@ class MessagesService extends GetxController {
   /// in both the database and reactive state.
   Future<void> softDeleteMessage(Message message) async {
     final deletedGuid = message.guid!;
-    await Message.softDelete(deletedGuid);
+    await MessageRepo.softDelete(deletedGuid, DateTime.now().toUtc());
     await _removeDeletedMessage(message);
   }
 
@@ -1559,12 +1564,11 @@ class MessagesService extends GetxController {
   /// If [deletedGuid] was the chat's latest message, fetches the new latest from the
   /// database and updates both [ChatState] and the [Chat] DB record.
   Future<void> _updateLatestMessageAfterDeletion(String deletedGuid) async {
-    if (kIsWeb) return;
     final chatState = ChatsSvc.getChatState(tag);
     if (chatState == null || chatState.latestMessage.value?.guid != deletedGuid) return;
     final chat = ChatsSvc.findChatByGuid(tag);
-    if (chat == null) return;
-    final latest = chat.findLatestMessage();
+    if (chat == null || chat.id == null) return;
+    final latest = await MessageRepo.findLatestForChat(chat.id!);
     if (latest != null) {
       // The newest message was just deleted, so the surviving latest is older
       // than the current pointer — allow the downgrade here specifically.
@@ -1576,7 +1580,7 @@ class MessagesService extends GetxController {
   /// Updates DB and MessageState
   void toggleBookmark(Message message) {
     message.isBookmarked = !message.isBookmarked;
-    message.save(updateIsBookmarked: true);
+    unawaited(MessageRepo.upsertMessage(message));
 
     // Update MessageState if it exists
     final messageState = getMessageStateIfExists(message.guid!);
@@ -1596,7 +1600,19 @@ class MessagesService extends GetxController {
 
   Future<void> _loadPollThread(PollState pollState) async {
     try {
-      final thread = await MessageInterface.loadPollThread(rootGuid: pollState.rootGuid);
+      final rootGuid = pollState.rootGuid;
+      final base = await MessageRepo.findByThreadOriginator(rootGuid, includeOriginator: true, includeAssociated: true);
+      final thread = base.where((m) => AppSessionTypes.isPoll(m) || AppSessionTypes.isPollVote(m)).toList();
+      final laterStates = thread
+          .where((m) => AppSessionTypes.isPoll(m) && m.guid != null && m.guid != rootGuid)
+          .map((m) => m.guid!)
+          .toList();
+      if (laterStates.isNotEmpty) {
+        final groupedVotes = await MessageRepo.findAssociatedMessagesForGuids(laterStates);
+        for (final list in groupedVotes.values) {
+          thread.addAll(list.where((m) => m.dateDeleted == null && AppSessionTypes.isPollVote(m)));
+        }
+      }
       pollState.updateMessagesInternal(thread, fromDatabase: true);
     } catch (e, s) {
       Logger.error("Failed to load poll ${pollState.rootGuid}", error: e, trace: s, tag: "MessageReactivity");
@@ -1607,18 +1623,31 @@ class MessagesService extends GetxController {
   /// sync, and votes being sent) updates polls. [oldGuid] is the temp GUID a sent vote had.
   void updatePollStateFor(Message message, {String? oldGuid}) {
     if (pollStates.isEmpty) return;
-    _pollStateFor(message)?.updateMessagesInternal([message], replacing: oldGuid);
+    final syncTarget = _pollStateForSync(message);
+    if (syncTarget != null) {
+      syncTarget.updateMessagesInternal([message], replacing: oldGuid);
+      return;
+    }
+    final stateGuid = message.associatedMessageGuid;
+    if (AppSessionTypes.isPollVote(message) && stateGuid != null) {
+      unawaited(_resolveAndApplyPollVote(message, stateGuid, oldGuid: oldGuid));
+    }
   }
 
-  PollState? _pollStateFor(Message message) {
+  PollState? _pollStateForSync(Message message) {
     if (AppSessionTypes.isPoll(message)) return pollStates[AppSessionTypes.pollRootGuid(message)];
     final stateGuid = message.associatedMessageGuid;
     if (!AppSessionTypes.isPollVote(message) || stateGuid == null) return null;
     final known = pollStates.values.firstWhereOrNull((p) => p.hasState(stateGuid));
     if (known != null) return known;
-    // A vote on a state this poll hasn't got yet
-    final state = Message.findOne(guid: stateGuid);
-    return state == null ? null : pollStates[AppSessionTypes.pollRootGuid(state)];
+    final inStruct = struct.getMessage(stateGuid);
+    return inStruct == null ? null : pollStates[AppSessionTypes.pollRootGuid(inStruct)];
+  }
+
+  Future<void> _resolveAndApplyPollVote(Message vote, String stateGuid, {String? oldGuid}) async {
+    final state = await MessageRepo.findByGuid(stateGuid);
+    if (state == null) return;
+    pollStates[AppSessionTypes.pollRootGuid(state)]?.updateMessagesInternal([vote], replacing: oldGuid);
   }
 
   /// Why polls can't be sent, voted in or added to here, or null when they can: that takes a v2 server on macOS 26 or
@@ -1690,7 +1719,7 @@ class MessagesService extends GetxController {
     if (!await settled) throw const PollQuestionNotSentException();
     // The queue completes a failed send too. A sent message has taken its real GUID; a failed one keeps the temp GUID
     // and carries the error
-    if ((Message.findOne(guid: tempGuid)?.error ?? 0) != 0) throw const PollQuestionNotSentException();
+    if (((await MessageRepo.findByGuid(tempGuid))?.error ?? 0) != 0) throw const PollQuestionNotSentException();
   }
 
   /// Edits the text of [partIndex] on [message] and updates the UI reactively.
@@ -1732,21 +1761,18 @@ class MessagesService extends GetxController {
     }
 
     try {
-      final response = await HttpSvc.message.edit(
-        messageGuid,
-        newText,
-        "Edited to: '$newText'",
-        partIndex: partIndex,
-      );
+      final response = await HttpSvc.message.edit(messageGuid, newText, "Edited to: '$newText'", partIndex: partIndex);
       // response is always HTTP 200 here — returnSuccessOrError converts
       // non-200 into Future.error, which is caught below.
       final updatedMessage = Message.fromMap(response.data['data']);
-      IncomingMsgHandler.handle(IncomingPayload(
-        type: MessageEventType.updatedMessage,
-        source: MessageSource.apiResponse,
-        chat: chat,
-        message: updatedMessage,
-      ));
+      IncomingMsgHandler.handle(
+        IncomingPayload(
+          type: MessageEventType.updatedMessage,
+          source: MessageSource.apiResponse,
+          chat: chat,
+          message: updatedMessage,
+        ),
+      );
     } catch (ex, stack) {
       Logger.error("Failed to edit message $messageGuid", error: ex, trace: stack, tag: "MessagesService");
 
@@ -1754,20 +1780,15 @@ class MessagesService extends GetxController {
       final postState = getMessageStateIfExists(messageGuid);
       if (postState != null) {
         // Revert the optimistic text and dateEdited changes so the user sees the original content.
-        if (partIdx >= 0 && originalText != null) {
-          postState.parts[partIdx].text = originalText;
+        final postPartIdx = postState.parts.indexWhere((p) => p.part == partIndex);
+        if (postPartIdx >= 0 && originalText != null) {
+          postState.parts[postPartIdx].text = originalText;
           postState.parts.refresh();
         }
         postState.updateDateEditedInternal(originalDateEdited);
 
         // Derive a human-readable reason from the caught value.
-        final String reason;
-        if (ex is Response) {
-          final serverMsg = ex.data?['error']?['message'] as String?;
-          reason = serverMsg ?? "Server returned ${ex.statusCode}";
-        } else {
-          reason = ex.toString();
-        }
+        final String reason = _extractErrorReason(ex);
 
         postState.updateErrorInternal(ClientMessageError.editFailed.code); //
         postState.updateErrorMessageInternal("Failed to edit message: $reason");
@@ -1821,12 +1842,14 @@ class MessagesService extends GetxController {
       // whose messageSummaryInfo hasn't been updated yet, wiping the optimistic
       // unsent flag and briefly showing the message again. Awaiting lets
       // updateMessage() rebuild parts once with the authoritative server state.
-      await IncomingMsgHandler.handle(IncomingPayload(
-        type: MessageEventType.updatedMessage,
-        source: MessageSource.apiResponse,
-        chat: chat,
-        message: updatedMessage,
-      ));
+      await IncomingMsgHandler.handle(
+        IncomingPayload(
+          type: MessageEventType.updatedMessage,
+          source: MessageSource.apiResponse,
+          chat: chat,
+          message: updatedMessage,
+        ),
+      );
 
       // Re-fetch state and force-rebuild parts so reactive getters (isFullyUnsent,
       // isPartiallyUnsent, retractedParts) reflect the server response.
@@ -1839,25 +1862,30 @@ class MessagesService extends GetxController {
       final postState = getMessageStateIfExists(messageGuid);
       if (postState != null) {
         // Revert the optimistic changes.
-        if (partIdx >= 0) {
-          postState.parts[partIdx].isUnsent = originalIsUnsent;
+        final postPartIdx = postState.parts.indexWhere((p) => p.part == partIndex);
+        if (postPartIdx >= 0) {
+          postState.parts[postPartIdx].isUnsent = originalIsUnsent;
           postState.parts.refresh();
         }
         postState.updateDateEditedInternal(originalDateEdited);
 
         // Derive a human-readable reason from the caught value.
-        final String reason;
-        if (ex is Response) {
-          final serverMsg = ex.data?['error']?['message'] as String?;
-          reason = serverMsg ?? "Server returned ${ex.statusCode}";
-        } else {
-          reason = ex.toString();
-        }
+        final String reason = _extractErrorReason(ex);
 
         postState.updateErrorInternal(ClientMessageError.unsendFailed.code);
         postState.updateErrorMessageInternal("Failed to unsend message: $reason");
       }
     }
+  }
+
+  static String _extractErrorReason(Object ex) {
+    if (ex is Response) {
+      final data = ex.data;
+      final errorObj = data is Map ? data['error'] : null;
+      final serverMsg = errorObj is Map ? errorObj['message'] as String? : null;
+      return serverMsg ?? "Server returned ${ex.statusCode}";
+    }
+    return ex.toString();
   }
 
   Future<bool> loadChunk(int offset, ConversationViewController controller, {int limit = 25}) async {
@@ -1869,61 +1897,34 @@ class MessagesService extends GetxController {
     try {
       Logger.debug("[loadChunk] Starting to load messages (offset: $offset, limit: $limit)", tag: "MessageReactivity");
 
-      _messages = await Chat.getMessagesAsync(chat, offset: offset, limit: limit);
+      _messages = chat.id == null ? [] : await MessageRepo.getMessagesForChat(chat.id!, offset: offset, limit: limit);
 
       Logger.debug("[loadChunk] Loaded ${_messages.length} messages from local DB");
       if (_messages.isEmpty) {
         // get from server and save
         final fromServer = await ChatsSvc.getMessages(chat.guid, offset: offset, limit: limit);
         final rawMessages = fromServer.cast<Map<String, dynamic>>();
-        final syncResult = await SyncInterface.bulkSyncData(
-          chatData: chat.toMap(),
-          messagesData: rawMessages,
-        );
-        if (!kIsWeb) {
-          // Prefer the bulk-loaded list (already hydrated via getMany on the main thread)
-          // over a second link-query, which can return 0 for newly-created chats whose
-          // chat.targetId index hasn't yet been flushed to the read snapshot.
-          // If temp is empty (bulk add found nothing new) fall back to the link query.
-          if (syncResult.messages.isNotEmpty) {
-            _messages = syncResult.messages;
-          } else {
-            _messages = await Chat.getMessagesAsync(chat, offset: offset, limit: limit);
-          }
+        final syncResult = await SyncInterface.bulkSyncData(chatData: chat.toMap(), messagesData: rawMessages);
+        if (syncResult.messages.isNotEmpty) {
+          _messages = syncResult.messages;
+        } else if (chat.id != null) {
+          _messages = await MessageRepo.getMessagesForChat(chat.id!, offset: offset, limit: limit);
+        }
 
-          // Sync the chat's latestMessage into ChatState after the server fetch.
-          // Guards:
-          // 1. offset == 0: only the first (newest) page should affect latestMessage.
-          //    Loading older pages must never overwrite a newer latest.
-          // 2. Use ChatState.latestMessage.value (the Rxn<Message>) for the comparison,
-          //    NOT chat.latestMessage.  The Chat.latestMessage getter falls back to
-          //    dbLatestMessage when _latestMessage is null, which queries the DB — and at
-          //    this point the DB now contains the just-bulk-added old messages, so that
-          //    query returns a stale old date and defeats the freshness check entirely.
-          if (offset == 0) {
-            for (final updatedChat in syncResult.chats) {
-              final state = ChatsSvc.getChatState(updatedChat.guid);
-              if (state != null && updatedChat.dbLatestMessage.target?.dateCreated != null) {
-                final currentDate = state.latestMessage.value?.dateCreated;
-                final hasRealCurrent = currentDate != null && currentDate.millisecondsSinceEpoch > 0;
-                final latestMsg = updatedChat.dbLatestMessage.target;
-                if (latestMsg != null &&
-                    (!hasRealCurrent ||
-                        (latestMsg.dateCreated != null && latestMsg.dateCreated!.isAfter(currentDate) == true))) {
-                  ChatsSvc.updateChatLatestMessage(updatedChat.guid, latestMsg);
-                }
+        // Sync the chat's latestMessage into ChatState after the server fetch.
+        // Only offset == 0 (newest page) should affect latestMessage.
+        if (offset == 0) {
+          for (final updatedChat in syncResult.chats) {
+            final state = ChatsSvc.getChatState(updatedChat.guid);
+            final latestMsg = updatedChat.latestMessage;
+            if (state != null && latestMsg?.dateCreated != null) {
+              final currentDate = state.latestMessage.value?.dateCreated;
+              final hasRealCurrent = currentDate != null && currentDate.millisecondsSinceEpoch > 0;
+              if (!hasRealCurrent || latestMsg!.dateCreated!.isAfter(currentDate)) {
+                ChatsSvc.updateChatLatestMessage(updatedChat.guid, latestMsg!);
               }
             }
           }
-        } else {
-          final reactions = syncResult.messages.where((e) => e.isReaction);
-          for (Message m in reactions) {
-            final associatedMessage =
-                syncResult.messages.firstWhereOrNull((element) => element.guid == m.associatedMessageGuid);
-            associatedMessage?.hasReactions = true;
-            associatedMessage?.associatedMessages.add(m);
-          }
-          _messages = syncResult.messages;
         }
       }
     } catch (e, s) {
@@ -1940,14 +1941,16 @@ class MessagesService extends GetxController {
     // Compute initial delivered indicator ownership after messages are loaded.
     _recomputeDeliveredIndicators();
 
-    // get thread originators
-    for (Message m in _messages.where((e) => e.threadOriginatorGuid != null)) {
-      // see if the originator is already loaded
-      final guid = m.threadOriginatorGuid!;
-      if (struct.getMessage(guid) != null) continue;
-      // if not, fetch local and add to data
-      final threadOriginator = Message.findOne(guid: guid);
-      if (threadOriginator != null) {
+    // Batch-fetch any missing thread originators (zero N+1)
+    final missingOriginatorGuids = _messages
+        .map((e) => e.threadOriginatorGuid)
+        .whereType<String>()
+        .where((guid) => struct.getMessage(guid) == null)
+        .toSet()
+        .toList();
+    if (missingOriginatorGuids.isNotEmpty) {
+      final originators = await MessageRepo.findByGuids(missingOriginatorGuids);
+      for (final threadOriginator in originators) {
         // create the state so it can be rendered in a reply bubble
         final c = getOrCreateState(threadOriginator);
         c.cvController = controller;
@@ -1955,13 +1958,25 @@ class MessagesService extends GetxController {
       }
     }
 
-    // this indicates an audio message was kept by the recipient
-    // run this every time more messages are loaded just in case
-    for (Message m in struct.messages.where((e) => e.itemType == 5 && e.subject != null)) {
+    // Apply "audio message kept" markers (itemType == 5) for newly loaded messages
+    // without touching untouched MessageStates on every scroll chunk.
+    final loadedGuids = {for (final m in _messages) ?m.guid};
+    for (final m in _messages.where((e) => e.itemType == 5 && e.subject != null)) {
       final otherMessage = struct.getMessage(m.subject!);
       if (otherMessage != null) {
         final otherMwc = getMessageStateIfExists(m.subject!) ?? getOrCreateState(otherMessage);
         otherMwc.audioWasKept.value = m.dateCreated;
+      }
+    }
+    if (loadedGuids.isNotEmpty) {
+      for (final m in struct.messages) {
+        if (m.itemType == 5 && m.subject != null && loadedGuids.contains(m.subject)) {
+          final otherMessage = struct.getMessage(m.subject!);
+          if (otherMessage != null) {
+            final otherMwc = getMessageStateIfExists(m.subject!) ?? getOrCreateState(otherMessage);
+            otherMwc.audioWasKept.value = m.dateCreated;
+          }
+        }
       }
     }
 
@@ -1972,7 +1987,9 @@ class MessagesService extends GetxController {
   Future<void> loadSearchChunk(Message around, SearchMethod method) async {
     List<Message> _messages = [];
     if (method == SearchMethod.local) {
-      _messages = await Chat.getMessagesAsync(chat, searchAround: around.dateCreated!.millisecondsSinceEpoch);
+      if (chat.id != null && around.dateCreated != null) {
+        _messages = await MessageRepo.findAroundTimestamp(chat.id!, around.dateCreated!, before: 25, after: 25);
+      }
       _messages.add(around);
       _messages.sort(Message.sort);
       struct.addMessages(_messages);
@@ -2005,35 +2022,41 @@ class MessagesService extends GetxController {
   /// shows comes through here, wherever it was fetched from: a reaction is a message of its own, often on a different
   /// page from the message it reacts to, so they're looked up by the messages they target.
   Future<void> _loadReactions(List<Message> messages) async {
-    if (kIsWeb) return;
     final guids = messages.where((m) => !m.isReaction && m.guid != null).map((m) => m.guid!).toList();
     if (guids.isEmpty) return;
     try {
-      final reactions =
-          MessageHelper.normalizedAssociatedMessages(await ChatInterface.loadSupplementalData(messageGuids: guids));
+      final grouped = await MessageRepo.findAssociatedMessagesForGuids(guids);
+      final rawReactions = grouped.values
+          .expand((list) => list)
+          .where((m) => m.dateDeleted == null && m.isReaction)
+          .toList();
+      final reactions = MessageHelper.normalizedAssociatedMessages(rawReactions);
       // Merged in rather than replacing the list, so a reaction that came in live while this loaded is kept.
       for (final reaction in reactions) {
         getMessageStateIfExists(reaction.associatedMessageGuid!)?.addAssociatedMessageInternal(reaction);
       }
-      Logger.debug("[loadReactions] Loaded ${reactions.length} reactions for ${guids.length} messages",
-          tag: "MessageReactivity");
+      Logger.debug(
+        "[loadReactions] Loaded ${reactions.length} reactions for ${guids.length} messages",
+        tag: "MessageReactivity",
+      );
     } catch (e, s) {
       Logger.error("Failed to load reactions", error: e, trace: s, tag: "MessageReactivity");
     }
   }
 
-  static Future<List<dynamic>> getMessages(
-      {bool withChats = false,
-      bool withAttachments = false,
-      bool withHandles = false,
-      bool withChatParticipants = false,
-      List<dynamic> where = const [],
-      String sort = "DESC",
-      int? before,
-      int? after,
-      String? chatGuid,
-      int offset = 0,
-      int limit = 100}) async {
+  static Future<List<dynamic>> getMessages({
+    bool withChats = false,
+    bool withAttachments = false,
+    bool withHandles = false,
+    bool withChatParticipants = false,
+    List<dynamic> where = const [],
+    String sort = "DESC",
+    int? before,
+    int? after,
+    String? chatGuid,
+    int offset = 0,
+    int limit = 100,
+  }) async {
     Completer<List<dynamic>> completer = Completer();
     final withQuery = <String>[
       "attributedBody",
@@ -2049,25 +2072,27 @@ class MessagesService extends GetxController {
 
     HttpSvc.message
         .query(
-            withQuery: withQuery,
-            where: where,
-            sort: sort,
-            before: before,
-            after: after,
-            chatGuid: chatGuid,
-            offset: offset,
-            limit: limit)
+          withQuery: withQuery,
+          where: where,
+          sort: sort,
+          before: before,
+          after: after,
+          chatGuid: chatGuid,
+          offset: offset,
+          limit: limit,
+        )
         .then((response) {
-      if (!completer.isCompleted) completer.complete(response.data["data"]);
-    }).catchError((err) {
-      late final dynamic error;
-      if (err is Response) {
-        error = err.data["error"]["message"];
-      } else {
-        error = err?.toString();
-      }
-      if (!completer.isCompleted) completer.completeError(error ?? "");
-    });
+          if (!completer.isCompleted) completer.complete(response.data["data"]);
+        })
+        .catchError((err) {
+          late final dynamic error;
+          if (err is Response) {
+            error = err.data["error"]["message"];
+          } else {
+            error = err?.toString();
+          }
+          if (!completer.isCompleted) completer.completeError(error ?? "");
+        });
 
     return completer.future;
   }

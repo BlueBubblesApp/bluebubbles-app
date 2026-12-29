@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:math';
 
 import 'package:bluebubbles/helpers/backend/settings_helpers.dart';
@@ -8,22 +7,16 @@ import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'package:socket_io_client/socket_io_client.dart';
+import 'package:universal_io/io.dart';
 import 'websocket_adapter.dart';
 import 'package:get_it/get_it.dart';
 
 // ignore: non_constant_identifier_names
 SocketService get SocketSvc => GetIt.I<SocketService>();
 
-enum SocketState {
-  connected,
-  disconnected,
-  error,
-  connecting,
-  reconnecting,
-}
+enum SocketState { connected, disconnected, error, connecting, reconnecting }
 
 /// Owns the single socket.io connection to the BlueBubbles server.
 ///
@@ -181,8 +174,10 @@ class SocketService {
 
   void _startConnectivitySubscription() {
     if (_connectivitySubscription != null) return;
-    _connectivitySubscription =
-        Connectivity().onConnectivityChanged.listen(_onConnectivityChanged, onError: _logConnectivityError);
+    _connectivitySubscription = Connectivity().onConnectivityChanged.listen(
+      _onConnectivityChanged,
+      onError: _logConnectivityError,
+    );
   }
 
   void _checkConnectivity() {
@@ -198,7 +193,7 @@ class SocketService {
     if (event.every((result) => result == ConnectivityResult.none)) {
       // Windows reports `none` whenever NCSI finds no internet, even with the server reachable on the LAN,
       // so desktop leaves it to socket.io's retries.
-      if (kIsDesktop || !_networkAvailable) return;
+      if (Capabilities.isDesktopOs || !_networkAvailable) return;
       _networkAvailable = false;
       Logger.info(tag: _tag, "Network lost — closing socket until it's back");
       closeSocket();
@@ -302,9 +297,6 @@ class SocketService {
         .setQuery({"guid": password})
         .setTransports(['websocket', 'polling'])
         .setExtraHeaders(HttpSvc.headers)
-        // WebsocketAdapter allows socket io client
-        // to trust user certificates on Android
-        .setHttpClientAdapter(WebsocketAdapter())
         // Disable so that we can create the listeners first
         .disableAutoConnect()
         // Required for the socket to be restartable at all. Without it, `io()`
@@ -322,6 +314,12 @@ class SocketService {
         .enableReconnection()
         .setReconnectionDelay(_reconnectDelay.inMilliseconds)
         .setReconnectionDelayMax(_reconnectDelayMax.inMilliseconds);
+    // WebsocketAdapter allows socket io client to trust user certificates on Android
+    // and self-signed certs on native; on web, socket_io_client uses the browser WebSocket.
+    if (Capabilities.hasCustomCertificates) {
+      // ignore: deprecated_member_use
+      options.setHttpClientAdapter(WebsocketAdapter());
+    }
     final s = io(serverAddress, options.build());
     socket = s;
 
@@ -338,36 +336,55 @@ class SocketService {
       // Unreachable while attempts are unlimited; socket.io only emits this on a
       // finite cap. Kept so that a future cap surfaces in the logs rather than as
       // an app that mysteriously stopped receiving.
-      s.onReconnectFailed((_) => Logger.warn(
+      s.onReconnectFailed(
+        (_) => Logger.warn(
           tag: _tag,
           "socket.io stopped reconnecting — reconnection attempts are capped somewhere, "
-          "so this connection will not recover on its own")),
+          "so this connection will not recover on its own",
+        ),
+      ),
     ]);
 
     // custom events
-    // only listen to these events from socket on web/desktop (FCM handles on Android)
-    if (kIsWeb || kIsDesktop) {
+    // only listen to these events from socket on platforms without FCM push (web/desktop)
+    if (!Capabilities.hasFcmPush) {
       _eventUnsubscribers.addAll([
         s.on("group-name-change", (data) => MessageHandlerSvc.handleEvent("group-name-change", data, 'DartSocket')),
         s.on("participant-removed", (data) => MessageHandlerSvc.handleEvent("participant-removed", data, 'DartSocket')),
         s.on("participant-added", (data) => MessageHandlerSvc.handleEvent("participant-added", data, 'DartSocket')),
         s.on("participant-left", (data) => MessageHandlerSvc.handleEvent("participant-left", data, 'DartSocket')),
-        s.on("incoming-facetime",
-            (data) => MessageHandlerSvc.handleEvent("incoming-facetime", jsonDecode(data), 'DartSocket')),
+        s.on("incoming-facetime", (data) {
+          try {
+            final decoded = data is Map
+                ? Map<String, dynamic>.from(data)
+                : (data is String ? jsonDecode(data) : null);
+            if (decoded != null) {
+              MessageHandlerSvc.handleEvent("incoming-facetime", decoded, 'DartSocket');
+            }
+          } catch (e, s) {
+            Logger.warn(tag: _tag, "Failed to parse incoming-facetime payload", error: e, trace: s);
+          }
+        }),
       ]);
     }
 
     _eventUnsubscribers.addAll([
-      s.on("ft-call-status-changed",
-          (data) => MessageHandlerSvc.handleEvent("ft-call-status-changed", data, 'DartSocket')),
+      s.on(
+        "ft-call-status-changed",
+        (data) => MessageHandlerSvc.handleEvent("ft-call-status-changed", data, 'DartSocket'),
+      ),
       s.on("new-message", (data) => MessageHandlerSvc.handleEvent("new-message", data, 'DartSocket')),
       s.on("updated-message", (data) => MessageHandlerSvc.handleEvent("updated-message", data, 'DartSocket')),
       s.on("message-send-error", (data) => MessageHandlerSvc.handleEvent("message-send-error", data, 'DartSocket')),
       s.on("typing-indicator", (data) => MessageHandlerSvc.handleEvent("typing-indicator", data, 'DartSocket')),
-      s.on("chat-read-status-changed",
-          (data) => MessageHandlerSvc.handleEvent("chat-read-status-changed", data, 'DartSocket')),
-      s.on("imessage-aliases-removed",
-          (data) => MessageHandlerSvc.handleEvent("imessage-aliases-removed", data, 'DartSocket')),
+      s.on(
+        "chat-read-status-changed",
+        (data) => MessageHandlerSvc.handleEvent("chat-read-status-changed", data, 'DartSocket'),
+      ),
+      s.on(
+        "imessage-aliases-removed",
+        (data) => MessageHandlerSvc.handleEvent("imessage-aliases-removed", data, 'DartSocket'),
+      ),
       // Live Find My updates. Re-broadcast through the event dispatcher rather than
       // letting the Find My controller hook the raw socket: the socket object is
       // replaced on every restart, so a listener attached directly to it silently
@@ -422,6 +439,7 @@ class SocketService {
     _cancelUrlDiscovery();
     // No connectivity events arrive while backgrounded.
     _networkAvailable = true;
+    startSocket();
     _checkConnectivity();
   }
 
@@ -513,10 +531,7 @@ class SocketService {
     _urlDiscoveryTimer?.cancel();
 
     final int shift = min(_urlDiscoveryAttempt, 5);
-    final int ms = min(
-      _urlDiscoveryInitialDelay.inMilliseconds << shift,
-      _urlDiscoveryMaxDelay.inMilliseconds,
-    );
+    final int ms = min(_urlDiscoveryInitialDelay.inMilliseconds << shift, _urlDiscoveryMaxDelay.inMilliseconds);
     _urlDiscoveryAttempt++;
 
     Logger.debug(tag: _tag, "Will check for a new server URL in ${Duration(milliseconds: ms).inSeconds}s");
@@ -668,12 +683,16 @@ class SocketService {
 
     // Read-only; get-server-config would delete the server's live password. The payload must be
     // non-null or the server's `(_, cb)` handler never acks.
-    s.emitWithAck("get-fcm-client", {}, ack: ([_, _]) {
-      if (!identical(s, socket) || _heartbeatTimeoutTimer == null) return;
-      _heartbeatTimeoutTimer!.cancel();
-      _heartbeatTimeoutTimer = null;
-      _heartbeatMisses = 0;
-    });
+    s.emitWithAck(
+      "get-fcm-client",
+      {},
+      ack: ([_, _]) {
+        if (!identical(s, socket) || _heartbeatTimeoutTimer == null) return;
+        _heartbeatTimeoutTimer!.cancel();
+        _heartbeatTimeoutTimer = null;
+        _heartbeatMisses = 0;
+      },
+    );
   }
 
   // ── State reporting ────────────────────────────────────────────────────────

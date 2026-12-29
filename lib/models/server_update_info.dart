@@ -4,10 +4,5 @@ class ServerUpdateInfo {
   final String? releaseDate;
   final String? releaseName;
 
-  ServerUpdateInfo({
-    required this.available,
-    this.version,
-    this.releaseDate,
-    this.releaseName,
-  });
+  ServerUpdateInfo({required this.available, this.version, this.releaseDate, this.releaseName});
 }

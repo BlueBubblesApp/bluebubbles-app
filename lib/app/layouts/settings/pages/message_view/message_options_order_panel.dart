@@ -36,7 +36,7 @@ class _MessageOptionsOrderPanelState extends State<MessageOptionsOrderPanel> wit
           () => SliverSettingsActionOrder(
             actions: actionList.toList(),
             subtitle:
-                "${kIsDesktop ? "Drag" : "Hold and drag"} options to change their order in the message menu.",
+                "${Capabilities.prefersDesktopInteractions ? "Drag" : "Hold and drag"} options to change their order in the message menu.",
             backgroundColor: tileColor,
             onReorder: (actions) {
               actionList.value = actions;

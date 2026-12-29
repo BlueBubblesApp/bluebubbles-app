@@ -6,7 +6,6 @@ import 'package:bluebubbles/services/backend/java_dart_interop/method_channel_ha
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:bluebubbles/services/services.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:get_it/get_it.dart';
@@ -57,7 +56,7 @@ class MethodChannelService implements MethodChannelServiceDelegate {
   }
 
   Future<void> init({bool headless = false, bool isBubble = false, BinaryMessenger? binaryMessenger}) async {
-    if (kIsWeb || kIsDesktop) return;
+    if (!Capabilities.isMobileOs) return;
     if (binaryMessenger == null) {
       WidgetsFlutterBinding.ensureInitialized();
     }
@@ -77,7 +76,7 @@ class MethodChannelService implements MethodChannelServiceDelegate {
       unawaited(actions.signalReady());
     }
 
-    if (!kIsWeb && !kIsDesktop && !headless) {
+    if (Capabilities.isMobileOs && !headless) {
       try {
         if (SettingsSvc.settings.colorsFromMedia.value) {
           await actions.startNotificationListener();
@@ -99,8 +98,9 @@ class MethodChannelService implements MethodChannelServiceDelegate {
   }
 
   Future<bool> _callHandler(MethodCall call) async {
-    final Map<String, dynamic>? arguments =
-        call.arguments is String ? jsonDecode(call.arguments) : call.arguments?.cast<String, dynamic>();
+    final Map<String, dynamic>? arguments = call.arguments is String
+        ? jsonDecode(call.arguments)
+        : call.arguments?.cast<String, dynamic>();
 
     // ONLY RETURN Future.value or Future.error
     // Future.value(false) will have the engine retry the call
@@ -110,7 +110,7 @@ class MethodChannelService implements MethodChannelServiceDelegate {
   }
 
   Future<dynamic> invokeMethod(String method, [dynamic arguments]) async {
-    if (kIsWeb || kIsDesktop) return;
+    if (!Capabilities.isMobileOs) return;
     Logger.info("Sending method $method to Kotlin");
     return await channel.invokeMethod(method, arguments);
   }

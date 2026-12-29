@@ -19,11 +19,9 @@ import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/helpers/ui/html_runs.dart';
 import 'package:bluebubbles/services/services.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
-import 'package:universal_io/io.dart';
 import 'handlers/emoji_autocomplete_handler.dart';
 import 'handlers/mention_autocomplete_handler.dart';
 import 'handlers/keyboard_shortcut_handler.dart';
@@ -70,8 +68,8 @@ class TextFieldComponent extends StatefulWidget {
 
 class TextFieldComponentState extends State<TextFieldComponent> {
   late ConversationViewController? controller;
-  late final FocusNode? focusNode;
-  late final RecorderController? recorderController;
+  FocusNode? focusNode;
+  RecorderController? recorderController;
   late final List<PlatformFile> initialAttachments;
   late final MentionTextEditingController textController;
   late final SpellCheckTextEditingController? subjectTextController;
@@ -97,22 +95,27 @@ class TextFieldComponentState extends State<TextFieldComponent> {
     sendMessage = widget.sendMessage;
 
     // add a listener to recorderController to update isRecordingNotifier
-    recorderController?.addListener(() {
-      isRecordingNotifier.value = recorderController?.isRecording ?? false;
-    });
+    recorderController?.addListener(_onRecorderChanged);
 
     _configureHandlers();
     _fieldFocusNode = controller?.focusNode ?? focusNode;
     _fieldFocusNode?.addListener(_onFieldFocusChange);
 
-    assert(!(subjectTextController == null &&
-        !isChatCreator &&
-        SettingsSvc.settings.enablePrivateAPI.value &&
-        SettingsSvc.settings.privateSubjectLine.value &&
-        chat!.isIMessage));
+    assert(
+      !(subjectTextController == null &&
+          !isChatCreator &&
+          SettingsSvc.settings.enablePrivateAPI.value &&
+          SettingsSvc.settings.privateSubjectLine.value &&
+          chat!.isIMessage),
+    );
   }
 
   FocusNode? _fieldFocusNode;
+
+  void _onRecorderChanged() {
+    if (!mounted) return;
+    isRecordingNotifier.value = recorderController?.isRecording ?? false;
+  }
 
   /// The formatting panel and the chat creator's attachment picker both stand in for the keyboard: the panel goes
   /// when the field loses focus, and focusing the field closes the picker
@@ -123,6 +126,7 @@ class TextFieldComponentState extends State<TextFieldComponent> {
 
   @override
   void dispose() {
+    recorderController?.removeListener(_onRecorderChanged);
     _fieldFocusNode?.removeListener(_onFieldFocusChange);
     // dispose of the ValueNotifier when the state is disposed
     isRecordingNotifier.dispose();
@@ -132,8 +136,17 @@ class TextFieldComponentState extends State<TextFieldComponent> {
   @override
   void didUpdateWidget(TextFieldComponent oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.controller != oldWidget.controller) {
+    if (widget.recorderController != oldWidget.recorderController) {
+      recorderController?.removeListener(_onRecorderChanged);
+      recorderController = widget.recorderController;
+      recorderController?.addListener(_onRecorderChanged);
+    }
+    if (widget.controller != oldWidget.controller || widget.focusNode != oldWidget.focusNode) {
+      _fieldFocusNode?.removeListener(_onFieldFocusChange);
       controller = widget.controller;
+      focusNode = widget.focusNode;
+      _fieldFocusNode = controller?.focusNode ?? focusNode;
+      _fieldFocusNode?.addListener(_onFieldFocusChange);
       _configureHandlers();
     }
   }
@@ -191,7 +204,7 @@ class TextFieldComponentState extends State<TextFieldComponent> {
   /// the first line: the bar stays up while text is selected, and its buttons are what that selection is for. On
   /// desktop the menu opens at the pointer instead, and stays there.
   TextSelectionToolbarAnchors _anchorsClearOfFormattingBar(TextSelectionToolbarAnchors anchors) {
-    if (kIsDesktop) return anchors;
+    if (Capabilities.prefersDesktopInteractions) return anchors;
     final bar = _formattingBarKey.currentContext?.findRenderObject();
     if (bar is! RenderBox || !bar.attached || !bar.hasSize || bar.size.height == 0) return anchors;
     final top = bar.localToGlobal(Offset.zero).dy;
@@ -211,36 +224,36 @@ class TextFieldComponentState extends State<TextFieldComponent> {
     Widget focusWidget = Focus(
       onKeyEvent: (node, ev) => handleKey(node, ev, context, isChatCreator),
       child: ValueListenableBuilder<bool>(
-          valueListenable: isRecordingNotifier,
-          builder: (context, isRecording, child) {
-            final hasBackground = chat != null
-                ? (ChatsSvc.getChatState(chat!.guid)?.hasCustomWallpaper ?? false)
-                : false;
-            return Container(
-              // Border is placed in the foregroundDecoration so it paints on top of
-              // child content (ReplyHolder, attachments, etc.) and remains visible
-              // at all corners instead of being covered by opaque children.
-              foregroundDecoration: iOS
-                  ? BoxDecoration(
-                      border: Border.fromBorderSide(BorderSide(
+        valueListenable: isRecordingNotifier,
+        builder: (context, isRecording, child) {
+          final hasBackground = chat != null ? (ChatsSvc.getChatState(chat!.guid)?.hasCustomWallpaper ?? false) : false;
+          return Container(
+            // Border is placed in the foregroundDecoration so it paints on top of
+            // child content (ReplyHolder, attachments, etc.) and remains visible
+            // at all corners instead of being covered by opaque children.
+            foregroundDecoration: iOS
+                ? BoxDecoration(
+                    border: Border.fromBorderSide(
+                      BorderSide(
                         color: (isRecording & iOS)
                             ? context.theme.colorScheme.primary.withValues(alpha: 1.0)
                             : context.theme.colorScheme.outlineVariant.withValues(alpha: 0.25),
                         width: 1,
-                      )),
-                      borderRadius: BorderRadius.circular(20),
-                    )
-                  : null,
-              decoration: BoxDecoration(
-                color: (!iOS || hasBackground) ? context.theme.colorScheme.surfaceContainerHighest : null,
-                borderRadius: BorderRadius.circular(20),
-              ),
-              clipBehavior: Clip.antiAlias,
-              // Fills its width so only height animates: the Stack above loosens it, and an animated width trailed the
-              // buttons beside it. The TextField inside already needs a bounded width
-              child: SizedBox(
-                width: double.infinity,
-                child: AnimatedSize(
+                      ),
+                    ),
+                    borderRadius: BorderRadius.circular(20),
+                  )
+                : null,
+            decoration: BoxDecoration(
+              color: (!iOS || hasBackground) ? context.theme.colorScheme.surfaceContainerHighest : null,
+              borderRadius: BorderRadius.circular(20),
+            ),
+            clipBehavior: Clip.antiAlias,
+            // Fills its width so only height animates: the Stack above loosens it, and an animated width trailed the
+            // buttons beside it. The TextField inside already needs a bounded width
+            child: SizedBox(
+              width: double.infinity,
+              child: AnimatedSize(
                 duration: const Duration(milliseconds: 400),
                 alignment: Alignment.bottomCenter,
                 // easeOutBack overshoots its target size, which works fine in the full
@@ -295,7 +308,7 @@ class TextFieldComponentState extends State<TextFieldComponent> {
                         cursorColor: context.theme.colorScheme.primary,
                         cursorHeight: context.theme.extension<BubbleText>()!.bubbleText.fontSize! * 1.25,
                         decoration: InputDecoration(
-                          contentPadding: EdgeInsets.all(iOS && !kIsDesktop && !kIsWeb ? 10 : 12.5),
+                          contentPadding: EdgeInsets.all(iOS && !Capabilities.prefersDesktopInteractions ? 10 : 12.5),
                           isDense: true,
                           isCollapsed: true,
                           hintText: "Subject",
@@ -303,20 +316,21 @@ class TextFieldComponentState extends State<TextFieldComponent> {
                           border: InputBorder.none,
                           focusedBorder: InputBorder.none,
                           fillColor: Colors.transparent,
-                          hintStyle: context.theme
-                              .extension<BubbleText>()!
-                              .bubbleText
-                              .copyWith(color: context.theme.colorScheme.outline, fontWeight: FontWeight.bold),
+                          hintStyle: context.theme.extension<BubbleText>()!.bubbleText.copyWith(
+                            color: context.theme.colorScheme.outline,
+                            fontWeight: FontWeight.bold,
+                          ),
                           suffixIconConstraints: const BoxConstraints(minHeight: 0),
                         ),
                         onTap: () {
                           HapticFeedback.selectionClick();
                         },
                         onSubmitted: (String value) {
-                          controller?.subjectFocusNode.requestFocus();
+                          controller?.focusNode.requestFocus();
                         },
-                        contentInsertionConfiguration:
-                            ContentInsertionConfiguration(onContentInserted: onContentCommit),
+                        contentInsertionConfiguration: ContentInsertionConfiguration(
+                          onContentInserted: onContentCommit,
+                        ),
                       ),
                     if (!isChatCreator &&
                         SettingsSvc.settings.enablePrivateAPI.value &&
@@ -343,15 +357,16 @@ class TextFieldComponentState extends State<TextFieldComponent> {
                         readOnly: controller?.showTextFormattingPanel.value ?? false,
                         maxLines: 14,
                         minLines: 1,
-                        autofocus: (kIsWeb || kIsDesktop) && !isChatCreator,
+                        autofocus: Capabilities.prefersDesktopInteractions && !isChatCreator,
                         enableIMEPersonalizedLearning: !SettingsSvc.settings.incognitoKeyboard.value,
-                        textInputAction: SettingsSvc.settings.sendWithReturn.value && !kIsWeb && !kIsDesktop
+                        textInputAction:
+                            SettingsSvc.settings.sendWithReturn.value && !Capabilities.prefersDesktopInteractions
                             ? TextInputAction.send
                             : TextInputAction.newline,
                         cursorColor: context.theme.colorScheme.primary,
                         cursorHeight: context.theme.extension<BubbleText>()!.bubbleText.fontSize! * 1.25,
                         decoration: InputDecoration(
-                          contentPadding: EdgeInsets.all(iOS && !kIsDesktop && !kIsWeb ? 10 : 12.5),
+                          contentPadding: EdgeInsets.all(iOS && !Capabilities.prefersDesktopInteractions ? 10 : 12.5),
                           isDense: true,
                           isCollapsed: true,
                           hintText: _hintText(isRecording),
@@ -362,10 +377,9 @@ class TextFieldComponentState extends State<TextFieldComponent> {
                           fillColor: (isRecording & iOS)
                               ? context.theme.colorScheme.primary.withValues(alpha: 0.3)
                               : Colors.transparent,
-                          hintStyle: context.theme
-                              .extension<BubbleText>()!
-                              .bubbleText
-                              .copyWith(color: context.theme.colorScheme.outline),
+                          hintStyle: context.theme.extension<BubbleText>()!.bubbleText.copyWith(
+                            color: context.theme.colorScheme.outline,
+                          ),
                           suffixIconConstraints: const BoxConstraints(minHeight: 0),
                           suffixIcon: samsung && !isChatCreator
                               ? null
@@ -393,45 +407,57 @@ class TextFieldComponentState extends State<TextFieldComponent> {
                           final items = [
                             // Mention actions first: what doesn't fit goes to the overflow menu at the end
                             if (mention != null) ...[
-                                ContextMenuButtonItem(
-                                  onPressed: () {
-                                    txtController.removeMention(mention);
-                                    editableTextState.hideToolbar();
-                                  },
-                                  label: "Remove Mention",
-                                ),
-                                ContextMenuButtonItem(
-                                  onPressed: () async {
-                                    // The toolbar's own context dies with the toolbar once the dialog takes focus
-                                    editableTextState.hideToolbar();
-                                    if (kIsDesktop || kIsWeb) {
-                                      controller?.showingOverlays = true;
-                                    }
-                                    final current = txtController.text
-                                        .substring(mention.range[0], mention.range[0] + mention.range[1]);
-                                    final changed = await showCustomMentionDialog(
-                                        this.context, txtController.mentionableFor(mention),
-                                        initial: current);
-                                    if (kIsDesktop || kIsWeb) {
-                                      controller?.showingOverlays = false;
-                                    }
-                                    // The run may have shifted while the dialog was open
-                                    final live = txtController.mentionRuns.firstWhereOrNull((r) =>
+                              ContextMenuButtonItem(
+                                onPressed: () {
+                                  txtController.removeMention(mention);
+                                  editableTextState.hideToolbar();
+                                },
+                                label: "Remove Mention",
+                              ),
+                              ContextMenuButtonItem(
+                                onPressed: () async {
+                                  // The toolbar's own context dies with the toolbar once the dialog takes focus
+                                  editableTextState.hideToolbar();
+                                  if (Capabilities.prefersDesktopInteractions) {
+                                    controller?.showingOverlays = true;
+                                  }
+                                  final current = txtController.text.substring(
+                                    mention.range[0],
+                                    mention.range[0] + mention.range[1],
+                                  );
+                                  final changed = await showCustomMentionDialog(
+                                    this.context,
+                                    txtController.mentionableFor(mention),
+                                    initial: current,
+                                  );
+                                  if (Capabilities.prefersDesktopInteractions) {
+                                    controller?.showingOverlays = false;
+                                  }
+                                  // The run may have shifted while the dialog was open
+                                  final live = txtController.mentionRuns.firstWhereOrNull(
+                                    (r) =>
                                         r.attributes?.mention == mention.attributes?.mention &&
-                                        txtController.text.substring(r.range[0], r.range[0] + r.range[1]) == current);
-                                    if (!isNullOrEmpty(changed) && live != null) txtController.renameMention(live, changed!);
-                                  },
-                                  label: "Custom Mention",
-                                ),
-                              ],
+                                        txtController.text.substring(r.range[0], r.range[0] + r.range[1]) == current,
+                                  );
+                                  if (!isNullOrEmpty(changed) && live != null) {
+                                    txtController.renameMention(live, changed!);
+                                  }
+                                },
+                                label: "Custom Mention",
+                              ),
+                            ],
                             for (final item in editableTextState.contextMenuButtonItems)
                               item.type == ContextMenuButtonType.copy || item.type == ContextMenuButtonType.cut
-                                  ? item.copyWith(onPressed: () {
-                                      txtController.rememberSelection();
-                                      item.onPressed?.call();
-                                    })
+                                  ? item.copyWith(
+                                      onPressed: () {
+                                        txtController.rememberSelection();
+                                        item.onPressed?.call();
+                                      },
+                                    )
                                   : item,
-                            if (!kIsDesktop && controller != null && txtController.allowFormatting)
+                            if (!AppLayout.usesDesktopUi(this.context) &&
+                                controller != null &&
+                                txtController.allowFormatting)
                               ContextMenuButtonItem(
                                 onPressed: () {
                                   editableTextState.hideToolbar();
@@ -443,7 +469,7 @@ class TextFieldComponentState extends State<TextFieldComponent> {
 
                           // The stock paste item only exists when the clipboard has text, and only pastes text.
                           // Replace it (or add one) with our handler, which handles media and falls back to text.
-                          if (kIsDesktop) {
+                          if (Capabilities.hasClipboardImages) {
                             final pasteItem = ContextMenuButtonItem(
                               type: ContextMenuButtonType.paste,
                               onPressed: () {
@@ -451,16 +477,14 @@ class TextFieldComponentState extends State<TextFieldComponent> {
                                 editableTextState.hideToolbar();
                               },
                             );
-                            final pasteIndex =
-                                items.indexWhere((item) => item.type == ContextMenuButtonType.paste);
+                            final pasteIndex = items.indexWhere((item) => item.type == ContextMenuButtonType.paste);
                             if (pasteIndex == -1) {
                               items.add(pasteItem);
                             } else {
                               items[pasteIndex] = pasteItem;
                             }
                           } else {
-                            final pasteIndex =
-                                items.indexWhere((item) => item.type == ContextMenuButtonType.paste);
+                            final pasteIndex = items.indexWhere((item) => item.type == ContextMenuButtonType.paste);
                             if (pasteIndex != -1) {
                               items[pasteIndex] = ContextMenuButtonItem(
                                 type: ContextMenuButtonType.paste,
@@ -512,8 +536,9 @@ class TextFieldComponentState extends State<TextFieldComponent> {
                           }
                           sendMessage.call();
                         },
-                        contentInsertionConfiguration:
-                            ContentInsertionConfiguration(onContentInserted: onContentCommit),
+                        contentInsertionConfiguration: ContentInsertionConfiguration(
+                          onContentInserted: onContentCommit,
+                        ),
                       );
                       return Stack(
                         children: [
@@ -530,14 +555,16 @@ class TextFieldComponentState extends State<TextFieldComponent> {
                     }),
                   ],
                 ),
-              )),
-            );
-          }),
+              ),
+            ),
+          );
+        },
+      ),
     );
     // On Windows, wrap with Shortcuts/Actions to intercept Ctrl+V on KeyDown.
     // This prevents Win+V (clipboard history) from double-firing a paste.
     Widget textInput;
-    if (!kIsWeb && Platform.isWindows) {
+    if (Capabilities.isWindows) {
       textInput = Shortcuts(
         shortcuts: {
           const SingleActivator(LogicalKeyboardKey.keyV, control: true, includeRepeats: false): const _PasteIntent(),
@@ -546,11 +573,13 @@ class TextFieldComponentState extends State<TextFieldComponent> {
         },
         child: Actions(
           actions: {
-            _PasteIntent: CallbackAction<_PasteIntent>(onInvoke: (intent) {
-              _pasteHandledOnKeyDown = true;
-              clipboardHandler?.handlePasteEvent(plain: intent.plain);
-              return null;
-            }),
+            _PasteIntent: CallbackAction<_PasteIntent>(
+              onInvoke: (intent) {
+                _pasteHandledOnKeyDown = true;
+                clipboardHandler?.handlePasteEvent(plain: intent.plain);
+                return null;
+              },
+            ),
           },
           child: focusWidget,
         ),
@@ -562,11 +591,14 @@ class TextFieldComponentState extends State<TextFieldComponent> {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          Padding(
-            padding: const EdgeInsets.only(right: 10),
-            child: Builder(builder: (context) {
-              Widget button(VoidCallback onPressed) => IconButton(
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(right: 10),
+              child: Builder(
+                builder: (context) {
+                  Widget button(VoidCallback onPressed) => IconButton(
                     style: IconButton.styleFrom(
                       backgroundColor: context.theme.colorScheme.outline.withValues(alpha: 0.2),
                       shape: const CircleBorder(),
@@ -574,32 +606,30 @@ class TextFieldComponentState extends State<TextFieldComponent> {
                       minimumSize: const Size(36, 36),
                       fixedSize: const Size(36, 36),
                     ),
-                    icon: Icon(
-                      Icons.add,
-                      color: context.theme.colorScheme.outline,
-                      size: 22,
-                    ),
-                    visualDensity: Platform.isAndroid ? VisualDensity.compact : null,
+                    icon: Icon(Icons.add, color: context.theme.colorScheme.outline, size: 22),
+                    visualDensity: Capabilities.isAndroid ? VisualDensity.compact : null,
                     onPressed: onPressed,
                   );
-              // Desktop has no attachment sheet: `+` opens a menu of the same actions instead.
-              if (kIsDesktop) {
-                return DesktopAttachmentMenu(
-                  controller: controller!,
-                  // The chat creator has no button row, and no messages to drop stickers on; this keeps these out of its
-                  // menu
-                  inRow: const [TextFieldButton.Gif, TextFieldButton.Emoji, TextFieldButton.Stickers],
-                  builder: (_, toggle) => button(toggle),
-                );
-              }
-              return button(() {
-                if (!_showAttachmentPickerLocal) FocusScope.of(context).unfocus();
-                setState(() => _showAttachmentPickerLocal = !_showAttachmentPickerLocal);
-              });
-            }),
-          ),
-          Expanded(child: textInput),
-        ]),
+                  // Desktop and Web have no mobile attachment sheet: `+` opens a menu of the same actions instead.
+                  if (Capabilities.prefersDesktopInteractions) {
+                    return DesktopAttachmentMenu(
+                      controller: controller!,
+                      // The chat creator has no button row, and no messages to drop stickers on; this keeps these out of its
+                      // menu
+                      inRow: const [TextFieldButton.Gif, TextFieldButton.Emoji, TextFieldButton.Stickers],
+                      builder: (_, toggle) => button(toggle),
+                    );
+                  }
+                  return button(() {
+                    if (!_showAttachmentPickerLocal) FocusScope.of(context).unfocus();
+                    setState(() => _showAttachmentPickerLocal = !_showAttachmentPickerLocal);
+                  });
+                },
+              ),
+            ),
+            Expanded(child: textInput),
+          ],
+        ),
         AnimatedSize(
           duration: const Duration(milliseconds: 250),
           curve: Curves.easeIn,
@@ -620,7 +650,7 @@ class TextFieldComponentState extends State<TextFieldComponent> {
   KeyEventResult handleKey(FocusNode _, KeyEvent ev, BuildContext context, bool isChatCreator) {
     // Windows: Win+V clipboard history sends Ctrl on KeyUp, not KeyDown.
     // The Shortcuts widget handles normal Ctrl+V on KeyDown; this catches Win+V.
-    if (!kIsWeb && Platform.isWindows) {
+    if (Capabilities.isWindows) {
       if (ev is KeyUpEvent && ev.logicalKey == LogicalKeyboardKey.keyV && HardwareKeyboard.instance.isControlPressed) {
         if (_pasteHandledOnKeyDown) {
           _pasteHandledOnKeyDown = false;
@@ -634,8 +664,7 @@ class TextFieldComponentState extends State<TextFieldComponent> {
     if (ev is! KeyDownEvent) return KeyEventResult.ignored;
 
     // Handle clipboard paste (Ctrl+V) on Linux
-    if (!kIsWeb &&
-        Platform.isLinux &&
+    if (Capabilities.isLinux &&
         (ev.physicalKey == PhysicalKeyboardKey.keyV || ev.logicalKey == LogicalKeyboardKey.keyV) &&
         HardwareKeyboard.instance.isControlPressed) {
       final handler = clipboardHandler;
@@ -647,8 +676,7 @@ class TextFieldComponentState extends State<TextFieldComponent> {
     }
 
     // Ctrl+Shift+V on a hardware keyboard (Ctrl+V is the field's own paste, which keeps formatting)
-    if (!kIsWeb &&
-        Platform.isAndroid &&
+    if (Capabilities.isAndroid &&
         ev.logicalKey == LogicalKeyboardKey.keyV &&
         HardwareKeyboard.instance.isControlPressed &&
         HardwareKeyboard.instance.isShiftPressed &&
@@ -697,7 +725,8 @@ class TextFieldComponentState extends State<TextFieldComponent> {
     final isUpArrow = ev.logicalKey == LogicalKeyboardKey.arrowUp;
 
     // Try emoji handler first (emoji matches have priority over mentions if both active)
-    bool handledByEmoji = emojiHandler?.handleKeyEvent(
+    bool handledByEmoji =
+        emojiHandler?.handleKeyEvent(
           logicalKey: ev.logicalKey,
           isEscapeKey: isEscapeKey,
           isTabOrEnter: isTabOrEnter,
@@ -711,7 +740,8 @@ class TextFieldComponentState extends State<TextFieldComponent> {
     if (handledByEmoji) return KeyEventResult.handled;
 
     // Try mention handler
-    bool handledByMention = mentionHandler?.handleKeyEvent(
+    bool handledByMention =
+        mentionHandler?.handleKeyEvent(
           logicalKey: ev.logicalKey,
           isEscapeKey: isEscapeKey,
           isTabOrEnter: isTabOrEnter,
@@ -730,7 +760,7 @@ class TextFieldComponentState extends State<TextFieldComponent> {
 
     // A new chat has no shortcut handler yet. Not initState's sendMessage: the chat creator swaps it out mid-send
     if (controller == null &&
-        (kIsDesktop || kIsWeb) &&
+        Capabilities.prefersDesktopInteractions &&
         ev.logicalKey.isEnter &&
         !HardwareKeyboard.instance.isShiftPressed) {
       widget.sendMessage();

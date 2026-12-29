@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 395" width="960" height="395" role="img" aria-label="Archive Scaling: 25k → 100k → 1M Messages (↓ LOWER IS BETTER)">
+  <rect x="0" y="0" width="960" height="395" rx="12" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="24" y="34" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="18" font-weight="700" fill="#0F172A">Archive Scaling: 25k → 100k → 1M Messages</text>
+  <text x="24" y="54" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" fill="#475569">Median (P50) latency across core user-facing BlueBubbles operations — lower is better</text>
+  <rect x="788" y="16" width="152" height="26" rx="13" fill="#D1FAE5" stroke="#6EE7B7" stroke-width="1"/>
+  <text x="864.0" y="33" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="800" fill="#047857">↓ LOWER IS BETTER</text>
+  <rect x="24" y="66" width="12" height="12" rx="3" fill="#93C5FD"/>
+  <text x="42" y="76" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#0F172A">Drift 25k</text>
+  <rect x="129" y="66" width="12" height="12" rx="3" fill="#FDBA74"/>
+  <text x="147" y="76" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#0F172A">OBX 25k</text>
+  <rect x="220" y="66" width="12" height="12" rx="3" fill="#3B82F6"/>
+  <text x="238" y="76" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#0F172A">Drift 100k</text>
+  <rect x="332" y="66" width="12" height="12" rx="3" fill="#F97316"/>
+  <text x="350" y="76" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#0F172A">OBX 100k</text>
+  <rect x="430" y="66" width="12" height="12" rx="3" fill="#1D4ED8"/>
+  <text x="448" y="76" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#0F172A">Drift 1M</text>
+  <rect x="528" y="66" width="12" height="12" rx="3" fill="#C2410C"/>
+  <text x="546" y="76" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#0F172A">OBX 1M</text>
+  <rect x="28.0" y="98" width="174.4" height="278" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="115.2" y="350" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#0F172A">Chat List Boot</text>
+  <text x="115.2" y="366" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#16A34A">@1M: Drift 1.2×</text>
+  <rect x="39.2" y="317.8" width="21" height="12.2" rx="3" fill="#93C5FD"/>
+  <text x="49.7" y="313.8" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#0F172A">6.82</text>
+  <rect x="64.2" y="305.8" width="21" height="24.2" rx="3" fill="#3B82F6"/>
+  <text x="74.7" y="301.8" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#0F172A">13.6</text>
+  <rect x="89.2" y="201.3" width="21" height="128.7" rx="3" fill="#1D4ED8"/>
+  <text x="99.7" y="197.3" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#0F172A">72.2</text>
+  <rect x="120.2" y="314.5" width="21" height="15.5" rx="3" fill="#FDBA74"/>
+  <text x="130.7" y="310.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#0F172A">8.70</text>
+  <rect x="145.2" y="304.2" width="21" height="25.8" rx="3" fill="#F97316"/>
+  <text x="155.7" y="300.2" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#0F172A">14.5</text>
+  <rect x="170.2" y="178.4" width="21" height="151.6" rx="3" fill="#C2410C"/>
+  <text x="180.7" y="174.4" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#0F172A">85.1</text>
+  <rect x="210.4" y="98" width="174.4" height="278" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="297.6" y="350" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#0F172A">Conversation Open</text>
+  <text x="297.6" y="366" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#16A34A">@1M: Drift 3.7×</text>
+  <rect x="221.6" y="255.3" width="21" height="74.7" rx="3" fill="#93C5FD"/>
+  <text x="232.1" y="251.3" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#0F172A">1.65</text>
+  <rect x="246.6" y="269.3" width="21" height="60.7" rx="3" fill="#3B82F6"/>
+  <text x="257.1" y="265.3" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#0F172A">1.34</text>
+  <rect x="271.6" y="288.6" width="21" height="41.4" rx="3" fill="#1D4ED8"/>
+  <text x="282.1" y="284.6" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#0F172A">0.91</text>
+  <rect x="302.6" y="245.3" width="21" height="84.7" rx="3" fill="#FDBA74"/>
+  <text x="313.1" y="241.3" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#0F172A">1.87</text>
+  <rect x="327.6" y="236.4" width="21" height="93.6" rx="3" fill="#F97316"/>
+  <text x="338.1" y="232.4" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#0F172A">2.06</text>
+  <rect x="352.6" y="178.4" width="21" height="151.6" rx="3" fill="#C2410C"/>
+  <text x="363.1" y="174.4" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#0F172A">3.34</text>
+  <rect x="392.8" y="98" width="174.4" height="278" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="480.0" y="350" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#0F172A">Live Msg Write</text>
+  <text x="480.0" y="366" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#16A34A">@1M: Drift 5.8×</text>
+  <rect x="404.0" y="300.7" width="21" height="29.3" rx="3" fill="#93C5FD"/>
+  <text x="414.5" y="296.7" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#0F172A">1.92</text>
+  <rect x="429.0" y="307.2" width="21" height="22.8" rx="3" fill="#3B82F6"/>
+  <text x="439.5" y="303.2" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#0F172A">1.49</text>
+  <rect x="454.0" y="306.4" width="21" height="23.6" rx="3" fill="#1D4ED8"/>
+  <text x="464.5" y="302.4" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#0F172A">1.55</text>
+  <rect x="485.0" y="178.4" width="21" height="151.6" rx="3" fill="#FDBA74"/>
+  <text x="495.5" y="174.4" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#0F172A">9.93</text>
+  <rect x="510.0" y="192.7" width="21" height="137.3" rx="3" fill="#F97316"/>
+  <text x="520.5" y="188.7" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#0F172A">9.00</text>
+  <rect x="535.0" y="193.6" width="21" height="136.4" rx="3" fill="#C2410C"/>
+  <text x="545.5" y="189.6" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#0F172A">8.94</text>
+  <rect x="575.2" y="98" width="174.4" height="278" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="662.4" y="350" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#0F172A">Search (&#x27;meeting&#x27;)</text>
+  <text x="662.4" y="366" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#16A34A">@1M: Drift 3.1×</text>
+  <rect x="586.4" y="326.1" width="21" height="3.9" rx="3" fill="#93C5FD"/>
+  <text x="596.9" y="322.1" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#0F172A">2.28</text>
+  <rect x="611.4" y="326.4" width="21" height="3.6" rx="3" fill="#3B82F6"/>
+  <text x="621.9" y="322.4" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#0F172A">2.15</text>
+  <rect x="636.4" y="281.5" width="21" height="48.5" rx="3" fill="#1D4ED8"/>
+  <text x="646.9" y="277.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#0F172A">28.6</text>
+  <rect x="667.4" y="321.6" width="21" height="8.4" rx="3" fill="#FDBA74"/>
+  <text x="677.9" y="317.6" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#0F172A">4.96</text>
+  <rect x="692.4" y="311.1" width="21" height="18.9" rx="3" fill="#F97316"/>
+  <text x="702.9" y="307.1" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#0F172A">11.2</text>
+  <rect x="717.4" y="178.4" width="21" height="151.6" rx="3" fill="#C2410C"/>
+  <text x="727.9" y="174.4" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#0F172A">89.6</text>
+  <rect x="757.6" y="98" width="174.4" height="278" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="844.8" y="350" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#0F172A">Chat Stats Screen</text>
+  <text x="844.8" y="366" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#16A34A">@1M: Drift 7.0×</text>
+  <rect x="768.8" y="326.1" width="21" height="3.9" rx="3" fill="#93C5FD"/>
+  <text x="779.3" y="322.1" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#0F172A">2.74</text>
+  <rect x="793.8" y="320.5" width="21" height="9.5" rx="3" fill="#3B82F6"/>
+  <text x="804.3" y="316.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#0F172A">6.72</text>
+  <rect x="818.8" y="308.5" width="21" height="21.5" rx="3" fill="#1D4ED8"/>
+  <text x="829.3" y="304.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#0F172A">15.3</text>
+  <rect x="849.8" y="311.4" width="21" height="18.6" rx="3" fill="#FDBA74"/>
+  <text x="860.3" y="307.4" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#0F172A">13.2</text>
+  <rect x="874.8" y="274.1" width="21" height="55.9" rx="3" fill="#F97316"/>
+  <text x="885.3" y="270.1" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#0F172A">39.7</text>
+  <rect x="899.8" y="178.4" width="21" height="151.6" rx="3" fill="#C2410C"/>
+  <text x="910.3" y="174.4" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#0F172A">107</text>
+  <text x="936" y="385" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10" fill="#475569">Left group = Drift (25k → 100k → 1M), Right group = ObjectBox (25k → 100k → 1M) · Independently scaled (ms)</text>
+</svg>

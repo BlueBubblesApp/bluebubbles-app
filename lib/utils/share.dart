@@ -125,7 +125,7 @@ class Share {
     }
 
     bool send = false;
-    if (kIsDesktop || kIsWeb) {
+    if (Capabilities.prefersDesktopInteractions) {
       cvc(chat).showingOverlays = true;
     }
     await showDialog(
@@ -209,7 +209,7 @@ class Share {
                 ],
               );
             }));
-    if (kIsDesktop || kIsWeb) {
+    if (Capabilities.prefersDesktopInteractions) {
       cvc(chat).showingOverlays = false;
     }
 

@@ -44,8 +44,5 @@ Map<String, int?> migratePinIndexes(List<PinMigrationChat> chats) {
       if (byIndex != 0) return byIndex;
       return (b.latestMessageDate ?? epoch).compareTo(a.latestMessageDate ?? epoch);
     });
-  return {
-    for (final chat in chats) chat.guid: null,
-    for (final (i, chat) in pinned.indexed) chat.guid: i,
-  };
+  return {for (final chat in chats) chat.guid: null, for (final (i, chat) in pinned.indexed) chat.guid: i};
 }

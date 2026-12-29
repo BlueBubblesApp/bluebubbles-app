@@ -27,6 +27,6 @@ class MessageListAnimationConfig {
   /// Slide transition start offset (messages slide up from bottom)
   static const Offset slideStartOffset = Offset(0.0, 1.0);
 
-  /// Size transition axis alignment (-1.0 = top aligned, 1.0 = bottom aligned)
-  static const double sizeTransitionAxisAlignment = -1.0;
+  /// Size transition alignment (top-start aligned during vertical growth)
+  static const AlignmentDirectional sizeTransitionAlignment = AlignmentDirectional.topStart;
 }

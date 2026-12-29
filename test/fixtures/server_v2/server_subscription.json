@@ -1,0 +1,29 @@
+{
+  "status": 200,
+  "headers": {
+    "content-type": "application/json",
+    "vary": "Accept-Encoding",
+    "access-control-allow-origin": "*",
+    "server": "BlueBubbles"
+  },
+  "bodyKind": "json",
+  "body": {
+    "status": 200,
+    "message": "Success",
+    "data": {
+      "is_perpetual": false,
+      "available_tiers": [
+        {
+          "purchase_url": "https://bluebubbles.app/pricing",
+          "id": "pro",
+          "name": "Pro",
+          "rank": 1
+        }
+      ],
+      "features": [],
+      "tier": null,
+      "status": "none"
+    }
+  },
+  "recordedFrom": "swift"
+}

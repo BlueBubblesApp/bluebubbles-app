@@ -72,7 +72,9 @@ class ThemeStudioController extends StatefulController {
 
   ThemeStruct get previewTheme => previewDark.value ? darkTheme : lightTheme;
 
-  bool get isEditable => !activeTheme.isPreset && !ThemesService.isAdaptiveBackgroundThemeName(activeTheme.name);
+  bool get isEditable =>
+      !ThemesService.isPresetThemeName(activeTheme.name) &&
+      !ThemesService.isAdaptiveBackgroundThemeName(activeTheme.name);
   bool get isChatScoped => config?.isChatScoped == true;
   Set<String> get adaptiveThemeNames => adaptiveThemes.map((theme) => theme.name).toSet();
   String? get _sourceLightThemeName => appliedLightName.isNotEmpty ? appliedLightName : config?.initialLightThemeName;
@@ -106,9 +108,9 @@ class ThemeStudioController extends StatefulController {
   }
 
   void _reload() {
-    lightTheme = ThemeStruct.resolveByName(_sourceLightThemeName, Brightness.light);
-    darkTheme = ThemeStruct.resolveByName(_sourceDarkThemeName, Brightness.dark);
-    allThemes.value = ThemeStruct.getThemes();
+    lightTheme = ThemeSvc.resolveByName(_sourceLightThemeName, Brightness.light);
+    darkTheme = ThemeSvc.resolveByName(_sourceDarkThemeName, Brightness.dark);
+    allThemes.value = ThemeSvc.getThemes();
     themeDataVersion.value++;
     themeListVersion.value++;
   }
@@ -116,7 +118,7 @@ class ThemeStudioController extends StatefulController {
   /// Refreshes only the list of all themes without resetting the staged
   /// light/dark selections.
   void _reloadThemesList() {
-    allThemes.value = ThemeStruct.getThemes();
+    allThemes.value = ThemeSvc.getThemes();
     themeListVersion.value++;
   }
 
@@ -125,17 +127,14 @@ class ThemeStudioController extends StatefulController {
     final scopeKey = config?.adaptiveThemeScopeKey;
     if (imagePath == null || scopeKey == null) return;
 
-    adaptiveThemes.value = await ThemesService.upsertAdaptiveBackgroundThemesFromImage(
-      imagePath,
-      scopeKey: scopeKey,
-    );
+    adaptiveThemes.value = await ThemesService.upsertAdaptiveBackgroundThemesFromImage(imagePath, scopeKey: scopeKey);
     _reloadThemesList();
 
     if (ThemesService.isAdaptiveBackgroundThemeName(lightTheme.name)) {
-      lightTheme = ThemeStruct.resolveByName(lightTheme.name, Brightness.light);
+      lightTheme = ThemeSvc.resolveByName(lightTheme.name, Brightness.light);
     }
     if (ThemesService.isAdaptiveBackgroundThemeName(darkTheme.name)) {
-      darkTheme = ThemeStruct.resolveByName(darkTheme.name, Brightness.dark);
+      darkTheme = ThemeSvc.resolveByName(darkTheme.name, Brightness.dark);
     }
     themeDataVersion.value++;
   }
@@ -164,15 +163,19 @@ class ThemeStudioController extends StatefulController {
   // ── Apply staged changes to the running app ────────────────────────────────
 
   Future<void> applyChanges(BuildContext context) async {
-    lightTheme.save();
-    darkTheme.save();
+    await ThemeSvc.saveTheme(lightTheme);
+    await ThemeSvc.saveTheme(darkTheme);
     appliedLightName = lightTheme.name;
     appliedDarkName = darkTheme.name;
     if (config?.onApply != null) {
       await config!.onApply!(lightTheme, darkTheme);
     } else {
-      await ThemeSvc.changeTheme(context, light: lightTheme);
-      await ThemeSvc.changeTheme(context, dark: darkTheme);
+      if (context.mounted) {
+        await ThemeSvc.changeTheme(context, light: lightTheme);
+      }
+      if (context.mounted) {
+        await ThemeSvc.changeTheme(context, dark: darkTheme);
+      }
       EventDispatcherSvc.emit('theme-update', null);
     }
     pendingChanges.value = false;
@@ -225,14 +228,13 @@ class ThemeStudioController extends StatefulController {
 
   // ── Theme management ───────────────────────────────────────────────────────
 
-  ThemeStruct createTheme(BuildContext context, String name, {bool? forDark}) {
+  Future<ThemeStruct> createTheme(BuildContext context, String name, {bool? forDark}) async {
     final darkMode = forDark ?? isDark.value;
     isDark.value = darkMode;
     previewDark.value = darkMode;
     final tuple = ThemeSvc.getStructsFromData(activeTheme.data, activeTheme.data);
     final newData = darkMode ? tuple.dark : tuple.light;
-    final newTheme = ThemeStruct(name: name, themeData: newData);
-    newTheme.save();
+    final newTheme = await ThemeSvc.saveTheme(ThemeStruct(name: name, themeData: newData));
     if (darkMode) {
       darkTheme = newTheme;
     } else {
@@ -246,14 +248,10 @@ class ThemeStudioController extends StatefulController {
 
   /// Clones [source] into a new theme with [name] and makes it the staged
   /// active theme for its brightness mode.
-  ThemeStruct cloneTheme(String name, ThemeStruct source) {
-    final clone = ThemeStruct(
-      name: name,
-      themeData: source.data,
-      gradientBg: source.gradientBg,
-      googleFont: source.googleFont,
+  Future<ThemeStruct> cloneTheme(String name, ThemeStruct source) async {
+    final clone = await ThemeSvc.saveTheme(
+      ThemeStruct(name: name, themeData: source.data, gradientBg: source.gradientBg, googleFont: source.googleFont),
     );
-    clone.save();
     final isDarkClone = clone.data.colorScheme.brightness == Brightness.dark;
     isDark.value = isDarkClone;
     previewDark.value = isDarkClone;
@@ -269,11 +267,12 @@ class ThemeStudioController extends StatefulController {
   }
 
   Future<bool> renameTheme(BuildContext context, String newName) async {
-    if (activeTheme.isPreset || newName.isEmpty) return false;
-    if (ThemeStruct.findOne(newName) != null) return false;
+    if (ThemesService.isPresetThemeName(activeTheme.name) || newName.isEmpty) return false;
+    if (ThemeSvc.findByName(newName) != null) return false;
     final oldName = activeTheme.name;
     activeTheme.name = newName;
-    activeTheme.save();
+    await ThemeSvc.saveTheme(activeTheme);
+    await ThemeSvc.deleteTheme(oldName);
     if (PrefsSvc.theme.getSelectedLightTheme() == oldName) {
       await PrefsSvc.theme.setSelectedLightTheme(newName);
     }
@@ -302,14 +301,16 @@ class ThemeStudioController extends StatefulController {
     if (res == null) return;
     final image = MemoryImage(await res.readAsBytes());
     final swatch = await ColorScheme.fromImageProvider(
-        provider: image, brightness: isDark.value ? Brightness.dark : Brightness.light);
+      provider: image,
+      brightness: isDark.value ? Brightness.dark : Brightness.light,
+    );
     activeTheme.data = activeTheme.data.copyWith(colorScheme: swatch);
     themeDataVersion.value++;
     pendingChanges.value = true;
   }
 
   void resetToDefault(BuildContext context) {
-    if (activeTheme.isPreset) return;
+    if (ThemesService.isPresetThemeName(activeTheme.name)) return;
     final defaultTheme = isDark.value
         ? ThemesService.defaultThemes.firstWhere((e) => e.name == "OLED Dark")
         : ThemesService.defaultThemes.firstWhere((e) => e.name == "Bright White");
@@ -319,17 +320,21 @@ class ThemeStudioController extends StatefulController {
   }
 
   Future<void> deleteTheme(BuildContext context) async {
-    if (activeTheme.isPreset) return;
-    activeTheme.delete();
+    if (ThemesService.isPresetThemeName(activeTheme.name)) return;
+    await ThemeSvc.deleteTheme(activeTheme.name);
     if (isChatScoped) {
-      darkTheme = ThemeStruct.resolveByName(_sourceDarkThemeName, Brightness.dark);
-      lightTheme = ThemeStruct.resolveByName(_sourceLightThemeName, Brightness.light);
+      darkTheme = ThemeSvc.resolveByName(_sourceDarkThemeName, Brightness.dark);
+      lightTheme = ThemeSvc.resolveByName(_sourceLightThemeName, Brightness.light);
     } else if (isDark.value) {
       darkTheme = await ThemeSvc.revertToPreviousDarkTheme();
-      await ThemeSvc.changeTheme(context, dark: darkTheme);
+      if (context.mounted) {
+        await ThemeSvc.changeTheme(context, dark: darkTheme);
+      }
     } else {
       lightTheme = await ThemeSvc.revertToPreviousLightTheme();
-      await ThemeSvc.changeTheme(context, light: lightTheme);
+      if (context.mounted) {
+        await ThemeSvc.changeTheme(context, light: lightTheme);
+      }
     }
     _reload();
     EventDispatcherSvc.emit('theme-update', null);
@@ -342,23 +347,24 @@ class ThemeStudioController extends StatefulController {
   Future<ThemeStruct?> importThemeFromJson(String json) async {
     try {
       final map = jsonDecode(json) as Map<String, dynamic>;
-      // Remove source device's ROWID so ObjectBox assigns a new one
+      // Remove source device's ROWID so Drift assigns a new one
       map["ROWID"] = null;
       final imported = ThemeStruct.fromMap(map);
       // Resolve name conflict with auto-suffix
       String name = imported.name;
       int suffix = 2;
-      while (ThemeStruct.findOne(name) != null) {
+      while (ThemeSvc.findByName(name) != null) {
         name = "${imported.name} ($suffix)";
         suffix++;
       }
-      final finalTheme = ThemeStruct(
-        name: name,
-        themeData: imported.data,
-        gradientBg: imported.gradientBg,
-        googleFont: imported.googleFont,
+      final finalTheme = await ThemeSvc.saveTheme(
+        ThemeStruct(
+          name: name,
+          themeData: imported.data,
+          gradientBg: imported.gradientBg,
+          googleFont: imported.googleFont,
+        ),
       );
-      finalTheme.save();
       _reload();
       return finalTheme;
     } catch (_) {
@@ -370,15 +376,10 @@ class ThemeStudioController extends StatefulController {
 // ─── Panel ────────────────────────────────────────────────────────────────────
 
 class ThemeStudioPanel extends CustomStateful<ThemeStudioController> {
-  ThemeStudioPanel({
-    super.key,
-    this.config,
-  }) : super(
-          parentController: Get.put(
-            ThemeStudioController(config: config),
-            tag: controllerTag(config),
-          ),
-        );
+  ThemeStudioPanel({super.key, this.config})
+    : super(
+        parentController: Get.put(ThemeStudioController(config: config), tag: controllerTag(config)),
+      );
 
   final ThemeStudioPanelConfig? config;
 
@@ -491,8 +492,9 @@ class _ThemeStudioPanelState extends CustomState<ThemeStudioPanel, void, ThemeSt
           leading: hasPending
               ? _PendingBackButton(
                   onPressed: () => _confirmDiscard(context).then((ok) {
-                        if (ok && context.mounted) Navigator.of(context).pop();
-                      }))
+                    if (ok && context.mounted) Navigator.of(context).pop();
+                  }),
+                )
               : null,
           actions: hasPending
               ? [
@@ -500,10 +502,7 @@ class _ThemeStudioPanelState extends CustomState<ThemeStudioPanel, void, ThemeSt
                     onPressed: () => controller.discardChanges(),
                     child: Text("Discard", style: TextStyle(color: context.theme.colorScheme.error)),
                   ),
-                  TextButton(
-                    onPressed: () => controller.applyChanges(context),
-                    child: const Text("Apply"),
-                  ),
+                  TextButton(onPressed: () => controller.applyChanges(context), child: const Text("Apply")),
                 ]
               : [],
           fab: hasPending
@@ -518,9 +517,7 @@ class _ThemeStudioPanelState extends CustomState<ThemeStudioPanel, void, ThemeSt
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
-                child: Center(
-                  child: _PreviewToggle(controller: controller),
-                ),
+                child: Center(child: _PreviewToggle(controller: controller)),
               ),
             ),
 
@@ -538,14 +535,9 @@ class _ThemeStudioPanelState extends CustomState<ThemeStudioPanel, void, ThemeSt
                     position: DecorationPosition.foreground,
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                        color: context.theme.colorScheme.outline.withValues(alpha: 0.35),
-                        width: 1.5,
-                      ),
+                      border: Border.all(color: context.theme.colorScheme.outline.withValues(alpha: 0.35), width: 1.5),
                     ),
-                    child: RepaintBoundary(
-                      child: ThemePreviewCard(struct: controller.previewTheme),
-                    ),
+                    child: RepaintBoundary(child: ThemePreviewCard(struct: controller.previewTheme)),
                   ),
                 );
               }),
@@ -567,10 +559,7 @@ class _ThemeStudioPanelState extends CustomState<ThemeStudioPanel, void, ThemeSt
                 valueListenable: _contentReady,
                 builder: (context, ready, _) {
                   if (!ready) return const SizedBox.shrink();
-                  return _DeferredThemeStudioSections(
-                    controller: controller,
-                    sectionHeaderBuilder: _sectionHeader,
-                  );
+                  return _DeferredThemeStudioSections(controller: controller, sectionHeaderBuilder: _sectionHeader);
                 },
               ),
             ),
@@ -598,10 +587,7 @@ class _ThemeStudioPanelState extends CustomState<ThemeStudioPanel, void, ThemeSt
 }
 
 class _DeferredThemeStudioSections extends StatelessWidget {
-  const _DeferredThemeStudioSections({
-    required this.controller,
-    required this.sectionHeaderBuilder,
-  });
+  const _DeferredThemeStudioSections({required this.controller, required this.sectionHeaderBuilder});
 
   final ThemeStudioController controller;
   final Widget Function(BuildContext context, String text) sectionHeaderBuilder;
@@ -673,22 +659,39 @@ class _PreviewToggle extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            _tab(context, label: "Light", icon: Icons.light_mode_outlined, selected: !isDark, onTap: () {
-              controller.previewDark.value = false;
-              controller.isDark.value = false;
-            }),
-            _tab(context, label: "Dark", icon: Icons.dark_mode_outlined, selected: isDark, onTap: () {
-              controller.previewDark.value = true;
-              controller.isDark.value = true;
-            }),
+            _tab(
+              context,
+              label: "Light",
+              icon: Icons.light_mode_outlined,
+              selected: !isDark,
+              onTap: () {
+                controller.previewDark.value = false;
+                controller.isDark.value = false;
+              },
+            ),
+            _tab(
+              context,
+              label: "Dark",
+              icon: Icons.dark_mode_outlined,
+              selected: isDark,
+              onTap: () {
+                controller.previewDark.value = true;
+                controller.isDark.value = true;
+              },
+            ),
           ],
         ),
       );
     });
   }
 
-  Widget _tab(BuildContext context,
-      {required String label, required IconData icon, required bool selected, required VoidCallback onTap}) {
+  Widget _tab(
+    BuildContext context, {
+    required String label,
+    required IconData icon,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
     final cs = context.theme.colorScheme;
     return GestureDetector(
       onTap: onTap,
@@ -747,33 +750,18 @@ class _ColorEditorBody extends StatelessWidget {
         ColorPair("inverseSurface", "onInverseSurface"),
       ],
     ),
-    ColorGroup(
-      title: "Chat Bubbles",
-      icon: Icons.chat_bubble_outline,
-      pairs: [
-        ColorPair("smsBubble", "onSmsBubble"),
-      ],
-    ),
+    ColorGroup(title: "Chat Bubbles", icon: Icons.chat_bubble_outline, pairs: [ColorPair("smsBubble", "onSmsBubble")]),
     ColorGroup(
       title: "Semantic",
       icon: Icons.warning_amber_outlined,
-      pairs: [
-        ColorPair("error", "onError"),
-        ColorPair("errorContainer", "onErrorContainer"),
-      ],
+      pairs: [ColorPair("error", "onError"), ColorPair("errorContainer", "onErrorContainer")],
     ),
-    ColorGroup(
-      title: "Borders & Outlines",
-      icon: Icons.border_outer_outlined,
-      pairs: [
-        ColorPair("outline", null),
-      ],
-    ),
+    ColorGroup(title: "Borders & Outlines", icon: Icons.border_outer_outlined, pairs: [ColorPair("outline", null)]),
   ];
 
   @override
   Widget build(BuildContext context) {
-    final colors = controller.activeTheme.colors(controller.isDark.value, returnMaterialYou: false);
+    final colors = _studioThemeColors(controller.activeTheme);
     final editable = controller.isEditable;
 
     return Padding(
@@ -781,15 +769,12 @@ class _ColorEditorBody extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: _groups
-            .map((group) => Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: ColorEditorSection(
-                    group: group,
-                    colors: colors,
-                    editable: editable,
-                    controller: controller,
-                  ),
-                ))
+            .map(
+              (group) => Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: ColorEditorSection(group: group, colors: colors, editable: editable, controller: controller),
+              ),
+            )
             .toList(),
       ),
     );
@@ -797,6 +782,34 @@ class _ColorEditorBody extends StatelessWidget {
 }
 
 // ─── Helpers for pending-changes UX ──────────────────────────────────────────
+
+Map<String, Color> _studioThemeColors(ThemeStruct theme) {
+  final finalData = theme.data;
+  return {
+    "primary": finalData.colorScheme.primary,
+    "onPrimary": finalData.colorScheme.onPrimary,
+    "primaryContainer": finalData.colorScheme.primaryContainer,
+    "onPrimaryContainer": finalData.colorScheme.onPrimaryContainer,
+    "secondary": finalData.colorScheme.secondary,
+    "onSecondary": finalData.colorScheme.onSecondary,
+    "tertiaryContainer": finalData.colorScheme.tertiaryContainer,
+    "onTertiaryContainer": finalData.colorScheme.onTertiaryContainer,
+    "error": finalData.colorScheme.error,
+    "onError": finalData.colorScheme.onError,
+    "errorContainer": finalData.colorScheme.errorContainer,
+    "onErrorContainer": finalData.colorScheme.onErrorContainer,
+    "surface": finalData.colorScheme.surface,
+    "onSurface": finalData.colorScheme.onSurface,
+    // ignore: deprecated_member_use
+    "surfaceVariant": finalData.colorScheme.surfaceVariant,
+    "onSurfaceVariant": finalData.colorScheme.onSurfaceVariant,
+    "inverseSurface": finalData.colorScheme.inverseSurface,
+    "onInverseSurface": finalData.colorScheme.onInverseSurface,
+    "smsBubble": (finalData.extensions[BubbleColors] as BubbleColors?)?.smsBubbleColor ?? HexColor("43CC47"),
+    "onSmsBubble": (finalData.extensions[BubbleColors] as BubbleColors?)?.onSmsBubbleColor ?? Colors.white,
+    "outline": finalData.colorScheme.outline,
+  };
+}
 
 enum _PendingAction { apply, discard, cancel }
 
@@ -814,10 +827,12 @@ class _PendingBackButton extends StatelessWidget {
         width: 48,
         child: IconButton(
           iconSize: SettingsSvc.settings.skin.value != Skins.Material ? 30 : 24,
-          icon: Obx(() => Icon(
-                SettingsSvc.settings.skin.value != Skins.Material ? CupertinoIcons.back : Icons.arrow_back,
-                color: context.theme.colorScheme.primary,
-              )),
+          icon: Obx(
+            () => Icon(
+              SettingsSvc.settings.skin.value != Skins.Material ? CupertinoIcons.back : Icons.arrow_back,
+              color: context.theme.colorScheme.primary,
+            ),
+          ),
           onPressed: onPressed,
         ),
       ),

@@ -1,0 +1,14 @@
+targets:
+  $default:
+    builders:
+      drift_dev:
+        options:
+          store_date_time_values_as_text: false
+          named_parameters: true
+          sql:
+            dialects:
+              - sqlite
+            options:
+              version: "3.45"
+              modules:
+                - fts5

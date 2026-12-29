@@ -112,7 +112,7 @@ class _AnimatedDropdownMenuState extends State<AnimatedDropdownMenu> with Single
       _hideMenu();
       return;
     }
-    // So a click in the other pane closes it too
+    // So a click in the other pane closes it too, and narrow split panes can overflow cleanly.
     final overlay = Overlay.of(context, rootOverlay: true);
     _computeAnchors(overlay);
     _overlayEntry = _buildOverlayEntry(InheritedTheme.capture(from: context, to: overlay.context));

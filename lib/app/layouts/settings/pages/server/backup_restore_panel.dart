@@ -16,13 +16,11 @@ import 'package:bluebubbles/utils/share.dart';
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart' hide Response;
 import 'package:intl/intl.dart';
 import 'package:path/path.dart' hide context;
-import 'package:universal_html/html.dart' as html;
 import 'package:universal_io/io.dart';
 
 class BackupRestorePanel extends StatefulWidget {
@@ -58,13 +56,13 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
   Future<String> defaultName() => BackupRestoreActions.defaultDeviceName();
 
   // Cloud is only offered once the server has actually answered; while loading or offline, save locally.
-  Future<BackupDestination?> showMethodDialog() async => fetching.value == false
-      ? BackupRestoreDialogs.showBackupDestinationDialog(context)
-      : BackupDestination.local;
+  Future<BackupDestination?> showMethodDialog() async =>
+      fetching.value == false ? BackupRestoreDialogs.showBackupDestinationDialog(context) : BackupDestination.local;
 
   @override
   Widget build(BuildContext context) {
-    return Obx(() => SettingsScaffold(
+    return Obx(
+      () => SettingsScaffold(
         title: "Backup and Restore",
         initialHeader: null,
         iosSubtitle: iosSubtitle,
@@ -74,8 +72,10 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
         minimalAppBar: true,
         actions: [
           IconButton(
-            icon: Icon(iOS ? CupertinoIcons.arrow_counterclockwise : Icons.refresh,
-                color: context.theme.colorScheme.onSurface),
+            icon: Icon(
+              iOS ? CupertinoIcons.arrow_counterclockwise : Icons.refresh,
+              color: context.theme.colorScheme.onSurface,
+            ),
             onPressed: refresh,
           ),
         ],
@@ -89,7 +89,9 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
               _buildBackupSection(BackupKind.theme),
             ]),
           ),
-        ]));
+        ],
+      ),
+    );
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -173,8 +175,9 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
                   ? "Couldn't load server backups"
                   : (isSettings ? "No settings backups yet" : "No theme backups yet"),
               textAlign: TextAlign.center,
-              style: context.theme.textTheme.bodyMedium!
-                  .copyWith(color: context.theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.75)),
+              style: context.theme.textTheme.bodyMedium!.copyWith(
+                color: context.theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.75),
+              ),
             ),
           ],
         ),
@@ -199,16 +202,19 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
           materialIcon: Icons.description_outlined,
           containerColor: Colors.blueAccent,
         ),
-        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-          IconButton(
-            icon: Icon(iOS ? CupertinoIcons.arrow_2_circlepath : Icons.sync),
-            onPressed: () => _syncSettingsBackup(item),
-          ),
-          IconButton(
-            icon: Icon(iOS ? CupertinoIcons.trash : Icons.delete_outlined),
-            onPressed: () => _confirmDeleteSettingsBackup(item),
-          ),
-        ]),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+              icon: Icon(iOS ? CupertinoIcons.arrow_2_circlepath : Icons.sync),
+              onPressed: () => _syncSettingsBackup(item),
+            ),
+            IconButton(
+              icon: Icon(iOS ? CupertinoIcons.trash : Icons.delete_outlined),
+              onPressed: () => _confirmDeleteSettingsBackup(item),
+            ),
+          ],
+        ),
         onTap: () => _confirmRestoreSettingsBackup(item),
         onLongPress: () => _showJson(title: "Settings Data", item: item),
       );
@@ -235,28 +241,25 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
 
   Widget _buildThemeSwatchLeading(Map<String, dynamic> data) {
     Widget swatch(int color) => Padding(
-          padding: const EdgeInsets.all(3),
-          child: Container(
-            height: 12,
-            width: 12,
-            decoration: BoxDecoration(
-              color: Color(color),
-              borderRadius: const BorderRadius.all(Radius.circular(4)),
-            ),
-          ),
-        );
+      padding: const EdgeInsets.all(3),
+      child: Container(
+        height: 12,
+        width: 12,
+        decoration: BoxDecoration(color: Color(color), borderRadius: const BorderRadius.all(Radius.circular(4))),
+      ),
+    );
     return Column(
       mainAxisSize: MainAxisSize.min,
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Row(mainAxisSize: MainAxisSize.min, children: [
-          swatch(data["colorScheme"]["primary"]),
-          swatch(data["colorScheme"]["secondary"]),
-        ]),
-        Row(mainAxisSize: MainAxisSize.min, children: [
-          swatch(data["colorScheme"]["primaryContainer"]),
-          swatch(data["colorScheme"]["tertiary"]),
-        ]),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [swatch(data["colorScheme"]["primary"]), swatch(data["colorScheme"]["secondary"])],
+        ),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [swatch(data["colorScheme"]["primaryContainer"]), swatch(data["colorScheme"]["tertiary"])],
+        ),
       ],
     );
   }
@@ -268,37 +271,41 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
     Future<void> onRestore() => _onRestoreLocal(kind);
 
     if (iOS) {
-      return Column(children: [
-        SettingsTile(
-          backgroundColor: tileColor,
-          title: createLabel,
-          leading: SettingsLeadingIcon(
-            iosIcon: CupertinoIcons.add,
-            materialIcon: Icons.add,
-            containerColor: context.theme.colorScheme.primary,
+      return Column(
+        children: [
+          SettingsTile(
+            backgroundColor: tileColor,
+            title: createLabel,
+            leading: SettingsLeadingIcon(
+              iosIcon: CupertinoIcons.add,
+              materialIcon: Icons.add,
+              containerColor: context.theme.colorScheme.primary,
+            ),
+            onTap: onCreate,
           ),
-          onTap: onCreate,
-        ),
-        const SettingsDivider(),
-        SettingsTile(
-          backgroundColor: tileColor,
-          title: restoreLabel,
-          leading: SettingsLeadingIcon(
-            iosIcon: CupertinoIcons.arrow_up_doc,
-            materialIcon: Icons.upload_outlined,
-            containerColor: context.theme.colorScheme.primary,
+          const SettingsDivider(),
+          SettingsTile(
+            backgroundColor: tileColor,
+            title: restoreLabel,
+            leading: SettingsLeadingIcon(
+              iosIcon: CupertinoIcons.arrow_up_doc,
+              materialIcon: Icons.upload_outlined,
+              containerColor: context.theme.colorScheme.primary,
+            ),
+            onTap: onRestore,
           ),
-          onTap: onRestore,
-        ),
-      ]);
+        ],
+      );
     }
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: M3EButtonGroup(items: [
-        M3EButtonGroupItem(icon: Icons.add, label: createLabel, onPressed: onCreate),
-        M3EButtonGroupItem(icon: Icons.upload_outlined, label: restoreLabel, onPressed: onRestore),
-      ]),
+      child: M3EButtonGroup(
+        items: [
+          M3EButtonGroupItem(icon: Icons.add, label: createLabel, onPressed: onCreate),
+          M3EButtonGroupItem(icon: Icons.upload_outlined, label: restoreLabel, onPressed: onRestore),
+        ],
+      ),
     );
   }
 
@@ -310,9 +317,7 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
     BackupRestoreDialogs.showConfirmation(
       context: context,
       title: "Overwrite Backup?",
-      content: const Text(
-        "Are you sure you want to replace this backup with your current Settings?",
-      ),
+      content: const Text("Are you sure you want to replace this backup with your current Settings?"),
       onYes: () async {
         Map<String, dynamic> json = SettingsSvc.settings.toMap(includeAll: false);
         json["description"] = item["description"];
@@ -320,7 +325,7 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
         json["pinnedChats"] = PinnedChatsBackup.exportList();
         json["customGroups"] = await CustomGroupsBackup.exportList();
         Response response = await HttpSvc.backup.setSettings(item["name"], json);
-        if (!context.mounted) return;
+        if (!mounted) return;
         Navigator.of(context, rootNavigator: true).pop();
         if (response.statusCode != 200) {
           showSnackbar("Error", "Something went wrong", type: SnackbarType.error);
@@ -348,18 +353,24 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
     BackupRestoreDialogs.showConfirmation(
       context: context,
       title: "Restore Backup?",
-      content: const Text(
-        "Are you sure you want to restore this backup, overwriting your current Settings?",
-      ),
+      content: const Text("Are you sure you want to restore this backup, overwriting your current Settings?"),
       onYes: () async {
         Navigator.of(context, rootNavigator: true).pop();
         try {
+          final rawPinned = item["pinnedChats"];
+          if (rawPinned != null && rawPinned is! List) {
+            throw const FormatException("Invalid pinnedChats format in settings backup");
+          }
+          final rawGroups = item["customGroups"];
+          if (rawGroups != null && rawGroups is! List) {
+            throw const FormatException("Invalid customGroups format in settings backup");
+          }
+          final pinnedChats = rawPinned as List<dynamic>?;
+          final customGroups = rawGroups as List<dynamic>?;
           Settings.updateFromMap(item, includeAll: false);
-          showSnackbar("Success", "Settings restored successfully", type: SnackbarType.success);
-          final pinnedChats = item["pinnedChats"] as List<dynamic>?;
           if (pinnedChats != null) {
             final result = await PinnedChatsBackup.restore(pinnedChats);
-            if (result.skipped.isNotEmpty && context.mounted) {
+            if (result.skipped.isNotEmpty && mounted) {
               BackupRestoreDialogs.showRestoreSummary(
                 context: context,
                 title: "Some Pinned Chats Couldn't Be Restored",
@@ -367,10 +378,9 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
               );
             }
           }
-          final customGroups = item["customGroups"] as List<dynamic>?;
           if (customGroups != null) {
             final result = await CustomGroupsBackup.restore(customGroups);
-            if (result.skipped.isNotEmpty && context.mounted) {
+            if (result.skipped.isNotEmpty && mounted) {
               BackupRestoreDialogs.showRestoreSummary(
                 context: context,
                 title: "Some Custom Group Chats Couldn't Be Restored",
@@ -378,6 +388,7 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
               );
             }
           }
+          showSnackbar("Success", "Settings restored successfully", type: SnackbarType.success);
         } catch (e, s) {
           Logger.error("Failed to restore settings backup!", error: e, trace: s);
           showSnackbar("Error", "Failed to restore settings backup! Error: ${e.toString()}", type: SnackbarType.error);
@@ -388,7 +399,7 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
 
   Future<void> _createSettingsBackup() async {
     final destination = await showMethodDialog();
-    if (destination == null || !context.mounted) return;
+    if (destination == null || !mounted) return;
     final deviceName = await defaultName();
     final TextEditingController nameController = TextEditingController(text: deviceName);
     final TextEditingController descController = TextEditingController();
@@ -403,9 +414,7 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
         await BackupRestoreDialogs.showConfirmation(
           context: _context,
           title: "Overwrite Backup?",
-          content: const Text(
-            "Are you sure you want to replace this backup with your current Settings?",
-          ),
+          content: const Text("Are you sure you want to replace this backup with your current Settings?"),
           onYes: () {
             // Confirmation dialog is on the root navigator (showBBDialog uses
             // useRootNavigator: true), so it must be popped from there.
@@ -418,7 +427,9 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
       // Dismiss the name-entry dialog (also on the root navigator) before
       // performing the backup. Using the non-root navigator here would pop
       // the settings page instead, leaving the dialog stuck open.
-      Navigator.of(_context, rootNavigator: true).pop();
+      if (_context.mounted) {
+        Navigator.of(_context, rootNavigator: true).pop();
+      }
       Map<String, dynamic> json = SettingsSvc.settings.toMap(includeAll: false);
       if (desc.isNotEmpty) {
         json["description"] = desc;
@@ -435,18 +446,19 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
           showSnackbar("Success", "Settings exported successfully to server", type: SnackbarType.success);
         }
       } else {
-        if (kIsWeb) {
-          final bytes = utf8.encode(jsonEncode(json));
-          final content = base64.encode(bytes);
-          html.AnchorElement(href: "data:application/octet-stream;charset=utf-16le;base64,$content")
-            ..setAttribute("download", "BB-Settings-$name.json")
-            ..click();
+        if (!Capabilities.hasDownloadFolder) {
+          final bytes = Uint8List.fromList(utf8.encode(jsonEncode(json)));
+          await MediaStoreSvc.saveOrDownloadFile(
+            fileName: "BB-Settings-$name.json",
+            bytes: bytes,
+            mimeType: "application/json",
+          );
           return;
         }
         final downloadsDir = await FilesystemSvc.downloadsDirectory;
         String filePath = join(downloadsDir, "BB-Settings-$name.json");
         final String jsonString = jsonEncode(json);
-        if (kIsDesktop) {
+        if (Capabilities.isDesktopOs) {
           String? _filePath = await saveFileAs(
             fileName: "BB-Settings-$name.json",
             initialDirectory: downloadsDir,
@@ -461,10 +473,10 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
         }
         showSnackbar(
           "Success",
-          "Settings exported successfully to ${kIsDesktop ? filePath : "downloads folder"}",
-          durationMs: kIsDesktop ? 4000 : 2000,
-          actionLabel: kIsDesktop ? "OPEN FOLDER" : "SHARE",
-          onAction: () => kIsDesktop ? revealInFileManager(filePath) : Share.files([filePath]),
+          "Settings exported successfully to ${Capabilities.isDesktopOs ? filePath : "downloads folder"}",
+          durationMs: Capabilities.isDesktopOs ? 4000 : 2000,
+          actionLabel: Capabilities.isDesktopOs ? "OPEN FOLDER" : "SHARE",
+          onAction: () => Capabilities.isDesktopOs ? revealInFileManager(filePath) : Share.files([filePath]),
           type: SnackbarType.success,
         );
       }
@@ -472,7 +484,7 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
       if (destination.isCloud) refresh();
     }
 
-    if (!context.mounted) return;
+    if (!mounted) return;
     showBBDialog(
       context: context,
       title: "Settings Backup Creation",
@@ -497,11 +509,13 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
               textInputAction: TextInputAction.next,
               decoration: InputDecoration(
                 enabledBorder: OutlineInputBorder(
-                    borderSide: BorderSide(color: context.theme.colorScheme.outline),
-                    borderRadius: BorderRadius.circular(20)),
+                  borderSide: BorderSide(color: context.theme.colorScheme.outline),
+                  borderRadius: BorderRadius.circular(20),
+                ),
                 focusedBorder: OutlineInputBorder(
-                    borderSide: BorderSide(color: context.theme.colorScheme.primary),
-                    borderRadius: BorderRadius.circular(20)),
+                  borderSide: BorderSide(color: context.theme.colorScheme.primary),
+                  borderRadius: BorderRadius.circular(20),
+                ),
                 labelText: "Name",
               ),
             ),
@@ -527,11 +541,13 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
               onSubmitted: (_) => onDone.call(context),
               decoration: InputDecoration(
                 enabledBorder: OutlineInputBorder(
-                    borderSide: BorderSide(color: context.theme.colorScheme.outline),
-                    borderRadius: BorderRadius.circular(20)),
+                  borderSide: BorderSide(color: context.theme.colorScheme.outline),
+                  borderRadius: BorderRadius.circular(20),
+                ),
                 focusedBorder: OutlineInputBorder(
-                    borderSide: BorderSide(color: context.theme.colorScheme.primary),
-                    borderRadius: BorderRadius.circular(20)),
+                  borderSide: BorderSide(color: context.theme.colorScheme.primary),
+                  borderRadius: BorderRadius.circular(20),
+                ),
                 labelText: "Description (Optional)",
               ),
             ),
@@ -539,15 +555,8 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
         ],
       ),
       actions: [
-        BBDialogAction(
-          text: "Cancel",
-          onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
-        ),
-        BBDialogAction(
-          text: "OK",
-          isDefault: true,
-          onPressed: () => onDone.call(context),
-        ),
+        BBDialogAction(text: "Cancel", onPressed: () => Navigator.of(context, rootNavigator: true).pop()),
+        BBDialogAction(text: "OK", isDefault: true, onPressed: () => onDone.call(context)),
       ],
     );
   }
@@ -556,24 +565,30 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
     final res = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: ["json"]);
     if (res == null) return;
     final bytes = await res.readAsBytes();
-    if (!context.mounted) return;
+    if (!mounted) return;
     BackupRestoreDialogs.showConfirmation(
       context: context,
       title: "Restore Settings?",
-      content: const Text(
-        "Are you sure you want to restore this backup, overwriting your current Settings?",
-      ),
+      content: const Text("Are you sure you want to restore this backup, overwriting your current Settings?"),
       onYes: () async {
         Navigator.of(context, rootNavigator: true).pop();
         try {
           String jsonString = const Utf8Decoder().convert(bytes);
           Map<String, dynamic> json = jsonDecode(jsonString);
+          final rawPinned = json["pinnedChats"];
+          if (rawPinned != null && rawPinned is! List) {
+            throw const FormatException("Invalid pinnedChats format in settings backup");
+          }
+          final rawGroups = json["customGroups"];
+          if (rawGroups != null && rawGroups is! List) {
+            throw const FormatException("Invalid customGroups format in settings backup");
+          }
+          final pinnedChats = rawPinned as List<dynamic>?;
+          final customGroups = rawGroups as List<dynamic>?;
           Settings.updateFromMap(json, includeAll: false);
-          showSnackbar("Success", "Settings restored successfully", type: SnackbarType.success);
-          final pinnedChats = json["pinnedChats"] as List<dynamic>?;
           if (pinnedChats != null) {
             final result = await PinnedChatsBackup.restore(pinnedChats);
-            if (result.skipped.isNotEmpty && context.mounted) {
+            if (result.skipped.isNotEmpty && mounted) {
               BackupRestoreDialogs.showRestoreSummary(
                 context: context,
                 title: "Some Pinned Chats Couldn't Be Restored",
@@ -581,10 +596,9 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
               );
             }
           }
-          final customGroups = json["customGroups"] as List<dynamic>?;
           if (customGroups != null) {
             final result = await CustomGroupsBackup.restore(customGroups);
-            if (result.skipped.isNotEmpty && context.mounted) {
+            if (result.skipped.isNotEmpty && mounted) {
               BackupRestoreDialogs.showRestoreSummary(
                 context: context,
                 title: "Some Custom Group Chats Couldn't Be Restored",
@@ -592,6 +606,7 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
               );
             }
           }
+          showSnackbar("Success", "Settings restored successfully", type: SnackbarType.success);
         } catch (e, s) {
           Logger.error("Failed to restore settings backup!", error: e, trace: s);
           showSnackbar("Error", "Failed to restore settings backup! Error: ${e.toString()}", type: SnackbarType.error);
@@ -618,22 +633,23 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
 
   void _confirmRestoreThemeBackup(Map<String, dynamic> item) {
     if (!item.containsKey('data')) {
-      showSnackbar("Error", "This theme was created on the old theming engine and cannot be restored",
-          type: SnackbarType.error);
+      showSnackbar(
+        "Error",
+        "This theme was created on the old theming engine and cannot be restored",
+        type: SnackbarType.error,
+      );
       return;
     }
     BackupRestoreDialogs.showConfirmation(
       context: context,
       title: "Restore Backup?",
-      content: const Text(
-        "Are you sure you want to restore this backup, overwriting your current theme?",
-      ),
-      onYes: () {
+      content: const Text("Are you sure you want to restore this backup, overwriting your current theme?"),
+      onYes: () async {
         Navigator.of(context, rootNavigator: true).pop();
         try {
           ThemeStruct object = ThemeStruct.fromMap(item);
           object.id = null;
-          object.save();
+          await ThemeSvc.saveTheme(object);
           showSnackbar("Success", "Theme restored successfully", type: SnackbarType.success);
         } catch (e, s) {
           Logger.error("Failed to restore theme backup!", error: e, trace: s);
@@ -645,8 +661,8 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
 
   Future<void> _createThemeBackup() async {
     final destination = await showMethodDialog();
-    if (destination == null || !context.mounted) return;
-    List<ThemeStruct> allThemes = ThemeStruct.getThemes().where((element) => !element.isPreset).toList();
+    if (destination == null || !mounted) return;
+    List<ThemeStruct> allThemes = ThemeSvc.getThemes().where((element) => !_isPresetTheme(element)).toList();
     if (allThemes.isEmpty) {
       return showSnackbar("Notice", "No custom themes found!", type: SnackbarType.error);
     }
@@ -672,18 +688,15 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
       DateTime now = DateTime.now().toLocal();
       final themeFilename =
           "BlueBubbles-theming-${now.year}${now.month}${now.day}_${now.hour}${now.minute}${now.second}.json";
-      if (kIsWeb) {
-        final bytes = utf8.encode(jsonStr);
-        final content = base64.encode(bytes);
-        html.AnchorElement(href: "data:application/octet-stream;charset=utf-16le;base64,$content")
-          ..setAttribute("download", themeFilename)
-          ..click();
+      if (!Capabilities.hasDownloadFolder) {
+        final bytes = Uint8List.fromList(utf8.encode(jsonStr));
+        await MediaStoreSvc.saveOrDownloadFile(fileName: themeFilename, bytes: bytes, mimeType: "application/json");
         refresh();
         return;
       }
       final downloadsDir = await FilesystemSvc.downloadsDirectory;
       String filePath = join(downloadsDir, themeFilename);
-      if (kIsDesktop) {
+      if (Capabilities.isDesktopOs) {
         String? _filePath = await saveFileAs(
           fileName: themeFilename,
           initialDirectory: downloadsDir,
@@ -698,10 +711,10 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
       }
       showSnackbar(
         "Success",
-        "Theming exported successfully to ${kIsDesktop ? filePath : "downloads folder"}",
-        durationMs: kIsDesktop ? 4000 : 2000,
-        actionLabel: kIsDesktop ? "OPEN FOLDER" : "SHARE",
-        onAction: () => kIsDesktop ? revealInFileManager(filePath) : Share.files([filePath]),
+        "Theming exported successfully to ${Capabilities.isDesktopOs ? filePath : "downloads folder"}",
+        durationMs: Capabilities.isDesktopOs ? 4000 : 2000,
+        actionLabel: Capabilities.isDesktopOs ? "OPEN FOLDER" : "SHARE",
+        onAction: () => Capabilities.isDesktopOs ? revealInFileManager(filePath) : Share.files([filePath]),
         type: SnackbarType.success,
       );
     }
@@ -712,24 +725,22 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
     final res = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: ["json"]);
     if (res == null) return;
     final bytes = await res.readAsBytes();
-    if (!context.mounted) return;
+    if (!mounted) return;
 
     BackupRestoreDialogs.showConfirmation(
       context: context,
       title: "Restore Backup?",
-      content: const Text(
-        "Are you sure you want to restore this backup, overwriting your current theme?",
-      ),
-      onYes: () {
+      content: const Text("Are you sure you want to restore this backup, overwriting your current theme?"),
+      onYes: () async {
         Navigator.of(context, rootNavigator: true).pop();
         try {
           String jsonString = const Utf8Decoder().convert(bytes);
           List<dynamic> json = jsonDecode(jsonString);
           for (var e in json) {
             ThemeStruct object = ThemeStruct.fromMap(e);
-            if (object.isPreset) continue;
+            if (_isPresetTheme(object)) continue;
             object.id = null;
-            object.save();
+            await ThemeSvc.saveTheme(object);
           }
           showSnackbar("Success", "Theming restored successfully", type: SnackbarType.success);
         } catch (e, s) {
@@ -744,14 +755,14 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
   // Shared
   // ---------------------------------------------------------------------------------------------
 
+  bool _isPresetTheme(ThemeStruct theme) =>
+      ThemesService.defaultThemes.any((e) => e.name == theme.name) ||
+      ThemesService.isAdaptiveBackgroundThemeName(theme.name);
+
   void _showJson({required String title, required Map<String, dynamic> item}) {
     const encoder = JsonEncoder.withIndent("     ");
     final str = encoder.convert(item);
-    BackupRestoreDialogs.showJsonData(
-      context: context,
-      title: title,
-      jsonText: str,
-    );
+    BackupRestoreDialogs.showJsonData(context: context, title: title, jsonText: str);
   }
 
   Future<void> _onCreateNew(BackupKind kind) =>

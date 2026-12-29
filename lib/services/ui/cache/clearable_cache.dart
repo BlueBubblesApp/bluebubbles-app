@@ -88,7 +88,7 @@ class CachePurgeAction {
   /// Keep only [fraction] of what the cache currently holds. Falls back to
   /// clearing when the cache cannot measure itself.
   const CachePurgeAction.trimToFraction(double fraction)
-      : this._(CachePurgeActionType.trimToFraction, fraction: fraction);
+    : this._(CachePurgeActionType.trimToFraction, fraction: fraction);
 
   String describe() {
     switch (type) {
@@ -151,12 +151,7 @@ class CachePurgeReport {
   final List<CachePurgeEntry> entries;
   final Duration elapsed;
 
-  const CachePurgeReport({
-    required this.reason,
-    required this.entries,
-    required this.elapsed,
-    this.level,
-  });
+  const CachePurgeReport({required this.reason, required this.entries, required this.elapsed, this.level});
 
   /// Total bytes released across every cache that could measure itself.
   int get bytesFreed => entries.fold(0, (sum, e) => sum + (e.bytesFreed ?? 0));
@@ -166,7 +161,8 @@ class CachePurgeReport {
   String summarize() {
     final touched = entries.where((e) => !e.skipped).length;
     final levelLabel = level == null ? '' : ', ${level!.name}';
-    final head = 'purge ($reason$levelLabel): $touched cache(s) touched, '
+    final head =
+        'purge ($reason$levelLabel): $touched cache(s) touched, '
         '${formatCacheBytes(bytesFreed)} measurable freed in ${elapsed.inMilliseconds}ms';
     if (entries.isEmpty) return head;
     final lines = entries.map((e) => e.describe()).join('\n  ');

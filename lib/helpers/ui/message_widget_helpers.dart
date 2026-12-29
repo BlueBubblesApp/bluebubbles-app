@@ -1,13 +1,12 @@
 import 'dart:async';
 
-import 'package:bluebubbles/database/models.dart' hide Entity;
+import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/reaction/sticker_tapback_image.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/bubble_fill.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:collection/collection.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
@@ -42,11 +41,7 @@ TextStyle messageTextStyle(BuildContext context, Message message, {Color? colorO
     (context.theme.extensions[BubbleText] as BubbleText).bubbleText.apply(
       color:
           colorOverride ??
-          BubbleFill.defaultTextColor(
-            context,
-            isFromMe: message.isFromMe!,
-            iMessage: message.chat.target?.isIMessage ?? true,
-          ),
+          BubbleFill.defaultTextColor(context, isFromMe: message.isFromMe!, iMessage: message.chat?.isIMessage ?? true),
       fontSizeFactor: message.isBigEmoji ? 3 : 1,
     );
 
@@ -95,8 +90,16 @@ Rx<List<InlineSpan>> messageSpansFor(
 }) {
   final style = messageTextStyle(context, message, colorOverride: colorOverride);
   final extract = _usesEntityExtraction(part, hideBodyText: hideBodyText);
-  final key =
-      (style, hideBodyText, part.shouldRedact, extract, part.text, part.subject, part.runs, part.attachments.length);
+  final key = (
+    style,
+    hideBodyText,
+    part.shouldRedact,
+    extract,
+    part.text,
+    part.subject,
+    part.runs,
+    part.attachments.length,
+  );
   final cache = _messageSpans[part] ??= {};
   final cached = cache[key];
   if (cached != null) return cached;
@@ -109,10 +112,12 @@ Rx<List<InlineSpan>> messageSpansFor(
   );
   // Without extraction the pattern-matched spans are final
   if (extract) {
-    unawaited(_enrichedMessageSpans(part, message, style: style, hideBodyText: hideBodyText).then(
-      (enriched) => spans.value = enriched,
-      onError: (Object e, StackTrace s) => Logger.warn('Failed to enrich message spans', error: e, trace: s),
-    ));
+    unawaited(
+      _enrichedMessageSpans(part, message, style: style, hideBodyText: hideBodyText).then(
+        (enriched) => spans.value = enriched,
+        onError: (Object e, StackTrace s) => Logger.warn('Failed to enrich message spans', error: e, trace: s),
+      ),
+    );
   }
   cache[key] = spans;
   return spans;
@@ -122,8 +127,7 @@ bool _usesEntityExtraction(MessagePart part, {required bool hideBodyText}) =>
     !hideBodyText &&
     !part.shouldRedact &&
     !isNullOrEmpty(part.text) &&
-    !kIsWeb &&
-    !kIsDesktop &&
+    Capabilities.isMobileOs &&
     SettingsSvc.settings.smartReply.value;
 
 Future<List<InlineSpan>> _enrichedMessageSpans(
@@ -137,7 +141,7 @@ Future<List<InlineSpan>> _enrichedMessageSpans(
   }
   final linkIndexMatches = <TextEntityMatch>[];
   if (_usesEntityExtraction(part, hideBodyText: hideBodyText)) {
-    final controller = cvc(message.chat.target ?? ChatsSvc.activeChat!.chat);
+    final controller = cvc(message.chat ?? ChatsSvc.activeChat!.chat);
     if (controller.mlKitParsedText["${message.guid!}-${part.part}"] == null) {
       try {
         controller.mlKitParsedText["${message.guid!}-${part.part}"] = await EntityExtractor(
@@ -205,10 +209,13 @@ List<InlineSpan> _renderMessageSpans(
   final textStyle = style;
   final spans = <InlineSpan>[];
   if (!isNullOrEmpty(part.subject)) {
+    final subjectStyle = textStyle.fontWeight != null
+        ? textStyle.apply(fontWeightDelta: 2)
+        : textStyle.copyWith(fontWeight: FontWeight.bold);
     spans.addAll(
       MessageHelper.buildEmojiText(
         '${part.displaySubject}${!hideBodyText ? "\n" : ""}',
-        textStyle.apply(fontWeightDelta: 2),
+        subjectStyle,
       ),
     );
   }
@@ -231,10 +238,11 @@ Future<void> _onMessageEntityTap(TextEntityMatch entity, String text) async {
   final type = entity.type;
   final data = entity.metadata;
   if (type == 'mention') {
+    if (!Capabilities.isMobileOs) return;
     final handle = ChatsSvc.activeChat?.chat.handles.firstWhereOrNull((e) => e.address == data?.firstOrNull);
-    if (handle?.contactsV2.isNotEmpty == true && handle!.contactsV2.first.isNative) {
+    if (handle?.contacts.isNotEmpty == true && handle!.contacts.first.isNative) {
       try {
-        await MethodChannelSvc.actions.viewContactForm(nativeContactId: handle.contactsV2.first.nativeContactId);
+        await MethodChannelSvc.actions.viewContactForm(nativeContactId: handle.contacts.first.nativeContactId);
       } catch (_) {
         showSnackbar('Error', 'Failed to find contact on device!', type: SnackbarType.error);
       }
@@ -309,7 +317,10 @@ List<InlineSpan> withInlineAttachments(
                   placeholder: Text(placeholder, style: span.style ?? style),
                 );
               }
-              return SizedBox.square(dimension: size, child: next == null ? null : StickerTapbackImage(attachment: next));
+              return SizedBox.square(
+                dimension: size,
+                child: next == null ? null : StickerTapbackImage(attachment: next),
+              );
             }(),
           ),
         if (pieces[i].isNotEmpty) TextSpan(text: pieces[i], style: span.style, recognizer: span.recognizer),

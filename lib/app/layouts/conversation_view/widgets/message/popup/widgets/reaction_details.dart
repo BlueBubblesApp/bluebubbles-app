@@ -11,17 +11,28 @@ import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/reacti
 import 'package:get/get.dart';
 
 class ReactionDetails extends StatelessWidget {
-  const ReactionDetails({
-    super.key,
-    required this.reactions,
-  });
+  const ReactionDetails({super.key, required this.reactions});
 
   final List<Message> reactions;
 
   @override
   Widget build(BuildContext context) {
-    return Obx(
-      () => Material(
+    return Obx(() {
+      final hideNames = SettingsSvc.settings.hideNamesForReactions.value;
+      final userName = SettingsSvc.settings.userName.value;
+      final reactionNames = <String?>[
+        for (final message in reactions)
+          if (hideNames)
+            null
+          else if (message.isFromMe == true)
+            userName
+          else if (message.handle != null)
+            HandleSvc.getOrCreateHandleState(message.handle!).reactionDisplayName.value
+          else
+            null,
+      ];
+
+      return Material(
         color: Colors.transparent,
         borderRadius: BorderRadius.circular(20),
         clipBehavior: Clip.antiAlias,
@@ -30,50 +41,40 @@ class ReactionDetails extends StatelessWidget {
           child: Container(
             alignment: Alignment.center,
             height: 120,
-            color: context.theme.colorScheme.surfaceContainerHighest
-                .withAlpha(SettingsSvc.settings.skin.value == Skins.iOS ? 150 : 255),
+            color: context.theme.colorScheme.surfaceContainerHighest.withAlpha(
+              SettingsSvc.settings.skin.value == Skins.iOS ? 150 : 255,
+            ),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10.0),
               child: ListView.separated(
                 shrinkWrap: true,
                 physics: ThemeSwitcher.getScrollPhysics(),
                 scrollDirection: Axis.horizontal,
-                findChildIndexCallback: (key) => findChildIndexByKey(reactions, key, (item) => item.guid),
+                findItemIndexCallback: (key) => findChildIndexByKey(reactions, key, (item) => item.guid),
                 separatorBuilder: (context, index) => const SizedBox(width: 10),
                 itemBuilder: (context, index) {
                   final message = reactions[index];
-                  final handle = message.handleRelation.target;
+                  final handle = message.handle;
                   // A failed removal is drawn as the tapback it was taking back
                   final type = ReactionTypes.addedType(message.associatedMessageType);
                   final svg = ReactionTypes.toList().contains(type);
-                  String? reactionName;
-                  if (!SettingsSvc.settings.hideNamesForReactions.value) {
-                    if (message.isFromMe!) {
-                      reactionName = SettingsSvc.settings.userName.value;
-                    } else if (handle != null) {
-                      reactionName = HandleSvc.getOrCreateHandleState(handle).reactionDisplayName.value;
-                    }
-                  }
+                  final reactionName = reactionNames[index];
                   return Column(
                     key: ValueKey(message.guid!),
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 25.0, vertical: 10),
-                        child: ContactAvatarWidget(
-                          handle: handle,
-                          borderThickness: 0.1,
-                          editable: false,
-                          fontSize: 22,
-                        ),
+                        child: ContactAvatarWidget(handle: handle, borderThickness: 0.1, editable: false, fontSize: 22),
                       ),
                       if (reactionName != null && reactionName.isNotEmpty)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 8.0),
                           child: Text(
                             reactionName,
-                            style: context.theme.textTheme.bodySmall!
-                                .copyWith(color: context.theme.colorScheme.onSurfaceVariant),
+                            style: context.theme.textTheme.bodySmall!.copyWith(
+                              color: context.theme.colorScheme.onSurfaceVariant,
+                            ),
                           ),
                         )
                       else
@@ -86,12 +87,7 @@ class ReactionDetails extends StatelessWidget {
                           color: message.isFromMe!
                               ? context.theme.colorScheme.primary
                               : context.theme.colorScheme.surfaceContainerHighest,
-                          boxShadow: [
-                            BoxShadow(
-                              blurRadius: 1.0,
-                              color: context.theme.colorScheme.outline,
-                            )
-                          ],
+                          boxShadow: [BoxShadow(blurRadius: 1.0, color: context.theme.colorScheme.outline)],
                         ),
                         child: Padding(
                           padding: svg
@@ -100,19 +96,21 @@ class ReactionDetails extends StatelessWidget {
                           child: svg
                               ? TapbackIcon(type!)
                               : Center(
-                                  child: Builder(builder: (context) {
-                                    if (ReactionTypes.isStickerTapback(message.associatedMessageType)) {
-                                      return StickerTapbackImage(attachment: message.dbAttachments.firstOrNull);
-                                    }
-                                    return Text(
-                                      ReactionTypes.emojiFor(message),
-                                      style: const TextStyle(fontSize: 18, fontFamily: 'Apple Color Emoji'),
-                                      textAlign: TextAlign.center,
-                                    );
-                                  }),
+                                  child: Builder(
+                                    builder: (context) {
+                                      if (ReactionTypes.isStickerTapback(message.associatedMessageType)) {
+                                        return StickerTapbackImage(attachment: message.attachments.firstOrNull);
+                                      }
+                                      return Text(
+                                        ReactionTypes.emojiFor(message),
+                                        style: const TextStyle(fontSize: 18, fontFamily: 'Apple Color Emoji'),
+                                        textAlign: TextAlign.center,
+                                      );
+                                    },
+                                  ),
                                 ),
                         ),
-                      )
+                      ),
                     ],
                   );
                 },
@@ -121,7 +119,7 @@ class ReactionDetails extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
+      );
+    });
   }
 }

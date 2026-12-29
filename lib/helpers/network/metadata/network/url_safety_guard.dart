@@ -1,5 +1,5 @@
 import 'package:bluebubbles/helpers/network/metadata/models/metadata_fetch_result.dart';
-import 'package:flutter/foundation.dart';
+import 'package:bluebubbles/helpers/platform/platform_capabilities.dart';
 import 'package:universal_io/io.dart';
 
 /// Decides whether a URL is safe for the app to fetch on the user's behalf.
@@ -104,7 +104,7 @@ abstract final class UrlSafetyGuard {
   static Future<MetadataFetchStatus?> checkResolved(Uri uri) async {
     final synchronous = check(uri);
     if (synchronous != null) return synchronous;
-    if (kIsWeb) return null;
+    if (Capabilities.isWeb) return null;
 
     // A literal address was already validated by [check].
     if (_parseIp(uri.host) != null) return null;

@@ -19,6 +19,7 @@ class _SplashScreenState extends State<SplashScreen> {
     if (widget.shouldNavigate && !didNavigate) {
       didNavigate = true;
       await Future.delayed(const Duration(milliseconds: 100));
+      if (!mounted) return;
       Navigator.of(context).pushAndRemoveUntil(
           PageRouteBuilder(
               transitionDuration: const Duration(seconds: 1),

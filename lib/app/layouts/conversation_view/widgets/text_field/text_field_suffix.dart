@@ -10,7 +10,6 @@ import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/services/ui/chat/send_data.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:multi_value_listenable_builder/multi_value_listenable_builder.dart';
@@ -55,9 +54,9 @@ class TextFieldSuffix extends StatefulWidget {
 class _TextFieldSuffixState extends State<TextFieldSuffix> with ThemeHelpers {
   final AudioRecorder audioRecorder = AudioRecorder();
 
-  // Cache these values at init to avoid repeated platform checks
-  late final bool _isWeb = kIsWeb;
-  late final bool _isDesktop = kIsDesktop;
+  // Cache these values at init to avoid repeated capability checks
+  late final bool _hasLocalFileSystem = Capabilities.hasLocalFileSystem;
+  late final bool _isDesktopOs = Capabilities.isDesktopOs;
 
   bool get isChatCreator => widget.isChatCreator;
   bool get alwaysShowSend => widget.alwaysShowSend;
@@ -88,10 +87,7 @@ class _TextFieldSuffixState extends State<TextFieldSuffix> with ThemeHelpers {
               if (!canSend) return const SizedBox.shrink();
               return Padding(
                 padding: const EdgeInsets.all(3.0),
-                child: SendButton(
-                  sendMessage: widget.sendMessage,
-                  onLongPress: () {},
-                ),
+                child: SendButton(sendMessage: widget.sendMessage, onLongPress: () {}),
               );
             });
           }
@@ -100,10 +96,7 @@ class _TextFieldSuffixState extends State<TextFieldSuffix> with ThemeHelpers {
           if (!canSendInCreator) return const SizedBox.shrink();
           return Padding(
             padding: const EdgeInsets.all(3.0),
-            child: SendButton(
-              sendMessage: widget.sendMessage,
-              onLongPress: () {},
-            ),
+            child: SendButton(sendMessage: widget.sendMessage, onLongPress: () {}),
           );
         }
 
@@ -120,8 +113,8 @@ class _TextFieldSuffixState extends State<TextFieldSuffix> with ThemeHelpers {
               crossFadeState: canSend && !showRecording ? CrossFadeState.showSecond : CrossFadeState.showFirst,
               duration: const Duration(milliseconds: 150),
               firstChild: _RecordingButton(
-                isWeb: _isWeb,
-                isDesktop: _isDesktop,
+                hasLocalFileSystem: _hasLocalFileSystem,
+                isDesktop: _isDesktopOs,
                 isChatCreator: isChatCreator,
                 alwaysShowSend: alwaysShowSend,
                 showRecording: showRecording,
@@ -168,7 +161,7 @@ class _TextFieldSuffixState extends State<TextFieldSuffix> with ThemeHelpers {
 /// unnecessary rebuilds of the complex recording UI
 class _RecordingButton extends StatelessWidget {
   const _RecordingButton({
-    required this.isWeb,
+    required this.hasLocalFileSystem,
     required this.isDesktop,
     required this.isChatCreator,
     required this.alwaysShowSend,
@@ -179,7 +172,7 @@ class _RecordingButton extends StatelessWidget {
     required this.onDeleteRecording,
   });
 
-  final bool isWeb;
+  final bool hasLocalFileSystem;
   final bool isDesktop;
   final bool isChatCreator;
   final bool alwaysShowSend;
@@ -191,7 +184,7 @@ class _RecordingButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (isWeb) {
+    if (!hasLocalFileSystem) {
       return const SizedBox(height: 32, width: 32);
     }
 
@@ -203,8 +196,8 @@ class _RecordingButton extends StatelessWidget {
           backgroundColor: !isIOS || (isIOS && !isChatCreator && !showRecording)
               ? null
               : !isChatCreator && !showRecording
-                  ? context.theme.colorScheme.outline
-                  : context.theme.colorScheme.primary.withValues(alpha: 0.4),
+              ? context.theme.colorScheme.outline
+              : context.theme.colorScheme.primary.withValues(alpha: 0.4),
           shape: const CircleBorder(),
           padding: const EdgeInsets.all(0),
           maximumSize: isDesktop ? const Size(40, 40) : const Size(32, 32),
@@ -236,42 +229,50 @@ class _RecordingButton extends StatelessWidget {
             // Start recording
             if (isDesktop) {
               try {
-                File temp = File(join(
-                  FilesystemSvc.appDocDir.path,
-                  "temp",
-                  "recorder",
-                  "${controller!.chat.guid.characters.where((c) => c.isAlphabetOnly || c.isNumericOnly).join()}.m4a",
-                ));
+                File temp = File(
+                  join(
+                    FilesystemSvc.appDocDir.path,
+                    "temp",
+                    "recorder",
+                    "${controller!.chat.guid.characters.where((c) => c.isAlphabetOnly || c.isNumericOnly).join()}.m4a",
+                  ),
+                );
                 temp.createSync(recursive: true);
                 // Windows Media Foundation AAC encoder strictly supports up to 192 kbps (192000 bps).
                 // Requesting an unsupported bitrate causes MF_E_INVALIDMEDIATYPE (0xC00D36B4).
                 await audioRecorder.start(const RecordConfig(bitRate: 192000), path: temp.path);
               } catch (e, stack) {
                 controller!.showRecording.value = false;
-                showSnackbar("Error", "Failed to start recording. Please check microphone permissions.",
-                    type: SnackbarType.error);
+                showSnackbar(
+                  "Error",
+                  "Failed to start recording. Please check microphone permissions.",
+                  type: SnackbarType.error,
+                );
                 Logger.error("Error starting desktop recording", error: e, trace: stack);
               }
               return;
             }
             try {
               await recorderController!.record(
-                recorderSettings: const RecorderSettings(
-                  sampleRate: 44100,
-                  bitRate: 320000,
-                ),
+                recorderSettings: const RecorderSettings(sampleRate: 44100, bitRate: 320000),
               );
               // If the recorder still isn't in a recording state after the call,
               // treat it as a failure and reset the UI.
               if (!recorderController!.isRecording) {
                 controller!.showRecording.value = false;
-                showSnackbar("Error", "Failed to start recording. Please check microphone permissions.",
-                    type: SnackbarType.error);
+                showSnackbar(
+                  "Error",
+                  "Failed to start recording. Please check microphone permissions.",
+                  type: SnackbarType.error,
+                );
               }
             } catch (e, stack) {
               controller!.showRecording.value = false;
-              showSnackbar("Error", "Failed to start recording. Please check microphone permissions.",
-                  type: SnackbarType.error);
+              showSnackbar(
+                "Error",
+                "Failed to start recording. Please check microphone permissions.",
+                type: SnackbarType.error,
+              );
               Logger.error("Error starting recording", error: e, trace: stack);
             }
           } else {
@@ -307,6 +308,7 @@ class _RecordingButton extends StatelessWidget {
               );
             }
 
+            if (!context.mounted) return;
             await showBBDialog(
               context: context,
               barrierDismissible: false,
@@ -314,19 +316,12 @@ class _RecordingButton extends StatelessWidget {
               content: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    "Review your audio snippet before sending it",
-                    style: context.theme.textTheme.bodyLarge,
-                  ),
+                  Text("Review your audio snippet before sending it", style: context.theme.textTheme.bodyLarge),
                   Container(height: 10.0),
                   ConstrainedBox(
                     constraints: BoxConstraints(maxWidth: context.width * 0.6),
-                    child: AudioPlayer(
-                      key: Key("AudioMessage-$path"),
-                      file: file,
-                      attachment: null,
-                    ),
-                  )
+                    child: AudioPlayer(key: Key("AudioMessage-$path"), file: file, attachment: null),
+                  ),
                 ],
               ),
               actions: <BBDialogAction>[
@@ -342,14 +337,10 @@ class _RecordingButton extends StatelessWidget {
                   text: "Send",
                   isDefault: true,
                   onPressed: () async {
-                    await controller!.send(SendData(
-                      attachments: [file],
-                      text: "",
-                      subject: "",
-                      isAudioMessage: true,
-                    ));
+                    final rootNavigator = Navigator.of(context, rootNavigator: true);
+                    await controller!.send(SendData(attachments: [file], text: "", subject: "", isAudioMessage: true));
                     onDeleteRecording(file.path!);
-                    Navigator.of(context, rootNavigator: true).pop();
+                    rootNavigator.pop();
                   },
                 ),
               ],

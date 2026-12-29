@@ -341,8 +341,9 @@ class _MessageHoverBarState extends State<MessageHoverBar> with ThemeHelpers {
 
   Widget? _stickerImage(String tapback) {
     if (tapback == PartTapbacks.ownStickerItem) {
-      return StickerTapbackImage(attachment: _tapbacks.sticker?.dbAttachments.firstOrNull);
+      return StickerTapbackImage(attachment: _tapbacks.sticker?.attachments.firstOrNull);
     }
+    if (!Capabilities.hasLocalFileSystem) return null;
     final sticker = PartTapbacks.recentSticker(tapback);
     return sticker == null
         ? null
@@ -375,7 +376,7 @@ class _MessageHoverBarState extends State<MessageHoverBar> with ThemeHelpers {
 
   /// What [action] runs, or null when it doesn't apply to this message.
   void Function(MessagePopupActionContext)? _handler(DetailsMenuAction action) => switch (action) {
-    DetailsMenuAction.Edit when _state.isEditable(widget.part) && _state.isRecentEnoughToEdit => _edit,
+    DetailsMenuAction.Edit when _state.isEditable(_chat, widget.part) && _state.isRecentEnoughToEdit => _edit,
     DetailsMenuAction.Reply when _state.canReply(_chat) => navigation_actions.reply,
     DetailsMenuAction.Forward when _state.canForward => navigation_actions.forward,
     DetailsMenuAction.CopyText when _hasText => text_actions.copyText,
@@ -388,7 +389,7 @@ class _MessageHoverBarState extends State<MessageHoverBar> with ThemeHelpers {
       if (!iOS) widget.cvController.selected.add(_message);
       message_actions.selectMultiple(ctx);
     },
-    DetailsMenuAction.UndoSend when _state.isUnsendable && _state.isRecentEnoughToUnsend => (ctx) => _confirm(
+    DetailsMenuAction.UndoSend when _state.isUnsendable(_chat, widget.part) && _state.isRecentEnoughToUnsend => (ctx) => _confirm(
       'Undo sending this message?',
       yesText: action.text,
       onYes: () => message_actions.unsend(ctx),

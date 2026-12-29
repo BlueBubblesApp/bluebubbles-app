@@ -55,23 +55,32 @@ class ReactionWidgetState extends State<ReactionWidget> with ThemeHelpers {
   // Observe the reaction from parent message's associatedMessages list
   // This is already an RxList in MessageState, so changes propagate automatically
   Message get reaction {
-    // Resolution order:
-    //  1. widget.chatGuid – explicitly provided (e.g. from a pinned tile)
-    //  2. parent message's chat relation – used in conversation view
-    //  3. ChatsSvc.activeChat – last-resort fallback
-    final chatGuid = widget.chatGuid ?? _parentMessage?.chat.target?.guid ?? ChatsSvc.activeChat?.chat.guid;
+    // Prefer MessageStateScope directly so Obx always subscribes to the parent's
+    // associatedMessages RxList even in peek/popup contexts where activeChat is null
+    // or message.chat wasn't hydrated.
+    final chatGuid =
+        widget.chatGuid ??
+        ChatStateScope.maybeChatOf(context)?.guid ??
+        _parentMessage?.chat?.guid ??
+        ChatsSvc.activeChat?.chat.guid;
     final parentController =
-        chatGuid != null ? maybeFindMessagesSvc(chatGuid)?.getMessageStateIfExists(_parentMessage?.guid ?? '') : null;
+        MessageStateScope.maybeOf(context) ??
+        (chatGuid != null
+            ? maybeFindMessagesSvc(chatGuid)?.getMessageStateIfExists(_parentMessage?.guid ?? '')
+            : null);
     if (parentController != null) {
       // Find our reaction in the observable associatedMessages list
       // GUID first: every emoji tapback shares type 2006, so the tuple can match an older, replaced one
       final associated = parentController.associatedMessages;
-      final found = associated.firstWhereOrNull((m) => m.guid == widget.reaction.guid) ??
-          associated.firstWhereOrNull((m) =>
-              m.associatedMessageType == widget.reaction.associatedMessageType &&
-              m.associatedMessageEmoji == widget.reaction.associatedMessageEmoji &&
-              m.associatedMessagePart == widget.reaction.associatedMessagePart &&
-              m.isFromMe == widget.reaction.isFromMe);
+      final found =
+          associated.firstWhereOrNull((m) => m.guid == widget.reaction.guid) ??
+          associated.firstWhereOrNull(
+            (m) =>
+                m.associatedMessageType == widget.reaction.associatedMessageType &&
+                m.associatedMessageEmoji == widget.reaction.associatedMessageEmoji &&
+                m.associatedMessagePart == widget.reaction.associatedMessagePart &&
+                m.isFromMe == widget.reaction.isFromMe,
+          );
       if (found != null) return found;
     }
     // Fallback to widget.reaction if not found in MessageState
@@ -98,7 +107,11 @@ class ReactionWidgetState extends State<ReactionWidget> with ThemeHelpers {
 
   MessageState? get reactionController {
     // Use same resolution order as reaction getter
-    final chatGuid = widget.chatGuid ?? _parentMessage?.chat.target?.guid ?? ChatsSvc.activeChat?.chat.guid;
+    final chatGuid =
+        widget.chatGuid ??
+        ChatStateScope.maybeChatOf(context)?.guid ??
+        _parentMessage?.chat?.guid ??
+        ChatsSvc.activeChat?.chat.guid;
     if (chatGuid == null || reaction.guid == null) return null;
     return maybeFindMessagesSvc(chatGuid)?.getMessageStateIfExists(reaction.guid!);
   }
@@ -127,13 +140,18 @@ class ReactionWidgetState extends State<ReactionWidget> with ThemeHelpers {
   Widget? _customGlyph(Message reaction) {
     final type = reaction.associatedMessageType;
     if (ReactionTypes.isStickerTapback(type)) {
-      return StickerTapbackImage(attachment: reaction.dbAttachments.firstOrNull);
+      return StickerTapbackImage(attachment: reaction.attachments.firstOrNull);
     }
     if (!ReactionTypes.isEmojiTapback(type)) return null;
     return FittedBox(
-      child: Text(ReactionTypes.emojiFor(reaction),
-          style: const TextStyle(
-              height: 1, leadingDistribution: TextLeadingDistribution.even, fontFamily: 'Apple Color Emoji')),
+      child: Text(
+        ReactionTypes.emojiFor(reaction),
+        style: const TextStyle(
+          height: 1,
+          leadingDistribution: TextLeadingDistribution.even,
+          fontFamily: 'Apple Color Emoji',
+        ),
+      ),
     );
   }
 
@@ -159,68 +177,65 @@ class ReactionWidgetState extends State<ReactionWidget> with ThemeHelpers {
 
       if (SettingsSvc.settings.skin.value != Skins.iOS) {
         return Container(
-            width: 30,
-            height: 30,
-            decoration: BoxDecoration(
-              color: reactionIsFromMe
-                  ? context.theme.colorScheme.primary
-                  : BubbleFill.receivedColor(context),
-              border: Border.all(color: context.theme.colorScheme.surface),
-              shape: BoxShape.circle,
-            ),
-            child: GestureDetector(
-              onTap: () {
-                if (reactions == null) return;
-                // Capture the conversation's theme before pushing \u2014 if adaptive
-                // theming is active, context.theme is already the per-chat theme.
-                final capturedTheme = context.theme;
-                final capturedIsM3 = ThemeSvc.isMaterialYouActive(context);
-                final capturedBubbleExt = capturedTheme.extensions[BubbleColors] as BubbleColors?;
-                Navigator.push(
-                  context,
-                  PageRouteBuilder(
-                    transitionDuration: const Duration(milliseconds: 500),
-                    pageBuilder: (routeCtx, animation, secondaryAnimation) {
-                      return SlideTransition(
-                        position: Tween<Offset>(
-                          begin: const Offset(0.0, 1.0),
-                          end: Offset.zero,
-                        ).animate(CurvedAnimation(parent: animation, curve: Curves.easeOut)),
-                        child: Theme(
-                          data: capturedTheme.copyWith(
-                            // in case some components still use legacy theming
-                            primaryColor: capturedBubbleExt?.iMessageBubbleColor ?? capturedTheme.colorScheme.primary,
-                            colorScheme: capturedTheme.colorScheme.copyWith(
-                              primary: capturedBubbleExt?.iMessageBubbleColor ?? capturedTheme.colorScheme.primary,
-                              onPrimary:
-                                  capturedBubbleExt?.oniMessageBubbleColor ?? capturedTheme.colorScheme.onPrimary,
-                              surface: capturedIsM3 ? null : capturedBubbleExt?.receivedBubbleColor,
-                              onSurface: capturedIsM3 ? null : capturedBubbleExt?.onReceivedBubbleColor,
-                            ),
-                          ),
-                          child: Stack(
-                            alignment: Alignment.bottomCenter,
-                            children: [
-                              GestureDetector(
-                                onTap: () {
-                                  Navigator.of(routeCtx).pop();
-                                },
-                              ),
-                              Positioned(
-                                  bottom: 10, left: 15, right: 15, child: ReactionDetails(reactions: reactions!)),
-                            ],
+          width: 30,
+          height: 30,
+          decoration: BoxDecoration(
+            color: reactionIsFromMe ? context.theme.colorScheme.primary : BubbleFill.receivedColor(context),
+            border: Border.all(color: context.theme.colorScheme.surface),
+            shape: BoxShape.circle,
+          ),
+          child: GestureDetector(
+            onTap: () {
+              if (reactions == null) return;
+              // Capture the conversation's theme before pushing \u2014 if adaptive
+              // theming is active, context.theme is already the per-chat theme.
+              final capturedTheme = context.theme;
+              final capturedIsM3 = ThemeSvc.isMaterialYouActive(context);
+              final capturedBubbleExt = capturedTheme.extensions[BubbleColors] as BubbleColors?;
+              Navigator.push(
+                context,
+                PageRouteBuilder(
+                  transitionDuration: const Duration(milliseconds: 500),
+                  pageBuilder: (routeCtx, animation, secondaryAnimation) {
+                    return SlideTransition(
+                      position: Tween<Offset>(
+                        begin: const Offset(0.0, 1.0),
+                        end: Offset.zero,
+                      ).animate(CurvedAnimation(parent: animation, curve: Curves.easeOut)),
+                      child: Theme(
+                        data: capturedTheme.copyWith(
+                          // in case some components still use legacy theming
+                          primaryColor: capturedBubbleExt?.iMessageBubbleColor ?? capturedTheme.colorScheme.primary,
+                          colorScheme: capturedTheme.colorScheme.copyWith(
+                            primary: capturedBubbleExt?.iMessageBubbleColor ?? capturedTheme.colorScheme.primary,
+                            onPrimary: capturedBubbleExt?.oniMessageBubbleColor ?? capturedTheme.colorScheme.onPrimary,
+                            surface: capturedIsM3 ? null : capturedBubbleExt?.receivedBubbleColor,
+                            onSurface: capturedIsM3 ? null : capturedBubbleExt?.onReceivedBubbleColor,
                           ),
                         ),
-                      );
-                    },
-                    fullscreenDialog: true,
-                    opaque: false,
-                    barrierDismissible: true,
-                  ),
-                );
-              },
-              child: Center(child: _circleGlyph(reaction, reactionType)),
-            ));
+                        child: Stack(
+                          alignment: Alignment.bottomCenter,
+                          children: [
+                            GestureDetector(
+                              onTap: () {
+                                Navigator.of(routeCtx).pop();
+                              },
+                            ),
+                            Positioned(bottom: 10, left: 15, right: 15, child: ReactionDetails(reactions: reactions!)),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                  fullscreenDialog: true,
+                  opaque: false,
+                  barrierDismissible: true,
+                ),
+              );
+            },
+            child: Center(child: _circleGlyph(reaction, reactionType)),
+          ),
+        );
       }
       return Stack(
         alignment: _alignToEnd ? Alignment.centerRight : Alignment.centerLeft,
@@ -232,99 +247,97 @@ class ReactionWidgetState extends State<ReactionWidget> with ThemeHelpers {
             left: _alignToEnd ? 0 : -1,
             right: !_alignToEnd ? 0 : -1,
             child: ClipPath(
-              clipper: ReactionBorderClipper(
-                tailDirection: _effectiveTailDirection,
-                tailType: widget.tailType,
-              ),
-              child: Container(
-                width: iosSize + 2,
-                height: _clipHeight + 2,
-                color: context.theme.colorScheme.surface,
-              ),
+              clipper: ReactionBorderClipper(tailDirection: _effectiveTailDirection, tailType: widget.tailType),
+              child: Container(width: iosSize + 2, height: _clipHeight + 2, color: context.theme.colorScheme.surface),
             ),
           ),
           ClipPath(
-              clipper: ReactionClipper(
-                tailDirection: _effectiveTailDirection,
-                tailType: widget.tailType,
-              ),
-              child: Obx(() {
-                // reactionController is null when no MessageState exists for the reaction (typical).
-                // Fall back to checking the GUID prefix so temp reactions always show as pending.
-                final isSending = reactionController?.isSending.value ??
-                    (reaction.guid?.startsWith('temp') == true && reaction.error == 0);
-                return Container(
-                    width: iosSize,
-                    height: _clipHeight,
-                    color: reactionIsFromMe
-                        ? context.theme.colorScheme.primary.darkenAmount(isSending ? 0.2 : 0)
-                        : BubbleFill.receivedColor(context),
-                    alignment: _alignToEnd ? Alignment.topRight : Alignment.topLeft,
-                    child: SizedBox(
-                      width: iosSize * 0.8,
-                      height: iosSize * 0.8,
-                      child: Center(
-                          child: Padding(
-                        padding: _glyphPadding(reactionType),
-                        child: _customGlyph(reaction) ?? TapbackIcon(reactionType),
-                      )),
-                    ));
-              })),
+            clipper: ReactionClipper(tailDirection: _effectiveTailDirection, tailType: widget.tailType),
+            child: () {
+              final rxCtrl = reactionController;
+              Widget buildBubble(bool isSending) => Container(
+                width: iosSize,
+                height: _clipHeight,
+                color: reactionIsFromMe
+                    ? context.theme.colorScheme.primary.darkenAmount(isSending ? 0.2 : 0)
+                    : BubbleFill.receivedColor(context),
+                alignment: _alignToEnd ? Alignment.topRight : Alignment.topLeft,
+                child: SizedBox(
+                  width: iosSize * 0.8,
+                  height: iosSize * 0.8,
+                  child: Center(
+                    child: Padding(
+                      padding: _glyphPadding(reactionType),
+                      child: _customGlyph(reaction) ?? TapbackIcon(reactionType),
+                    ),
+                  ),
+                ),
+              );
+              // reactionController is null when no MessageState exists for the reaction (typical);
+              // avoid wrapping in an empty Obx when there is no observable to subscribe to.
+              if (rxCtrl != null) {
+                return Obx(() => buildBubble(rxCtrl.isSending.value));
+              }
+              return buildBubble(reaction.guid?.startsWith('temp') == true && reaction.error == 0);
+            }(),
+          ),
           Positioned(
             left: !_alignToEnd ? 0 : -75,
             right: _alignToEnd ? 0 : -75,
-            child: Obx(() {
-              final hasError = reactionController?.hasError.value ?? false;
-              if (reaction.error > 0 || hasError) {
-                final errorCode = reaction.error;
-                final errorText = ErrorHelper.getErrorText(reaction);
+            child: () {
+              final rxCtrl = reactionController;
+              Widget buildErrorIcon(bool hasError) {
+                if (reaction.error > 0 || hasError) {
+                  final errorCode = reaction.error;
+                  final errorText = ErrorHelper.getErrorText(reaction);
 
-                return DeferPointer(
-                  child: GestureDetector(
-                    child: Icon(
-                      SettingsSvc.settings.skin.value == Skins.iOS
-                          ? CupertinoIcons.exclamationmark_circle
-                          : Icons.error_outline,
-                      color: context.theme.colorScheme.error,
+                  return DeferPointer(
+                    child: GestureDetector(
+                      child: Icon(
+                        SettingsSvc.settings.skin.value == Skins.iOS
+                            ? CupertinoIcons.exclamationmark_circle
+                            : Icons.error_outline,
+                        color: context.theme.colorScheme.error,
+                      ),
+                      onTap: () {
+                        final chat =
+                            ChatStateScope.maybeChatOf(context) ??
+                            ChatsSvc.getChatState(widget.chatGuid ?? _parentMessage?.chat?.guid ?? '')?.chat ??
+                            ChatsSvc.activeChat!.chat;
+                        final selected =
+                            maybeFindMessagesSvc(
+                              chat.guid,
+                            )?.getMessageStateIfExists(reaction.associatedMessageGuid!)?.message ??
+                            _parentMessage;
+                        if (selected == null) return;
+
+                        showDialog(
+                          context: context,
+                          builder: (BuildContext context) => MessageErrorDialog(
+                            errorCode: errorCode,
+                            errorText: errorText,
+                            chatId: chat.id!,
+                            onRetry: () => retryReaction(reaction: reaction, chat: chat, selected: selected),
+                            onRemove: () => removeReaction(reaction: reaction, chat: chat),
+                            removeLabel: ReactionTypes.isRemoval(reaction.associatedMessageType) ? "OK" : "Remove",
+                            title: ReactionTypes.isRemoval(reaction.associatedMessageType)
+                                ? "Couldn't Remove Tapback"
+                                : null,
+                          ),
+                        );
+                      },
                     ),
-                    onTap: () {
-                      final chat = ChatStateScope.maybeChatOf(context) ??
-                          ChatsSvc.getChatState(widget.chatGuid ?? _parentMessage?.chat.target?.guid ?? '')?.chat ??
-                          ChatsSvc.activeChat!.chat;
-                      final selected = maybeFindMessagesSvc(chat.guid)
-                              ?.getMessageStateIfExists(reaction.associatedMessageGuid!)
-                              ?.message ??
-                          _parentMessage;
-                      if (selected == null) return;
-
-                      showDialog(
-                        context: context,
-                        builder: (BuildContext context) => MessageErrorDialog(
-                          errorCode: errorCode,
-                          errorText: errorText,
-                          chatId: chat.id!,
-                          onRetry: () => retryReaction(
-                            reaction: reaction,
-                            chat: chat,
-                            selected: selected,
-                          ),
-                          onRemove: () => removeReaction(
-                            reaction: reaction,
-                            chat: chat,
-                          ),
-                          removeLabel: ReactionTypes.isRemoval(reaction.associatedMessageType) ? "OK" : "Remove",
-                          title: ReactionTypes.isRemoval(reaction.associatedMessageType)
-                              ? "Couldn't Remove Tapback"
-                              : null,
-                        ),
-                      );
-                    },
-                  ),
-                );
+                  );
+                }
+                return const SizedBox.shrink();
               }
-              return const SizedBox.shrink();
-            }),
-          )
+
+              if (rxCtrl != null) {
+                return Obx(() => buildErrorIcon(rxCtrl.hasError.value));
+              }
+              return buildErrorIcon(false);
+            }(),
+          ),
         ],
       );
     }); // Close outer Obx
@@ -334,21 +347,19 @@ class ReactionWidgetState extends State<ReactionWidget> with ThemeHelpers {
   /// (e.g. pinned-tile context).  Reads straight from [reaction] without
   /// subscribing to any RxList so GetX never fires the "improper use" warning.
   Widget _buildStatic(BuildContext context, Message reaction) {
-    final rType = reaction.associatedMessageType ?? '';
+    final rType = ReactionTypes.addedType(reaction.associatedMessageType) ?? '';
     final isFromMe = reaction.isFromMe ?? false;
     final tailDirection = widget.tailDirection ?? (isFromMe ? ReactionTailDirection.left : ReactionTailDirection.right);
     final tailIsRight = tailDirection == ReactionTailDirection.right;
 
-    if (rType.isEmpty) return const SizedBox.shrink();
+    if (rType.isEmpty || !ReactionTypes.isTapbackType(rType)) return const SizedBox.shrink();
 
     if (SettingsSvc.settings.skin.value != Skins.iOS) {
       return Container(
         width: 30,
         height: 30,
         decoration: BoxDecoration(
-          color: isFromMe
-              ? context.theme.colorScheme.primary
-              : BubbleFill.receivedColor(context),
+          color: isFromMe ? context.theme.colorScheme.primary : BubbleFill.receivedColor(context),
           border: Border.all(color: context.theme.colorScheme.surface),
           shape: BoxShape.circle,
           boxShadow: [
@@ -389,37 +400,22 @@ class ReactionWidgetState extends State<ReactionWidget> with ThemeHelpers {
             left: !tailIsRight ? 0 : -1,
             right: tailIsRight ? 0 : -1,
             child: ClipPath(
-              clipper: ReactionBorderClipper(
-                tailDirection: tailDirection,
-                tailType: widget.tailType,
-              ),
-              child: Container(
-                width: iosSize + 2,
-                height: _clipHeight + 2,
-                color: context.theme.colorScheme.surface,
-              ),
+              clipper: ReactionBorderClipper(tailDirection: tailDirection, tailType: widget.tailType),
+              child: Container(width: iosSize + 2, height: _clipHeight + 2, color: context.theme.colorScheme.surface),
             ),
           ),
           ClipPath(
-            clipper: ReactionClipper(
-              tailDirection: tailDirection,
-              tailType: widget.tailType,
-            ),
+            clipper: ReactionClipper(tailDirection: tailDirection, tailType: widget.tailType),
             child: Container(
               width: iosSize,
               height: _clipHeight,
-              color: isFromMe
-                  ? context.theme.colorScheme.primary
-                  : BubbleFill.receivedColor(context),
+              color: isFromMe ? context.theme.colorScheme.primary : BubbleFill.receivedColor(context),
               alignment: !tailIsRight ? Alignment.topRight : Alignment.topLeft,
               child: SizedBox(
                 width: iosSize * 0.8,
                 height: iosSize * 0.8,
                 child: Center(
-                  child: Padding(
-                    padding: _glyphPadding(rType),
-                    child: _customGlyph(reaction) ?? TapbackIcon(rType),
-                  ),
+                  child: Padding(padding: _glyphPadding(rType), child: _customGlyph(reaction) ?? TapbackIcon(rType)),
                 ),
               ),
             ),

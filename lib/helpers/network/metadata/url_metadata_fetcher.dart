@@ -33,11 +33,9 @@ import 'package:html/parser.dart' as html_parser;
 /// thrown exception, so callers can distinguish "this link has no preview"
 /// from "the network was down" and cache accordingly.
 class UrlMetadataFetcher {
-  UrlMetadataFetcher({
-    MetadataHttpClient? client,
-    MetadataMemoryCache? cache,
-  })  : _client = client ?? MetadataHttpClient(),
-        _cache = cache ?? MetadataMemoryCache() {
+  UrlMetadataFetcher({MetadataHttpClient? client, MetadataMemoryCache? cache})
+    : _client = client ?? MetadataHttpClient(),
+      _cache = cache ?? MetadataMemoryCache() {
     _oEmbed = OEmbedResolver(_client);
     images = PreviewImageDownloader(_client);
   }
@@ -125,23 +123,43 @@ class UrlMetadataFetcher {
       // it to the scheduler keeps it off the frame that triggered the fetch.
       // Note this is not an isolate — `runAsync` defers on the same thread —
       // so the guard above, not this, is what makes hostile markup survivable.
-      final context = await runAsync(() => MetadataParseContext(
-            document: html_parser.parse(body),
-            requestUri: requestUri,
-            finalUri: resource.finalUri,
-          ));
+      final context = await runAsync(
+        () => MetadataParseContext(
+          document: html_parser.parse(body),
+          requestUri: requestUri,
+          finalUri: resource.finalUri,
+        ),
+      );
 
       var metadata = await runAsync(() => MetadataDocumentPipeline.run(context));
+      final resolvedSite = SiteParserRegistry.forUrl(resource.finalUri) ?? site;
 
       // oEmbed costs an extra request, so it is only consulted when the
-      // document left a gap the card would actually show.
-      if (metadata.title == null || metadata.imageUrl == null) {
-        final oembed = await _oEmbed.resolve(prepared, context: context);
-        if (oembed != null) metadata = metadata.fillMissingFrom(oembed.normalized(context.baseUri));
+      // document left a gap the card would actually show (or a bare site-name
+      // placeholder title like `<title>YouTube</title>` on consent/shell pages).
+      final titleMatchesSite =
+          resolvedSite != null &&
+          metadata.title != null &&
+          metadata.title!.trim().toLowerCase() == resolvedSite.name.toLowerCase();
+      if (metadata.title == null || titleMatchesSite || metadata.imageUrl == null) {
+        final oembed = await _oEmbed.resolve(resource.finalUri, context: context);
+        if (oembed != null) {
+          final normalizedOembed = oembed.normalized(context.baseUri);
+          final titleMatchesOembedProvider =
+              normalizedOembed.siteName != null &&
+              metadata.title != null &&
+              metadata.title!.trim().toLowerCase() == normalizedOembed.siteName!.trim().toLowerCase();
+          final replaceBareSiteTitle =
+              (titleMatchesSite || titleMatchesOembedProvider) && normalizedOembed.title != null;
+          metadata = metadata.fillMissingFrom(normalizedOembed);
+          if (replaceBareSiteTitle) {
+            metadata = metadata.copyWith(title: normalizedOembed.title);
+          }
+        }
       }
 
-      if (site != null) {
-        metadata = _refine(site, metadata, context);
+      if (resolvedSite != null) {
+        metadata = _refine(resolvedSite, metadata, context);
       }
 
       metadata = _finalize(metadata, requestUri, resource.finalUri);
@@ -150,7 +168,7 @@ class UrlMetadataFetcher {
         return MetadataFetchResult.failure(
           MetadataFetchStatus.empty,
           httpStatusCode: resource.statusCode,
-          metadata: _fallbackFor(requestUri, site),
+          metadata: _fallbackFor(requestUri, resolvedSite),
         );
       }
 
@@ -164,8 +182,12 @@ class UrlMetadataFetcher {
         metadata: _fallbackFor(requestUri, site),
       );
     } catch (ex, stack) {
-      Logger.warn('Unexpected error fetching metadata for $prepared',
-          error: ex, trace: stack, tag: 'UrlMetadataFetcher');
+      Logger.warn(
+        'Unexpected error fetching metadata for $prepared',
+        error: ex,
+        trace: stack,
+        tag: 'UrlMetadataFetcher',
+      );
       return MetadataFetchResult.failure(
         MetadataFetchStatus.parseError,
         error: ex,
@@ -188,8 +210,12 @@ class UrlMetadataFetcher {
     try {
       return site.refine(metadata, context).normalized(context.baseUri);
     } catch (ex, stack) {
-      Logger.debug('Site parser ${site.name} failed to refine ${context.finalUri}: $ex',
-          error: ex, trace: stack, tag: 'UrlMetadataFetcher');
+      Logger.debug(
+        'Site parser ${site.name} failed to refine ${context.finalUri}: $ex',
+        error: ex,
+        trace: stack,
+        tag: 'UrlMetadataFetcher',
+      );
       return metadata;
     }
   }

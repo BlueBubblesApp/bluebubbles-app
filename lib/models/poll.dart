@@ -149,7 +149,7 @@ class Poll {
   static String voterKey(Message vote) {
     if (vote.isFromMe ?? false) return _myKey;
     final handleId = vote.handleId;
-    return handleId != null && handleId != 0 ? "handle:$handleId" : "address:${vote.handleRelation.target?.address}";
+    return handleId != null && handleId != 0 ? "handle:$handleId" : "address:${vote.handle?.address}";
   }
 
   /// Your selection, empty if you haven't voted

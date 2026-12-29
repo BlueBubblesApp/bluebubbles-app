@@ -96,7 +96,7 @@ class StickerLibraryService extends RemoteLibraryCache<LibrarySticker> {
 
   /// Raw HEIC from builds before the server converted: drawing one can crash the app.
   Future<void> _removeLegacyThumbnails() async {
-    if (kIsWeb) return;
+    if (!Capabilities.hasLocalFileSystem) return;
     try {
       final legacy = Directory(join(rootPath, 'thumbnails'));
       if (await legacy.exists()) await legacy.delete(recursive: true);
@@ -135,8 +135,10 @@ class StickerLibraryService extends RemoteLibraryCache<LibrarySticker> {
       final bytes = await HttpSvc.sticker.image(identifier, size: _thumbnailPixels);
       // A server from before it converted sends HEIC regardless: a placeholder beats a crash
       if (isHeif(bytes)) {
-        Logger.warn("Not caching sticker $identifier: the server sent HEIC, which can't be drawn safely here",
-            tag: logTag);
+        Logger.warn(
+          "Not caching sticker $identifier: the server sent HEIC, which can't be drawn safely here",
+          tag: logTag,
+        );
         return;
       }
       await thumbnailFile(identifier).writeAsBytes(bytes, flush: true);
@@ -164,7 +166,7 @@ class StickerLibraryService extends RemoteLibraryCache<LibrarySticker> {
   /// The library sticker whose image [file] is, matched against the full-size copies kept for sending, so a sticker
   /// sent from this device is recognised in the message it went out in. Null when none matches.
   Future<String?> identifierOfImage(File file) async {
-    if (kIsWeb || !await file.exists()) return null;
+    if (!Capabilities.hasLocalFileSystem || !await file.exists()) return null;
     final candidates = (await (_fullImagesByLength ??= _indexFullImages()))[await file.length()];
     if (candidates == null) return null;
     final bytes = await file.readAsBytes();

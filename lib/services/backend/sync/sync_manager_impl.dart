@@ -1,10 +1,10 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:get/get.dart';
 import 'package:bluebubbles/services/backend/filesystem/filesystem_service.dart';
 import 'package:path/path.dart' as p;
+import 'package:universal_io/io.dart';
 
 class SyncLogEntry {
   final LogLevel level;
@@ -45,6 +45,7 @@ abstract class SyncManager {
 
   /// Start the sync
   Future<void> start() async {
+    status.value = SyncStatus.IN_PROGRESS;
     startedAt = DateTime.now().toUtc();
     setProgress(0, 1);
     error = null;
@@ -102,8 +103,9 @@ abstract class SyncManager {
     status.value = SyncStatus.COMPLETED_SUCCESS;
     endedAt = DateTime.now().toUtc();
     Logger.info(
-        '$name Sync has completed. Elapsed Time: ${endedAt!.millisecondsSinceEpoch - startedAt!.millisecondsSinceEpoch} ms',
-        tag: 'SyncManager');
+      '$name Sync has completed. Elapsed Time: ${endedAt!.millisecondsSinceEpoch - startedAt!.millisecondsSinceEpoch} ms',
+      tag: 'SyncManager',
+    );
 
     if (saveLogs) await saveToDownloads();
   }
@@ -118,9 +120,10 @@ abstract class SyncManager {
     status.value = SyncStatus.COMPLETED_ERROR;
     endedAt = DateTime.now().toUtc();
     Logger.error(
-        '$name Sync has errored! Elapsed Time: ${endedAt!.millisecondsSinceEpoch - startedAt!.millisecondsSinceEpoch} ms',
-        tag: 'SyncManager',
-        trace: StackTrace.current);
+      '$name Sync has errored! Elapsed Time: ${endedAt!.millisecondsSinceEpoch - startedAt!.millisecondsSinceEpoch} ms',
+      tag: 'SyncManager',
+      trace: StackTrace.current,
+    );
     Logger.error('$name Sync Error: $error', tag: 'SyncManager');
 
     if (saveLogs) saveToDownloads();
@@ -131,8 +134,10 @@ abstract class SyncManager {
     final List<String> text = output.map((e) => e.message).toList();
     if (text.isNotEmpty) {
       final now = DateTime.now().toLocal();
-      final filePath = p.join(await FilesystemSvc.downloadsDirectory,
-          "BlueBubbles-sync-${now.year}${now.month}${now.day}_${now.hour}${now.minute}${now.second}.txt");
+      final filePath = p.join(
+        await FilesystemSvc.downloadsDirectory,
+        "BlueBubbles-sync-${now.year}${now.month}${now.day}_${now.hour}${now.minute}${now.second}.txt",
+      );
       File file = File(filePath);
       await file.create(recursive: true);
       await file.writeAsString(text.join('\n'));

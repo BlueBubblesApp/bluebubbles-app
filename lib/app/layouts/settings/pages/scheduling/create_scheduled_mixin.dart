@@ -13,8 +13,9 @@ mixin CreateScheduledMixin<T extends StatefulWidget> on State<T> {
 
   late final TextEditingController messageController = TextEditingController(text: existingMessage?.payload.message);
   final FocusNode messageNode = FocusNode();
-  late final TextEditingController numberController =
-      TextEditingController(text: existingMessage?.schedule.interval?.toString() ?? '1');
+  late final TextEditingController numberController = TextEditingController(
+    text: existingMessage?.schedule.interval?.toString() ?? '1',
+  );
 
   late final RxString selectedChat = (existingMessage?.payload.chatGuid ?? '').obs;
   late final RxString schedule = (existingMessage?.schedule.type ?? "once").obs;
@@ -73,10 +74,7 @@ mixin CreateScheduledMixin<T extends StatefulWidget> on State<T> {
       builder: (BuildContext context) {
         return AlertDialog(
           backgroundColor: context.theme.colorScheme.surfaceContainerHighest,
-          title: Text(
-            "Scheduling message...",
-            style: context.theme.textTheme.titleLarge,
-          ),
+          title: Text("Scheduling message...", style: context.theme.textTheme.titleLarge),
           content: SizedBox(
             height: 70,
             child: Center(
@@ -94,6 +92,7 @@ mixin CreateScheduledMixin<T extends StatefulWidget> on State<T> {
         ? {"type": "once"}
         : {"type": "recurring", "interval": repeatInterval.value, "intervalType": frequency.value};
 
+    final navigator = Navigator.of(context);
     Response response;
     if (existingMessage != null) {
       response = await HttpSvc.message.updateScheduled(
@@ -112,10 +111,10 @@ mixin CreateScheduledMixin<T extends StatefulWidget> on State<T> {
       );
     }
 
-    if (kIsDesktop) {
+    if (Capabilities.prefersDesktopInteractions) {
       Get.close(1);
     } else {
-      Navigator.of(context).pop();
+      navigator.pop();
     }
 
     if (response.statusCode == 200 && response.data != null) {
@@ -126,7 +125,7 @@ mixin CreateScheduledMixin<T extends StatefulWidget> on State<T> {
         }
       }
       final message = ScheduledMessage.fromJson(data);
-      Navigator.of(context).pop(message);
+      navigator.pop(message);
     } else {
       Logger.error("Scheduled message error: ${response.statusCode}");
       Logger.error(response.data);
@@ -167,8 +166,9 @@ mixin CreateScheduledMixin<T extends StatefulWidget> on State<T> {
       keyboardType: TextInputType.multiline,
       maxLines: 14,
       minLines: 1,
-      selectionControls:
-          SettingsSvc.settings.skin.value == Skins.iOS ? cupertinoTextSelectionControls : materialTextSelectionControls,
+      selectionControls: SettingsSvc.settings.skin.value == Skins.iOS
+          ? cupertinoTextSelectionControls
+          : materialTextSelectionControls,
       enableIMEPersonalizedLearning: !SettingsSvc.settings.incognitoKeyboard.value,
       textInputAction: TextInputAction.newline,
       cursorColor: context.theme.colorScheme.primary,

@@ -78,7 +78,12 @@ class Srgb extends Color {
   const Srgb._(this.r, this.g, this.b);
 
   // Convenient constructors for quantized values
-  Srgb.fromColor(ui.Color color) : this(color.red, color.green, color.blue);
+  Srgb.fromColor(ui.Color color)
+    : this(
+        (color.r * 255.0).round().clamp(0, 255),
+        (color.g * 255.0).round().clamp(0, 255),
+        (color.b * 255.0).round().clamp(0, 255),
+      );
 
   @override
   LinearSrgb toLinearSrgb() => LinearSrgb(
@@ -88,7 +93,7 @@ class Srgb extends Color {
       );
 
   int quantize8() {
-    return ui.Color.fromRGBO(_quantize8(r), _quantize8(g), _quantize8(b), 1).value;
+    return ui.Color.fromRGBO(_quantize8(r), _quantize8(g), _quantize8(b), 1).toARGB32();
   }
 
   static int _quantize8(double n) => (n * 255.0).toInt().clamp(0, 255);
@@ -247,4 +252,4 @@ double toDegrees(double radians) {
 
 double root(num base, num factor) => (math.pow(base, 1 / factor) * 1000000000).round() / 1000000000;
 
-const CieXyz illuminantsD65 = CieXyz(0.95047, 1.0, 0.108883);
+const CieXyz illuminantsD65 = CieXyz(0.95047, 1.0, 1.08883);

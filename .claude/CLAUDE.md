@@ -2,10 +2,10 @@
 
 ## Rules
 Detailed coding standards live in `.claude/rules/`:
-- `frontend.md` — widget patterns, state, theming, naming
+- `frontend.md` — widget patterns, state, theming, capabilities/layout, naming
 - `api.md` — HTTP calls, interface→action pattern, error handling
-- `database.md` — ObjectBox entities, queries, transactions, serialization
-- `services.md` — service access, event dispatch, method channels, navigation
+- `database.md` — Drift SQLite + legacy ObjectBox dual-engine persistence, repositories, entities, migrations
+- `services.md` — service access, event dispatch, execution/media services, method channels, navigation
 - `git.md` — commit message format
 
 ## Architecture & Design Decisions
@@ -14,7 +14,7 @@ Detailed coding standards live in `.claude/rules/`:
 - `docs/COMMON_TASKS.md` — step-by-step recipes for frequent development tasks
 - `docs/MESSAGE_RECEIVE_FLOW.md` — end-to-end trace: socket → queue → DB → state → UI
 - `docs/MESSAGE_SEND_FLOW.md` — end-to-end trace: send button → tempGuid → HTTP + socket race → real GUID swap
-- `docs/MODELS.md` — reference for the DB entity / DTO model landscape (`lib/database/`, `lib/models/`)
+- `docs/models.md` — reference for the DB entity / DTO model landscape (`lib/database/`, `lib/models/`)
 - `docs/THEMING_AND_COMPONENTS.md` — reusable `BBScaffold`/`BBAppBar`/`BBChip`/dialog wrappers, skin vs. theme mechanics, color access patterns
 
 ## Before Making Changes
@@ -24,9 +24,10 @@ Detailed coding standards live in `.claude/rules/`:
 - Load the relevant rule file(s) from `.claude/rules/` before writing code
 
 ## Code Generation
-After editing `@Entity` classes in `lib/database/io/`:
-→ `dart run build_runner build`
-→ Never edit `lib/generated/objectbox.g.dart` directly
+After editing Drift table definitions in `lib/database/drift/tables/` or `lib/database/drift/app_database.dart`:
+→ `dart run build_runner build --delete-conflicting-outputs`
+→ Never edit `lib/database/drift/app_database.g.dart` directly
+→ Never edit frozen legacy ObjectBox entities in `lib/database/io/` or `lib/generated/objectbox.g.dart`
 
 ## Lint / Style
 - `bash scripts/dart-fix-common-issues.sh` — runs `dart fix --apply` for common issues

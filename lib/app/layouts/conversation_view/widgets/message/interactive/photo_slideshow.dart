@@ -7,7 +7,6 @@ import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:universal_io/io.dart';
@@ -22,10 +21,7 @@ import 'package:universal_io/io.dart';
 class PhotoSlideshow extends StatefulWidget {
   final iMessageAppData data;
 
-  const PhotoSlideshow({
-    super.key,
-    required this.data,
-  });
+  const PhotoSlideshow({super.key, required this.data});
 
   @override
   State<StatefulWidget> createState() => _PhotoSlideshowState();
@@ -90,7 +86,7 @@ class _PhotoSlideshowState extends State<PhotoSlideshow> with AutomaticKeepAlive
   /// fetch policy and the previously-attempted guard, since a tap is an
   /// explicit request.
   Future<void> _resolvePreviewImage(Message message, {bool manual = false}) async {
-    if (kIsWeb) {
+    if (!Capabilities.hasLocalFileSystem) {
       if (mounted) setState(() => _previewFetchFailed = true);
       return;
     }
@@ -171,9 +167,7 @@ class _PhotoSlideshowState extends State<PhotoSlideshow> with AutomaticKeepAlive
                 errorBuilder: (context, object, stacktrace) => SizedBox(
                   width: 200,
                   height: 150,
-                  child: Center(
-                    child: Text("Failed to display image", style: context.theme.textTheme.bodyLarge),
-                  ),
+                  child: Center(child: Text("Failed to display image", style: context.theme.textTheme.bodyLarge)),
                 ),
               ),
             if (_previewImagePath == null && _needsManualLoad)
@@ -218,11 +212,11 @@ class _PhotoSlideshowState extends State<PhotoSlideshow> with AutomaticKeepAlive
                           color: context.theme.colorScheme.outline,
                         )
                       : (iOS
-                          ? const CupertinoActivityIndicator()
-                          : CircularProgressIndicator(
-                              strokeWidth: 2,
-                              valueColor: AlwaysStoppedAnimation(context.theme.colorScheme.onSurfaceVariant),
-                            )),
+                            ? const CupertinoActivityIndicator()
+                            : CircularProgressIndicator(
+                                strokeWidth: 2,
+                                valueColor: AlwaysStoppedAnimation(context.theme.colorScheme.onSurfaceVariant),
+                              )),
                 ),
               ),
             if (!isNullOrEmpty(data.userInfo?.imageTitle) || !isNullOrEmpty(data.userInfo?.imageSubtitle))
@@ -241,10 +235,12 @@ class _PhotoSlideshowState extends State<PhotoSlideshow> with AutomaticKeepAlive
                         overflow: TextOverflow.ellipsis,
                       ),
                     if (!isNullOrEmpty(data.userInfo?.imageSubtitle))
-                      Text(data.userInfo!.imageSubtitle!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: context.theme.textTheme.labelMedium!.copyWith(fontWeight: FontWeight.normal)),
+                      Text(
+                        data.userInfo!.imageSubtitle!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: context.theme.textTheme.labelMedium!.copyWith(fontWeight: FontWeight.normal),
+                      ),
                   ],
                 ),
               ),
@@ -270,39 +266,45 @@ class _PhotoSlideshowState extends State<PhotoSlideshow> with AutomaticKeepAlive
         ),
         Padding(
           padding: const EdgeInsets.all(15.0),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (!isNullOrEmpty(data.userInfo?.caption) || !isNullOrEmpty(data.ldText))
-              Text(
-                (data.userInfo?.caption?.isNotEmpty ?? false) ? data.userInfo!.caption! : data.ldText!,
-                style: context.theme.textTheme.bodyLarge!.apply(fontWeightDelta: 2),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-            if (!isNullOrEmpty(data.userInfo?.secondarySubcaption))
-              Text(
-                data.userInfo!.secondarySubcaption!,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: context.theme.textTheme.labelMedium!.copyWith(fontWeight: FontWeight.normal),
-              ),
-            if (!isNullOrEmpty(data.userInfo?.tertiarySubcaption))
-              Text(
-                data.userInfo!.tertiarySubcaption!,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: context.theme.textTheme.labelMedium!.copyWith(fontWeight: FontWeight.normal),
-              ),
-            if (!isNullOrEmpty(data.appName)) const SizedBox(height: 5),
-            if (!isNullOrEmpty(data.appName))
-              Text(
-                data.appName!,
-                style: context.theme.textTheme.labelMedium!
-                    .copyWith(fontWeight: FontWeight.normal, color: context.theme.colorScheme.outline),
-                overflow: TextOverflow.clip,
-                maxLines: 1,
-              ),
-          ]),
-        )
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (!isNullOrEmpty(data.userInfo?.caption) || !isNullOrEmpty(data.ldText))
+                Text(
+                  (data.userInfo?.caption?.isNotEmpty ?? false) ? data.userInfo!.caption! : data.ldText!,
+                  style: context.theme.textTheme.bodyLarge!.apply(fontWeightDelta: 2),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              if (!isNullOrEmpty(data.userInfo?.secondarySubcaption))
+                Text(
+                  data.userInfo!.secondarySubcaption!,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.theme.textTheme.labelMedium!.copyWith(fontWeight: FontWeight.normal),
+                ),
+              if (!isNullOrEmpty(data.userInfo?.tertiarySubcaption))
+                Text(
+                  data.userInfo!.tertiarySubcaption!,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.theme.textTheme.labelMedium!.copyWith(fontWeight: FontWeight.normal),
+                ),
+              if (!isNullOrEmpty(data.appName)) const SizedBox(height: 5),
+              if (!isNullOrEmpty(data.appName))
+                Text(
+                  data.appName!,
+                  style: context.theme.textTheme.labelMedium!.copyWith(
+                    fontWeight: FontWeight.normal,
+                    color: context.theme.colorScheme.outline,
+                  ),
+                  overflow: TextOverflow.clip,
+                  maxLines: 1,
+                ),
+            ],
+          ),
+        ),
       ],
     );
   }

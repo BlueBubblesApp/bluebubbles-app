@@ -1,6 +1,7 @@
 import 'package:bluebubbles/helpers/network/metadata/models/metadata_fetch_result.dart';
 import 'package:bluebubbles/helpers/network/metadata/network/metadata_http_client.dart';
 import 'package:bluebubbles/helpers/network/metadata/util/metadata_urls.dart';
+import 'package:bluebubbles/helpers/platform/platform_capabilities.dart';
 import 'package:bluebubbles/services/backend/interfaces/image_interface.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/file_utils.dart';
@@ -12,13 +13,7 @@ import 'package:universal_io/io.dart';
 /// A validated, disk-cached preview image.
 @immutable
 class CachedPreviewImage {
-  const CachedPreviewImage({
-    required this.path,
-    required this.hash,
-    required this.fromDisk,
-    this.width,
-    this.height,
-  });
+  const CachedPreviewImage({required this.path, required this.hash, required this.fromDisk, this.width, this.height});
 
   /// Absolute path to the cached file.
   final String path;
@@ -95,21 +90,13 @@ class PreviewImageDownloader {
   /// Formats the `Image` widget cannot decode, and that this downloader has no
   /// conversion path for either. SVG in particular is common for favicons and
   /// would render as a permanent error box.
-  static const Set<String> unsupportedMimeTypes = {
-    'image/svg+xml',
-    'image/heic',
-    'image/heif',
-    'image/avif',
-  };
+  static const Set<String> unsupportedMimeTypes = {'image/svg+xml', 'image/heic', 'image/heif', 'image/avif'};
 
   /// Formats the `Image` widget cannot decode but that [ImageInterface] can —
   /// converted to PNG in [_convert] before anything else runs, so every check
   /// after that point (dimensions, the disk cache, `_optimize`) sees a normal
   /// PNG and needs no format-specific handling of its own.
-  static const Set<String> _convertibleMimeTypes = {
-    'image/x-icon',
-    'image/vnd.microsoft.icon',
-  };
+  static const Set<String> _convertibleMimeTypes = {'image/x-icon', 'image/vnd.microsoft.icon'};
 
   /// Longest side an optimized preview image is resized down to.
   ///
@@ -151,7 +138,7 @@ class PreviewImageDownloader {
   /// frames) and anything already within [optimizedMaxDimension], which a
   /// favicon always is.
   Future<CachedPreviewImage?> download(String imageUrl, {bool optimize = false}) {
-    if (kIsWeb) return Future.value();
+    if (!Capabilities.hasLocalFileSystem) return Future.value();
 
     if (_isKnownBad(imageUrl)) {
       Logger.debug('Skipping $imageUrl; a previous attempt failed permanently', tag: 'PreviewImage');
@@ -245,8 +232,7 @@ class PreviewImageDownloader {
     } catch (ex, stack) {
       // An unexpected error genuinely is worth a trace — but it is not a
       // verdict about the URL, so it is not remembered.
-      Logger.warn('Unexpected error downloading preview image $imageUrl',
-          error: ex, trace: stack, tag: 'PreviewImage');
+      Logger.warn('Unexpected error downloading preview image $imageUrl', error: ex, trace: stack, tag: 'PreviewImage');
       return null;
     }
   }

@@ -2,14 +2,14 @@ import 'package:async_task/async_task_extension.dart';
 import 'package:bluebubbles/env.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
-import 'package:bluebubbles/database/database.dart';
 import 'package:bluebubbles/database/models.dart';
+import 'package:bluebubbles/services/backend/interfaces/chat_interface.dart';
 import 'package:bluebubbles/services/backend/sync/sync_manager_impl.dart';
 import 'package:bluebubbles/services/backend/sync/message_sync_deduplicator.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/services/backend/interfaces/sync_interface.dart';
-import 'package:bluebubbles/services/isolates/global_isolate.dart';
 import 'package:dio/dio.dart' as dio;
+import 'package:get_it/get_it.dart';
 
 class IncrementalSyncManager extends SyncManager {
   final tag = 'IncrementalSyncManager';
@@ -60,10 +60,16 @@ class IncrementalSyncManager extends SyncManager {
   // changes arrive in the same sync the most-recent action wins.
   Map<String, ({DateTime? dateCreated, int groupActionType})> latestPhotoChangePerChat = {};
 
+  // Tracks the latest group-name-change message per chat across all sync pages so a
+  // later page carrying a stale embedded displayName never overwrites a newer rename.
+  Map<String, ({DateTime? dateCreated, String? groupTitle})> latestNameChangePerChat = {};
+
   // A flag telling the "complete" function to save the timestamp/row ID markers.
   bool saveMarker;
+
   /// False for the one-time v2 change backfill, which must not fetch creation history.
   final bool includeNewMessages;
+
   /// Restricts historical changes to snapshots of locally stored message GUIDs.
   final List<String>? changeMessageGuids;
   final void Function(String step, double progress, {int? completed, int? total})? onProgress;
@@ -94,8 +100,8 @@ class IncrementalSyncManager extends SyncManager {
     this.changeMessageGuids,
     this.onProgress,
     this.onComplete,
-    bool saveLogs = false,
-  }) : super("Incremental", saveLogs: saveLogs) {
+    super.saveLogs,
+  }) : super("Incremental") {
     if (startRowId == null && startTimestamp == null) {
       throw Exception("Must provide either a startRowId or startTimestamp");
     }
@@ -197,9 +203,16 @@ class IncrementalSyncManager extends SyncManager {
     }
   }
 
-  Future<void> syncV2MessagePages({required int? after, String? dateField, bool useRowId = false,
-      double progressStart = 0, double progressSpan = 1,
-      List<String>? guids, int? guidOffset, int? guidTotal}) async {
+  Future<void> syncV2MessagePages({
+    required int? after,
+    String? dateField,
+    bool useRowId = false,
+    double progressStart = 0,
+    double progressSpan = 1,
+    List<String>? guids,
+    int? guidOffset,
+    int? guidTotal,
+  }) async {
     final step = switch (dateField) {
       'updated' => 'Updating read and delivery status',
       'edited' => 'Updating edited messages',
@@ -219,8 +232,13 @@ class IncrementalSyncManager extends SyncManager {
         where: useRowId
             ? buildRowIdWhereArgs(startRowId!, endRowId)
             : guids != null
-                ? [{'statement': 'message.guid IN (:guids)', 'args': {'guids': guids}}]
-                : const [],
+            ? [
+                {
+                  'statement': 'message.guid IN (:guids)',
+                  'args': {'guids': guids},
+                },
+              ]
+            : const [],
         sort: 'ASC',
         offset: offset,
         limit: limit,
@@ -230,17 +248,24 @@ class IncrementalSyncManager extends SyncManager {
       final messages = response.data['data'] as List;
       addToOutput('Fetched ${messages.length} ${dateField ?? "created"} message(s) at offset $offset');
       if (messages.isEmpty) {
-        onProgress?.call(step, progressStart + progressSpan,
-            completed: guidOffset != null ? guidOffset + guids!.length : offset, total: guidTotal ?? total);
+        onProgress?.call(
+          step,
+          progressStart + progressSpan,
+          completed: guidOffset != null ? guidOffset + guids!.length : offset,
+          total: guidTotal ?? total,
+        );
         break;
       }
       await syncMessages(messages, previouslySynced + total);
       // Advance by the raw response size, even when every message was a duplicate.
       offset += messages.length;
       final fraction = total == 0 ? 1.0 : (offset / total).clamp(0.0, 1.0);
-      onProgress?.call(step, progressStart + progressSpan * fraction,
-          completed: guidOffset != null ? guidOffset + (fraction * guids!.length).floor() : offset,
-          total: guidTotal ?? total);
+      onProgress?.call(
+        step,
+        progressStart + progressSpan * fraction,
+        completed: guidOffset != null ? guidOffset + (fraction * guids!.length).floor() : offset,
+        total: guidTotal ?? total,
+      );
     } while (offset < total);
   }
 
@@ -322,9 +347,16 @@ class IncrementalSyncManager extends SyncManager {
     await syncMessagePages(count);
   }
 
-  Future<void> syncMessagePages(int total, {int startPage = 0, bool useRowId = false,
-      double progressStart = 0, double progressSpan = 1,
-      List<String>? guids, int? guidOffset, int? guidTotal}) async {
+  Future<void> syncMessagePages(
+    int total, {
+    int startPage = 0,
+    bool useRowId = false,
+    double progressStart = 0,
+    double progressSpan = 1,
+    List<String>? guids,
+    int? guidOffset,
+    int? guidTotal,
+  }) async {
     if (total == 0) return;
 
     int pages = (total / batchSize).ceil();
@@ -361,18 +393,10 @@ class IncrementalSyncManager extends SyncManager {
   }
 
   /// Which of the GUIDs in [messages] (a server page) are stored locally, in one query rather than one per message.
-  /// Synchronous like the lookup it replaces: this also runs in the GlobalIsolate, where runAsync has no scheduler.
-  Set<String> _storedGuids(List<dynamic> messages) {
+  Future<Set<String>> _storedGuids(List<dynamic> messages) {
     final guids = messages.map((m) => m['guid']).whereType<String>().toList();
-    if (guids.isEmpty) return const {};
-    return Database.runInTransaction(TxMode.read, () {
-      final query = Database.messages.query(Message_.guid.oneOf(guids)).build();
-      try {
-        return query.property(Message_.guid).find().toSet();
-      } finally {
-        query.close();
-      }
-    });
+    if (guids.isEmpty) return Future.value(const {});
+    return MessageRepo.findExistingGuids(guids);
   }
 
   Future<void> syncMessages(List<dynamic> messages, int total) async {
@@ -383,13 +407,8 @@ class IncrementalSyncManager extends SyncManager {
     Map<String, Chat> chatCache = {};
     Map<String, List<Map<String, dynamic>>> messagesToSync = {};
 
-    // Tracks the latest group-name-change per chat, keyed by chat GUID.
-    // We keep only the latest (highest dateCreated) so that if multiple name
-    // changes arrive in the same batch the most-recent one wins.
-    final Map<String, ({DateTime? dateCreated, String? groupTitle})> latestNameChangePerChat = {};
-
     // A historical changes-only replay must not import previously unsynced history
-    final stored = includeNewMessages ? null : _storedGuids(messages);
+    final stored = includeNewMessages ? null : await _storedGuids(messages);
     // A GUID replay queries disjoint GUID batches, so no row comes back twice; snapshotting every row would only hold
     // a copy of the whole replay in memory
     final dedupe = _syncingV2 && changeMessageGuids == null;
@@ -455,8 +474,10 @@ class IncrementalSyncManager extends SyncManager {
     // Check which chats need full participant data from the server
     // This is needed because message API responses don't include participants for efficiency
     List<String> chatsNeedingParticipants = [];
+    final existingChatsList = await ChatRepo.findByGuids(chatCache.keys.toList());
+    final existingChatsByGuid = {for (final c in existingChatsList) c.guid: c};
     for (var chatGuid in chatCache.keys) {
-      final existingChat = Chat.findOne(guid: chatGuid);
+      final existingChat = existingChatsByGuid[chatGuid];
       // If chat doesn't exist or has no handles, we need to fetch participants
       if (existingChat == null || existingChat.handles.isEmpty) {
         chatsNeedingParticipants.add(chatGuid);
@@ -494,7 +515,9 @@ class IncrementalSyncManager extends SyncManager {
     }
 
     // Sync the chats
-    List<Chat> theChats = await Chat.bulkSyncChats(chatCache.values.toList());
+    List<Chat> theChats = chatCache.isEmpty
+        ? <Chat>[]
+        : (await ChatInterface.bulkSyncChats(chatsData: chatCache.values.map((e) => e.toMap()).toList())).chats;
 
     // Merge synced chats back into cache
     for (var chat in theChats) {
@@ -509,7 +532,12 @@ class IncrementalSyncManager extends SyncManager {
     final pageMessageIdsByChat = <String, List<int>>{};
     final pageLatestMessageIdPerChat = <String, int>{};
 
+    var chatIndex = 0;
     for (var item in messagesToSync.entries) {
+      if (chatIndex > 0 && chatIndex % 5 == 0 && GetIt.I.isRegistered<TaskRunner>()) {
+        await TaskRunnerSvc.yieldIfNeeded();
+      }
+      chatIndex++;
       Chat? theChat = chatCache[item.key];
       if (theChat == null || item.value.isEmpty) continue;
 
@@ -518,14 +546,11 @@ class IncrementalSyncManager extends SyncManager {
       final photos = dropKnownGroupPhotoResends(item.value, theChat.knownGroupPhotoGuid);
       if (photos.known != theChat.knownGroupPhotoGuid) {
         theChat.knownGroupPhotoGuid = photos.known;
-        await theChat.saveAsync(updateKnownGroupPhotoGuid: true);
+        await ChatRepo.upsertChat(theChat, updateFields: const {ChatUpdateField.knownGroupPhotoGuid});
       }
       if (photos.kept.isEmpty) continue;
 
-      final syncResult = await SyncInterface.bulkSyncData(
-        chatData: theChat.toMap(),
-        messagesData: photos.kept,
-      );
+      final syncResult = await SyncInterface.bulkSyncData(chatData: theChat.toMap(), messagesData: photos.kept);
       messagesSynced += syncResult.messages.length;
       setProgress(messagesSynced, total);
 
@@ -565,8 +590,8 @@ class IncrementalSyncManager extends SyncManager {
     }
 
     // Emit a per-page event so the main thread can update the UI incrementally
-    // without waiting for all pages to finish.
-    if (isIsolate && pageMessageIdsByChat.isNotEmpty) {
+    // without waiting for all pages to finish (on both native isolates and Web).
+    if ((isIsolate || Capabilities.isWeb) && pageMessageIdsByChat.isNotEmpty) {
       IsolateEventEmitter.emit(IsolateEvent.incrementalSyncPageComplete, {
         'messageIdsByChat': pageMessageIdsByChat,
         'latestMessageIdPerChat': pageLatestMessageIdPerChat,
@@ -618,11 +643,18 @@ class IncrementalSyncManager extends SyncManager {
       await SettingsSvc.settings.saveManyAsync(toSave);
     }
 
+    // Re-hydrate synced chats from Drift so `latestMessage` / `latestMessageDate`
+    // written during `bulkSyncData` are immediately pushed into live ChatStates.
+    final List<Chat> chatsToNotify = !isIsolate && syncedChats.isNotEmpty
+        ? await ChatRepo.findByGuids(syncedChats.keys.toList())
+        : syncedChats.values.toList();
+
     // Update the chat service with the latest chats.
     // Use addChat for chats we haven't seen locally yet — updateChat is a no-op
     // when no ChatState exists, which leaves brand-new chats invisible in the
     // list (and their latestMessage unset) until the app restarts.
-    for (var chat in syncedChats.values) {
+    for (var chat in chatsToNotify) {
+      syncedChats[chat.guid] = chat;
       if (ChatsSvc.getChatState(chat.guid) == null) {
         await ChatsSvc.addChat(chat, immediate: true);
       } else {
@@ -641,7 +673,7 @@ class IncrementalSyncManager extends SyncManager {
         await ChatsSvc.setChatCustomAvatarPath(chat, null);
       } else {
         // Photo added/changed — pull latest icon from server, then refresh state.
-        await Chat.getIcon(chat, force: true);
+        await ChatInterface.getIcon(chat, force: true);
         ChatsSvc.updateChat(chat, override: true);
       }
     }

@@ -18,15 +18,17 @@ class RecentEmojis {
   static Future<void> add(Iterable<String> emojis) {
     final ordered = emojis.toSet().toList().reversed.toList();
     if (ordered.isEmpty) return _queue;
-    return _queue = _queue.then((_) async {
-      for (final emoji in ordered) {
-        // With no picker on screen the throwaway key has nothing to refresh; the prefs write still happens
-        await emoji_picker.EmojiPickerUtils().addEmojiToRecentlyUsed(
-          key: GlobalKey<emoji_picker.EmojiPickerState>(),
-          emoji: _byChar[emoji] ?? emoji_picker.Emoji(emoji, ''),
-        );
-      }
-    }).catchError((Object e) => Logger.warn("Couldn't update recent emojis: $e", tag: "RecentEmojis"));
+    return _queue = _queue
+        .then((_) async {
+          for (final emoji in ordered) {
+            // With no picker on screen the throwaway key has nothing to refresh; the prefs write still happens
+            await emoji_picker.EmojiPickerUtils().addEmojiToRecentlyUsed(
+              key: GlobalKey<emoji_picker.EmojiPickerState>(),
+              emoji: _byChar[emoji] ?? emoji_picker.Emoji(emoji, ''),
+            );
+          }
+        })
+        .catchError((Object e) => Logger.warn("Couldn't update recent emojis: $e", tag: "RecentEmojis"));
   }
 
   static Future<void> addFromText(String text) => add(emojiRegex.allMatches(text).map((m) => m[0]!).where(_isEmoji));

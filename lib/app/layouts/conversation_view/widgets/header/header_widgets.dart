@@ -28,7 +28,8 @@ class ManualMarkState extends State<ManualMark> with ThemeHelpers {
 
   @override
   Widget build(BuildContext context) {
-    final manualMark = SettingsSvc.settings.enablePrivateAPI.value &&
+    final manualMark =
+        SettingsSvc.settings.enablePrivateAPI.value &&
         SettingsSvc.settings.privateManualMarkAsRead.value &&
         !(chat.autoSendReadReceipts ?? false);
     return Obx(() {
@@ -41,23 +42,23 @@ class ManualMarkState extends State<ManualMark> with ThemeHelpers {
               widget.controller.inSelectMode.value
                   ? (iOS ? CupertinoIcons.trash : Icons.delete_outlined)
                   : marking
-                      ? (iOS ? CupertinoIcons.arrow_2_circlepath : Icons.sync)
-                      : marked
-                          ? (iOS ? CupertinoIcons.app : Icons.mark_chat_read_outlined)
-                          : (iOS ? CupertinoIcons.app_badge : Icons.mark_chat_unread_outlined),
+                  ? (iOS ? CupertinoIcons.arrow_2_circlepath : Icons.sync)
+                  : marked
+                  ? (iOS ? CupertinoIcons.app : Icons.mark_chat_read_outlined)
+                  : (iOS ? CupertinoIcons.app_badge : Icons.mark_chat_unread_outlined),
               color: !iOS
                   ? context.theme.colorScheme.onSurface
                   : (!marked && !marking || widget.controller.inSelectMode.value)
-                      ? context.theme.colorScheme.primary
-                      : context.theme.colorScheme.outline,
+                  ? context.theme.colorScheme.primary
+                  : context.theme.colorScheme.outline,
             ),
             tooltip: widget.controller.inSelectMode.value
                 ? "Delete"
                 : marking
-                    ? null
-                    : marked
-                        ? "Mark Unread"
-                        : "Mark Read",
+                ? null
+                : marked
+                ? "Mark Unread"
+                : "Mark Read",
             onPressed: () async {
               if (widget.controller.inSelectMode.value) {
                 for (Message m in widget.controller.selected) {
@@ -93,18 +94,13 @@ class ManualMarkState extends State<ManualMark> with ThemeHelpers {
                 String text = "";
                 widget.controller.selected.sort((a, b) => Message.sort(a, b, descending: false));
                 for (Message m in widget.controller.selected) {
-                  final _attachments = m.dbAttachments
+                  final _attachments = m.attachments
                       .where((e) => AttachmentsSvc.getContent(e, autoDownload: false) is PlatformFile)
                       .map((e) => AttachmentsSvc.getContent(e, autoDownload: false) as PlatformFile);
                   for (PlatformFile a in _attachments) {
                     Uint8List? bytes = a.bytes;
                     bytes ??= await File(a.path!).readAsBytes();
-                    attachments.add(PlatformFile(
-                      name: a.name,
-                      path: a.path,
-                      size: bytes.length,
-                      bytes: bytes,
-                    ));
+                    attachments.add(PlatformFile(name: a.name, path: a.path, size: bytes.length, bytes: bytes));
                   }
                   if (!isNullOrEmpty(m.text)) {
                     if (text.isEmpty) {
@@ -116,12 +112,10 @@ class ManualMarkState extends State<ManualMark> with ThemeHelpers {
                 }
                 widget.controller.inSelectMode.value = false;
                 widget.controller.selected.clear();
+                if (!context.mounted) return;
                 NavigationSvc.pushAndRemoveUntil(
                   context,
-                  NewChatCreator(
-                    initialText: text,
-                    initialAttachments: attachments,
-                  ),
+                  NewChatCreator(initialText: text, initialAttachments: attachments),
                   (route) => route.isFirst,
                 );
               },
@@ -221,7 +215,7 @@ class _ConnectionIndicatorState extends State<ConnectionIndicator> {
 
 /// A send-progress [LinearProgressIndicator] shared by both header skins.
 ///
-/// Reads [Chat.sendProgress] from [ChatStateScope] so it never needs a
+/// Reads `sendProgress` from [ChatStateScope] so it never needs a
 /// [Chat] constructor parameter.  Place it in a [Positioned] at the bottom
 /// of the header stack.
 class HeaderProgressIndicator extends StatelessWidget {
@@ -229,27 +223,23 @@ class HeaderProgressIndicator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final chat = ChatStateScope.chatOf(context);
-    return Obx(() => TweenAnimationBuilder<double>(
-          duration: chat.sendProgress.value == 0
-              ? Duration.zero
-              : chat.sendProgress.value == 1
-                  ? const Duration(milliseconds: 250)
-                  : const Duration(seconds: 10),
-          curve: chat.sendProgress.value == 1 ? Curves.easeInOut : Curves.easeOutExpo,
-          tween: Tween<double>(
-            begin: 0,
-            end: chat.sendProgress.value,
-          ),
-          builder: (context, value, _) => AnimatedOpacity(
-            opacity: value == 1 ? 0 : 1,
-            duration: const Duration(milliseconds: 250),
-            child: LinearProgressIndicator(
-              value: value,
-              backgroundColor: Colors.transparent,
-              minHeight: 3,
-            ),
-          ),
-        ));
+    final chatState = ChatStateScope.of(context);
+    return Obx(() {
+      final progress = chatState.sendProgress.value;
+      return TweenAnimationBuilder<double>(
+        duration: progress == 0
+            ? Duration.zero
+            : progress == 1
+            ? const Duration(milliseconds: 250)
+            : const Duration(seconds: 10),
+        curve: progress == 1 ? Curves.easeInOut : Curves.easeOutExpo,
+        tween: Tween<double>(begin: 0, end: progress),
+        builder: (context, value, _) => AnimatedOpacity(
+          opacity: value == 1 ? 0 : 1,
+          duration: const Duration(milliseconds: 250),
+          child: LinearProgressIndicator(value: value, backgroundColor: Colors.transparent, minHeight: 3),
+        ),
+      );
+    });
   }
 }

@@ -2,15 +2,14 @@ import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/helpers/backend/startup_tasks.dart';
 import 'package:bluebubbles/database/database.dart';
 import 'package:bluebubbles/services/backend/java_dart_interop/method_channel_service.dart';
+import 'package:bluebubbles/services/media/media_store.dart';
 import 'package:characters/characters.dart';
 import 'package:crypto/crypto.dart';
 import 'package:collection/collection.dart';
 import 'package:device_info_plus/device_info_plus.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
-import 'package:idb_shim/idb.dart' as idb;
-import 'package:idb_shim/idb_browser.dart' hide Database;
 import 'package:io/io.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path/path.dart';
@@ -38,17 +37,16 @@ class FilesystemService {
   late final PackageInfo packageInfo;
   late Directory _sysTemp;
   AndroidDeviceInfo? androidInfo;
-  late final idb.Database webDb;
   late final Uint8List unplayableVideoIcon;
   final RxBool fontExistsOnDisk = false.obs;
 
   /// The platform downloads directory. On Android returns [androidDownloadsPath];
   /// on desktop resolves via path_provider.
   Future<String> get downloadsDirectory async {
-    if (kIsWeb) throw "Cannot get downloads directory on web!";
+    if (!Capabilities.hasDownloadFolder) throw "Cannot get downloads directory on this platform!";
 
     String filePath = androidDownloadsPath;
-    if (kIsDesktop) {
+    if (Capabilities.isDesktopOs) {
       filePath = (await getDownloadsDirectory())!.path;
     }
 
@@ -84,7 +82,10 @@ class FilesystemService {
   /// Returns the path for a cached URL preview image identified by its content
   /// hash. Accepts hashes written by older versions too, since the filename is
   /// whatever was persisted on the message.
-  String urlPreviewImagePath(String hash) => join(urlPreviewsPath, hash);
+  String urlPreviewImagePath(String hash) {
+    final safe = basename(hash).replaceAll('..', '');
+    return join(urlPreviewsPath, safe.isEmpty ? 'unknown' : safe);
+  }
 
   /// Caches a URL preview image, keyed by the SHA-256 of its bytes.
   ///
@@ -100,7 +101,7 @@ class FilesystemService {
   /// are far larger) already work. Existing MD5-named files stay valid; they
   /// are simply content the messages referencing them still point at.
   Future<String> saveUrlPreviewImage(Uint8List bytes) async {
-    if (kIsWeb) throw 'saveUrlPreviewImage is not supported on web';
+    if (!Capabilities.hasLocalFileSystem) throw 'saveUrlPreviewImage is not supported without a local filesystem';
     final hash = sha256.convert(bytes).toString();
     final dir = Directory(urlPreviewsPath);
     await dir.create(recursive: true);
@@ -121,31 +122,56 @@ class FilesystemService {
 
   /// Returns the canonical path where a chat's group avatar is stored.
   /// The file does not necessarily exist yet; callers must create it if needed.
-  String chatAvatarPath(String chatGuid) => join(avatarsPath, sanitizeGuid(chatGuid), 'avatar.jpg');
+  String chatAvatarPath(String chatGuid) {
+    final sanitized = sanitizeGuid(chatGuid);
+    return join(avatarsPath, sanitized.isEmpty ? 'unknown' : sanitized, 'avatar.jpg');
+  }
 
   /// Resolves an existing custom background for a chat using the same folder
   /// layout as the background cropper.
   String? getExistingChatBackgroundPath(String chatGuid) {
-    if (kIsWeb) return null;
+    if (!Capabilities.hasLocalFileSystem) return null;
 
     final sanitizedGuid = sanitizeGuid(chatGuid);
+    if (sanitizedGuid.isEmpty) return null;
     final directory = Directory(join(customBackgroundsPath, sanitizedGuid));
     if (!directory.existsSync()) return null;
 
-    final candidates = directory
-        .listSync()
-        .whereType<File>()
-        .where((file) => basename(file.path).startsWith('background'))
-        .toList()
-      ..sort((a, b) => b.lastModifiedSync().compareTo(a.lastModifiedSync()));
+    final candidates =
+        directory.listSync().whereType<File>().where((file) => basename(file.path).startsWith('background')).toList()
+          ..sort((a, b) => b.lastModifiedSync().compareTo(a.lastModifiedSync()));
 
     return candidates.isEmpty ? null : candidates.first.path;
+  }
+
+  /// Async variant of [getExistingChatBackgroundPath] that avoids blocking the
+  /// UI thread with synchronous directory scans when hydrating legacy disk-only
+  /// chat backgrounds.
+  Future<String?> getExistingChatBackgroundPathAsync(String chatGuid) async {
+    if (!Capabilities.hasLocalFileSystem) return null;
+
+    final sanitizedGuid = sanitizeGuid(chatGuid);
+    if (sanitizedGuid.isEmpty) return null;
+    final directory = Directory(join(customBackgroundsPath, sanitizedGuid));
+    if (!await directory.exists()) return null;
+
+    final entries = <(String, DateTime)>[];
+    await for (final entity in directory.list()) {
+      if (entity is File && basename(entity.path).startsWith('background')) {
+        try {
+          entries.add((entity.path, await entity.lastModified()));
+        } catch (_) {}
+      }
+    }
+    if (entries.isEmpty) return null;
+    entries.sort((a, b) => b.$2.compareTo(a.$2));
+    return entries.first.$1;
   }
 
   /// Strips the Android internal storage prefix from [path] for display.
   /// Returns [path] unchanged on non-Android platforms.
   String toDisplayPath(String path) {
-    if (!kIsWeb && Platform.isAndroid) {
+    if (Capabilities.isAndroid) {
       return path.replaceAll(androidExternalStoragePath, '');
     }
     return path;
@@ -189,17 +215,29 @@ class FilesystemService {
       path.replaceFirst(RegExp(r'^.*/snap/[^/]+/x?\d+/\.local/share/[^/]+'), _filesPath);
 
   Future<void> init({bool headless = false}) async {
-    if (!kIsWeb) {
+    if (Capabilities.hasLocalFileSystem) {
       //ignore: unnecessary_cast, we need this as a workaround
-      appDocDir = (kIsDesktop ? await getApplicationSupportDirectory() : await getApplicationDocumentsDirectory());
+      appDocDir = (Capabilities.isDesktopOs
+          ? await getApplicationSupportDirectory()
+          : await getApplicationDocumentsDirectory());
       if (isMsix) {
         final String appDataRoot = joinAll(split(appDocDir.absolute.path).slice(0, 4));
         // Family name (Name_PublisherHash) from the install dir; hash varies per variant.
         final exeSegments = split(Platform.resolvedExecutable);
         final fullNameParts = exeSegments[exeSegments.indexOf('WindowsApps') + 1].split('_');
         final packageFamilyName = '${fullNameParts.first}_${fullNameParts.last}';
-        final Directory msixLocation = Directory(join(appDataRoot, "Local", "Packages", packageFamilyName, "LocalCache",
-            "Roaming", "BlueBubbles", "bluebubbles"));
+        final Directory msixLocation = Directory(
+          join(
+            appDataRoot,
+            "Local",
+            "Packages",
+            packageFamilyName,
+            "LocalCache",
+            "Roaming",
+            "BlueBubbles",
+            "bluebubbles",
+          ),
+        );
         // Check if the non-msix directory exists
         final Directory nonMsixLocation = Directory(join(appDataRoot, "Roaming", "BlueBubbles", "bluebubbles"));
         if (!msixLocation.existsSync() && nonMsixLocation.existsSync()) {
@@ -216,54 +254,32 @@ class FilesystemService {
       _sysTemp = await getTemporaryDirectory();
     }
     packageInfo = await PackageInfo.fromPlatform();
-    if (!headless && Platform.isAndroid) {
+    if (!headless && Capabilities.isAndroid) {
       androidInfo = await DeviceInfoPlugin().androidInfo;
     }
   }
 
   void checkFont() async {
-    if (!kIsWeb) {
+    Uint8List? bytes;
+    if (Capabilities.hasLocalFileSystem) {
       final file = File(join(fontPath, 'apple.ttf'));
-      final exists = await file.exists();
-      if (exists) {
-        final bytes = await file.readAsBytes();
-        fontExistsOnDisk.value = true;
-        final fontLoader = FontLoader("Apple Color Emoji");
-        final cachedFontBytes = ByteData.view(bytes.buffer);
-        fontLoader.addFont(
-          Future<ByteData>.value(cachedFontBytes),
-        );
-        await fontLoader.load();
+      if (await file.exists()) {
+        bytes = await file.readAsBytes();
       }
     } else {
-      final idbFactory = idbFactoryBrowser;
-      idbFactory.open("BlueBubbles.db", version: 1, onUpgradeNeeded: (idb.VersionChangeEvent e) {
-        final db = (e.target as idb.OpenDBRequest).result;
-        if (!db.objectStoreNames.contains("BBStore")) {
-          db.createObjectStore("BBStore");
-        }
-      }).then((_db) async {
-        webDb = _db;
-        final txn = webDb.transaction("BBStore", idb.idbModeReadOnly);
-        final store = txn.objectStore("BBStore");
-        Uint8List? bytes = await store.getObject("iosFont") as Uint8List?;
-        await txn.completed;
+      bytes = await MediaStoreSvc.readCachedAsset(MediaCacheNamespace.fonts, 'apple.ttf');
+    }
 
-        if (!isNullOrEmpty(bytes)) {
-          fontExistsOnDisk.value = true;
-          final fontLoader = FontLoader("Apple Color Emoji");
-          final cachedFontBytes = ByteData.view(bytes!.buffer);
-          fontLoader.addFont(
-            Future<ByteData>.value(cachedFontBytes),
-          );
-          await fontLoader.load();
-        }
-      });
+    if (!isNullOrEmpty(bytes)) {
+      fontExistsOnDisk.value = true;
+      final fontLoader = FontLoader("Apple Color Emoji");
+      final cachedFontBytes = ByteData.view(bytes!.buffer);
+      fontLoader.addFont(Future<ByteData>.value(cachedFontBytes));
+      await fontLoader.load();
     }
   }
 
   void deleteDB() {
-    if (kIsWeb) return;
     Database.reset();
     // Contacts are now managed by ContactServiceV2 and don't need manual clearing
   }
@@ -273,7 +289,20 @@ class FilesystemService {
   /// directories, cached URL preview images, cached contact avatars, and the sticker and
   /// Genmoji library mirrors (whose in-memory copies `clearRemoteLibraryCaches` drops).
   Future<void> deleteCacheDirectories() async {
-    if (kIsWeb) return;
+    if (GetIt.I.isRegistered<MediaStore>()) {
+      for (final ns in const [
+        MediaCacheNamespace.contactAvatars,
+        MediaCacheNamespace.chatAvatars,
+        MediaCacheNamespace.contactCards,
+        MediaCacheNamespace.urlPreviews,
+        MediaCacheNamespace.stickers,
+      ]) {
+        try {
+          await MediaStoreSvc.clearNamespace(ns);
+        } catch (_) {}
+      }
+    }
+    if (!Capabilities.hasLocalFileSystem) return;
     final paths = [
       attachmentsPath,
       avatarsPath,
@@ -292,7 +321,13 @@ class FilesystemService {
 
   String uriToFilename(String? uri, String? mimeType) {
     // Handle any unknown cases
-    String? ext = mimeType != null ? mimeType.split('/')[1] : null;
+    String? ext;
+    if (mimeType != null && mimeType.contains('/')) {
+      final parts = mimeType.split('/');
+      if (parts.length > 1 && parts[1].isNotEmpty) {
+        ext = parts[1];
+      }
+    }
     ext = (ext != null && ext.contains('+')) ? ext.split('+')[0] : ext;
     if (uri == null) return (ext != null) ? 'unknown.$ext' : 'unknown';
 
@@ -302,11 +337,11 @@ class FilesystemService {
       filename = filename.split('/').last;
     }
 
-    // Get the extension
-    if (filename.contains('.')) {
-      List<String> split = filename.split('.');
-      ext = split[1];
-      filename = split[0];
+    // Get the extension (split on the last dot so multi-dot names like archive.tar.gz keep their stem)
+    final dotIndex = filename.lastIndexOf('.');
+    if (dotIndex > 0) {
+      ext = filename.substring(dotIndex + 1);
+      filename = filename.substring(0, dotIndex);
     }
 
     // Slugify the filename
@@ -317,11 +352,11 @@ class FilesystemService {
   }
 
   Future<String> saveToDownloads(File file, {String mimeType = 'application/octet-stream'}) async {
-    if (kIsWeb) throw "Cannot save file on web!";
+    if (!Capabilities.hasDownloadFolder) throw "Cannot save file to downloads folder on this platform!";
 
     final String filename = basename(file.path);
 
-    if (kIsDesktop) {
+    if (Capabilities.isDesktopOs) {
       // On desktop, path_provider resolves the real OS Downloads folder.
       final String downloadsDir = await downloadsDirectory;
       final String newPath = join(downloadsDir, filename);
@@ -330,11 +365,7 @@ class FilesystemService {
     } else {
       // On Android, use MediaStore.Downloads (API 29+) or direct file copy (older).
       try {
-        await MethodChannelSvc.actions.saveFileToDownloads(
-          filePath: file.path,
-          fileName: filename,
-          mimeType: mimeType,
-        );
+        await MethodChannelSvc.actions.saveFileToDownloads(filePath: file.path, fileName: filename, mimeType: mimeType);
         return filename;
       } catch (_) {
         // Fallback: direct file copy to the public Downloads directory.

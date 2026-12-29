@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:bluebubbles/database/global/platform_file.dart';
 import 'package:bluebubbles/services/services.dart';
@@ -31,10 +30,7 @@ class DropZoneManager {
     dragging.value = false;
   }
 
-  Future<void> onPerformDrop(
-    DropDoneDetails event,
-    ConversationViewController controller,
-  ) async {
+  Future<void> onPerformDrop(DropDoneDetails event, ConversationViewController controller) async {
     for (DropItem item in event.files) {
       if (await FileSystemEntity.type(item.path) != FileSystemEntityType.file) continue;
 
@@ -44,12 +40,9 @@ class DropZoneManager {
         fileName = "Dragged_File_${controller.pickedAttachments.length + 1}";
       }
 
-      controller.pickedAttachments.add(PlatformFile(
-        name: fileName,
-        path: item.path,
-        size: await item.length(),
-        bytes: null,
-      ));
+      controller.pickedAttachments.add(
+        PlatformFile(name: fileName, path: item.path, size: await item.length(), bytes: null),
+      );
     }
 
     dragging.value = false;

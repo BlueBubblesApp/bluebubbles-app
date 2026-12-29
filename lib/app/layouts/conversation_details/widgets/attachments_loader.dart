@@ -1,5 +1,5 @@
 import 'package:bluebubbles/database/models.dart';
-import 'package:flutter/foundation.dart';
+import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/material.dart';
 
 /// Widget that handles loading attachments asynchronously with loading state
@@ -7,11 +7,7 @@ class AttachmentsLoader extends StatefulWidget {
   final Chat chat;
   final Function(List<Attachment>, List<Attachment>, List<Attachment>) onAttachmentsLoaded;
 
-  const AttachmentsLoader({
-    super.key,
-    required this.chat,
-    required this.onAttachmentsLoaded,
-  });
+  const AttachmentsLoader({super.key, required this.chat, required this.onAttachmentsLoaded});
 
   @override
   State<AttachmentsLoader> createState() => _AttachmentsLoaderState();
@@ -23,42 +19,41 @@ class _AttachmentsLoaderState extends State<AttachmentsLoader> {
   @override
   void initState() {
     super.initState();
-    if (!kIsWeb) {
-      _fetchAttachments();
-    } else {
-      isLoading = false;
-    }
+    _fetchAttachments();
   }
 
   Future<void> _fetchAttachments() async {
     try {
-      final attachments = await widget.chat.getAttachmentsAsync();
+      final attachments = widget.chat.id != null ? await AttachmentRepo.findForChat(widget.chat.id!) : <Attachment>[];
 
       if (!mounted) return;
 
-      final media = attachments
-          .where((e) =>
-              !(e.message.target?.isGroupEvent ?? true) &&
-              !(e.message.target?.isInteractive ?? true) &&
-              (e.mimeStart == "image" || e.mimeStart == "video"))
-          .toList()
-        ..sort((a, b) =>
-            (b.message.target?.dateCreated ?? DateTime(0)).compareTo(a.message.target?.dateCreated ?? DateTime(0)));
+      final media =
+          attachments
+              .where(
+                (e) =>
+                    !(e.message?.isGroupEvent ?? true) &&
+                    !(e.message?.isInteractive ?? true) &&
+                    (e.mimeStart == "image" || e.mimeStart == "video"),
+              )
+              .toList()
+            ..sort((a, b) => (b.message?.dateCreated ?? DateTime(0)).compareTo(a.message?.dateCreated ?? DateTime(0)));
 
-      final docs = attachments
-          .where((e) =>
-              !(e.message.target?.isGroupEvent ?? true) &&
-              !(e.message.target?.isInteractive ?? true) &&
-              e.mimeStart != "image" &&
-              e.mimeStart != "video" &&
-              !(e.mimeType ?? "").contains("location"))
-          .toList()
-        ..sort((a, b) =>
-            (b.message.target?.dateCreated ?? DateTime(0)).compareTo(a.message.target?.dateCreated ?? DateTime(0)));
+      final docs =
+          attachments
+              .where(
+                (e) =>
+                    !(e.message?.isGroupEvent ?? true) &&
+                    !(e.message?.isInteractive ?? true) &&
+                    e.mimeStart != "image" &&
+                    e.mimeStart != "video" &&
+                    !(e.mimeType ?? "").contains("location"),
+              )
+              .toList()
+            ..sort((a, b) => (b.message?.dateCreated ?? DateTime(0)).compareTo(a.message?.dateCreated ?? DateTime(0)));
 
       final locations = attachments.where((e) => (e.mimeType ?? "").contains("location")).toList()
-        ..sort((a, b) =>
-            (b.message.target?.dateCreated ?? DateTime(0)).compareTo(a.message.target?.dateCreated ?? DateTime(0)));
+        ..sort((a, b) => (b.message?.dateCreated ?? DateTime(0)).compareTo(a.message?.dateCreated ?? DateTime(0)));
 
       setState(() {
         isLoading = false;

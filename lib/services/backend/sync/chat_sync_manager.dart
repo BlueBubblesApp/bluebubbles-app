@@ -1,12 +1,12 @@
 import 'package:async_task/async_task_extension.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
+import 'package:bluebubbles/services/backend/interfaces/chat_interface.dart';
 import 'package:bluebubbles/services/backend/sync/sync_manager_impl.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:dio/dio.dart';
 import 'package:bluebubbles/models/models.dart' show ChatSyncPage;
-import 'package:universal_io/io.dart';
 import 'package:windows_taskbar/windows_taskbar.dart';
 
 class ChatSyncManager extends SyncManager {
@@ -16,7 +16,7 @@ class ChatSyncManager extends SyncManager {
 
   bool simulateError;
 
-  ChatSyncManager({bool saveLogs = false, this.simulateError = false}) : super("Chat", saveLogs: saveLogs);
+  ChatSyncManager({super.saveLogs, this.simulateError = false}) : super("Chat");
 
   void flush() {
     chatsSynced = 0;
@@ -31,7 +31,7 @@ class ChatSyncManager extends SyncManager {
     }
 
     super.start();
-    if (kIsDesktop && Platform.isWindows) {
+    if (Capabilities.isWindows) {
       await WindowsTaskbar.setProgressMode(TaskbarProgressMode.indeterminate);
     }
 
@@ -50,7 +50,7 @@ class ChatSyncManager extends SyncManager {
     }
 
     try {
-      if (kIsDesktop && Platform.isWindows) {
+      if (Capabilities.isWindows) {
         await WindowsTaskbar.setProgressMode(TaskbarProgressMode.normal);
       }
 
@@ -66,7 +66,9 @@ class ChatSyncManager extends SyncManager {
 
         addToOutput('Saving chunk of ${serverChats.length} chats(s)...');
 
-        await Chat.bulkSyncChats(serverChats);
+        if (serverChats.isNotEmpty) {
+          await ChatInterface.bulkSyncChats(chatsData: serverChats.map((e) => e.toMap()).toList());
+        }
         chatsSynced += serverChats.length;
 
         addToOutput('Fetching group chat icons from the server...');
@@ -74,7 +76,7 @@ class ChatSyncManager extends SyncManager {
           if (!chat.isGroup) continue;
 
           try {
-            await Chat.getIcon(chat, force: false);
+            await ChatInterface.getIcon(chat, force: false);
           } catch (_) {
             // If we fail to get the icon, just continue
           }
@@ -83,7 +85,7 @@ class ChatSyncManager extends SyncManager {
         if (chatProgress >= 1.0) {
           // When we've hit the last chunk, we're finished
           await complete();
-          if (kIsDesktop && Platform.isWindows) {
+          if (Capabilities.isWindows) {
             await WindowsTaskbar.setProgressMode(TaskbarProgressMode.noProgress);
             await WindowsTaskbar.setFlashTaskbarAppIcon(mode: TaskbarFlashMode.timernofg);
           }
@@ -95,17 +97,18 @@ class ChatSyncManager extends SyncManager {
             completer!.complete();
           }
 
-          if (kIsDesktop && Platform.isWindows) {
+          if (Capabilities.isWindows) {
             await WindowsTaskbar.setProgressMode(TaskbarProgressMode.noProgress);
             await WindowsTaskbar.setFlashTaskbarAppIcon(mode: TaskbarFlashMode.timernofg);
           }
+          break;
         }
       }
     } catch (e, s) {
       addToOutput('Failed to sync chats! Error: ${e.toString()}', level: LogLevel.ERROR);
       addToOutput(s.toString(), level: LogLevel.ERROR);
       completeWithError(e.toString());
-      if (kIsDesktop && Platform.isWindows) {
+      if (Capabilities.isWindows) {
         await WindowsTaskbar.setProgressMode(TaskbarProgressMode.error);
         await WindowsTaskbar.setFlashTaskbarAppIcon(mode: TaskbarFlashMode.timernofg);
       }
@@ -139,13 +142,16 @@ class ChatSyncManager extends SyncManager {
     for (int i = 0; i < batches; i++) {
       // Fetch the handles and throw an error if we don't get back a good response.
       // Throwing an error should cancel the sync
-      Response chatPage = await HttpSvc.chat.query(offset: i * countPerBatch, limit: countPerBatch, withQuery: [
-        "participants",
-      ]);
+      Response chatPage = await HttpSvc.chat.query(
+        offset: i * countPerBatch,
+        limit: countPerBatch,
+        withQuery: ["participants"],
+      );
       dynamic data = chatPage.data;
       if (chatPage.statusCode != 200) {
         throw ChatRequestException(
-            '${data["error"]?["type"] ?? "API_ERROR"}: data["message"] ?? data["error"]["message"]}');
+          '${data["error"]?["type"] ?? "API_ERROR"}: ${data["message"] ?? data["error"]?["message"]}',
+        );
       }
 
       // Convert the returned handle dictionaries to a list of Handle Objects
@@ -173,7 +179,7 @@ class ChatRequestException implements Exception {
 
   @override
   String toString() {
-    String result = 'HandleRequestException';
+    String result = 'ChatRequestException';
     if (message is String) return '$result: $message';
     return result;
   }

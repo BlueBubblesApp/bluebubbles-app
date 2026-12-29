@@ -23,10 +23,7 @@ class PrefsActions {
     final state = PrefsSvc.messaging.loadReplyToMessageState(chatGuid);
 
     if (state != null) {
-      return {
-        'messageGuid': state.messageGuid,
-        'messagePart': state.messagePart,
-      };
+      return {'messageGuid': state.messageGuid, 'messagePart': state.messagePart};
     }
 
     return null;
@@ -42,6 +39,6 @@ class PrefsActions {
   }
 
   static Future<void> syncSettings(dynamic data) async {
-    Settings.updateFromMap(data);
+    Settings.updateFromMap(data, save: false);
   }
 }

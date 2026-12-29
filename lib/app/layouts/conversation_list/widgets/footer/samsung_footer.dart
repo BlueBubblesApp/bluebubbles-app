@@ -26,17 +26,15 @@ class _SamsungFooterState extends CustomState<SamsungFooter, void, ConversationL
           : Row(
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: [
-                if (([0, controller.selectedChats.length])
-                    .contains(controller.selectedChats.where((element) => element.hasUnreadMessage!).length))
+                if (([
+                  0,
+                  controller.selectedChats.length,
+                ]).contains(controller.selectedChats.where((element) => element.hasUnreadMessage!).length))
                   IconButton(
                     onPressed: () {
                       for (Chat element in controller.selectedChats) {
                         final chatState = ChatsSvc.getChatState(element.guid);
-                        if (chatState != null) {
-                          ChatsSvc.setChatHasUnread(chatState.chat, !element.hasUnreadMessage!);
-                        } else {
-                          element.toggleHasUnreadAsync(!element.hasUnreadMessage!);
-                        }
+                        ChatsSvc.setChatHasUnread(chatState?.chat ?? element, !element.hasUnreadMessage!);
                       }
                       controller.clearSelectedChats();
                     },
@@ -47,29 +45,29 @@ class _SamsungFooterState extends CustomState<SamsungFooter, void, ConversationL
                       color: context.theme.colorScheme.primary,
                     ),
                   ),
-                if (([0, controller.selectedChats.length])
-                    .contains(controller.selectedChats.where((element) => element.muteType == "mute").length))
+                if (([
+                  0,
+                  controller.selectedChats.length,
+                ]).contains(controller.selectedChats.where((element) => element.isMuted).length))
                   IconButton(
                     onPressed: () {
                       for (Chat element in controller.selectedChats) {
                         final chatState = ChatsSvc.getChatState(element.guid);
-                        if (chatState != null) {
-                          ChatsSvc.setChatMuted(chatState.chat, element.muteType != "mute");
-                        } else {
-                          element.toggleMuteAsync(element.muteType != "mute");
-                        }
+                        ChatsSvc.setChatMuted(chatState?.chat ?? element, !element.isMuted);
                       }
                       controller.clearSelectedChats();
                     },
                     icon: Icon(
-                      controller.selectedChats[0].muteType == "mute"
+                      controller.selectedChats[0].isMuted
                           ? Icons.notifications_active_outlined
                           : Icons.notifications_off_outlined,
                       color: context.theme.colorScheme.primary,
                     ),
                   ),
-                if (([0, controller.selectedChats.length])
-                    .contains(controller.selectedChats.where((element) => element.isPinned!).length))
+                if (([
+                  0,
+                  controller.selectedChats.length,
+                ]).contains(controller.selectedChats.where((element) => element.isPinned!).length))
                   IconButton(
                     onPressed: () {
                       for (Chat element in controller.selectedChats) {
@@ -104,10 +102,7 @@ class _SamsungFooterState extends CustomState<SamsungFooter, void, ConversationL
                     }
                     controller.clearSelectedChats();
                   },
-                  icon: Icon(
-                    Icons.delete_outlined,
-                    color: context.theme.colorScheme.primary,
-                  ),
+                  icon: Icon(Icons.delete_outlined, color: context.theme.colorScheme.primary),
                 ),
               ],
             ),

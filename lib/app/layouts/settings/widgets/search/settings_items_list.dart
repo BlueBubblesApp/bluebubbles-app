@@ -34,10 +34,8 @@ import 'package:bluebubbles/app/layouts/settings/widgets/settings_widgets.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart' hide Response;
-import 'package:universal_io/io.dart';
 import 'searchable_setting_item.dart';
 
 List<Widget> buildSettingItemList({
@@ -86,16 +84,15 @@ List<Widget> buildSettingItemList({
         ],
       ),
     ),
-    if (!kIsWeb)
-      SearchableSettingItem(
-        title: "Server & Message Management",
-        child: SettingsHeader(
-          height: 40,
-          iosSubtitle: iosSubtitle,
-          materialSubtitle: materialSubtitle,
-          text: "Server & Message Management",
-        ),
+    SearchableSettingItem(
+      title: "Server & Message Management",
+      child: SettingsHeader(
+        height: 40,
+        iosSubtitle: iosSubtitle,
+        materialSubtitle: materialSubtitle,
+        text: "Server & Message Management",
       ),
+    ),
     SearchableSettingItem(
       title: "Connection & Server",
       searchTags: [
@@ -147,9 +144,9 @@ List<Widget> buildSettingItemList({
               ),
             ),
 
-          // Linux can't schedule notifications.
-          if (Platform.isAndroid || Platform.isWindows) const SettingsDivider(),
-          if (Platform.isAndroid || Platform.isWindows)
+          // Linux and Web can't schedule native reminder notifications.
+          if (Capabilities.isAndroid || Capabilities.isWindows) const SettingsDivider(),
+          if (Capabilities.isAndroid || Capabilities.isWindows)
             SearchableSettingItem(
               title: "Message Reminders",
               searchTags: ["Message Reminders"],
@@ -353,7 +350,7 @@ List<Widget> buildSettingItemList({
             "Smart Suggestions",
             "Show Replies To Previous Message",
             "Message Options Order",
-            if (kIsDesktop) ...["Hover Actions", "Quick Tapbacks"],
+            if (Capabilities.prefersDesktopInteractions) ...["Hover Actions", "Quick Tapbacks"],
             "Sync Group Chat Icons",
             "Store Last Read Message",
             "Hide Names in Tapback Details",
@@ -411,7 +408,7 @@ List<Widget> buildSettingItemList({
           ),
         ),
 
-        if (kIsDesktop)
+        if (Capabilities.isDesktopOs)
           // Desktop Settings Tile
           SearchableSettingItem(
             title: "Desktop Settings", // Title to search,
@@ -534,7 +531,7 @@ List<Widget> buildSettingItemList({
         ),
 
         // Tasker Integration Tile (only for Android)
-        if (Platform.isAndroid)
+        if (Capabilities.isAndroid)
           SearchableSettingItem(
             title: "Tasker Integration", // Title to search
             searchTags: ["Tasker Integration Details", "Send Events to Tasker"],
@@ -558,7 +555,7 @@ List<Widget> buildSettingItemList({
           ),
 
         // App Updates Tile (only for Android)
-        if (Platform.isAndroid)
+        if (Capabilities.isAndroid)
           SearchableSettingItem(
             title: "App Updates", // Title to search
             searchTags: [
@@ -575,17 +572,17 @@ List<Widget> buildSettingItemList({
             child: AppUpdatesTile(tileColor: tileColor),
           ),
 
-        // Notification Providers Tile. Desktop gets notifications over the socket and only uses Firebase to find
-        // the server, so it goes straight to the Firebase page.
+        // Notification Providers Tile. Desktop and Web get notifications over the socket and only use Firebase to find
+        // the server, so they go straight to the Firebase page.
         SearchableSettingItem(
-          title: kIsDesktop ? "Google Firebase" : "Notification Providers", // Title to search
-          searchTags: kIsDesktop
+          title: !Capabilities.hasFcmPush ? "Google Firebase" : "Notification Providers", // Title to search
+          searchTags: !Capabilities.hasFcmPush
               ? ["Google Firebase"]
               : ["Google Firebase (FCM)", "Background Service", "Unified Push"], // Search tags
           onTap: () async {
             ns.pushAndRemoveSettingsUntil(
               context,
-              kIsDesktop ? const FirebasePanel() : const NotificationProvidersPanel(),
+              !Capabilities.hasFcmPush ? const FirebasePanel() : const NotificationProvidersPanel(),
               (Route route) => route.isFirst,
             );
           }, // On tap to search
@@ -594,11 +591,11 @@ List<Widget> buildSettingItemList({
             onTap: () async {
               ns.pushAndRemoveSettingsUntil(
                 context,
-                kIsDesktop ? const FirebasePanel() : const NotificationProvidersPanel(),
+                !Capabilities.hasFcmPush ? const FirebasePanel() : const NotificationProvidersPanel(),
                 (Route route) => route.isFirst,
               );
             },
-            leading: kIsDesktop
+            leading: !Capabilities.hasFcmPush
                 ? const SettingsLeadingIcon(
                     iosIcon: CupertinoIcons.cloud,
                     materialIcon: Icons.cloud_outlined,
@@ -609,44 +606,43 @@ List<Widget> buildSettingItemList({
                     materialIcon: Icons.notifications,
                     containerColor: Colors.cyan,
                   ),
-            title: kIsDesktop ? "Google Firebase" : "Notification Providers",
-            activePage: kIsDesktop ? FirebasePanel : NotificationProvidersPanel,
+            title: !Capabilities.hasFcmPush ? "Google Firebase" : "Notification Providers",
+            activePage: !Capabilities.hasFcmPush ? FirebasePanel : NotificationProvidersPanel,
             trailing: const NextButton(),
           ),
         ),
 
         // Contacts Management Tile
-        if (!kIsWeb)
-          SearchableSettingItem(
-            title: "Contacts Management",
-            searchTags: const [
-              "Contacts Permission",
-              "Refresh Contacts",
-              "Sync From Account",
-              "Contact Accounts",
-              "GrapheneOS",
-            ],
+        SearchableSettingItem(
+          title: "Contacts Management",
+          searchTags: const [
+            "Contacts Permission",
+            "Refresh Contacts",
+            "Sync From Account",
+            "Contact Accounts",
+            "GrapheneOS",
+          ],
+          onTap: () {
+            ns.pushAndRemoveSettingsUntil(context, const ContactsManagementPanel(), (Route route) => route.isFirst);
+          },
+          child: SettingsTile(
+            backgroundColor: tileColor,
             onTap: () {
               ns.pushAndRemoveSettingsUntil(context, const ContactsManagementPanel(), (Route route) => route.isFirst);
             },
-            child: SettingsTile(
-              backgroundColor: tileColor,
-              onTap: () {
-                ns.pushAndRemoveSettingsUntil(context, const ContactsManagementPanel(), (Route route) => route.isFirst);
-              },
-              leading: const SettingsLeadingIcon(
-                iosIcon: CupertinoIcons.person_crop_circle_badge_checkmark,
-                materialIcon: Icons.contacts_rounded,
-                containerColor: Colors.green,
-              ),
-              title: "Contacts Management",
-              activePage: ContactsManagementPanel,
-              trailing: const NextButton(),
+            leading: const SettingsLeadingIcon(
+              iosIcon: CupertinoIcons.person_crop_circle_badge_checkmark,
+              materialIcon: Icons.contacts_rounded,
+              containerColor: Colors.green,
             ),
+            title: "Contacts Management",
+            activePage: ContactsManagementPanel,
+            trailing: const NextButton(),
           ),
+        ),
 
         // Storage Analyzer Tile
-        if (!kIsWeb)
+        if (Capabilities.hasLocalFileSystem)
           SearchableSettingItem(
             title: "Storage Analyzer",
             searchTags: const ["Delete Attachments", "Free Up Space", "Manage Storage", "Clear Cache"],
@@ -756,7 +752,7 @@ List<Widget> buildSettingItemList({
           ),
         ),
 
-        if (!kIsWeb && (Platform.isAndroid || Platform.isWindows))
+        if (Capabilities.isAndroid || Capabilities.isWindows)
           const SearchableSettingItem(
             title: "Make a Donation", // Title to search
             child: SettingsTile(
@@ -793,7 +789,7 @@ List<Widget> buildSettingItemList({
             "Changelog",
             "Developers",
             "Keyboard Shortcuts",
-            "About"
+            "About",
           ],
           onTap: () {
             ns.pushAndRemoveSettingsUntil(context, const AboutPanel(), (Route route) => route.isFirst);
@@ -815,7 +811,7 @@ List<Widget> buildSettingItemList({
         ),
 
         // Danger Zone Section
-        if (!kIsWeb)
+        if (Capabilities.hasLocalFileSystem)
           SearchableSettingItem(
             title: "Reset App", // Title to search
             child: SettingsTile(
@@ -829,11 +825,7 @@ List<Widget> buildSettingItemList({
                       "This will delete all app data, including your settings, messages, attachments, and more. This action cannot be undone. It is recommended that you take a backup of your settings before proceeding. This will also close the app once the process is complete.",
                   actions: [
                     BBDialogAction(text: "No", onPressed: () => Navigator.of(context, rootNavigator: true).pop()),
-                    BBDialogAction(
-                      text: "Yes",
-                      isDefault: true,
-                      onPressed: () => SettingsItemsActions.resetApp(),
-                    ),
+                    BBDialogAction(text: "Yes", isDefault: true, onPressed: () => SettingsItemsActions.resetApp()),
                   ],
                 );
               },
@@ -842,7 +834,7 @@ List<Widget> buildSettingItemList({
                 materialIcon: Icons.refresh_rounded,
                 containerColor: Colors.red[700],
               ),
-              title: kIsWeb ? "Logout" : "Reset App",
+              title: "Reset App",
             ),
           ),
       ],
@@ -856,12 +848,7 @@ List<Widget> buildSettingItemList({
     ),
     SettingsSection(
       backgroundColor: tileColor,
-      children: [
-        SettingsSubtitle(
-          subtitle: "App Version: $appVersion",
-          bottomPadding: false,
-        ),
-      ],
+      children: [SettingsSubtitle(subtitle: "App Version: $appVersion", bottomPadding: false)],
     ),
   ];
 }

@@ -2,17 +2,13 @@ import 'package:bluebubbles/app/state/message_state_scope.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
-import 'package:collection/collection.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:universal_io/io.dart';
 
 class UnsupportedInteractive extends StatefulWidget {
-  const UnsupportedInteractive({
-    super.key,
-    required this.payloadData,
-  });
+  const UnsupportedInteractive({super.key, required this.payloadData});
 
   final iMessageAppData? payloadData;
 
@@ -61,15 +57,19 @@ class _UnsupportedInteractiveState extends State<UnsupportedInteractive>
     if (content == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        final attachment = MessageStateScope.messageOf(context).dbAttachments.firstOrNull;
+        final attachment = MessageStateScope.messageOf(context).attachments.firstOrNull;
         if (attachment != null) {
-          content = AttachmentsSvc.getContent(attachment, autoDownload: true, onComplete: (file) {
-            if (mounted) {
-              setState(() {
-                content = file;
-              });
-            }
-          });
+          content = AttachmentsSvc.getContent(
+            attachment,
+            autoDownload: true,
+            onComplete: (file) {
+              if (mounted) {
+                setState(() {
+                  content = file;
+                });
+              }
+            },
+          );
           if (content != null && mounted) setState(() {});
         }
       });
@@ -103,28 +103,36 @@ class _UnsupportedInteractiveState extends State<UnsupportedInteractive>
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Flexible(
-                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(
-                    data?.appName ?? getAppName(message),
-                    style: context.theme.textTheme.bodyLarge!.apply(fontWeightDelta: 2),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  if (!isNullOrEmpty(data?.userInfo?.caption)) const SizedBox(height: 2.5),
-                  if (!isNullOrEmpty(data?.userInfo?.caption))
-                    Text(data!.userInfo!.caption!,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      data?.appName ?? getAppName(message),
+                      style: context.theme.textTheme.bodyLarge!.apply(fontWeightDelta: 2),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    if (!isNullOrEmpty(data?.userInfo?.caption)) const SizedBox(height: 2.5),
+                    if (!isNullOrEmpty(data?.userInfo?.caption))
+                      Text(
+                        data!.userInfo!.caption!,
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
-                        style: context.theme.textTheme.labelMedium!.copyWith(fontWeight: FontWeight.normal)),
-                  const SizedBox(height: 5),
-                  Text(
-                    "Unsupported interactive message",
-                    style: context.theme.textTheme.labelMedium!
-                        .copyWith(fontWeight: FontWeight.normal, color: context.theme.colorScheme.outline),
-                    overflow: TextOverflow.clip,
-                    maxLines: 2,
-                  ),
-                ]),
+                        style: context.theme.textTheme.labelMedium!.copyWith(fontWeight: FontWeight.normal),
+                      ),
+                    const SizedBox(height: 5),
+                    Text(
+                      "Unsupported interactive message",
+                      style: context.theme.textTheme.labelMedium!.copyWith(
+                        fontWeight: FontWeight.normal,
+                        color: context.theme.colorScheme.outline,
+                      ),
+                      overflow: TextOverflow.clip,
+                      maxLines: 2,
+                    ),
+                  ],
+                ),
               ),
               Icon(getIcon(message), color: context.theme.colorScheme.onSurfaceVariant, size: 48),
             ],

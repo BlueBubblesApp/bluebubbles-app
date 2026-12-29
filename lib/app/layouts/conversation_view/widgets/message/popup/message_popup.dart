@@ -28,7 +28,6 @@ import 'package:bluebubbles/app/state/message_state_scope.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter/cupertino.dart' as cupertino;
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' hide BackButton;
 import 'package:bluebubbles/database/models.dart' hide PayloadType;
 import 'package:flutter_acrylic/flutter_acrylic.dart';
@@ -96,7 +95,7 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
   static const int _appBarActions = 5;
 
   /// The shortest a menu row is; rows grow with the text size ([_menuRowHeight]).
-  static double get _minMenuRowHeight => kIsDesktop || kIsWeb ? 56 : 48;
+  static double get _minMenuRowHeight => Capabilities.prefersDesktopInteractions ? 56 : 48;
 
   /// The text selected in the iOS preview, which Copy and Share act on instead of the whole message.
   final Rxn<BubbleSelection> _selection = Rxn<BubbleSelection>();
@@ -113,7 +112,7 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
       ).bottom;
   late Chat? dmChat = ChatsSvc.allChats.firstWhereOrNull((chat) =>
       !chat.isGroup &&
-      chat.handles.firstWhereOrNull((handle) => handle.address == message.handleRelation.target?.address) != null);
+      chat.handles.firstWhereOrNull((handle) => handle.address == message.handle?.address) != null);
 
   late final PartTapbacks _tapbacks = PartTapbacks(
     state: widget.controller,
@@ -154,6 +153,8 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
 
   late bool isEmbeddedMedia = (message.balloonBundleId == "com.apple.Handwriting.HandwritingProvider" ||
           message.balloonBundleId == "com.apple.DigitalTouchBalloonProvider") &&
+      Capabilities.hasLocalFileSystem &&
+      message.interactiveMediaPath != null &&
       File(message.interactiveMediaPath!).existsSync();
 
   bool get supportsOriginalDownload => widget.serverDetails.supportsOriginalDownload;
@@ -358,7 +359,8 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
           // positions are screen-anchored and don't ride the inset animation down.
           resizeToAvoidBottomInset: false,
           safeAreaMaintainBottomViewPadding: true,
-          backgroundColor: kIsDesktop && iOS && SettingsSvc.settings.windowEffect.value != WindowEffect.disabled
+          backgroundColor:
+              Capabilities.hasDesktopAcrylic && iOS && SettingsSvc.settings.windowEffect.value != WindowEffect.disabled
               ? context.theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.6)
               : Colors.transparent,
           appBar: iOS
@@ -367,9 +369,9 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
                   backgroundColor: context.theme.colorScheme.surface.oppositeLightenOrDarken(5),
                   automaticallyImplyLeading: false,
                   leadingWidth: 40,
-                  toolbarHeight: kIsDesktop ? 80 : 50,
+                  toolbarHeight: Capabilities.hasWindowControls ? 80 : 50,
                   leading: Padding(
-                    padding: EdgeInsets.only(top: kIsDesktop ? 20 : 0, left: 10.0),
+                    padding: EdgeInsets.only(top: Capabilities.hasWindowControls ? 20 : 0, left: 10.0),
                     child: BackButton(
                       color: context.theme.colorScheme.onSurface,
                       onPressed: () {
@@ -408,7 +410,8 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
     if (SettingsSvc.settings.highPerfMode.value) {
       return Container(color: context.theme.colorScheme.surface.withValues(alpha: 0.5));
     }
-    final sigma = kIsDesktop && SettingsSvc.settings.windowEffect.value != WindowEffect.disabled ? 10.0 : 30.0;
+    final sigma =
+        Capabilities.hasDesktopAcrylic && SettingsSvc.settings.windowEffect.value != WindowEffect.disabled ? 10.0 : 30.0;
     return BackdropFilter(
       filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
       child: Container(color: Colors.transparent.withValues(alpha: 0.1)),
@@ -554,7 +557,7 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
         ? Center(
             child: SizedBox.square(
               dimension: 26,
-              child: StickerTapbackImage(attachment: _tapbacks.sticker!.dbAttachments.firstOrNull),
+              child: StickerTapbackImage(attachment: _tapbacks.sticker!.attachments.firstOrNull),
             ),
           )
         : recentSticker != null
@@ -721,13 +724,13 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
         action: DetailsMenuAction.RemindLater,
       ),
       if (!message.isFromMe! &&
-          message.handleRelation.target != null &&
-          message.handleRelation.target!.contactsV2.isEmpty)
+          message.handle != null &&
+          message.handle!.contacts.isEmpty)
         DetailsMenuActionWidget(
           onTap: () => popup_message_actions.createContact(_buildActionContext(DetailsMenuAction.CreateContact)),
           action: DetailsMenuAction.CreateContact,
         ),
-      if (widget.controller.isUnsendable)
+      if (widget.controller.isUnsendable(chat, part))
         DetailsMenuActionWidget(
           onTap: () => popup_message_actions.unsend(_buildActionContext(DetailsMenuAction.UndoSend)),
           customTitle: canUnsend ? 'Undo Send' : 'Undo Send (too old)',
@@ -739,7 +742,7 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
           onTap: () => popup_message_actions.cancelSend(_buildActionContext(DetailsMenuAction.CancelSend)),
           action: DetailsMenuAction.CancelSend,
         ),
-      if (widget.controller.isEditable(part))
+      if (widget.controller.isEditable(chat, part))
         DetailsMenuActionWidget(
           onTap: () => popup_message_actions.edit(_buildActionContext(DetailsMenuAction.Edit)),
           customTitle: canEdit ? 'Edit' : 'Edit (too old)',
@@ -859,7 +862,7 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
   /// Material / Samsung: the first actions as app bar icons, the rest in an overflow menu.
   List<Widget> buildMaterialDetailsMenu(BuildContext context) {
     final (:shown, :more) = splitMenuActions(_allActions, _appBarActions);
-    final topPadding = EdgeInsets.only(top: kIsDesktop ? 20 : 0);
+    final topPadding = EdgeInsets.only(top: Capabilities.hasWindowControls ? 20 : 0);
     return [
       for (final action in shown)
         Padding(

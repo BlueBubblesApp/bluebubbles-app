@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/app/layouts/conversation_list/pages/conversation_list.dart';
 import 'package:bluebubbles/app/layouts/conversation_list/widgets/conversation_list_fab.dart';
@@ -31,18 +33,25 @@ class _MaterialConversationListState extends State<MaterialConversationList> {
       ? context.theme.colorScheme.surface
       : Colors.transparent;
   ConversationListController get controller => widget.parentController;
+  StreamSubscription<WindowEffect>? _windowEffectSub;
 
   @override
   void initState() {
     super.initState();
     // update widget when background color changes
-    if (kIsDesktop) {
-      SettingsSvc.settings.windowEffect.listen((WindowEffect effect) {
+    if (Capabilities.hasDesktopAcrylic) {
+      _windowEffectSub = SettingsSvc.settings.windowEffect.listen((WindowEffect effect) {
         if (mounted) {
           setState(() {});
         }
       });
     }
+  }
+
+  @override
+  void dispose() {
+    _windowEffectSub?.cancel();
+    super.dispose();
   }
 
   @override
@@ -64,7 +73,7 @@ class _MaterialConversationListState extends State<MaterialConversationList> {
       },
       child: Container(
         color: backgroundColor,
-        padding: EdgeInsets.only(top: kIsDesktop ? 30 : 0),
+        padding: EdgeInsets.only(top: Capabilities.hasWindowControls ? 30 : 0),
         child: Scaffold(
           appBar: PreferredSize(
             preferredSize: const Size.fromHeight(60),
@@ -73,16 +82,14 @@ class _MaterialConversationListState extends State<MaterialConversationList> {
           backgroundColor: SettingsSvc.settings.windowEffect.value == WindowEffect.disabled
               ? context.theme.colorScheme.surfaceContainerHighest
               : Colors.transparent,
+          resizeToAvoidBottomInset: false,
           extendBodyBehindAppBar: false,
           floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
           floatingActionButton: !showArchived && !showUnknown
               ? ConversationListFAB(parentController: controller)
               : const SizedBox.shrink(),
           body: ClipRRect(
-            borderRadius: const BorderRadius.only(
-              topLeft: Radius.circular(26),
-              topRight: Radius.circular(26),
-            ),
+            borderRadius: const BorderRadius.only(topLeft: Radius.circular(26), topRight: Radius.circular(26)),
             child: Container(
               color: backgroundColor,
               child: Obx(() {
@@ -108,75 +115,87 @@ class _MaterialConversationListState extends State<MaterialConversationList> {
                     }
                     return true;
                   },
-                  child: UnpinDropTarget(drag: controller.pinDrag, child: ScrollbarWrapper(
-                    showScrollbar: true,
-                    controller: controller.materialScrollController,
-                    child: CustomScrollView(
+                  child: UnpinDropTarget(
+                    drag: controller.pinDrag,
+                    child: ScrollbarWrapper(
+                      showScrollbar: true,
                       controller: controller.materialScrollController,
-                      physics: ThemeSwitcher.getScrollPhysics(),
-                      slivers: [
-                        const SliverPadding(padding: EdgeInsets.only(top: 8)),
-                        PinnedChatsGrid(controller: controller, pinned: split.pinned),
-                        if (!loaded || noChats)
-                          SliverToBoxAdapter(
-                            child: Center(
-                              child: Padding(
-                                padding: const EdgeInsets.only(top: 100),
-                                child: loaded
-                                    ? buildEmptyChatListState(context,
-                                        showArchived: showArchived,
-                                        showUnknown: showUnknown,
-                                        filters: ChatsSvc.chatListFilters.value)
-                                    : Column(
-                                        children: [
-                                          Padding(
-                                            padding: const EdgeInsets.all(8.0),
-                                            child: Text(
-                                              "Loading chats...",
-                                              style: context.theme.textTheme.labelLarge,
-                                              textAlign: TextAlign.center,
+                      child: CustomScrollView(
+                        controller: controller.materialScrollController,
+                        physics: ThemeSwitcher.getScrollPhysics(),
+                        slivers: [
+                          const SliverPadding(padding: EdgeInsets.only(top: 8)),
+                          PinnedChatsGrid(controller: controller, pinned: split.pinned),
+                          if (!loaded || noChats)
+                            SliverToBoxAdapter(
+                              child: Center(
+                                child: Padding(
+                                  padding: const EdgeInsets.only(top: 100),
+                                  child: loaded
+                                      ? buildEmptyChatListState(
+                                          context,
+                                          showArchived: showArchived,
+                                          showUnknown: showUnknown,
+                                          filters: ChatsSvc.chatListFilters.value,
+                                        )
+                                      : Column(
+                                          children: [
+                                            Padding(
+                                              padding: const EdgeInsets.all(8.0),
+                                              child: Text(
+                                                "Loading chats...",
+                                                style: context.theme.textTheme.labelLarge,
+                                                textAlign: TextAlign.center,
+                                              ),
                                             ),
-                                          ),
-                                          buildProgressIndicator(context, size: 15),
-                                        ],
-                                      ),
+                                            buildProgressIndicator(context, size: 15),
+                                          ],
+                                        ),
+                                ),
                               ),
-                            ),
-                          )
-                        else
-                          // Only the rows watch the drag, for the room a pin dragged over them makes, so a drag
-                          // doesn't refilter the chats.
-                          Obx(() {
-                            final rows = controller.pinDrag.withUnpinPreview(_chats);
-                            return SliverList(
-                              delegate: SliverChildBuilderDelegate(
-                                (context, index) {
-                                  final chat = rows[index];
-                                  return Container(
+                            )
+                          else
+                            // Only the rows watch the drag, for the room a pin dragged over them makes, so a drag
+                            // doesn't refilter the chats.
+                            Obx(() {
+                              final rows = controller.pinDrag.withUnpinPreview(_chats);
+                              return SliverList(
+                                delegate: SliverChildBuilderDelegate(
+                                  (context, index) {
+                                    final chat = rows[index];
+                                    return Container(
                                       key: ValueKey(chat.guid),
-                                      child: PinDragSource(drag: controller.pinDrag, chat: chat, child: ListItem(
+                                      child: PinDragSource(
+                                        drag: controller.pinDrag,
+                                        chat: chat,
+                                        child: ListItem(
                                           chat: chat,
                                           controller: controller,
                                           update: () {
                                             setState(() {});
-                                          })));
-                                },
-                                findChildIndexCallback: (key) => findChildIndexByKey(rows, key, (item) => item.guid),
-                                childCount: rows.length,
-                              ),
-                            );
-                          }),
-                      ],
+                                          },
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                  findChildIndexCallback: (key) => findChildIndexByKey(rows, key, (item) => item.guid),
+                                  childCount: rows.length,
+                                ),
+                              );
+                            }),
+                          SliverToBoxAdapter(
+                            child: Builder(builder: (ctx) => SizedBox(height: MediaQuery.paddingOf(ctx).bottom)),
+                          ),
+                        ],
+                      ),
                     ),
-                  )),
+                  ),
                 );
 
                 return Column(
                   children: [
                     if (!showArchived && !showUnknown)
-                      const CustomGroupFilterChipRow(
-                        padding: EdgeInsets.only(left: 12, right: 12, top: 16, bottom: 4),
-                      ),
+                      const CustomGroupFilterChipRow(padding: EdgeInsets.only(left: 12, right: 12, top: 16, bottom: 4)),
                     Expanded(child: content),
                   ],
                 );

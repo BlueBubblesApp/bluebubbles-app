@@ -1,3 +1,5 @@
+export 'isolate_event_native.dart' if (dart.library.js_interop) 'isolate_event_web.dart';
+
 /// Enum representing events that can be emitted from the isolate to the main thread
 ///
 /// Usage from main thread:
@@ -64,11 +66,7 @@ class IsolateEventMessage<T> {
 
   /// Convert event to a map
   Map<String, dynamic> toMap() {
-    return {
-      'type': type.toString(),
-      'event': type.name,
-      if (data != null) 'data': data,
-    };
+    return {'type': type.toString(), 'event': type.name, if (data != null) 'data': data};
   }
 
   /// Create an event from a map
@@ -78,9 +76,6 @@ class IsolateEventMessage<T> {
       (e) => e.name == eventName,
       orElse: () => throw Exception('Unknown event type: $eventName'),
     );
-    return IsolateEventMessage(
-      type: type,
-      data: map['data'] as T?,
-    );
+    return IsolateEventMessage(type: type, data: map['data'] as T?);
   }
 }

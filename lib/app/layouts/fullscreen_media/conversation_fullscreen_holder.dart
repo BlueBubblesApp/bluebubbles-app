@@ -10,7 +10,6 @@ import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import "package:flutter/material.dart";
 import 'package:flutter/services.dart';
@@ -85,7 +84,7 @@ class ConversationFullscreenHolderState extends State<ConversationFullscreenHold
   Attachment get attachment => widget.attachment;
   // Start hidden for video (video auto-plays and manages its own overlay); show for images
   bool get _isVideoAttachment => attachment.mimeStart == "video";
-  late bool showAppBar = kIsDesktop || kIsWeb || !_isVideoAttachment;
+  late bool showAppBar = Capabilities.prefersDesktopInteractions || !_isVideoAttachment;
   bool get _canReply => widget.replyMessage != null && widget.replyPartIndex != null && widget.currentChat != null;
   bool get _hasCollectionGallery => widget.onOpenCollectionGallery != null;
 
@@ -106,7 +105,7 @@ class ConversationFullscreenHolderState extends State<ConversationFullscreenHold
   @override
   void initState() {
     super.initState();
-    if (kIsWeb || !widget.showInteractions) {
+    if (!widget.showInteractions) {
       controller = PageController(initialPage: 0);
     } else {
       if (widget.currentChat != null || _scopedGallery != null) {
@@ -162,7 +161,7 @@ class ConversationFullscreenHolderState extends State<ConversationFullscreenHold
                     },
                   ),
                   leadingWidth: 75,
-                  titleText: kIsWeb || !widget.showInteractions || widget.currentChat == null
+                  titleText: !widget.showInteractions || widget.currentChat == null
                       ? "Media"
                       : "${currentIndex + 1} of ${attachments.length}",
                   titleStyle:

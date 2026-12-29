@@ -51,39 +51,39 @@ class ServerDetails {
 
   /// For passing between isolates; see [fromMap].
   Map<String, dynamic> toMap() => {
-        'macOSVersion': macOSVersion,
-        'macOSMinorVersion': macOSMinorVersion,
-        'serverVersion': serverVersion,
-        'serverVersionCode': serverVersionCode,
-        'privateApiEnabled': privateApiEnabled,
-        'iCloudAccount': iCloudAccount,
-        'proxyService': proxyService,
-        'apiVersions': apiVersions,
-        'serverBuildVersion': serverBuildVersion,
-      };
+    'macOSVersion': macOSVersion,
+    'macOSMinorVersion': macOSMinorVersion,
+    'serverVersion': serverVersion,
+    'serverVersionCode': serverVersionCode,
+    'privateApiEnabled': privateApiEnabled,
+    'iCloudAccount': iCloudAccount,
+    'proxyService': proxyService,
+    'apiVersions': apiVersions,
+    'serverBuildVersion': serverBuildVersion,
+  };
 
   factory ServerDetails.fromMap(Map<String, dynamic> map) => ServerDetails(
-        macOSVersion: map['macOSVersion'] as int,
-        macOSMinorVersion: map['macOSMinorVersion'] as int,
-        serverVersion: map['serverVersion'] as String,
-        serverVersionCode: map['serverVersionCode'] as int,
-        privateApiEnabled: map['privateApiEnabled'] as bool?,
-        iCloudAccount: map['iCloudAccount'] as String?,
-        proxyService: map['proxyService'] as String?,
-        apiVersions: (map['apiVersions'] as List?)?.cast<int>(),
-        serverBuildVersion: map['serverBuildVersion'] as String?,
-      );
+    macOSVersion: map['macOSVersion'] as int,
+    macOSMinorVersion: map['macOSMinorVersion'] as int,
+    serverVersion: map['serverVersion'] as String,
+    serverVersionCode: map['serverVersionCode'] as int,
+    privateApiEnabled: map['privateApiEnabled'] as bool?,
+    iCloudAccount: map['iCloudAccount'] as String?,
+    proxyService: map['proxyService'] as String?,
+    apiVersions: (map['apiVersions'] as List?)?.cast<int>(),
+    serverBuildVersion: map['serverBuildVersion'] as String?,
+  );
 
   const ServerDetails.empty()
-      : macOSVersion = 0,
-        macOSMinorVersion = 0,
-        serverVersion = "",
-        serverVersionCode = 0,
-        privateApiEnabled = null,
-        iCloudAccount = null,
-        proxyService = null,
-        apiVersions = null,
-        serverBuildVersion = null;
+    : macOSVersion = 0,
+      macOSMinorVersion = 0,
+      serverVersion = "",
+      serverVersionCode = 0,
+      privateApiEnabled = null,
+      iCloudAccount = null,
+      proxyService = null,
+      apiVersions = null,
+      serverBuildVersion = null;
 
   bool get isV2Server => apiVersions?.contains(2) ?? false;
 

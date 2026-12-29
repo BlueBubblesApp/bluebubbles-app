@@ -1,3 +1,4 @@
+import 'package:bluebubbles/helpers/platform/platform_capabilities.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:convert/convert.dart';
 import 'package:exif/exif.dart';
@@ -12,7 +13,8 @@ class ImageActions {
       final bytes = fileData['bytes'] as Uint8List?;
 
       // Get image bytes from either bytes or file path
-      final Uint8List? imageBytes = bytes ?? (path != null && !kIsWeb ? File(path).readAsBytesSync() : null);
+      final Uint8List? imageBytes =
+          bytes ?? (path != null && Capabilities.hasLocalFileSystem ? File(path).readAsBytesSync() : null);
 
       if (imageBytes == null) {
         return null;
@@ -117,11 +119,11 @@ class ImageActions {
 
   /// Reads EXIF data from an image file
   /// Input: Map with 'path' key containing file path
-  /// Output: Map<String, String> with EXIF tag names and their printable values
+  /// Output: `Map<String, String>` with EXIF tag names and their printable values
   static Future<Map<String, String>?> readExifData(dynamic input) async {
     try {
       final path = input['path'] as String?;
-      if (path == null || kIsWeb) {
+      if (path == null || !Capabilities.hasLocalFileSystem) {
         return null;
       }
 
@@ -162,7 +164,7 @@ class ImageActions {
   static Future<Map<String, dynamic>?> readExifOrientation(dynamic input) async {
     try {
       final path = input['path'] as String?;
-      if (path == null || kIsWeb) {
+      if (path == null || !Capabilities.hasLocalFileSystem) {
         return null;
       }
 
@@ -288,7 +290,7 @@ class ImageActions {
   static Future<Map<String, int>?> getGifDimensions(dynamic input) async {
     try {
       final path = input['path'] as String?;
-      if (path == null || kIsWeb) {
+      if (path == null || !Capabilities.hasLocalFileSystem) {
         return null;
       }
 

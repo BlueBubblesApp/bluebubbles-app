@@ -24,23 +24,30 @@ Message handleSendError(dynamic error, Message m) {
 
   if (error is Response) {
     final statusCode = error.statusCode ?? 0;
+    final nestedError = error.data is Map ? (error.data as Map)['error'] : null;
+    final isSyntheticTimeout = nestedError is Map && nestedError['type'] == 'timeout';
 
-    switch (statusCode) {
-      case 502:
-        clientError = ClientMessageError.badGateway;
-        errorMessageText = "Server returned 502: Bad Gateway. Check server logs.";
-        break;
-      case 504:
-        clientError = ClientMessageError.gatewayTimeout;
-        errorMessageText = "Server returned 504: Gateway Timeout.";
-        break;
-      case 404:
-        clientError = ClientMessageError.notFound;
-        errorMessageText = "Endpoint not found (404). Your server URL may be outdated.";
-        break;
-      default:
-        clientError = ClientMessageError.clientError;
-        errorMessageText = _normalizeErrorData(error.data) ?? "Server error ($statusCode).";
+    if (isSyntheticTimeout) {
+      clientError = ClientMessageError.gatewayTimeout;
+      errorMessageText = _normalizeErrorData(error.data) ?? "Request timed out. Check your connection.";
+    } else {
+      switch (statusCode) {
+        case 502:
+          clientError = ClientMessageError.badGateway;
+          errorMessageText = "Server returned 502: Bad Gateway. Check server logs.";
+          break;
+        case 504:
+          clientError = ClientMessageError.gatewayTimeout;
+          errorMessageText = "Server returned 504: Gateway Timeout.";
+          break;
+        case 404:
+          clientError = ClientMessageError.notFound;
+          errorMessageText = "Endpoint not found (404). Your server URL may be outdated.";
+          break;
+        default:
+          clientError = ClientMessageError.clientError;
+          errorMessageText = _normalizeErrorData(error.data) ?? "Server error ($statusCode).";
+      }
     }
   } else if (error is DioException) {
     switch (error.type) {

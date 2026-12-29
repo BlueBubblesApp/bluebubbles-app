@@ -8,10 +8,7 @@ import 'package:characters/characters.dart';
 /// Ties resolve to the lowest participant id, which puts the local user
 /// (kMeParticipantId == -1) first. Arbitrary, but must stay stable — response
 /// time and double-texting both key off sender transitions.
-void mergeWalk(
-  Map<int, List<int>> byParticipant,
-  void Function(int millis, int participantId) onMessage,
-) {
+void mergeWalk(Map<int, List<int>> byParticipant, void Function(int millis, int participantId) onMessage) {
   final ids = byParticipant.keys.toList()..sort();
   final cursors = List<int>.filled(ids.length, 0);
 
@@ -68,9 +65,12 @@ OverviewStats computeOverview({
   if (firstMillis != null && lastMillis != null && total > 0) {
     final firstDay = DateTime.fromMillisecondsSinceEpoch(firstMillis);
     final lastDay = DateTime.fromMillisecondsSinceEpoch(lastMillis);
-    final spanDays = DateTime(lastDay.year, lastDay.month, lastDay.day)
-            .difference(DateTime(firstDay.year, firstDay.month, firstDay.day))
-            .inDays +
+    final spanDays =
+        DateTime(
+          lastDay.year,
+          lastDay.month,
+          lastDay.day,
+        ).difference(DateTime(firstDay.year, firstDay.month, firstDay.day)).inDays +
         1;
     averagePerDay = total / (spanDays < 1 ? 1 : spanDays);
   }
@@ -252,9 +252,7 @@ List<TimeBucket> rebucket(List<TimeBucket> daily, StatsBucketSize size) {
   }
 
   bucketStarts.sort();
-  return bucketStarts
-      .map((key) => TimeBucket(startMillis: key, byParticipant: buckets[key]!))
-      .toList();
+  return bucketStarts.map((key) => TimeBucket(startMillis: key, byParticipant: buckets[key]!)).toList();
 }
 
 /// Response-time histogram bucket index, aligned with `kResponseBucketLabels`.
@@ -485,7 +483,18 @@ const _kStopwords = {
   'dont', 'didnt', 'wasnt', 'cant', 'wont', 'isnt', 'arent', 'doesnt', 'couldnt', 'wouldnt', 'shouldnt', 'hasnt',
   'havent', 'thats', 'whats', 'lets', 'ive', 'im', 'ill', 'youre', 'theyre', 'did', 'too', 'also', 'even',
   // Months
-  'january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december',
+  'january',
+  'february',
+  'march',
+  'april',
+  'may',
+  'june',
+  'july',
+  'august',
+  'september',
+  'october',
+  'november',
+  'december',
   // Days of the week
   'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday',
   // Numeric
@@ -515,8 +524,28 @@ Map<String, int> _countWords(Iterable<String> texts) {
 /// not listed here (e.g. "shits") simply won't match; that's fine for a fun
 /// stat, not a moderation tool.
 const _kSwearWords = {
-  'fuck', 'fucking', 'fucked', 'fucker', 'fuckin', 'motherfucker', 'shit', 'shitty', 'shitting', 'bullshit',
-  'ass', 'asshole', 'damn', 'goddamn', 'hell', 'bitch', 'bastard', 'crap', 'piss', 'pissed', 'dick', 'bloody',
+  'fuck',
+  'fucking',
+  'fucked',
+  'fucker',
+  'fuckin',
+  'motherfucker',
+  'shit',
+  'shitty',
+  'shitting',
+  'bullshit',
+  'ass',
+  'asshole',
+  'damn',
+  'goddamn',
+  'hell',
+  'bitch',
+  'bastard',
+  'crap',
+  'piss',
+  'pissed',
+  'dick',
+  'bloody',
 };
 
 Map<String, int> _countVocabulary(Iterable<String> texts, Set<String> vocabulary) {
@@ -559,11 +588,13 @@ List<ParticipantLengthStats> _computeLengthLeaderboard(Map<int, List<int>> lengt
   for (final entry in lengthsByParticipant.entries) {
     if (entry.value.length < kMinLengthSamples) continue;
     final total = entry.value.fold<int>(0, (a, b) => a + b);
-    result.add(ParticipantLengthStats(
-      participantId: entry.key,
-      avgLength: total / entry.value.length,
-      messageCount: entry.value.length,
-    ));
+    result.add(
+      ParticipantLengthStats(
+        participantId: entry.key,
+        avgLength: total / entry.value.length,
+        messageCount: entry.value.length,
+      ),
+    );
   }
   result.sort((a, b) => b.avgLength.compareTo(a.avgLength));
   return result;
@@ -610,8 +641,8 @@ List<ParticipantLengthStats> _computeLengthLeaderboard(Map<int, List<int>> lengt
     for (final t in ReactionTypes.toList())
       t: ((addedReceived[t] ?? 0) - (removedReceived[t] ?? 0)).clamp(0, 1 << 31).toInt(),
   };
-  final takenBack = removedGiven.values.fold<int>(0, (a, b) => a + b) +
-      removedReceived.values.fold<int>(0, (a, b) => a + b);
+  final takenBack =
+      removedGiven.values.fold<int>(0, (a, b) => a + b) + removedReceived.values.fold<int>(0, (a, b) => a + b);
 
   return (given: given, received: received, takenBack: takenBack);
 }
@@ -649,10 +680,7 @@ ContentStats computeContent({
     ..sort((a, b) => b.total.compareTo(a.total));
 
   final wordCounts = _countWords([...myTexts, ...theirTexts]);
-  final topWords = wordCounts.entries
-      .where((e) => e.value >= 2)
-      .map((e) => WordCount(e.key, e.value))
-      .toList()
+  final topWords = wordCounts.entries.where((e) => e.value >= 2).map((e) => WordCount(e.key, e.value)).toList()
     ..sort((a, b) => b.count.compareTo(a.count));
 
   final reactionSummary = _normalizeReactions(reactions, comparisonParticipantId: comparisonParticipantId);

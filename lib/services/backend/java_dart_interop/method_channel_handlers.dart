@@ -5,6 +5,7 @@ import 'package:bluebubbles/database/database.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/backend/settings_helpers.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
+import 'package:bluebubbles/services/backend/interfaces/chat_interface.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:flutter/foundation.dart';
@@ -134,7 +135,9 @@ class MethodChannelHandlers {
     var chats = data['chats'];
     if (isNullOrEmpty(chats)) {
       // Update pushes carry no chats, so the stored message gives one
-      final chat = Message.findOne(guid: data['guid'])?.chat.target;
+      final storedGuid = data['guid'] as String?;
+      final storedMsg = storedGuid != null ? await MessageRepo.findByGuid(storedGuid) : null;
+      final chat = storedMsg?.chat ?? (storedMsg?.chatId != null ? await ChatRepo.findById(storedMsg!.chatId!) : null);
       if (chat == null) {
         // Canceled before this device knew of it
         if (data['dateDeleted'] != null) return;
@@ -175,7 +178,8 @@ class MethodChannelHandlers {
       if (!isNullOrEmpty(data)) {
         final payload = ServerPayload.fromJson(data!);
         await MessageHandlerSvc.handleNewOrUpdatedChat(
-            Chat.fromMap(payload.data['chats'].first.cast<String, dynamic>()));
+          Chat.fromMap(payload.data['chats'].first.cast<String, dynamic>()),
+        );
       }
     } catch (e, s) {
       return Future.error(e, s);
@@ -197,10 +201,10 @@ class MethodChannelHandlers {
       final Map<String, dynamic>? data = arguments;
       if (!isNullOrEmpty(data)) {
         final payload = ServerPayload.fromJson(data!);
-        final guid = payload.data['chats'].first['guid'];
-        final chat = Chat.findOne(guid: guid);
+        final guid = payload.data['chats'].first['guid'] as String?;
+        final chat = guid != null ? await ChatRepo.findByGuid(guid) : null;
         if (chat != null) {
-          await Chat.getIcon(chat);
+          await ChatInterface.getIcon(chat);
         }
       }
     } catch (e, s) {
@@ -211,6 +215,7 @@ class MethodChannelHandlers {
   }
 
   Future<bool> _handleScheduledMessageError(MethodCall _, Map<String, dynamic>? arguments) async {
+    await Database.waitForInit();
     Logger.info('Received scheduled message error from FCM');
     if (!GetIt.I.isRegistered<NotificationsService>()) {
       Logger.warn('NotificationsService not registered yet, requesting method channel retry');
@@ -221,7 +226,8 @@ class MethodChannelHandlers {
       await GetIt.I.isReady<NotificationsService>();
       if (arguments == null) return await _ok();
       final payload = ServerPayload.fromJson(arguments);
-      final Chat? chat = Chat.findOne(guid: payload.data['payload']['chatGuid']);
+      final chatGuid = payload.data['payload']['chatGuid'] as String?;
+      final Chat? chat = chatGuid != null ? await ChatRepo.findByGuid(chatGuid) : null;
       if (chat != null) {
         await NotificationsSvc.createFailedToSend(chat, scheduled: true);
       }
@@ -245,12 +251,13 @@ class MethodChannelHandlers {
     final recentReply = PrefsSvc.messaging.getRecentReply();
     final recentReplyGuid = recentReply?.messageGuid;
     final recentReplyText = recentReply?.text;
-    if (recentReplyGuid == data['messageGuid'] && recentReplyText == data['text']) {
+    if (recentReply != null && recentReplyGuid == data['messageGuid'] && recentReplyText == data['text']) {
       Logger.info('Ignoring duplicate reply for message ${data['messageGuid']}');
       return _ok();
     }
 
-    final Chat? chat = Chat.findOne(guid: data['chatGuid']);
+    final chatGuid = data['chatGuid'] as String?;
+    final Chat? chat = chatGuid != null ? await ChatRepo.findByGuid(chatGuid) : null;
     if (chat == null) return _retry();
 
     // Held so the temp GUID assigned during queueing can be used to check the
@@ -265,12 +272,7 @@ class MethodChannelHandlers {
 
     final Completer<void> completer = Completer();
     OutgoingMsgHandler.queue(
-      OutgoingMessage(
-        completer: completer,
-        chat: chat,
-        message: replyMessage,
-        clearNotificationsIfFromMe: false,
-      ),
+      OutgoingMessage(completer: completer, chat: chat, message: replyMessage, clearNotificationsIfFromMe: false),
     );
 
     await completer.future;
@@ -280,7 +282,7 @@ class MethodChannelHandlers {
     // says nothing about success. Re-read the queued message to find out. On success
     // the temp GUID is swapped for the real one and this lookup finds nothing.
     final tempGuid = replyMessage.guid;
-    final sent = tempGuid == null ? null : Message.findOne(guid: tempGuid);
+    final sent = tempGuid == null ? null : await MessageRepo.findByGuid(tempGuid);
     if (sent != null && sent.error != 0) {
       Logger.error('Reply failed to send (error ${sent.error}); requesting retry');
       return _retry();
@@ -290,10 +292,7 @@ class MethodChannelHandlers {
     // as "recent". Writing it earlier meant a failed send poisoned its own retry:
     // the retry saw the cache entry, treated itself as a duplicate, and dropped the
     // message while reporting success.
-    await PrefsSvc.messaging.setRecentReply(
-      messageGuid: data['messageGuid'],
-      text: data['text'],
-    );
+    await PrefsSvc.messaging.setRecentReply(messageGuid: data['messageGuid'], text: data['text']);
     Logger.info('Updated recent reply cache to ${PrefsSvc.messaging.getRecentReplyRaw()}');
 
     return _ok();
@@ -306,9 +305,10 @@ class MethodChannelHandlers {
 
     try {
       if (arguments != null) {
-        final Chat? chat = Chat.findOne(guid: arguments['chatGuid']);
+        final chatGuid = arguments['chatGuid'] as String?;
+        final Chat? chat = chatGuid != null ? await ChatRepo.findByGuid(chatGuid) : null;
         if (chat != null) {
-          await chat.toggleHasUnreadAsync(false, clearLocalNotifications: false);
+          await ChatInterface.toggleHasUnreadAsync(chat, false, clearLocalNotifications: false);
           ChatsSvc.getChatState(chat.guid)?.updateHasUnreadInternal(false);
           return await _ok();
         }
@@ -328,16 +328,24 @@ class MethodChannelHandlers {
       final Map<String, dynamic>? data = arguments;
       if (!isNullOrEmpty(data)) {
         final payload = ServerPayload.fromJson(data!);
-        final Chat? chat = Chat.findOne(guid: payload.data['chatGuid']);
+        final chatGuid = payload.data['chatGuid'] as String?;
+        final Chat? chat = chatGuid != null ? await ChatRepo.findByGuid(chatGuid) : null;
         if (chat == null || (payload.data['read'] != true && payload.data['read'] != false)) {
           return await _retry();
         }
 
         final int? readBefore = (payload.data['lastReadMessageTimestamp'] as num?)?.toInt();
         Logger.info('Received chat status change from FCM (read: ${payload.data['read']}, readBefore: $readBefore)');
-        if (payload.data['read'] == true && await chat.clearNotificationsForPartialRead(readBefore)) return await _ok();
-        await chat.toggleHasUnreadAsync(!payload.data['read']!,
-            force: payload.data['read'] == true, privateMark: false, readBefore: readBefore);
+        if (payload.data['read'] == true && await ChatInterface.clearNotificationsForPartialRead(chat, readBefore)) {
+          return await _ok();
+        }
+        await ChatInterface.toggleHasUnreadAsync(
+          chat,
+          !payload.data['read']!,
+          force: payload.data['read'] == true,
+          privateMark: false,
+          readBefore: readBefore,
+        );
         return await _ok();
       }
 

@@ -1,11 +1,7 @@
-import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
+import 'package:bluebubbles/services/services.dart';
 
-enum ThemePresetAction {
-  clone,
-  rename,
-  delete;
-}
+enum ThemePresetAction { clone, rename, delete }
 
 class PresetThemeActions {
   static const String cloneLabel = "Clone";
@@ -17,7 +13,7 @@ class PresetThemeActions {
     if (trimmed.isEmpty) {
       return "Please enter a theme name";
     }
-    if (ThemeStruct.findOne(trimmed) != null) {
+    if (ThemeSvc.findByName(trimmed) != null) {
       return "A theme with that name already exists";
     }
     return null;

@@ -7,8 +7,8 @@ import 'package:bluebubbles/app/components/charts/legend_grid.dart';
 import 'package:bluebubbles/app/layouts/conversation_details/pages/chat_stats/widgets/participant_bar.dart';
 import 'package:bluebubbles/app/components/charts/section_skeleton.dart';
 import 'package:bluebubbles/app/components/charts/stat_tile.dart';
-import 'package:bluebubbles/database/database.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
+import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/services/ui/chat/chat_stats/chat_stats_models.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
@@ -107,16 +107,20 @@ class _EngagementContent extends StatelessWidget {
         const SizedBox(height: 28.0),
         _BalanceDriftSection(controller: controller, engagement: engagement),
         const SizedBox(height: 28.0),
-        StatTileGrid(tiles: [
-          StatTile(
-            value: engagement.longestSilenceMillis == null ? "—" : formatEngagementDuration(engagement.longestSilenceMillis!),
-            label: "Longest Silence",
-            caption: engagement.longestSilenceStartMillis == null
-                ? null
-                : "started ${buildFullDate(DateTime.fromMillisecondsSinceEpoch(engagement.longestSilenceStartMillis!), includeTime: false)}",
-          ),
-          if (!isGroup) _leftOnReadTile(context),
-        ]),
+        StatTileGrid(
+          tiles: [
+            StatTile(
+              value: engagement.longestSilenceMillis == null
+                  ? "—"
+                  : formatEngagementDuration(engagement.longestSilenceMillis!),
+              label: "Longest Silence",
+              caption: engagement.longestSilenceStartMillis == null
+                  ? null
+                  : "started ${buildFullDate(DateTime.fromMillisecondsSinceEpoch(engagement.longestSilenceStartMillis!), includeTime: false)}",
+            ),
+            if (!isGroup) _leftOnReadTile(context),
+          ],
+        ),
         const SizedBox(height: 12.0),
       ],
     );
@@ -202,40 +206,50 @@ class _ResponseTimeSection extends StatelessWidget {
         Text("Response Time", style: context.theme.textTheme.titleMedium),
         const SizedBox(height: 10.0),
         if (!isGroup) ...[
-          StatTileGrid(tiles: [
-            StatTile(value: mine.medianMillis == null ? "—" : formatEngagementDuration(mine.medianMillis!), label: "Your Median"),
-            StatTile(
-              value: mine.p90Millis == null ? "—" : formatEngagementDuration(mine.p90Millis!),
-              label: "Your p90",
-              caption: "90% of replies are faster",
-            ),
-            if (theirId != null) ...[
+          StatTileGrid(
+            tiles: [
               StatTile(
-                value: engagement.responseTimes[theirId]?.medianMillis == null
-                    ? "—"
-                    : formatEngagementDuration(engagement.responseTimes[theirId]!.medianMillis!),
-                label: "${controller.participants[theirId]?.displayName ?? 'Their'} Median",
+                value: mine.medianMillis == null ? "—" : formatEngagementDuration(mine.medianMillis!),
+                label: "Your Median",
               ),
               StatTile(
-                value: engagement.responseTimes[theirId]?.p90Millis == null
-                    ? "—"
-                    : formatEngagementDuration(engagement.responseTimes[theirId]!.p90Millis!),
-                label: "${controller.participants[theirId]?.displayName ?? 'Their'} p90",
+                value: mine.p90Millis == null ? "—" : formatEngagementDuration(mine.p90Millis!),
+                label: "Your p90",
                 caption: "90% of replies are faster",
               ),
+              if (theirId != null) ...[
+                StatTile(
+                  value: engagement.responseTimes[theirId]?.medianMillis == null
+                      ? "—"
+                      : formatEngagementDuration(engagement.responseTimes[theirId]!.medianMillis!),
+                  label: "${controller.participants[theirId]?.displayName ?? 'Their'} Median",
+                ),
+                StatTile(
+                  value: engagement.responseTimes[theirId]?.p90Millis == null
+                      ? "—"
+                      : formatEngagementDuration(engagement.responseTimes[theirId]!.p90Millis!),
+                  label: "${controller.participants[theirId]?.displayName ?? 'Their'} p90",
+                  caption: "90% of replies are faster",
+                ),
+              ],
             ],
-          ]),
+          ),
           const SizedBox(height: 16.0),
           _histogram(context, mine, theirId != null ? engagement.responseTimes[theirId] : null, "You", "Them"),
         ] else ...[
-          StatTileGrid(tiles: [
-            StatTile(value: mine.medianMillis == null ? "—" : formatEngagementDuration(mine.medianMillis!), label: "Your Median"),
-            StatTile(
-              value: mine.p90Millis == null ? "—" : formatEngagementDuration(mine.p90Millis!),
-              label: "Your p90",
-              caption: "90% of replies are faster",
-            ),
-          ]),
+          StatTileGrid(
+            tiles: [
+              StatTile(
+                value: mine.medianMillis == null ? "—" : formatEngagementDuration(mine.medianMillis!),
+                label: "Your Median",
+              ),
+              StatTile(
+                value: mine.p90Millis == null ? "—" : formatEngagementDuration(mine.p90Millis!),
+                label: "Your p90",
+                caption: "90% of replies are faster",
+              ),
+            ],
+          ),
           const SizedBox(height: 16.0),
           Text(
             "Typical time to join in",
@@ -256,7 +270,8 @@ class _ResponseTimeSection extends StatelessWidget {
             controller: controller,
             entries: {
               for (final entry in engagement.responseTimes.entries)
-                if (entry.key != kMeParticipantId && entry.value.sampleCount >= kMinResponseSamples) entry.key: entry.value.medianMillis!,
+                if (entry.key != kMeParticipantId && entry.value.sampleCount >= kMinResponseSamples)
+                  entry.key: entry.value.medianMillis!,
             },
             ascending: true,
           ),
@@ -322,7 +337,11 @@ class _ResponseTimeSection extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Container(width: 10.0, height: 10.0, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+        Container(
+          width: 10.0,
+          height: 10.0,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
         const SizedBox(width: 5.0),
         Text(label, style: context.theme.textTheme.labelSmall?.copyWith(color: context.theme.colorScheme.outline)),
       ],
@@ -349,29 +368,36 @@ class _DoubleTextSection extends StatelessWidget {
     final comparisonId = controller.comparisonParticipantId.value;
 
     if (!controller.isGroup) {
-      return StatTileGrid(tiles: [
-        StatTile(value: "${engagement.doubleTexts[kMeParticipantId] ?? 0}", label: "You"),
-        StatTile(
-          value: "${theirId == null ? 0 : engagement.doubleTexts[theirId] ?? 0}",
-          label: controller.participants[theirId]?.displayName ?? "Them",
-        ),
-      ]);
+      return StatTileGrid(
+        tiles: [
+          StatTile(value: "${engagement.doubleTexts[kMeParticipantId] ?? 0}", label: "You"),
+          StatTile(
+            value: "${theirId == null ? 0 : engagement.doubleTexts[theirId] ?? 0}",
+            label: controller.participants[theirId]?.displayName ?? "Them",
+          ),
+        ],
+      );
     }
 
     if (comparisonId != null) {
-      return StatTileGrid(tiles: [
-        StatTile(value: "${engagement.doubleTexts[kMeParticipantId] ?? 0}", label: "You"),
-        StatTile(
-          value: "${engagement.doubleTexts[comparisonId] ?? 0}",
-          label: controller.participants[comparisonId]?.displayName ?? "Them",
-        ),
-      ]);
+      return StatTileGrid(
+        tiles: [
+          StatTile(value: "${engagement.doubleTexts[kMeParticipantId] ?? 0}", label: "You"),
+          StatTile(
+            value: "${engagement.doubleTexts[comparisonId] ?? 0}",
+            label: controller.participants[comparisonId]?.displayName ?? "Them",
+          ),
+        ],
+      );
     }
 
     return _RankedDurationList(
       title: null,
       controller: controller,
-      entries: {for (final e in engagement.doubleTexts.entries) if (e.value > 0) e.key: e.value},
+      entries: {
+        for (final e in engagement.doubleTexts.entries)
+          if (e.value > 0) e.key: e.value,
+      },
       ascending: false,
       formatValue: (v) => "$v",
     );
@@ -416,8 +442,9 @@ class _BalanceDriftSection extends StatelessWidget {
       }
 
       final values = [for (final b in points) pairShare(b)];
-      final secondaryColor =
-          theirId == null ? context.theme.colorScheme.outline : participantColor(context, theirId, controller.participants);
+      final secondaryColor = theirId == null
+          ? context.theme.colorScheme.outline
+          : participantColor(context, theirId, controller.participants);
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -448,10 +475,12 @@ class _BalanceDriftSection extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 8.0),
-          LegendGrid(items: [
-            (label: "You", color: context.theme.colorScheme.primary),
-            (label: controller.participants[theirId]?.displayName ?? "Them", color: secondaryColor),
-          ]),
+          LegendGrid(
+            items: [
+              (label: "You", color: context.theme.colorScheme.primary),
+              (label: controller.participants[theirId]?.displayName ?? "Them", color: secondaryColor),
+            ],
+          ),
         ],
       );
     }
@@ -463,7 +492,8 @@ class _BalanceDriftSection extends StatelessWidget {
       }
     }
     const cap = 5; // + me + others
-    final ranked = totals.keys.where((id) => id != kMeParticipantId).toList()..sort((a, b) => totals[b]!.compareTo(totals[a]!));
+    final ranked = totals.keys.where((id) => id != kMeParticipantId).toList()
+      ..sort((a, b) => totals[b]!.compareTo(totals[a]!));
     final top = ranked.take(cap).toList();
     final rest = ranked.skip(cap).toList();
     final orderedIds = [if (totals.containsKey(kMeParticipantId)) kMeParticipantId, ...top];
@@ -477,11 +507,16 @@ class _BalanceDriftSection extends StatelessWidget {
         ),
     ];
     if (rest.isNotEmpty) {
-      series.add(ChartSeries(
-        label: "Others",
-        color: context.theme.colorScheme.outlineVariant,
-        values: [for (final b in points) b.total == 0 ? 0.0 : rest.fold<double>(0, (a, id) => a + (b.byParticipant[id] ?? 0)) / b.total * 100],
-      ));
+      series.add(
+        ChartSeries(
+          label: "Others",
+          color: context.theme.colorScheme.outlineVariant,
+          values: [
+            for (final b in points)
+              b.total == 0 ? 0.0 : rest.fold<double>(0, (a, id) => a + (b.byParticipant[id] ?? 0)) / b.total * 100,
+          ],
+        ),
+      );
     }
 
     return Column(
@@ -582,7 +617,12 @@ class _RankedDurationListState extends State<_RankedDurationList> {
 }
 
 class _RankedRow extends StatelessWidget {
-  const _RankedRow({required this.rank, required this.participantId, required this.valueLabel, required this.controller});
+  const _RankedRow({
+    required this.rank,
+    required this.participantId,
+    required this.valueLabel,
+    required this.controller,
+  });
 
   final int rank;
   final int participantId;
@@ -593,7 +633,7 @@ class _RankedRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final info = controller.participants[participantId];
     final isMe = participantId == kMeParticipantId;
-    final handle = isMe ? null : Database.handles.get(participantId);
+    final handle = isMe ? null : HandleSvc.getHandleState(participantId)?.handle;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6.0),
       child: Row(
@@ -605,7 +645,9 @@ class _RankedRow extends StatelessWidget {
           Expanded(
             child: Text(
               info?.displayName ?? "Unknown",
-              style: context.theme.textTheme.bodyMedium?.copyWith(fontWeight: isMe ? FontWeight.bold : FontWeight.normal),
+              style: context.theme.textTheme.bodyMedium?.copyWith(
+                fontWeight: isMe ? FontWeight.bold : FontWeight.normal,
+              ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),

@@ -1,11 +1,10 @@
-import 'dart:io' as dart_io;
+import 'package:universal_io/io.dart' as dart_io;
 
 import 'package:bluebubbles/app/components/bb_switch.dart';
 import 'package:bluebubbles/app/layouts/settings/pages/theming/theme_studio/theme_studio_panel.dart';
 import 'package:bluebubbles/app/layouts/settings/pages/theming/theme_studio/widgets/color_editor_tile.dart';
 import 'package:bluebubbles/app/layouts/settings/widgets/content/next_button.dart';
 import 'package:bluebubbles/app/layouts/settings/widgets/settings_widgets.dart';
-import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/material.dart';
@@ -21,7 +20,7 @@ class ThemeManagementSection extends StatelessWidget {
 
   final ThemeStudioController controller;
 
-  bool get _isCustom => !controller.activeTheme.isPreset;
+  bool get _isCustom => !ThemesService.isPresetThemeName(controller.activeTheme.name);
 
   @override
   Widget build(BuildContext context) {
@@ -184,10 +183,7 @@ class ThemeManagementSection extends StatelessWidget {
         onSubmitted: (v) => _doRename(context, context, v),
       ),
       actions: [
-        BBDialogAction(
-          text: "Cancel",
-          onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
-        ),
+        BBDialogAction(text: "Cancel", onPressed: () => Navigator.of(context, rootNavigator: true).pop()),
         BBDialogAction(
           text: "Rename",
           isDefault: true,
@@ -203,7 +199,7 @@ class ThemeManagementSection extends StatelessWidget {
       showSnackbar("Error", "Name cannot be empty", type: SnackbarType.error);
       return;
     }
-    if (ThemeStruct.findOne(trimmed) != null) {
+    if (ThemeSvc.findByName(trimmed) != null) {
       showSnackbar("Error", "A theme named \"$trimmed\" already exists", type: SnackbarType.error);
       return;
     }
@@ -216,9 +212,9 @@ class ThemeManagementSection extends StatelessWidget {
     final themeName = controller.activeTheme.name.replaceAll(RegExp(r'[^\w\s]'), '').trim();
     final fileName = 'bb_theme_${themeName.replaceAll(' ', '_').toLowerCase()}.json';
 
-    if (kIsDesktop) {
-      // Desktop: show JSON in a dialog so the user can copy it, since share_plus
-      // does not support file sharing on desktop.
+    if (!Capabilities.hasNativeShare) {
+      // Desktop & Web: show JSON in a dialog so the user can copy it, since share_plus
+      // native file sharing is only available on mobile.
       showDialog(
         context: context,
         builder: (_) => _ExportDialog(json: json, themeName: themeName),
@@ -237,18 +233,20 @@ class ThemeManagementSection extends StatelessWidget {
 
   Future<void> _generateFromSeed(BuildContext context) async {
     final picked = await showColorPickerDialog(context, context.theme.colorScheme.primary);
-    if (picked != null) {
+    if (picked != null && context.mounted) {
       controller.generateFromSeed(context, picked);
     }
   }
 
   Future<void> _toggleGradient(BuildContext context, bool value) async {
     controller.activeTheme.gradientBg = value;
-    controller.activeTheme.save();
-    if (controller.isDark.value) {
-      await ThemeSvc.changeTheme(context, dark: controller.activeTheme);
-    } else {
-      await ThemeSvc.changeTheme(context, light: controller.activeTheme);
+    await ThemeSvc.saveTheme(controller.activeTheme);
+    if (context.mounted) {
+      if (controller.isDark.value) {
+        await ThemeSvc.changeTheme(context, dark: controller.activeTheme);
+      } else {
+        await ThemeSvc.changeTheme(context, light: controller.activeTheme);
+      }
     }
     controller.bump();
   }
@@ -266,10 +264,7 @@ class ThemeManagementSection extends StatelessWidget {
       title: title,
       body: message,
       actions: [
-        BBDialogAction(
-          text: "Cancel",
-          onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
-        ),
+        BBDialogAction(text: "Cancel", onPressed: () => Navigator.of(context, rootNavigator: true).pop()),
         BBDialogAction(
           text: confirmLabel,
           isDefault: !isDestructive,
@@ -311,7 +306,7 @@ class _ExportDialog extends StatelessWidget {
             Container(
               constraints: const BoxConstraints(maxHeight: 200),
               decoration: BoxDecoration(
-                color: context.theme.colorScheme.surfaceVariant.withValues(alpha: 0.5),
+                color: context.theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: context.theme.colorScheme.outline.withValues(alpha: 0.3)),
               ),

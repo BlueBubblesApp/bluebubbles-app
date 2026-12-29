@@ -2,25 +2,20 @@ import 'package:bluebubbles/services/ui/chat/conversation_view_controller.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:permission_handler/permission_handler.dart';
-import 'package:universal_io/io.dart';
 
 /// Widget for the camera button that opens the device camera
 class CameraButton extends StatelessWidget {
   final ConversationViewController controller;
 
-  const CameraButton({
-    super.key,
-    required this.controller,
-  });
+  const CameraButton({super.key, required this.controller});
 
   @override
   Widget build(BuildContext context) {
-    if (kIsWeb || !context.iOS || !Platform.isAndroid) {
+    if (!Capabilities.isAndroid || !context.iOS) {
       return const SizedBox.shrink();
     }
 
@@ -30,11 +25,7 @@ class CameraButton extends StatelessWidget {
       },
       child: IconButton(
         padding: const EdgeInsets.only(left: 10),
-        icon: Icon(
-          CupertinoIcons.camera_fill,
-          color: context.theme.colorScheme.outline,
-          size: 28,
-        ),
+        icon: Icon(CupertinoIcons.camera_fill, color: context.theme.colorScheme.outline, size: 28),
         visualDensity: VisualDensity.compact,
         onPressed: () {
           openFullCamera(controller, type: 'camera', context: context);
@@ -74,11 +65,13 @@ Future<void> openFullCamera(
   }
 
   if (file != null) {
-    controller.pickedAttachments.add(PlatformFile(
-      path: file.path,
-      name: file.path.split('/').last,
-      size: await file.length(),
-      bytes: await file.readAsBytes(),
-    ));
+    controller.pickedAttachments.add(
+      PlatformFile(
+        path: file.path,
+        name: file.path.split('/').last,
+        size: await file.length(),
+        bytes: await file.readAsBytes(),
+      ),
+    );
   }
 }

@@ -69,23 +69,59 @@ class PartTapbacks {
     // yours, so choosing it again retries the removal
     type = ReactionTypes.addedType(mine?.associatedMessageType);
     emoji = mine?.associatedMessageEmoji;
-    sticker = type != ReactionTypes.STICKER
-        ? null
-        : mine!.associatedMessageType == ReactionTypes.STICKER
-        ? mine
-        : Message.findRemovedStickerTapback(mine) ?? mine;
+    if (type != ReactionTypes.STICKER) {
+      sticker = null;
+    } else if (mine!.associatedMessageType == ReactionTypes.STICKER) {
+      sticker = mine;
+    } else {
+      final inMemory = _findRemovedStickerTapback(mine, state.message.associatedMessages);
+      sticker = inMemory ?? mine;
+      if (inMemory == null && mine.associatedMessageGuid != null) {
+        unawaited(
+          MessageRepo.findByAssociatedGuid(mine.associatedMessageGuid!).then((all) {
+            final found = _findRemovedStickerTapback(mine, all);
+            if (found != null && sticker?.guid == mine.guid) {
+              sticker = found;
+              _matchedGuid = found.guid;
+              stickerIdentifier = _matches[found.attachments.firstOrNull?.guid];
+              matching = stickerIdentifier != null
+                  ? null
+                  : _matchSticker(onStickerMatched).whenComplete(() => matching = null);
+              onStickerMatched();
+            }
+          }),
+        );
+      }
+    }
     if (sticker?.guid == _matchedGuid) return;
     _matchedGuid = sticker?.guid;
-    stickerIdentifier = _matches[sticker?.dbAttachments.firstOrNull?.guid];
+    stickerIdentifier = _matches[sticker?.attachments.firstOrNull?.guid];
     matching = sticker == null || stickerIdentifier != null
         ? null
         : _matchSticker(onStickerMatched).whenComplete(() => matching = null);
   }
 
+  static Message? _findRemovedStickerTapback(Message removal, Iterable<Message> candidates) {
+    final matching = candidates.where((m) {
+      if (m.associatedMessageType != ReactionTypes.STICKER) return false;
+      if ((m.isFromMe ?? false) != (removal.isFromMe ?? false)) return false;
+      if (removal.isFromMe != true && removal.handleId != null && m.handleId != removal.handleId) return false;
+      if ((m.associatedMessagePart ?? 0) != (removal.associatedMessagePart ?? 0)) return false;
+      if (removal.dateCreated != null && m.dateCreated != null && m.dateCreated!.isAfter(removal.dateCreated!)) {
+        return false;
+      }
+      return true;
+    }).toList()
+      ..sort((a, b) => (b.dateCreated ?? DateTime(0)).compareTo(a.dateCreated ?? DateTime(0)));
+    return matching.firstOrNull;
+  }
+
   Future<void> _matchSticker(VoidCallback onMatched) async {
     final guid = _matchedGuid;
-    final attachment = sticker?.dbAttachments.firstOrNull;
-    if (attachment == null || !SettingsSvc.serverDetails.supportsStickerTapbacks) return;
+    final attachment = sticker?.attachments.firstOrNull;
+    if (attachment == null || !Capabilities.hasLocalFileSystem || !SettingsSvc.serverDetails.supportsStickerTapbacks) {
+      return;
+    }
     await StickerLibrarySvc.load();
     final identifier = await StickerLibrarySvc.identifierOfImage(File(attachment.path));
     if (identifier == null) return;
@@ -167,7 +203,7 @@ class PartTapbacks {
   /// Takes back your sticker tapback, shown while sending like any tapback. The removal is sent as a sticker too, so
   /// it needs the image: the attachment's file, or its download when that isn't on disk.
   Future<void> _removeSticker(BuildContext context, VoidCallback close) async {
-    final attachment = sticker?.dbAttachments.firstOrNull;
+    final attachment = sticker?.attachments.firstOrNull;
     if (attachment == null) return;
     if (SubscriptionSvc.locked) {
       return showSubscriptionRequired(
@@ -180,8 +216,8 @@ class PartTapbacks {
     close();
     final Uint8List bytes;
     try {
-      final file = File(attachment.path);
-      bytes = await file.exists()
+      final file = Capabilities.hasLocalFileSystem ? File(attachment.path) : null;
+      bytes = file != null && await file.exists()
           ? await file.readAsBytes()
           : Uint8List.fromList((await HttpSvc.attachment.download(attachment.guid!)).data as List<int>);
     } catch (e, s) {

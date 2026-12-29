@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bluebubbles/app/wrappers/bb_app_bar.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/app/layouts/conversation_list/pages/conversation_list.dart';
@@ -33,14 +35,15 @@ class CupertinoConversationListState extends State<CupertinoConversationList> wi
       : Colors.transparent;
 
   ConversationListController get controller => widget.parentController;
+  StreamSubscription<WindowEffect>? _windowEffectSub;
 
   @override
   void initState() {
     super.initState();
 
     // update widget when background color changes
-    if (kIsDesktop) {
-      SettingsSvc.settings.windowEffect.listen((WindowEffect effect) {
+    if (Capabilities.hasDesktopAcrylic) {
+      _windowEffectSub = SettingsSvc.settings.windowEffect.listen((WindowEffect effect) {
         if (mounted) {
           setState(() {});
         }
@@ -49,16 +52,24 @@ class CupertinoConversationListState extends State<CupertinoConversationList> wi
   }
 
   @override
+  void dispose() {
+    _windowEffectSub?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: SettingsSvc.settings.windowEffect.value != WindowEffect.disabled
           ? Colors.transparent
           : context.theme.colorScheme.surface,
+      resizeToAvoidBottomInset: false,
       extendBodyBehindAppBar: !showArchived && !showUnknown,
-      floatingActionButton: Obx(() =>
-          !SettingsSvc.settings.moveChatCreatorToHeader.value && !showArchived && !showUnknown
-              ? ConversationListFAB(parentController: controller)
-              : const SizedBox.shrink()),
+      floatingActionButton: Obx(
+        () => !SettingsSvc.settings.moveChatCreatorToHeader.value && !showArchived && !showUnknown
+            ? ConversationListFAB(parentController: controller)
+            : const SizedBox.shrink(),
+      ),
       appBar: showArchived || showUnknown
           ? BBAppBar(
               titleText: showArchived ? "Archive" : "Unknown Senders",
@@ -69,16 +80,18 @@ class CupertinoConversationListState extends State<CupertinoConversationList> wi
           : null,
       body: Stack(
         children: [
-          UnpinDropTarget(drag: controller.pinDrag, child: ScrollbarWrapper(
-            showScrollbar: true,
-            controller: controller.iosScrollController,
-            child: Obx(() => CustomScrollView(
+          UnpinDropTarget(
+            drag: controller.pinDrag,
+            child: ScrollbarWrapper(
+              showScrollbar: true,
+              controller: controller.iosScrollController,
+              child: Obx(
+                () => CustomScrollView(
                   controller: controller.iosScrollController,
                   physics: ThemeSvc.scrollPhysics,
                   slivers: <Widget>[
                     if (!showArchived && !showUnknown) CupertinoHeader(controller: controller),
-                    if (!showArchived && !showUnknown)
-                      const SliverToBoxAdapter(child: CustomGroupFilterChipRow()),
+                    if (!showArchived && !showUnknown) const SliverToBoxAdapter(child: CustomGroupFilterChipRow()),
                     PinnedChatsGrid(controller: controller),
                     Obx(() {
                       // Force reactivity by accessing observable values first
@@ -86,18 +99,20 @@ class CupertinoConversationListState extends State<CupertinoConversationList> wi
                       // Observe chat list version to trigger rebuild when order changes
                       final _ = ChatsSvc.chatListVersion.value;
                       final _chats = ChatsSvc.getFilteredChats(
-                          showArchived: showArchived,
-                          showUnknown: showUnknown,
-                          excludePinned: true,
-                          filters: ChatsSvc.chatListFilters.value);
+                        showArchived: showArchived,
+                        showUnknown: showUnknown,
+                        excludePinned: true,
+                        filters: ChatsSvc.chatListFilters.value,
+                      );
                       // With every chat pinned, the pins are the list.
-                      final noChats = _chats.isEmpty &&
+                      final noChats =
+                          _chats.isEmpty &&
                           ChatsSvc.getFilteredChats(
-                                  showArchived: showArchived,
-                                  showUnknown: showUnknown,
-                                  pinnedOnly: true,
-                                  filters: ChatsSvc.chatListFilters.value)
-                              .isEmpty;
+                            showArchived: showArchived,
+                            showUnknown: showUnknown,
+                            pinnedOnly: true,
+                            filters: ChatsSvc.chatListFilters.value,
+                          ).isEmpty;
 
                       if (!loaded || noChats) {
                         return SliverToBoxAdapter(
@@ -105,10 +120,12 @@ class CupertinoConversationListState extends State<CupertinoConversationList> wi
                             child: Padding(
                               padding: const EdgeInsets.only(top: 50.0),
                               child: loaded
-                                  ? buildEmptyChatListState(context,
+                                  ? buildEmptyChatListState(
+                                      context,
                                       showArchived: showArchived,
                                       showUnknown: showUnknown,
-                                      filters: ChatsSvc.chatListFilters.value)
+                                      filters: ChatsSvc.chatListFilters.value,
+                                    )
                                   : Column(
                                       children: [
                                         Padding(
@@ -135,67 +152,52 @@ class CupertinoConversationListState extends State<CupertinoConversationList> wi
                           // Bottom padding is 20 to account for the bottom pill bar.
                           padding: const EdgeInsets.only(top: 10, bottom: 20),
                           sliver: SliverList(
-                            delegate: SliverChildBuilderDelegate(
-                              (context, index) {
-                                final chat = ChatsSvc.findChatByGuid(rows[index].guid)!;
+                            delegate: SliverChildBuilderDelegate((context, index) {
+                              final chat = ChatsSvc.findChatByGuid(rows[index].guid)!;
 
-                                // No need for Obx here - ConversationTile handles its own reactivity
-                                final child = ConversationTile(
-                                  key: Key(chat.guid),
-                                  chat: chat,
-                                  controller: controller,
-                                );
+                              // No need for Obx here - ConversationTile handles its own reactivity
+                              final child = ConversationTile(key: Key(chat.guid), chat: chat, controller: controller);
 
-                                final separator = Obx(() => !SettingsSvc.settings.hideDividers.value
-                                    ? Padding(
-                                        padding:
-                                            EdgeInsets.only(left: SettingsSvc.settings.denseChatTiles.value ? 70 : 82),
-                                        child: Divider(
-                                          color: context.theme.colorScheme.outline.withValues(alpha: 0.4),
-                                          thickness: 0.5,
-                                          height: 0.5,
-                                        ),
-                                      )
-                                    : const SizedBox.shrink());
-
-                                final topDivider = index == 0
-                                    ? const SizedBox.shrink()
-                                    : Obx(() => !SettingsSvc.settings.hideDividers.value
-                                        ? Padding(
-                                            padding: EdgeInsets.only(
-                                                left: SettingsSvc.settings.denseChatTiles.value ? 70 : 82),
-                                            child: Divider(
-                                              color: context.theme.colorScheme.outline.withValues(alpha: 0.4),
-                                              thickness: 0.5,
-                                              height: 0.5,
-                                            ),
-                                          )
-                                        : const SizedBox.shrink());
-
-                                // The dividers are inside the drag source so they collapse with the row when its chat
-                                // is dragged to the pins, rather than stacking up where it was.
-                                return PinDragSource(
-                                  drag: controller.pinDrag,
-                                  chat: chat,
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      topDivider,
-                                      child,
-                                      separator,
-                                    ],
+                              Widget buildRowDivider() => Obx(() {
+                                NavigationSvc.listener.value;
+                                if (SettingsSvc.settings.hideDividers.value || NavigationSvc.isAvatarOnly(context)) {
+                                  return const SizedBox.shrink();
+                                }
+                                return Padding(
+                                  padding: EdgeInsets.only(
+                                    left: SettingsSvc.settings.denseChatTiles.value ? 70 : 82,
+                                  ),
+                                  child: Divider(
+                                    color: context.theme.colorScheme.outline.withValues(alpha: 0.4),
+                                    thickness: 0.5,
+                                    height: 0.5,
                                   ),
                                 );
-                              },
-                              childCount: rows.length,
-                            ),
+                              });
+
+                              final separator = buildRowDivider();
+                              final topDivider = index == 0 ? const SizedBox.shrink() : buildRowDivider();
+
+                              // The dividers are inside the drag source so they collapse with the row when its chat
+                              // is dragged to the pins, rather than stacking up where it was.
+                              return PinDragSource(
+                                drag: controller.pinDrag,
+                                chat: chat,
+                                child: Column(mainAxisSize: MainAxisSize.min, children: [topDivider, child, separator]),
+                              );
+                            }, childCount: rows.length),
                           ),
                         );
                       });
                     }),
+                    SliverToBoxAdapter(
+                      child: Builder(builder: (ctx) => SizedBox(height: MediaQuery.paddingOf(ctx).bottom)),
+                    ),
                   ],
-                )),
-          )),
+                ),
+              ),
+            ),
+          ),
           if (!showArchived && !showUnknown) CupertinoMiniHeader(controller: controller),
         ],
       ),

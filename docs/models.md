@@ -1,230 +1,226 @@
 # BlueBubbles App -- Data Models
 
-> Canonical model reference. Consolidates entity/DTO documentation from CLAUDE.md files across database directories.
+> Canonical model reference. Consolidates entity and DTO documentation across the unified Drift database and cross-cutting model directories.
 
 ---
 
 ## Import Rule
 
-Always import through `lib/database/models.dart` -- the barrel that handles platform-conditional imports.
-Never import directly from `lib/database/io/` or the web stub directory (`lib/models/html/`).
+Always import domain entities and shared DTOs through `lib/database/models.dart` (which re-exports `lib/database/entities/entities.dart`, `lib/database/extensions/entity_extensions.dart`, platform-conditional non-entity helpers, and `lib/database/global/*`).
+Never import legacy ObjectBox entities from `lib/database/io/` — that directory is frozen and read-only for first-launch migration inside `lib/database/migration/objectbox/objectbox_reader_io.dart`.
 
 ---
 
-## ObjectBox Entities (`lib/database/io/`)
+## Domain Entities (`lib/database/entities/`)
 
-Native and desktop (Android, iOS, Windows, macOS, Linux). Not used on web.
+Plain Dart classes shared across **Android, Desktop (Windows, Linux), and Web**. They carry **no** ORM/DB annotations and **no** GetX `Rx*` fields. Relations are represented via explicit foreign-key IDs and optional hydrated fields rather than lazy ORM proxies (`ToOne`/`ToMany`).
 
-After any `@Entity` annotation change: run `dart run build_runner build`. Never edit `objectbox.g.dart` directly.
+Persisted in Drift (`lib/database/drift/app_database.dart` — 11 tables, 17 secondary indexes, `messages_fts` FTS5) and accessed exclusively through async repositories in `lib/database/repositories/`.
 
-### Chat (`chat.dart`)
+### Chat (`chat_entity.dart`)
+
+Backed by `chats` table + `chat_handles` and `custom_group_chats` junction tables.
 
 | Field | Type | Notes |
 |-------|------|-------|
-| `id` | `int?` | ObjectBox PK -- nullable, assigned on first put |
-| `guid` | `String` | `@Unique @Index(value)` -- server-assigned unique identifier |
-| `chatIdentifier` | `String?` | iMessage chat address |
+| `id` | `int?` | SQLite PK -- nullable until inserted |
+| `guid` | `String` | Unique server-assigned identifier |
+| `chatIdentifier` | `String?` | Indexed iMessage/SMS chat address |
 | `isArchived` | `bool?` | -- |
 | `muteType` | `String?` | e.g. `mute`, `mute_individuals`, `temporary_mute`, `text_detection` |
 | `muteArgs` | `String?` | Args for the mute type (comma-separated individuals/text, or a mute-until timestamp) |
 | `isPinned` | `bool?` | -- |
+| `pinIndex` | `int?` | Explicit pin order; a pinned chat always has a `pinIndex` and unpinning clears it |
 | `hasUnreadMessage` | `bool?` | -- |
 | `displayName` | `String?` | Group chat name |
 | `autoSendReadReceipts` | `bool?` | Per-chat override of the global setting |
 | `autoSendTypingIndicators` | `bool?` | Per-chat override of the global setting |
 | `textFieldText` | `String?` | Persisted draft text for the compose field |
 | `textFieldRuns` | `String?` | JSON list of the draft's `Run`s over `textFieldText` -- mentions, text styles and effects; null when none |
-| `textFieldAttachments` | `List<String>` | Persisted draft attachment paths |
-| `dbOnlyLatestMessageDate` | `DateTime?` | `@Property(uid: 526293286661780207)` -- sort key kept in sync with `dbLatestMessage` via `setLatestMessage()` |
+| `textFieldAttachments` | `List<String>` | Persisted draft attachment paths (JSON-encoded in `chats`) |
+| `latestMessageId` / `latestMessage` | `int?` / `Message?` | Explicit FK + optional hydrated latest message |
+| `latestMessageDate` | `DateTime?` | Sort-key timestamp for O(1) chat-list ordering (`idx_chats_active_order`) |
 | `dateDeleted` | `DateTime?` | -- |
-| `style` | `int?` | `43` = group chat (see `isGroup`) |
-| `lockChatName` | `bool` | -- |
-| `lockChatIcon` | `bool` | -- |
+| `style` | `int?` | `43` = group chat, `45` = one-to-one (see `isGroup`) |
+| `lockChatName` / `lockChatIcon` | `bool` | -- |
 | `lastReadMessageGuid` | `String?` | -- |
 | `customThemeLight` / `customThemeDark` | `String?` | -- |
-| `customAvatarPath` / `customBackgroundPath` / `pinIndex` | `String?` / `String?` / `int?` | Backed by private `Rxn*` fields; getter/setter pairs, not plain fields. A pinned chat always has a `pinIndex` (`togglePinAsync` asserts it); unpinning clears it |
-| `knownGroupPhotoGuid` | `String?` | `@Property(uid: 2602396250608668078)` -- the group photo (chat.db's `groupPhotoGuid`) this app last showed an event for; written only when a group-photo message is kept, never from a server chat. See `group_photo_helpers.dart` |
-| `sendProgress` | `RxDouble` | `@Transient()` -- send-progress UI state, not persisted |
+| `customAvatarPath` / `customBackgroundPath` | `String?` | Plain fields (UI reactivity lives in `ChatState`) |
+| `wallpaperType` | `String?` | `ChatWallpaperType.name` -- `"none"`, `"image"`, or `"dynamic"` |
+| `dynamicWallpaperId` / `dynamicWallpaperConfig` | `String?` | Selected dynamic wallpaper ID and JSON-encoded config map |
+| `knownGroupPhotoGuid` | `String?` | Group photo (`groupPhotoGuid`) this app last showed an event for; written only when a group-photo message is kept |
+| `serverGroupPhotoGuid` | `String?` | Transient (not persisted): current group photo from server chat `properties` for comparison |
 
-Relations:
-- `dbLatestMessage` -- `ToOne<Message>` -- O(1) lookup of the chat's latest message
-- `messages` -- `ToMany<Message>`, `@Backlink('chat')`
-- `handles` -- `ToMany<Handle>` -- the real relation
-- `participants` -- `@Transient() List<Handle>` -- serialization-only mirror of `handles`; never write to this directly, use `handles`
+Explicit relation fields:
+- `latestMessageId` / `latestMessage` (`int?` / `Message?`)
+- `handles` (`List<Handle>`) -- ordered via `chat_handles.sort_order`; `participants` is a getter/setter alias for `handles`, and `people` deduplicates `handles` to one per address
+- `customGroupIds` (`List<int>`) -- IDs of `CustomGroup`s containing this chat (`custom_group_chats`)
 
-### Message (`message.dart`)
+### Message (`message_entity.dart`)
+
+Backed by `messages` table + `messages_fts` external-content FTS5 virtual table (`text`, `subject`).
 
 | Field | Type | Notes |
 |-------|------|-------|
-| `id` | `int?` | PK |
-| `originalROWID` | `int?` | Server-side ROWID, preserved across GUID swaps |
-| `guid` | `String?` | `@Unique @Index(value)` -- nullable until the server assigns one (temp GUIDs start with `temp-`) |
-| `handleId` | `int?` | Legacy FK to `Handle.originalROWID` -- prefer `getHandle()` / `handleRelation` |
+| `id` | `int?` | SQLite PK |
+| `originalROWID` | `int?` | Server-side ROWID, preserved across GUID swaps (`idx_messages_original_rowid`) |
+| `guid` | `String?` | Unique server GUID (temp outgoing GUIDs start with `temp-`) |
+| `chatId` / `chat` | `int?` / `Chat?` | Explicit FK (`chat_id`) + optional hydrated owning chat |
+| `handleFk` / `handle` | `int?` / `Handle?` | Explicit local FK (`handle_fk`, indexed) + optional hydrated sender handle |
+| `handleId` | `int?` | Server-side sender handle ROWID |
 | `otherHandle` | `int?` | Secondary handle for participant-add/remove group events |
-| `text` | `String?` | Plain text body |
-| `subject` | `String?` | -- |
+| `text` | `String?` | Plain text body (indexed in `messages_fts`) |
+| `subject` | `String?` | Message subject (indexed in `messages_fts`) |
 | `country` | `String?` | -- |
-| `dateCreated` | `DateTime?` | `@Index()` |
+| `dateCreated` | `DateTime?` | Indexed via `idx_messages_chat_timeline` |
 | `isFromMe` | `bool?` | -- |
 | `hasDdResults` | `bool?` | Has data detector results (links, phone numbers) |
 | `datePlayed` | `DateTime?` | Audio message played timestamp |
-| `hasEffectPlayed` | `bool` | -- |
+| `hasEffectPlayed` | `bool` | Sticky flag so send effects play at most once |
 | `itemType` | `int?` | Group-event type (name change, photo change, participant add/remove, location, kept-audio, FaceTime, ...) |
 | `groupTitle` | `String?` | -- |
 | `groupActionType` | `int?` | -- |
 | `balloonBundleId` | `String?` | iMessage app / interactive-message identifier |
-| `associatedMessageGuid` / `associatedMessagePart` / `associatedMessageType` | `String?` / `int?` / `String?` | Reaction/reply linkage. `associatedMessageGuid` is `@Index(value)`: every message's reactions and each app session's turns are looked up by it |
-| `associatedMessageEmoji` | `String?` | `@Property(uid: 4673117792989945365)` -- an emoji tapback's emoji (type 2006/3006), from servers that read chat.db's `associated_message_emoji` |
+| `associatedMessageGuid` / `associatedMessagePart` / `associatedMessageType` | `String?` / `int?` / `String?` | Reaction/reply/app-session linkage (`idx_messages_associated_guid`) |
+| `associatedMessageEmoji` | `String?` | Emoji of an emoji tapback (type 2006/3006) |
 | `expressiveSendStyleId` | `String?` | -- |
-| `handle` | `Handle?` | Legacy embedded object; being migrated off in favor of `handleRelation` |
+| `scheduleType` / `scheduleState` | `int?` | Apple's Send Later (`idx_messages_schedule_type`): `scheduleType == 2` while unsent; `scheduleState` 1 accepted, 2 waiting, 3 going out, 4 refused. Null on ordinary and sent messages. While set, `dateCreated` is when it is due. Read through `isSendLater` / `isPendingSendLater` / `isRefusedSendLater` and merged via `scheduleUpdateFrom()` (`ScheduleUpdate`) |
 | `hasAttachments` / `hasReactions` | `bool` | -- |
 | `dateDeleted` | `DateTime?` | -- |
-| `scheduleType` / `scheduleState` | `int?` | Apple's Send Later: type 2; state 1 or 2 waiting, 3 going out, 4 refused. Null on ordinary and sent messages. While set, `dateCreated` is when it's due. Read through `isPendingSendLater` / `isRefusedSendLater` / `isSendLater` |
-| `metadata` / `dbMetadata` | `Map<String, dynamic>?` / `String?` | JSON-backed pair |
-| `threadOriginatorGuid` / `threadOriginatorPart` | `String?` | Reply-thread linkage |
+| `metadata` | `Map<String, dynamic>?` | JSON-encoded in `messages.metadata_json` via Drift mappers |
+| `threadOriginatorGuid` / `threadOriginatorPart` | `String?` | Reply-thread linkage (`idx_messages_thread_originator`) |
 | `bigEmoji` | `bool?` | -- |
-| `attributedBody` / `dbAttributedBody` | `List<AttributedBody>` (`@Transient`) / `String?` | JSON-encoded getter/setter pair for persistence |
-| `messageSummaryInfo` / `dbMessageSummaryInfo` | `List<MessageSummaryInfo>` (`@Transient`) / `String?` | JSON-backed pair |
-| `payloadData` / `dbPayloadData` | `PayloadData?` (`@Transient`) / `String?` | JSON-backed pair |
+| `attributedBody` | `List<AttributedBody>` | JSON-encoded in `messages.attributed_body_json` |
+| `messageSummaryInfo` | `List<MessageSummaryInfo>` | JSON-encoded in `messages.message_summary_info_json` |
+| `payloadData` | `PayloadData?` | JSON-encoded in `messages.payload_data_json` |
 | `hasApplePayloadData` | `bool` | -- |
 | `wasDeliveredQuietly` / `didNotifyRecipient` | `bool` | -- |
-| `isBookmarked` | `bool` | -- |
-| `error` | `int` | Getter/setter backed by `RxInt`; 0 = no error |
-| `errorMessage` | `String?` | Human-readable send-error description |
-| `dateRead` / `dateDelivered` / `dateEdited` | `DateTime?` | Getter/setter pairs backed by `Rxn<DateTime>` |
-| `isDelivered` | `bool` | Getter/setter backed by `RxBool`; getter also returns `true` if `dateDelivered != null` |
-| `associatedMessages` | `List<Message>` | Plain field (reactions, replies), **not** an ObjectBox `ToMany` |
+| `isBookmarked` | `bool` | Partial index `idx_messages_bookmarked` |
+| `error` / `errorMessage` | `int` / `String?` | Plain fields (`0` = no error; UI reactivity lives in `MessageState`) |
+| `dateRead` / `dateDelivered` / `dateEdited` | `DateTime?` | Plain fields (UI reactivity lives in `MessageState`) |
+| `isDelivered` | `bool` | Getter returns `true` when `dateDelivered != null` or flag is set |
 
-Relations:
-- `chat` -- `ToOne<Chat>`
-- `handleRelation` -- `ToOne<Handle>` (sender; migrating off the legacy embedded `handle` field above -- prefer `getHandle()`, which reads `handleRelation.target` and falls back to a lookup by `handleId`)
-- `dbAttachments` -- `ToMany<Attachment>`, `@Backlink('message')`
+Explicit relation fields:
+- `chatId` / `chat` (`int?` / `Chat?`)
+- `handleFk` / `handle` (`int?` / `Handle?`)
+- `attachments` (`List<Attachment>`) -- hydrated by `MessageRepo` / `AttachmentRepo`
+- `associatedMessages` (`List<Message>`) -- reactions/stickers/associated messages hydrated on demand
 
-### Attachment (`attachment.dart`)
+### Attachment (`attachment_entity.dart`)
+
+Backed by `attachments` table (`idx_attachments_message`, partial `idx_attachments_mime`).
 
 | Field | Type | Notes |
 |-------|------|-------|
-| `id` | `int?` | PK |
+| `id` | `int?` | SQLite PK |
 | `originalROWID` | `int?` | Server-side ROWID |
-| `guid` | `String?` | `@Unique @Index(value)` |
+| `guid` | `String?` | Unique server GUID |
+| `messageId` / `message` | `int?` / `Message?` | Explicit FK (`message_id`, `ON DELETE CASCADE`) + optional hydrated parent message |
 | `uti` | `String?` | Uniform Type Identifier (e.g. `public.jpeg`) |
 | `mimeType` | `String?` | MIME type |
 | `isOutgoing` | `bool?` | -- |
 | `transferName` | `String?` | Original filename |
 | `totalBytes` | `int?` | File size |
-| `height` / `width` | `int?` | -- |
-| `bytes` | `Uint8List?` | `@Transient()` -- in-memory only |
+| `height` / `width` | `int?` | Pixel dimensions (see `displayWidth`/`displayHeight` for EXIF-orientation-aware size) |
+| `bytes` | `Uint8List?` | Transient in-memory payload (never persisted) |
 | `webUrl` | `String?` | -- |
-| `hasLivePhoto` | `bool` | -- |
-| `isDownloaded` | `bool` | -- |
-| `metadata` / `dbMetadata` | `Map<String, dynamic>?` / `String?` | JSON-backed pair |
-| `exif` | `Map<String, dynamic>?` | JSON-encoded on `toMap()`; `null` = never loaded, `{}` = loaded with no EXIF data |
-| `stickerPlacement` | `Map<String, dynamic>?` | `@Property(uid: 5276996574275850643)` -- where the sender placed a sticker on a message part (the server's `stickerPlacement`); read through `StickerPlacement.tryParse` |
+| `hasLivePhoto` / `isDownloaded` | `bool` | -- |
+| `metadata` | `Map<String, dynamic>?` | JSON-encoded in `attachments.metadata_json` |
+| `exif` | `Map<String, dynamic>?` | JSON-encoded in `attachments.exif_json`; `null` = never loaded, `{}` = loaded with no EXIF data |
+| `originalGuid` | `String?` | Transient: initial GUID before Apple re-keys an attachment row |
+| `stickerPlacement` | `Map<String, dynamic>?` | JSON-encoded in `attachments.sticker_placement_json`; read through `parsedStickerPlacement` (`StickerPlacement.tryParse`) |
 
-Relations:
-- `message` -- `ToOne<Message>` (the owning side; `Message.dbAttachments` is the backlink)
+### Handle (`handle_entity.dart`)
 
-### Handle (`handle.dart`)
-
-Represents a contact address (phone/email) on a specific service.
+Backed by `handles` table (`idx_handles_address`, `idx_handles_original_rowid`) + `chat_handles` / `contact_handles` junction tables.
 
 | Field | Type | Notes |
 |-------|------|-------|
-| `id` | `int?` | PK |
+| `id` | `int?` | SQLite PK |
 | `originalROWID` | `int?` | Server-side ROWID |
-| `uniqueAddressAndService` | `String` | `@Unique()` -- synthesized `"$address/$service"`; this, not `address`, is the unique field |
+| `uniqueAddressAndService` | `String` | Unique key synthesized as `"$address/$service"` |
 | `address` | `String` | Phone/email -- not unique on its own |
-| `formattedAddress` | `String?` | Display-formatted phone number, filled in by sync or on demand |
+| `formattedAddress` | `String?` | Display-formatted phone number |
 | `service` | `String` | `iMessage` or `SMS` |
 | `country` | `String?` | ISO country code |
 | `defaultEmail` / `defaultPhone` | `String?` | User-chosen default address for a multi-address contact |
 | `color` | `String?` | Custom avatar color override |
 
-Relations:
-- `contactsV2` -- `ToMany<ContactV2>`, `@Backlink('handles')` (no legacy v1 `Contact` relation remains -- that class was removed)
+Explicit relation fields:
+- `contacts` (`List<ContactV2>`) -- hydrated from `contact_handles`
 
-### ContactV2 (`contact_v2.dart`)
+### ContactV2 (`contact_v2_entity.dart`)
 
-Current contact system. N:M relationship with Handle.
+Backed by `contacts_v2` table + `contact_handles` N:M junction table.
 
 | Field | Type | Notes |
 |-------|------|-------|
-| `id` | `int` | `@Id()` -- non-nullable, defaults to `0` until ObjectBox assigns one |
+| `id` | `int` | SQLite PK (`0` until inserted) |
 | `displayName` | `String` | Required, non-nullable |
-| `nativeContactId` | `String` | `@Unique @Index()` -- device contact record ID (or a synthesized ID for server-only contacts, despite the name) |
-| `avatarPath` | `String?` | Cached avatar file path |
-| `addresses` | `List<String>` | Normalized (digits-only phone / lowercased email) addresses used for matching |
-| `isNative` | `bool` | Whether this came from the device's native contact store vs. synced from the server |
-| `nickname` / `firstName` / `lastName` / `middleName` / `namePrefix` / `nameSuffix` | `String?` | Structured name fields (this is where the old standalone `structured_name.dart` DTO's data now lives) |
+| `nativeContactId` | `String` | Unique device contact ID (or synthesized ID for server-only contacts) |
+| `avatarPath` | `String?` | Cached avatar path/key |
+| `addresses` | `List<String>` | Normalized (digits-only phone / lowercased email) addresses for matching |
+| `isNative` | `bool` | `true` for device native address book; `false` for server-synced contacts |
+| `nickname` / `firstName` / `lastName` / `middleName` / `namePrefix` / `nameSuffix` | `String?` | Structured name fields |
 | `company` | `String?` | -- |
-| `phoneNumbers` / `dbPhoneNumbers` | `List<ContactPhone>` (`@Transient`) / `String?` | JSON-backed pair; `ContactPhone` is a labeled `{number, label}` value type in this same file |
-| `emailAddresses` / `dbEmailAddresses` | `List<ContactEmail>` (`@Transient`) / `String?` | JSON-backed pair; `ContactEmail` is a labeled `{address, label}` value type in this same file |
+| `phoneNumbers` | `List<ContactPhone>` | Labeled `{number, label}` value objects (JSON-encoded in `contacts_v2`) |
+| `emailAddresses` | `List<ContactEmail>` | Labeled `{address, label}` value objects (JSON-encoded in `contacts_v2`) |
 
-Relations: `handles` -- `ToMany<Handle>` (N:M, owning side)
+Explicit relation fields:
+- `handleIds` (`List<int>`) and `handles` (`List<Handle>`) -- N:M via `contact_handles`
 
-### Theme, ThemeEntry, ThemeObject
+### CustomGroup (`custom_group_entity.dart`)
 
-| Entity | Class | Purpose |
-|--------|-------|---------|
-| `theme.dart` | `ThemeStruct` | Current theme entity -- `name @Unique`, `gradientBg`, `googleFont`, `data` (ThemeData, persisted via `dbThemeData` getter/setter) |
-| `theme_entry.dart` | `ThemeEntry` | A single style entry (color or font) belonging to a `ThemeObject`, via `themeObject: ToOne<ThemeObject>` |
-| `theme_object.dart` | `ThemeObject` | `@Deprecated('Use ThemeStruct instead')` -- legacy theme metadata wrapper; still present for migration, don't build new features on it |
+Backed by `custom_groups` table + `custom_group_chats` N:M junction table.
 
-### Supporting Entities
+| Field | Type | Notes |
+|-------|------|-------|
+| `id` | `int?` | SQLite PK |
+| `name` | `String` | User-defined filter group name |
+| `sortOrder` | `int` | Manual display order in settings/tabs (lowest first) |
+| `showUnreadBadge` | `bool` | Whether the group filter chip displays an unread count badge (default `true`) |
+| `chatIds` / `chats` | `List<int>` / `List<Chat>` | Explicit FK IDs and optional hydrated chats via `custom_group_chats` |
 
-| File | Class | Purpose |
-|------|-------|---------|
-| `fcm_data.dart` | `FCMData` | Firebase project/API config (`projectID`, `storageBucket`, `apiKey`, `firebaseURL`, `clientID`, `applicationID`) -- persisted per device |
-| `launch_at_startup.dart` | -- | **Not an ObjectBox entity.** Plain static utility class wrapping the `launch_at_startup` package plus Windows/Linux/Flatpak autostart shell integration (`enable()`, `disable()`, `shortcutPath`, `setup()`). Stores no data of its own |
-| `klipy.dart` | -- | **Not a data model.** Placeholder (`const KLIPY_API_KEY = ""`) so native/desktop builds compile without the real key, which lives in the untracked web `html/klipy.dart` |
+### ThemeStruct (`theme_entity.dart`)
+
+Backed by `themes` table (`name` unique).
+
+| Field | Type | Notes |
+|-------|------|-------|
+| `id` | `int?` | SQLite PK |
+| `name` | `String` | Unique theme name |
+| `gradientBg` | `bool` | -- |
+| `googleFont` | `String?` | Font family name (defaults to `'Default'`) |
+| `data` | `ThemeData` | Persisted as JSON via `dbThemeData` (`themeDataToJson` / `themeDataFromJson`) |
+
+> **Deprecated theme classes removed:** Legacy ObjectBox classes `ThemeObject` and `ThemeEntry` are not part of `lib/database/entities/` or the Drift schema and are skipped during ObjectBox → Drift migration. They exist only inside the frozen read-only `lib/database/io/` directory for legacy store reading.
+
+### FCMData (`fcm_data_entity.dart`)
+
+Backed by `fcm_data` table. Stores Firebase project/API config (`id`, `projectID`, `storageBucket`, `apiKey`, `firebaseURL`, `clientID`, `applicationID`) persisted per device.
+
+### Entity Runtime Extensions & Non-Entity Helpers
+
+| File | Purpose |
+|------|---------|
+| `lib/database/extensions/entity_extensions.dart` | Service-dependent helpers kept out of `entities/` so domain models stay pure Dart (`AttachmentRuntimeExtensions`, `MessageRuntimeExtensions`, `ChatRuntimeExtensions`) |
+| `lib/database/io/launch_at_startup.dart` / `html/launch_at_startup.dart` | Not a data model -- desktop autostart wrapper (no-op stub on Web) |
+| `lib/database/io/klipy.dart` | Not a data model -- placeholder `KLIPY_API_KEY` |
 
 ---
 
-## ObjectBox Conventions
+## Drift & Repository Conventions
 
-```dart
-@Entity()
-class MyEntity {
-  int? id;                           // always nullable PK
-
-  @Index(type: IndexType.value)
-  @Unique()
-  String guid;
-
-  @Property(uid: 1234567890)         // required when adding a field to existing entity
-  String? optionalField;
-
-  @Transient()
-  String? computedField;             // never persisted
-}
-```
-
-ToMany update -- always clear+addAll+applyToDb:
-```dart
-chat.handles.clear();
-chat.handles.addAll(newList);
-chat.handles.applyToDb();
-Database.chats.put(chat);
-```
-
-ToOne:
-```dart
-message.handleRelation.target = handle;
-Database.messages.put(message);
-```
-
-Always close queries:
-```dart
-final q = (Database.messages.query(...)).build();
-final results = q.find();
-q.close();
-```
+- **Tables**: defined in `lib/database/drift/tables/` and registered on `@DriftDatabase` in `lib/database/drift/app_database.dart`. After any table edit, run `dart run build_runner build --delete-conflicting-outputs`.
+- **Mappers**: convert between generated Drift `*Row`/`*Companion` classes and plain entities in `lib/database/repositories/mappers/` (`messaging_mappers.dart`, `people_config_mappers.dart`) using the JSON/epoch codecs in `lib/database/drift/converters/json_converters.dart`.
+- **Repositories**: all DB reads/writes go through the 9 async GetIt singletons (`ChatRepo`, `MessageRepo`, `AttachmentRepo`, `HandleRepo`, `ContactRepo`, `CustomGroupRepo`, `ThemeRepo`, `FcmRepo`, `StatsRepo`).
+- **Transactions & FTS5**: wrap multi-table mutations in `db.transaction(() async { ... })`, batch bulk writes with `batch(...)`, and sanitize user search strings with `sanitizeFts5Query()` before querying `messages_fts`.
 
 ---
 
 ## Global DTOs (`lib/database/global/`)
 
-Plain Dart classes -- no ObjectBox annotations. Safe on all platforms. All implement `fromMap`/`toMap`.
+Plain Dart classes safe on all platforms. All implement `fromMap`/`toMap`.
 
 ### Settings (`settings.dart`)
 
@@ -279,7 +275,7 @@ Adding a new setting: add an `Rx*` field to `settings.dart`, persist in `toMap()
 
 ## Cross-Cutting Models (`lib/models/`)
 
-Pure data classes used across multiple layers. Not ObjectBox entities. Safe across isolate boundaries.
+Pure data classes used across multiple layers. Safe across isolate boundaries and all platforms.
 
 Barrel: `lib/models/models.dart`
 
@@ -290,18 +286,26 @@ Barrel: `lib/models/models.dart`
 | `chat_sync_page.dart` | Pagination cursor for chat sync requests |
 | `contact_search_result.dart` | A single result from a contact search query |
 | `dispatched_event.dart` | Event envelope used by EventDispatcherSvc |
+| `facetime.dart` | FaceTime call metadata DTO |
 | `fcm_data_info.dart` | Firebase Cloud Messaging token + device info DTO |
+| `genmoji.dart` | Genmoji asset metadata DTO |
+| `handle_audit_result.dart` | Handle consistency audit result DTO |
 | `handle_lookup_key.dart` | Composite key (address + service) for handle deduplication |
 | `handle_sync_page.dart` | Pagination cursor for handle sync requests |
+| `library_sticker.dart` | Sticker library entry DTO |
 | `location_attachment_data.dart` | Parsed location payload from a location message |
 | `message_receipt_info.dart` | Delivered/read receipt metadata for a message |
 | `message_reply_context.dart` | Context for a reply thread entry (parent GUID, part index) |
 | `message_save_result.dart` | Result returned by message save action (id, status) |
 | `message_update_event.dart` | Carries field diffs for a message update notification |
 | `parsed_log_entry.dart` | Parsed structure of a single log file line |
-| `server_details.dart` | Server version, OS, build info from /server/info endpoint |
+| `poll.dart` | iMessage poll DTO |
+| `server_details.dart` | Server version, OS, build info from `/server/info` endpoint |
 | `server_update_info.dart` | Server update availability info |
+| `shared_name_and_photo.dart` | Shared Name & Photo profile payload DTO |
+| `sticker_placement.dart` | Parsed sticker placement coordinates (`xScalar`, `yScalar`, `scale`, `rotation`, `parentPreviewWidth`) |
+| `storage_analysis.dart` | Storage usage breakdown DTO returned by storage analysis |
 | `text_entity_match.dart` | A matched text entity (phone, email, URL) from ML Kit |
-| `theme_pair.dart` | Light + dark ThemeData pair for a named theme |
+| `theme_pair.dart` | Light + dark `ThemeData` pair for a named theme |
 
-Rules: no Rx* fields, no DB annotations, no GetX. When an action needs to return structured data without an ObjectBox entity, create a model here.
+Rules: no `Rx*` fields, no DB annotations, no GetX.

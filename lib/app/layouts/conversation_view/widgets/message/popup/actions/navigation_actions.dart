@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:bluebubbles/app/layouts/chat_creator/chat_creator.dart';
@@ -10,6 +9,7 @@ import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/models/models.dart' show MessageReplyContext;
+import 'package:universal_io/io.dart';
 
 void reply(MessagePopupActionContext ctx) {
   ctx.popDetails();
@@ -41,7 +41,7 @@ void showThread(MessagePopupActionContext ctx) {
 }
 
 void newConvo(MessagePopupActionContext ctx) {
-  final Handle? handle = ctx.message.handleRelation.target;
+  final Handle? handle = ctx.message.handle;
   if (handle == null) return;
   ctx.popDetails();
   // This route replacement bypasses ConversationView's back-handler, so
@@ -49,7 +49,9 @@ void newConvo(MessagePopupActionContext ctx) {
   ctx.cvController.close();
   NavigationSvc.pushAndRemoveUntil(
     ctx.context,
-    NewChatCreator(initialSelected: [SelectedContact(displayName: handle.displayName, address: handle.address)]),
+    NewChatCreator(
+      initialSelected: [SelectedContact(displayName: handle.displayName, address: handle.address)],
+    ),
     (route) => route.isFirst,
   );
 }
@@ -57,18 +59,13 @@ void newConvo(MessagePopupActionContext ctx) {
 Future<void> forward(MessagePopupActionContext ctx) async {
   ctx.popDetails();
   final List<PlatformFile> attachments = [];
-  final _attachments = ctx.message.dbAttachments
+  final _attachments = ctx.message.attachments
       .where((e) => AttachmentsSvc.getContent(e, autoDownload: false) is PlatformFile)
       .map((e) => AttachmentsSvc.getContent(e, autoDownload: false) as PlatformFile);
   for (final PlatformFile a in _attachments) {
     Uint8List? bytes = a.bytes;
     bytes ??= await File(a.path!).readAsBytes();
-    attachments.add(PlatformFile(
-      name: a.name,
-      path: a.path,
-      size: bytes.length,
-      bytes: bytes,
-    ));
+    attachments.add(PlatformFile(name: a.name, path: a.path, size: bytes.length, bytes: bytes));
   }
 
   // Reading the attachments can outlast the popup
@@ -79,10 +76,7 @@ Future<void> forward(MessagePopupActionContext ctx) async {
     ctx.cvController.close();
     NavigationSvc.pushAndRemoveUntil(
       ctx.context,
-      NewChatCreator(
-        initialText: ctx.message.text,
-        initialAttachments: attachments,
-      ),
+      NewChatCreator(initialText: ctx.message.text, initialAttachments: attachments),
       (route) => route.isFirst,
     );
   }

@@ -1,13 +1,10 @@
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
+import 'package:bluebubbles/utils/desktop_oauth_helper.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
-import 'package:desktop_webview_auth/desktop_webview_auth.dart';
-import 'package:desktop_webview_auth/google.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:google_sign_in/google_sign_in.dart';
-import 'package:universal_io/io.dart';
 import 'package:window_manager/window_manager.dart';
 
 typedef GoogleOAuthStageCallback = void Function(String status);
@@ -16,10 +13,7 @@ class GoogleOAuthException implements Exception {
   final String userMessage;
   final String technicalMessage;
 
-  const GoogleOAuthException({
-    required this.userMessage,
-    required this.technicalMessage,
-  });
+  const GoogleOAuthException({required this.userMessage, required this.technicalMessage});
 
   @override
   String toString() => technicalMessage;
@@ -37,10 +31,7 @@ class GoogleOAuthFlowController {
   final RxString googleSignInStatus = "".obs;
   final RxBool forceGoogleAccountPicker = false.obs;
 
-  Future<void> handleGoogleSignIn(
-    BuildContext context, {
-    void Function(String message)? onError,
-  }) async {
+  Future<void> handleGoogleSignIn(BuildContext context, {void Function(String message)? onError}) async {
     if (googleSignInInFlight.value) return;
 
     onError?.call("");
@@ -123,7 +114,7 @@ Future<String?> googleOAuth(
   const defaultScopes = [
     'https://www.googleapis.com/auth/cloudplatformprojects',
     'https://www.googleapis.com/auth/firebase',
-    'https://www.googleapis.com/auth/datastore'
+    'https://www.googleapis.com/auth/datastore',
   ];
 
   void reportStage(String status) {
@@ -132,9 +123,9 @@ Future<String?> googleOAuth(
   }
 
   // android / web implementation
-  if (Platform.isAndroid || kIsWeb) {
+  if (Capabilities.isAndroid || Capabilities.isWeb) {
     // on web, show a dialog to make sure users allow scopes
-    if (kIsWeb) {
+    if (Capabilities.isWeb) {
       await showBBDialog(
         context: context,
         barrierDismissible: false,
@@ -155,8 +146,8 @@ Future<String?> googleOAuth(
     final gsi = GoogleSignIn.instance;
     reportStage("Initializing Google Sign-In");
     await gsi.initialize(
-      clientId: kIsWeb ? fdb.getClientId() : null,
-      serverClientId: !kIsWeb && Platform.isAndroid ? fdb.getServerClientId() : null,
+      clientId: Capabilities.isWeb ? fdb.getClientId() : null,
+      serverClientId: Capabilities.isAndroid ? fdb.getServerClientId() : null,
     );
     GoogleSignInAccount? account;
     if (!forceAccountPicker) {
@@ -182,8 +173,9 @@ Future<String?> googleOAuth(
 
     try {
       reportStage("Authorizing Google API scopes");
-      GoogleSignInClientAuthorization? authorization =
-          await account.authorizationClient.authorizationForScopes(defaultScopes);
+      GoogleSignInClientAuthorization? authorization = await account.authorizationClient.authorizationForScopes(
+        defaultScopes,
+      );
       authorization ??= await account.authorizationClient.authorizeScopes(defaultScopes);
 
       token = authorization.accessToken;
@@ -199,22 +191,18 @@ Future<String?> googleOAuth(
     }
     // desktop implementation
   } else {
-    final args = GoogleSignInArgs(
-      clientId: fdb.getClientId()!,
-      redirectUri: 'http://localhost:8641/oauth/callback',
-      scope: defaultScopes.join(' '),
-    );
     try {
       final width = PrefsSvc.desktop.getWindowWidth()?.toInt();
       final height = PrefsSvc.desktop.getWindowHeight()?.toInt();
       reportStage("Opening Google sign-in window");
-      final result = await DesktopWebviewAuth.signIn(
-        args,
+      token = await desktopGoogleOAuthSignIn(
+        clientId: fdb.getClientId()!,
+        redirectUri: 'http://localhost:8641/oauth/callback',
+        scope: defaultScopes.join(' '),
         width: width != null ? (width * 0.9).ceil() : null,
         height: height != null ? (height * 0.9).ceil() : null,
       );
       Future.delayed(const Duration(milliseconds: 500), () async => await windowManager.show());
-      token = result?.accessToken;
       // error if token is not present
       if (token == null) {
         throw Exception("No access token!");
@@ -232,12 +220,12 @@ Future<String?> googleOAuth(
 }
 
 Future<void> forgetGoogleOAuthSession() async {
-  if (Platform.isAndroid || kIsWeb) {
+  if (Capabilities.isAndroid || Capabilities.isWeb) {
     try {
       final gsi = GoogleSignIn.instance;
       await gsi.initialize(
-        clientId: kIsWeb ? fdb.getClientId() : null,
-        serverClientId: !kIsWeb && Platform.isAndroid ? fdb.getServerClientId() : null,
+        clientId: Capabilities.isWeb ? fdb.getClientId() : null,
+        serverClientId: Capabilities.isAndroid ? fdb.getServerClientId() : null,
       );
       await gsi.signOut();
     } catch (e, stack) {
@@ -251,15 +239,21 @@ Future<List<Map>> fetchFirebaseProjects(String token) async {
   try {
     // query firebase projects
     final response = await HttpSvc.firebase.getFirebaseProjects(token);
-    final projects = response.data['results'];
+    final projects = response.data is Map ? (response.data['results'] as List<dynamic>? ?? const []) : const [];
     List<Object> errors = [];
     // find projects with RTDB or cloud firestore
     if (projects.isNotEmpty) {
-      for (Map e in projects) {
-        if (e['resources']['realtimeDatabaseInstance'] != null) {
+      for (final raw in projects) {
+        if (raw is! Map) continue;
+        final Map e = raw;
+        final resources = e['resources'];
+        final rtdbInstance = resources is Map ? resources['realtimeDatabaseInstance'] : null;
+        if (rtdbInstance != null) {
           try {
-            final serverUrlResponse =
-                await HttpSvc.firebase.getServerUrlRTDB(e['resources']['realtimeDatabaseInstance'], token);
+            final serverUrlResponse = await HttpSvc.firebase.getServerUrlRTDB(
+              rtdbInstance,
+              token,
+            );
             e['serverUrl'] = serverUrlResponse.data['serverUrl'];
             usableProjects.add(e);
           } catch (ex) {
@@ -298,7 +292,10 @@ Future<List<Map>> fetchFirebaseProjects(String token) async {
 }
 
 Future<void> requestPassword(
-    BuildContext context, String serverUrl, Future<void> Function(String url, String password) connect) async {
+  BuildContext context,
+  String serverUrl,
+  Future<void> Function(String url, String password) connect,
+) async {
   final TextEditingController passController = TextEditingController();
   final RxBool enabled = false.obs;
   final submitted = await showDialog<bool>(
@@ -309,14 +306,14 @@ Future<void> requestPassword(
         () => AlertDialog(
           actions: [
             TextButton(
-              child: Text("Cancel",
-                  style: context.theme.textTheme.bodyLarge!.copyWith(color: context.theme.colorScheme.primary)),
+              child: Text(
+                "Cancel",
+                style: context.theme.textTheme.bodyLarge!.copyWith(color: context.theme.colorScheme.primary),
+              ),
               onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
             ),
             AnimatedContainer(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(20),
-              ),
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(20)),
               duration: const Duration(milliseconds: 100),
               child: AbsorbPointer(
                 absorbing: !enabled.value,
@@ -339,10 +336,7 @@ Future<void> requestPassword(
           ],
           content: TextField(
             controller: passController,
-            decoration: const InputDecoration(
-              labelText: "Password",
-              border: OutlineInputBorder(),
-            ),
+            decoration: const InputDecoration(labelText: "Password", border: OutlineInputBorder()),
             autofocus: true,
             obscureText: true,
             autofillHints: [AutofillHints.password],

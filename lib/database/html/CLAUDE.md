@@ -1,11 +1,11 @@
-# database/html/ — Web Platform Stubs (Deprecated)
+# database/html/ — Non-DB Web Compile Stubs
 
-**Web support is deprecated. Do not extend these files.**
+Minimal web-only stubs for native-only packages that have no Web implementation so shared code compiles cleanly for browsers without `dart:io` or native FFI imports:
 
-These are stub implementations of the ObjectBox entity classes that compile for the web platform, where ObjectBox is unavailable. They mirror the API surface of `lib/database/io/` but hold no data and perform no actual persistence.
+| File | Purpose |
+|------|---------|
+| `launch_at_startup.dart` | No-op stub for desktop `launch_at_startup` package |
+| `media_kit.dart` | Type/widget stubs for `media_kit` / `media_kit_video` (Web uses `WebMediaPlayerAdapter` via `video_player` instead) |
+| `network_tools.dart` | No-op stub for LAN subnet scanner (`network_tools_flutter`) |
 
-All 12 files here (`chat.dart`, `message.dart`, `attachment.dart`, `handle.dart`, `theme.dart`, `fcm_data.dart`, `launch_at_startup.dart`, `media_kit.dart`, `network_tools.dart`, `objectbox.dart`, `theme_entry.dart`, `theme_object.dart`) were written so the codebase compiled for web without ObjectBox-specific imports. They should be treated as read-only.
-
-If you need to modify an entity (e.g. add a field to `Chat`), edit `lib/database/io/chat.dart` and the shared DTO in `lib/database/global/` — not this directory.
-
-Nothing routes here any more: the conditional exports in `lib/database/models.dart` send native builds to `io/` and web builds to `lib/models/html/`, where only `contact_v2.dart` exists, so the web build doesn't resolve. These files are only imported by each other. Since web is deprecated, don't repoint the exports or fill in `lib/models/html/` either.
+All data persistence on Web uses Drift (`sqlite3.wasm` + `drift_worker.js`) and the shared plain-Dart domain entities in `lib/database/entities/` — do not add database model stubs here.

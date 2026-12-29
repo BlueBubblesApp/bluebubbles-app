@@ -5,7 +5,6 @@ import 'package:audio_waveforms/audio_waveforms.dart';
 import 'package:bluebubbles/app/components/custom_text_editing_controllers.dart';
 import 'package:bluebubbles/app/wrappers/stateful_boilerplate.dart';
 import 'package:bluebubbles/database/models.dart';
-import 'package:bluebubbles/services/backend/interfaces/prefs_interface.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_keyboard_visibility/flutter_keyboard_visibility.dart';
@@ -25,8 +24,8 @@ class MessageEditEntry {
 
 ConversationViewController cvc(Chat chat, {String? tag}) =>
     Get.isRegistered<ConversationViewController>(tag: tag ?? chat.guid)
-        ? Get.find<ConversationViewController>(tag: tag ?? chat.guid)
-        : Get.put(ConversationViewController(chat, tag_: tag), tag: tag ?? chat.guid, permanent: true);
+    ? Get.find<ConversationViewController>(tag: tag ?? chat.guid)
+    : Get.put(ConversationViewController(chat, tag_: tag), tag: tag ?? chat.guid, permanent: true);
 
 class ConversationViewController extends StatefulController with GetSingleTickerProviderStateMixin {
   final Chat chat;
@@ -53,6 +52,7 @@ class ConversationViewController extends StatefulController with GetSingleTicker
   // message view items
   final RxBool showTypingIndicator = false.obs;
   final RxBool showScrollDown = false.obs;
+
   /// How far the iOS timestamp drawer is pulled open (see [TimestampDrawer]); owned and driven by [MessagesView].
   Animation<double>? timestampDrawer;
 
@@ -65,6 +65,7 @@ class ConversationViewController extends StatefulController with GetSingleTicker
     final position = scrollController.positions.firstOrNull;
     return height > 0 && position != null && position.pixels < height - 1;
   }
+
   final RxBool inSelectMode = false.obs;
   final RxList<Message> selected = <Message>[].obs;
   final RxList<MessageEditEntry> editing = <MessageEditEntry>[].obs;
@@ -121,10 +122,13 @@ class ConversationViewController extends StatefulController with GetSingleTicker
   /// Whether this chat can send formatted text: formatted text goes out as a multipart message, which needs the
   /// Private API, an iMessage chat, and a server that sends `textFormatting`.
   bool get canFormatText =>
-      SettingsSvc.settings.enablePrivateAPI.value && chat.isIMessage && SettingsSvc.serverDetails.supportsTextFormatting;
+      SettingsSvc.settings.enablePrivateAPI.value &&
+      chat.isIMessage &&
+      SettingsSvc.serverDetails.supportsTextFormatting;
 
   /// The keyboard's height when the panel last opened, so swapping one for the other doesn't move the field.
   double textFormattingPanelHeight = 300;
+
   /// The mobile attachment picker's grid is showing the Genmoji library rather than photos.
   /// Lives here so the conversation view's back handler can step back to photos before it
   /// closes the picker. The picker resets it to false each time it opens.
@@ -157,14 +161,11 @@ class ConversationViewController extends StatefulController with GetSingleTicker
     }
   }
 
-  late final mentionables = chat.people
-      .map((e) => Mentionable(
-            handle: e,
-          ))
-      .toList();
+  late final mentionables = chat.people.map((e) => Mentionable(handle: e)).toList();
 
   bool keyboardOpen = false;
   double _keyboardOffset = 0;
+  StreamSubscription<bool>? _keyboardSub;
   Timer? _scrollDownDebounce;
   Future<void> Function(SendData)? sendFunc;
 
@@ -213,7 +214,8 @@ class ConversationViewController extends StatefulController with GetSingleTicker
 
     textController.mentionables = mentionables;
     textController.formattingAllowed = () => canFormatText;
-    KeyboardVisibilityController().onChange.listen((bool visible) async {
+    showTypingIndicator.value = ChatsSvc.getChatState(chat.guid)?.showTypingIndicator.value ?? false;
+    _keyboardSub = KeyboardVisibilityController().onChange.listen((bool visible) async {
       keyboardOpen = visible;
       if (scrollController.hasClients && scrollController.positions.length == 1) {
         _keyboardOffset = scrollController.offset;
@@ -239,6 +241,8 @@ class ConversationViewController extends StatefulController with GetSingleTicker
           showScrollDown.value = false;
         });
       } else if (showScrollDown.value) {
+        _scrollDownDebounce?.cancel();
+        _scrollDownDebounce = null;
         showScrollDown.value = false;
       }
     });
@@ -258,26 +262,38 @@ class ConversationViewController extends StatefulController with GetSingleTicker
 
   @override
   void onClose() {
+    _keyboardSub?.cancel();
+    _keyboardSub = null;
+    _scrollDownDebounce?.cancel();
+    _scrollDownDebounce = null;
     messageListGate.dispose();
     updatePillRowLayout(visible: false, height: 0);
     for (PlayerController a in audioPlayers.values) {
       a.pausePlayer();
       a.dispose();
     }
+    audioPlayers.clear();
     for (Player a in audioPlayersDesktop.values) {
       a.dispose();
     }
+    audioPlayersDesktop.clear();
     for (VideoController a in videoPlayers.values) {
       a.player.pause();
       a.player.dispose();
     }
+    videoPlayers.clear();
     super.onClose();
   }
+
+  bool _composerDisposed = false;
 
   /// Back and chat switches close this before the old route finishes animating out, and disposing a FocusNode that a
   /// mounted field still holds corrupts the focus tree. So the view calls this once it has unmounted.
   void disposeComposer() {
+    if (_composerDisposed) return;
+    _composerDisposed = true;
     scrollController.dispose();
+    emojiScrollController.dispose();
     focusNode.dispose();
     subjectFocusNode.dispose();
     textController.dispose();
@@ -325,11 +341,7 @@ class ConversationViewController extends StatefulController with GetSingleTicker
     if ((max(position.pixels, 0.0) - target).abs() < 0.5) return;
     // Not the user scrolling away, which may hide the keyboard
     _keyboardOffset = max(_keyboardOffset, target);
-    await scrollController.animateTo(
-      target,
-      curve: Curves.easeOut,
-      duration: const Duration(milliseconds: 300),
-    );
+    await scrollController.animateTo(target, curve: Curves.easeOut, duration: const Duration(milliseconds: 300));
   }
 
   Future<void> scrollToBottom() async {
@@ -388,21 +400,19 @@ class ConversationViewController extends StatefulController with GetSingleTicker
   }
 
   Future<void> saveReplyToMessageState() async {
-    await PrefsInterface.saveReplyToMessageState(
-      chat.guid,
-      replyToMessage?.message.guid,
-      replyToMessage?.partIndex,
+    await PrefsSvc.messaging.saveReplyToMessageState(
+      chatGuid: chat.guid,
+      messageGuid: replyToMessage?.message.guid,
+      messagePart: replyToMessage?.partIndex,
     );
   }
 
   Future<void> loadReplyToMessageState() async {
-    final data = await PrefsInterface.loadReplyToMessageState(chat.guid);
-    if (data != null) {
-      final messageGuid = data['messageGuid'] as String;
-      final messagePart = data['messagePart'] as int;
-      final message = Message.findOne(guid: messageGuid);
+    final state = PrefsSvc.messaging.loadReplyToMessageState(chat.guid);
+    if (state != null) {
+      final message = await MessageRepo.findByGuid(state.messageGuid);
       if (message != null) {
-        replyToMessage = MessageReplyContext(message, messagePart);
+        replyToMessage = MessageReplyContext(message, state.messagePart);
       }
     }
   }

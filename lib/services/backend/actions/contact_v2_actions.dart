@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:bluebubbles/database/database.dart';
 import 'package:bluebubbles/database/models.dart';
@@ -11,7 +10,9 @@ import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_contacts/flutter_contacts.dart' as fc;
+import 'package:get_it/get_it.dart';
 import 'package:path/path.dart' as p;
+import 'package:universal_io/io.dart';
 
 /// ContactV2Actions - Isolate-side logic for the new contact service
 /// All operations here run in the GlobalIsolate to prevent UI jank
@@ -19,6 +20,23 @@ import 'package:path/path.dart' as p;
 class ContactV2Actions {
   /// Completer to ensure syncContactsToHandles only runs once at a time
   static Completer<_ContactSyncStats>? _syncCompleter;
+
+  static final RegExp _nonExtensionLetter = RegExp(r'\p{L}', unicode: true);
+  static final RegExp _phoneExtSuffix = RegExp(r'(?:;ext=|\s*(?:ext\.?|extension|x)\s*)\d+$', caseSensitive: false);
+
+  static bool _isNonPhoneHandleAddress(String address) {
+    final trimmed = address.trim();
+    if (trimmed.isEmpty) return true;
+    if (trimmed.toLowerCase().startsWith('urn:biz')) return true;
+    return _nonExtensionLetter.hasMatch(trimmed.replaceFirst(_phoneExtSuffix, ''));
+  }
+
+  static bool _hasConflictingInternationalPrefix(String contactPhone, String handleAddress) {
+    if (!contactPhone.startsWith('+')) return false;
+    final normalizedHandle = ContactV2.normalizePhoneNumber(handleAddress);
+    if (!normalizedHandle.startsWith('+')) return false;
+    return contactPhone != normalizedHandle;
+  }
 
   /// Fetch all contacts from device and match them to existing handles
   /// This is the main operation described in Section II.A of FR-1.md
@@ -54,8 +72,9 @@ class ContactV2Actions {
     final dataMap = data is Map ? data : const {};
     final accountName = dataMap['accountName'] as String?;
     final accountType = dataMap['accountType'] as String?;
-    final account =
-        (accountName != null && accountType != null) ? fc.Account(id: '', name: accountName, type: accountType) : null;
+    final account = (accountName != null && accountType != null)
+        ? fc.Account(id: '', name: accountName, type: accountType)
+        : null;
 
     final startTime = DateTime.now().millisecondsSinceEpoch;
     final affectedHandleIds = <int>[];
@@ -69,11 +88,13 @@ class ContactV2Actions {
       bool sourceRead = false;
       final staleAvatarPaths = <String>[];
 
-      if (kIsDesktop) {
-        // Step 1: Fetch contacts from server
+      if (!Capabilities.hasNativeContacts) {
+        // Step 1: Fetch contacts from server (Desktop & Web)
         Logger.info('[ContactV2] Starting contact fetch from server...');
-        final serverContacts = await HttpSvc.contact
-            .fetchAllPages(isV2Server: dataMap['isV2Server'] as bool? ?? false, withAvatars: true);
+        final serverContacts = await HttpSvc.contact.fetchAllPages(
+          isV2Server: dataMap['isV2Server'] as bool? ?? false,
+          withAvatars: true,
+        );
 
         // As on Android, an empty read is likelier a server that can't reach its contacts than one with none.
         sourceRead = serverContacts.isNotEmpty;
@@ -105,7 +126,11 @@ class ContactV2Actions {
               displayName: displayName,
               firstName: map['firstName']?.toString(),
               lastName: map['lastName']?.toString(),
+              middleName: map['middleName']?.toString(),
+              namePrefix: map['namePrefix']?.toString(),
+              nameSuffix: map['nameSuffix']?.toString(),
               nickname: map['nickname']?.toString(),
+              company: map['company']?.toString(),
             );
             nc.phoneNumbers = phones;
             nc.emailAddresses = emails;
@@ -117,10 +142,14 @@ class ContactV2Actions {
         }
       } else {
         // Step 1: Fetch contacts using flutter_contacts
-        Logger.info('[ContactV2] Starting contact fetch from device (flutter_contacts)'
-            '${account != null ? ' for account ${account.name} (${account.type})' : ''}...');
-        deviceContacts =
-            await fc.FlutterContacts.getAll(properties: fc.ContactProperties.allProperties, account: account);
+        Logger.info(
+          '[ContactV2] Starting contact fetch from device (flutter_contacts)'
+          '${account != null ? ' for account ${account.name} (${account.type})' : ''}...',
+        );
+        deviceContacts = await fc.FlutterContacts.getAll(
+          properties: fc.ContactProperties.allProperties,
+          account: account,
+        );
         // An empty read is likelier a sandboxed provider (see below) than an emptied address book.
         sourceRead = deviceContacts.isNotEmpty;
         Logger.info('[ContactV2] Fetched ${deviceContacts.length} contacts from device');
@@ -131,9 +160,11 @@ class ContactV2Actions {
           // sandbox that virtualizes the Contacts provider per-app (e.g. GrapheneOS's
           // Contact Scopes) looks like: the permission reads as granted, but the app
           // only sees whatever the user explicitly scoped in — zero, until configured.
-          Logger.warn('[ContactV2] Contacts permission is granted but 0 device contacts were returned. '
-              'If contacts are expected to exist, check for a privacy sandbox / contact '
-              'scoping feature (e.g. GrapheneOS Contact Scopes) restricting this app\'s access.');
+          Logger.warn(
+            '[ContactV2] Contacts permission is granted but 0 device contacts were returned. '
+            'If contacts are expected to exist, check for a privacy sandbox / contact '
+            'scoping feature (e.g. GrapheneOS Contact Scopes) restricting this app\'s access.',
+          );
         }
 
         // Step 1.5: Pre-fetch and save all contact avatars (async operations must be done BEFORE transaction)
@@ -161,55 +192,67 @@ class ContactV2Actions {
         }
       }
 
-      // Step 2: Process and normalize contacts within a transaction (synchronous only!)
-      Database.runInTransaction(TxMode.write, () {
-        final contactsBox = Database.contactsV2;
-        final handlesBox = Database.handles;
-        final allHandles = handlesBox.getAll();
+      // Step 2: Load handles/existing contacts and perform CPU-bound normalization &
+      // matching OUTSIDE the write transaction so cooperative TaskRunner yields on Web
+      // never hold an open SQLite write lock across event-loop frames.
+      final allHandles = await HandleRepo.getAll(hydrateContacts: false);
+      final existingContactsList = await ContactRepo.getAll(hydrateHandles: false);
+      final existingContactsByNativeId = <String, ContactV2>{
+        for (final c in existingContactsList) c.nativeContactId: c,
+      };
 
-        final emailHandleMap = <String, List<Handle>>{};
-        final phoneHandleMap = <String, List<Handle>>{};
+      final emailHandleMap = <String, List<Handle>>{};
+      final phoneHandleMap = <String, List<Handle>>{};
 
-        for (final handle in allHandles) {
-          final isEmail = handle.address.contains('@');
+      for (final handle in allHandles) {
+        final isEmail = handle.address.contains('@');
 
-          if (isEmail) {
-            final normalized = ContactV2.normalizeEmail(handle.address);
-            emailHandleMap.putIfAbsent(normalized, () => []).add(handle);
+        if (isEmail) {
+          final normalized = ContactV2.normalizeEmail(handle.address);
+          emailHandleMap.putIfAbsent(normalized, () => []).add(handle);
 
-            if (handle.formattedAddress != null) {
-              final formattedNormalized = ContactV2.normalizeEmail(handle.formattedAddress!);
-              if (formattedNormalized != normalized) {
-                emailHandleMap.putIfAbsent(formattedNormalized, () => []).add(handle);
-              }
+          if (handle.formattedAddress != null) {
+            final formattedNormalized = ContactV2.normalizeEmail(handle.formattedAddress!);
+            if (formattedNormalized != normalized) {
+              emailHandleMap.putIfAbsent(formattedNormalized, () => []).add(handle);
             }
-          } else {
-            // For phones, generate all variants and map them
-            final variants = phoneNumberVariants(handle.address);
-            for (final variant in variants) {
+          }
+        } else if (!_isNonPhoneHandleAddress(handle.address)) {
+          // For phones, generate all variants and map them
+          final variants = phoneNumberVariants(handle.address);
+          for (final variant in variants) {
+            phoneHandleMap.putIfAbsent(variant, () => []).add(handle);
+          }
+
+          if (handle.formattedAddress != null && !_isNonPhoneHandleAddress(handle.formattedAddress!)) {
+            final formattedVariants = phoneNumberVariants(handle.formattedAddress!);
+            for (final variant in formattedVariants) {
               phoneHandleMap.putIfAbsent(variant, () => []).add(handle);
-            }
-
-            if (handle.formattedAddress != null) {
-              final formattedVariants = phoneNumberVariants(handle.formattedAddress!);
-              for (final variant in formattedVariants) {
-                phoneHandleMap.putIfAbsent(variant, () => []).add(handle);
-              }
             }
           }
         }
+      }
 
-        Logger.info(
-            '[ContactV2] Built lookup maps: ${emailHandleMap.length} email keys, ${phoneHandleMap.length} phone variant keys');
+      Logger.info(
+        '[ContactV2] Built lookup maps: ${emailHandleMap.length} email keys, ${phoneHandleMap.length} phone variant keys',
+      );
 
-        final keptIds = <String>{};
-        for (final rawContact in [...deviceContacts, ...networkContacts]) {
+      final keptIds = <String>{};
+      final contactsToSave = <ContactV2>[];
+      final matchedHandlesByNativeId = <String, List<Handle>>{};
+      final handlesForEmptyChats = <Handle>{};
+
+      final allRawContacts = [...deviceContacts, ...networkContacts];
+      for (int idx = 0; idx < allRawContacts.length; idx++) {
+        if (idx > 0 && idx % 25 == 0 && GetIt.I.isRegistered<TaskRunner>()) {
+          await TaskRunnerSvc.yieldIfNeeded();
+        }
+        final rawContact = allRawContacts[idx];
           // Normalize addresses
           final normalizedAddresses = <String>{};
 
           // Different data objects for desktop/mobile
           if (rawContact is fc.Contact) {
-            // Add normalized phone numbers
             for (final phone in rawContact.phones) {
               final normalized = ContactV2.normalizePhoneNumber(phone.number);
               if (normalized.isNotEmpty) {
@@ -217,7 +260,6 @@ class ContactV2Actions {
               }
             }
 
-            // Add normalized emails
             for (final email in rawContact.emails) {
               final normalized = ContactV2.normalizeEmail(email.address);
               if (normalized.isNotEmpty) {
@@ -225,7 +267,6 @@ class ContactV2Actions {
               }
             }
           } else if (rawContact is ContactV2) {
-            // Add normalized phone numbers
             for (final phone in rawContact.phoneNumbers) {
               final normalized = ContactV2.normalizePhoneNumber(phone.number);
               if (normalized.isNotEmpty) {
@@ -233,7 +274,6 @@ class ContactV2Actions {
               }
             }
 
-            // Add normalized emails
             for (final email in rawContact.emailAddresses) {
               final normalized = ContactV2.normalizeEmail(email.address);
               if (normalized.isNotEmpty) {
@@ -252,7 +292,6 @@ class ContactV2Actions {
 
           if (rawContact is fc.Contact) {
             if (rawContact.id == null || rawContact.displayName == null) {
-              // Skip contacts without ID or display name
               continue;
             }
 
@@ -273,13 +312,15 @@ class ContactV2Actions {
             }
 
             for (final phone in rawContact.phones) {
-              final label =
-                  phone.label.label == fc.PhoneLabel.custom ? phone.label.customLabel ?? '' : phone.label.label.name;
+              final label = phone.label.label == fc.PhoneLabel.custom
+                  ? phone.label.customLabel ?? ''
+                  : phone.label.label.name;
               contactPhones.add(ContactPhone(number: phone.number, label: label));
             }
             for (final email in rawContact.emails) {
-              final label =
-                  email.label.label == fc.EmailLabel.custom ? email.label.customLabel ?? '' : email.label.label.name;
+              final label = email.label.label == fc.EmailLabel.custom
+                  ? email.label.customLabel ?? ''
+                  : email.label.label.name;
               contactEmails.add(ContactEmail(address: email.address, label: label));
             }
           } else if (rawContact is ContactV2) {
@@ -287,34 +328,29 @@ class ContactV2Actions {
             displayName = rawContact.displayName;
             firstName = rawContact.firstName;
             lastName = rawContact.lastName;
+            middleName = rawContact.middleName;
+            namePrefix = rawContact.namePrefix;
+            nameSuffix = rawContact.nameSuffix;
             nickname = rawContact.nickname;
+            company = rawContact.company;
             contactPhones = rawContact.phoneNumbers;
             contactEmails = rawContact.emailAddresses;
           }
 
           keptIds.add(contactId);
 
-          // Get pre-fetched avatar path
           final avatarPath = avatarPaths[contactId];
-
-          // Check if contact already exists
-          final existingQuery = contactsBox.query(ContactV2_.nativeContactId.equals(contactId)).build();
-          final existingContact = existingQuery.findFirst();
-          existingQuery.close();
+          final existingContact = existingContactsByNativeId[contactId];
 
           ContactV2 contact;
           Set<int> existingHandleIds = {};
 
           if (existingContact != null) {
-            // Update existing contact
             contact = existingContact;
             final oldComputedName = contact.computedDisplayName;
             final oldAvatarPath = contact.avatarPath;
             contact.displayName = displayName;
             contact.addresses = normalizedAddresses.toList();
-            // Only touch avatarPath when the prefetch step produced a definitive
-            // answer (photo saved, or confirmed no photo). An absent key means the
-            // photo fetch failed — keep the existing path instead of wiping it.
             if (avatarPaths.containsKey(contactId)) {
               contact.avatarPath = avatarPath;
             }
@@ -328,15 +364,12 @@ class ContactV2Actions {
             contact.phoneNumbers = contactPhones;
             contact.emailAddresses = contactEmails;
 
-            // Track existing handles to detect changes
-            existingHandleIds = contact.handles.map((h) => h.id).whereType<int>().toSet();
+            existingHandleIds = contact.handleIds.toSet();
 
             if (oldComputedName != contact.computedDisplayName || oldAvatarPath != contact.avatarPath) {
-              // Mark all existing handles for this contact as affected (computed name or avatar changed)
               affectedHandleIds.addAll(existingHandleIds);
             }
           } else {
-            // Create new contact
             contact = ContactV2(
               displayName: displayName,
               nativeContactId: contactId,
@@ -354,28 +387,31 @@ class ContactV2Actions {
             contact.emailAddresses = contactEmails;
           }
 
-          // Mark contact as native only when it originates from flutter_contacts
           contact.isNative = rawContact is fc.Contact;
 
-          // Step 3: Match contact to handles using lookup maps (O(addresses) instead of O(addresses × handles))
+          // Step 3: Match contact to handles using lookup maps
           final matchedHandles = <Handle>{};
 
           for (final address in normalizedAddresses) {
             final isEmail = address.contains('@');
 
             if (isEmail) {
-              // Direct lookup for emails
               final handles = emailHandleMap[address];
               if (handles != null) {
                 matchedHandles.addAll(handles);
               }
             } else {
-              // For phones, check all variants
+              // For phones, check all variants while rejecting cross-country E.164 collisions
+              // (e.g. +12079460958 US vs +442079460958 UK sharing trailing national digits).
               final variants = phoneNumberVariants(address);
               for (final variant in variants) {
                 final handles = phoneHandleMap[variant];
                 if (handles != null) {
-                  matchedHandles.addAll(handles);
+                  for (final handle in handles) {
+                    if (!_hasConflictingInternationalPrefix(address, handle.address)) {
+                      matchedHandles.add(handle);
+                    }
+                  }
                 }
               }
             }
@@ -383,70 +419,73 @@ class ContactV2Actions {
 
           if (matchedHandles.isNotEmpty) matchedContactCount++;
 
-          // Compare new handles with existing handles to detect changes
           final newHandleIds = matchedHandles.map((h) => h.id).whereType<int>().toSet();
-          final handlesChanged = existingContact == null ||
+          final handlesChanged =
+              existingContact == null ||
               existingHandleIds.length != newHandleIds.length ||
               !existingHandleIds.containsAll(newHandleIds);
 
-          // Always update handles on the in-memory object so the put below persists them.
-          contact.handles.clear();
-          contact.handles.addAll(matchedHandles);
+          contact.handleIds = newHandleIds.toList();
+          contact.handles = matchedHandles.toList();
 
-          // Always persist the contact — this ensures phone/email JSON columns are
-          // written to the DB regardless of whether handle assignments changed.
-          try {
-            contactsBox.put(contact);
-          } on UniqueViolationException catch (e) {
-            Logger.warn('[ContactV2] Unique violation for contact ${contact.nativeContactId}: $e');
-          }
+          contactsToSave.add(contact);
+          matchedHandlesByNativeId[contactId] = matchedHandles.toList();
 
           if (handlesChanged) {
-            // Mark all affected handles (both old and new) for UI refresh
             affectedHandleIds.addAll(existingHandleIds);
             affectedHandleIds.addAll(newHandleIds);
+            handlesForEmptyChats.addAll(matchedHandles);
+          }
+      }
 
-            // Link handles to chats without handles
-            final chatsToUpdate = <Chat>{};
-            for (final handle in matchedHandles) {
-              final chatQuery = Database.chats.query(Chat_.guid.contains(';-;${handle.address}')).build();
-              final chats = chatQuery.find();
-              chatQuery.close();
+      // Step 4: Persist all contact upserts, links, and deletions in a single atomic transaction.
+      await Database.runInTransaction(() async {
+        if (contactsToSave.isNotEmpty) {
+          final savedContacts = await ContactRepo.bulkUpsertContacts(contactsToSave);
+          final linksByContactId = <int, List<int>>{
+            for (final c in savedContacts)
+              if (c.id > 0)
+                c.id: [for (final h in matchedHandlesByNativeId[c.nativeContactId] ?? const <Handle>[]) ?h.id],
+          };
+          await ContactRepo.bulkReplaceContactHandleLinks(linksByContactId);
+        }
 
-              for (final chat in chats) {
-                if (chat.handles.isEmpty) {
-                  chat.handles.add(handle);
-                  chatsToUpdate.add(chat);
-                }
-              }
-            }
-
-            if (chatsToUpdate.isNotEmpty) {
-              Logger.info('[ContactV2] Updating ${chatsToUpdate.length} chats to link matched handles');
-              Database.chats.putMany(chatsToUpdate.toList());
-            }
+        // Link handles to chats that currently have no handles linked
+        if (handlesForEmptyChats.isNotEmpty) {
+          int updatedChatCount = 0;
+          for (final handle in handlesForEmptyChats) {
+            if (handle.id == null) continue;
+            updatedChatCount += await ChatRepo.linkHandleToEmptyChats(handle.id!, handle.address);
+          }
+          if (updatedChatCount > 0) {
+            Logger.info('[ContactV2] Updated $updatedChatCount chats to link matched handles');
           }
         }
 
         // Every stored contact came from this source, so one it no longer returns was deleted there.
         if (sourceRead) {
-          final stale = contactsBox.getAll().where((c) => !keptIds.contains(c.nativeContactId)).toList();
+          final stale = existingContactsList.where((c) => !keptIds.contains(c.nativeContactId)).toList();
           if (stale.isNotEmpty) {
             for (final c in stale) {
-              affectedHandleIds.addAll(c.handles.map((h) => h.id).whereType<int>());
+              affectedHandleIds.addAll(c.handleIds);
               if (c.avatarPath != null) staleAvatarPaths.add(c.avatarPath!);
             }
-            contactsBox.removeMany(stale.map((c) => c.id).toList());
+            await ContactRepo.deleteByIds(stale.map((c) => c.id).toList());
             Logger.info('[ContactV2] Removed ${stale.length} contacts the source no longer has');
           }
         }
       });
 
       for (final path in staleAvatarPaths) {
-        try {
-          File(path).deleteSync();
-        } on FileSystemException catch (e) {
-          Logger.warn('Could not delete avatar of removed contact: ${e.message}', tag: 'ContactV2Actions');
+        final cached = CachedAssetImageProvider.parseUri(path);
+        if (cached != null) {
+          await MediaStoreSvc.deleteCachedAsset(cached.namespace, cached.key);
+        } else if (Capabilities.hasLocalFileSystem) {
+          try {
+            File(path).deleteSync();
+          } on FileSystemException catch (e) {
+            Logger.warn('Could not delete avatar of removed contact: ${e.message}', tag: 'ContactV2Actions');
+          }
         }
       }
 
@@ -459,7 +498,7 @@ class ContactV2Actions {
 
       final stats = _ContactSyncStats(
         affectedHandleIds: uniqueAffected,
-        deviceContactCount: deviceContacts.length,
+        deviceContactCount: !Capabilities.hasNativeContacts ? networkContacts.length : deviceContacts.length,
         matchedContactCount: matchedContactCount,
       );
 
@@ -471,8 +510,7 @@ class ContactV2Actions {
       // distinguishable in exported logs from the "0 contacts, no exception" case
       // logged above — both currently end in an empty sync result, but only one
       // of them is an actual failure.
-      Logger.error('[ContactV2] Error fetching and matching contacts (${e.runtimeType}): $e',
-          error: e, trace: stack);
+      Logger.error('[ContactV2] Error fetching and matching contacts (${e.runtimeType}): $e', error: e, trace: stack);
 
       // Complete the completer with an empty result on error
       const stats = _ContactSyncStats(affectedHandleIds: [], deviceContactCount: 0, matchedContactCount: 0);
@@ -492,14 +530,12 @@ class ContactV2Actions {
       final currentIds = currentContacts.map((c) => c.id).toSet();
 
       // Get stored contact IDs
-      final storedIds = Database.runInTransaction(TxMode.read, () {
-        final contactsBox = Database.contactsV2;
-        final allContacts = contactsBox.getAll();
-        return allContacts.map((c) => c.nativeContactId).toSet();
-      });
+      final allContacts = await ContactRepo.getAll(hydrateHandles: false);
+      final storedIds = allContacts.map((c) => c.nativeContactId).toSet();
 
       // Check for differences
-      final hasChanges = currentIds.length != storedIds.length ||
+      final hasChanges =
+          currentIds.length != storedIds.length ||
           !currentIds.containsAll(storedIds) ||
           !storedIds.containsAll(currentIds);
 
@@ -519,51 +555,33 @@ class ContactV2Actions {
 
   /// Get all stored ContactV2 IDs for comparison
   static Future<List<String>> getStoredContactIds(dynamic data) async {
-    return await Database.runInTransaction(TxMode.read, () {
-      final contactsBox = Database.contactsV2;
-      final allContacts = contactsBox.getAll();
-      return allContacts.map((c) => c.nativeContactId).toList();
-    });
+    final allContacts = await ContactRepo.getAll(hydrateHandles: false);
+    return allContacts.map((c) => c.nativeContactId).toList();
   }
 
   /// Find a single ContactV2 by native contact ID
-  /// Returns the ObjectBox ID of the matching contact, or null if not found.
+  /// Returns the DB ID of the matching contact, or null if not found.
   static Future<int?> findOneContact(dynamic data) async {
     final dataMap = data as Map<dynamic, dynamic>;
     final nativeContactId = dataMap['nativeContactId'] as String;
 
-    return await Database.runInTransaction(TxMode.read, () {
-      final contactsBox = Database.contactsV2;
-      final query = contactsBox.query(ContactV2_.nativeContactId.equals(nativeContactId)).build();
-      query.limit = 1;
-      final contact = query.findFirst();
-      query.close();
-
-      return contact?.id;
-    });
+    final contact = await ContactRepo.findByNativeId(nativeContactId, hydrateHandles: false);
+    return contact?.id;
   }
 
   /// Get ContactV2 IDs for a list of Handle IDs.
-  /// Returns de-duplicated ObjectBox IDs so the interface can hydrate full objects.
   static Future<List<int>> getContactsForHandles(dynamic data) async {
     final dataMap = data as Map<dynamic, dynamic>;
     final handleIds = (dataMap['handleIds'] as List).cast<int>();
 
-    return await Database.runInTransaction(TxMode.read, () {
-      final handlesBox = Database.handles;
-      final uniqueIds = <int>{};
-
-      for (final handleId in handleIds) {
-        final handle = handlesBox.get(handleId);
-        if (handle != null) {
-          for (final contact in handle.contactsV2) {
-            if (contact.id != 0) uniqueIds.add(contact.id);
-          }
-        }
+    final byHandle = await ContactRepo.getContactsForHandleIds(handleIds);
+    final uniqueIds = <int>{};
+    for (final list in byHandle.values) {
+      for (final contact in list) {
+        if (contact.id != 0) uniqueIds.add(contact.id);
       }
-
-      return uniqueIds.toList();
-    });
+    }
+    return uniqueIds.toList();
   }
 
   /// Manually trigger a contact refresh
@@ -579,6 +597,18 @@ class ContactV2Actions {
   /// - Falls back to hash comparison if sizes match
   static Future<String?> _saveContactAvatar(String contactId, Uint8List avatarData) async {
     try {
+      final fileName = '${sanitizeFileName(contactId)}.jpg';
+      if (!Capabilities.hasLocalFileSystem) {
+        final existingData = await MediaStoreSvc.readCachedAsset(MediaCacheNamespace.contactAvatars, fileName);
+        if (existingData != null && existingData.length == avatarData.length) {
+          if (sha256.convert(existingData) == sha256.convert(avatarData)) {
+            return CachedAssetImageProvider.formatUri(MediaCacheNamespace.contactAvatars, fileName);
+          }
+        }
+        await MediaStoreSvc.writeCachedAsset(MediaCacheNamespace.contactAvatars, fileName, avatarData);
+        return CachedAssetImageProvider.formatUri(MediaCacheNamespace.contactAvatars, fileName);
+      }
+
       final avatarsDir = Directory(FilesystemSvc.contactAvatarsPath);
 
       // Create the directory if it doesn't exist
@@ -590,7 +620,7 @@ class ContactV2Actions {
       // it isn't ours: macOS record IDs look like `<uuid>:ABPerson`, and the fallback
       // when the server sends no ID is the display name. A reserved character there
       // yields a path that later breaks anything parsing it as a URI (Windows toasts).
-      final avatarFile = File(p.join(avatarsDir.path, '${sanitizeFileName(contactId)}.jpg'));
+      final avatarFile = File(p.join(avatarsDir.path, fileName));
 
       // Check if avatar already exists and compare it to avoid unnecessary writes
       if (await avatarFile.exists()) {
@@ -620,40 +650,19 @@ class ContactV2Actions {
   }
 
   /// Get a contact by address (email or phone number).
-  /// Returns the ObjectBox ID of the matching contact, or null if not found.
+  /// Returns the DB ID of the matching contact, or null if not found.
   static Future<int?> getContactByAddress(dynamic data) async {
     final dataMap = data as Map<dynamic, dynamic>;
     final address = dataMap['address'] as String;
 
-    return await Database.runInTransaction(TxMode.read, () {
-      final contactsBox = Database.contactsV2;
-
-      // Normalize the search address
-      final normalized =
-          address.contains('@') ? ContactV2.normalizeEmail(address) : ContactV2.normalizePhoneNumber(address);
-
-      // Search through all contacts for a match
-      final allContacts = contactsBox.getAll();
-
-      for (final contact in allContacts) {
-        if (contact.hasMatchingAddress(normalized)) {
-          return contact.id;
-        }
-      }
-
-      return null;
-    });
+    final contact = await ContactRepo.findByAddress(address, hydrateHandles: false);
+    return contact?.id;
   }
 
   /// Get all contacts from the database.
-  /// Returns a list of ObjectBox IDs so the interface can hydrate full objects.
   static Future<List<int>> getAllContacts(dynamic data) async {
-    return await Database.runInTransaction(TxMode.read, () {
-      final contactsBox = Database.contactsV2;
-      final query = (contactsBox.query()..order(ContactV2_.displayName)).build();
-      final allContacts = query.find();
-      return allContacts.map((c) => c.id).toList();
-    });
+    final allContacts = await ContactRepo.getAll(hydrateHandles: false);
+    return allContacts.map((c) => c.id).toList();
   }
 
   /// Get avatar data for a contact by native contact ID
@@ -662,16 +671,28 @@ class ContactV2Actions {
     final nativeContactId = dataMap['nativeContactId'] as String;
 
     try {
+      if (!Capabilities.hasLocalFileSystem) {
+        return await MediaStoreSvc.readCachedAsset(
+          MediaCacheNamespace.contactAvatars,
+          '${sanitizeFileName(nativeContactId)}.jpg',
+        );
+      }
+
+      final cacheKey = '${sanitizeFileName(nativeContactId)}.jpg';
+      if (!Capabilities.hasLocalFileSystem) {
+        return await MediaStoreSvc.readCachedAsset(MediaCacheNamespace.contactAvatars, cacheKey);
+      }
+
       // First try to get from disk (if we've already saved it)
       final avatarsDir = Directory(FilesystemSvc.contactAvatarsPath);
-      final avatarFile = File(p.join(avatarsDir.path, '$nativeContactId.jpg'));
+      final avatarFile = File(p.join(avatarsDir.path, cacheKey));
 
       if (await avatarFile.exists()) {
         return await avatarFile.readAsBytes();
       }
 
       // If not on disk, try to fetch it fresh
-      if (!kIsWeb && !kIsDesktop) {
+      if (Capabilities.hasNativeContacts) {
         Uint8List? avatar;
 
         try {
@@ -703,11 +724,7 @@ class ContactV2Actions {
   /// An empty [local] is likelier a failed read than an emptied address book, so it deletes nothing.
   @visibleForTesting
   static ({List<Map<String, dynamic>> updates, List<Map<String, dynamic>> creates, List<dynamic> deletes})
-      planContactUpload(
-    List<Map<String, dynamic>> server,
-    List<Map<String, dynamic>> local, {
-    required String deviceId,
-  }) {
+  planContactUpload(List<Map<String, dynamic>> server, List<Map<String, dynamic>> local, {required String deviceId}) {
     String nameKey(Map c) => [c['firstName'], c['lastName'], c['displayName']].map((e) => e ?? '').join('\u0000');
 
     final serverById = {for (final c in server) c['id']: c};
@@ -739,15 +756,16 @@ class ContactV2Actions {
         ? <dynamic>[]
         : [
             for (final e in byExternalId.entries)
-              if (e.key.startsWith('$deviceId:')) e.value
+              if (e.key.startsWith('$deviceId:')) e.value,
           ];
     return (updates: updates, creates: creates, deletes: deletes);
   }
 
   /// Addresses compare as sets: the server returns them as `{address}` objects in its own order.
   static bool _sameContact(Map<String, dynamic> server, Map<String, dynamic> local) {
-    Set<String> addresses(dynamic list) =>
-        {for (final e in list as List<dynamic>? ?? []) (e is Map ? e['address'] : e).toString()};
+    Set<String> addresses(dynamic list) => {
+      for (final e in list as List<dynamic>? ?? []) (e is Map ? e['address'] : e).toString(),
+    };
     return server['externalId'] == local['externalId'] &&
         (server['firstName'] ?? '') == (local['firstName'] ?? '') &&
         (server['lastName'] ?? '') == (local['lastName'] ?? '') &&
@@ -776,8 +794,10 @@ class ContactV2Actions {
       if (plan.updates.isNotEmpty) await HttpSvc.contact.update(plan.updates);
       if (plan.creates.isNotEmpty) await HttpSvc.contact.create(plan.creates);
       if (plan.deletes.isNotEmpty) await HttpSvc.contact.delete(plan.deletes);
-      Logger.info('[ContactV2] Uploaded contacts: ${plan.updates.length} updated, ${plan.creates.length} created, '
-          '${plan.deletes.length} deleted');
+      Logger.info(
+        '[ContactV2] Uploaded contacts: ${plan.updates.length} updated, ${plan.creates.length} created, '
+        '${plan.deletes.length} deleted',
+      );
     } catch (err, stack) {
       if (err is Response) {
         Logger.error(err.data["error"]["message"].toString(), error: err, trace: stack, tag: 'ContactV2Actions');
@@ -792,7 +812,7 @@ class ContactV2Actions {
   /// per account. Used by the Contacts Management page's account selector.
   /// Mobile only — desktop has no device accounts.
   static Future<List<Map<String, dynamic>>> getAccountContactCounts(dynamic data) async {
-    if (kIsWeb || kIsDesktop) return [];
+    if (!Capabilities.hasNativeContacts) return [];
 
     try {
       final accounts = await fc.FlutterContacts.accounts.getAll();
@@ -827,8 +847,8 @@ class _ContactSyncStats {
   });
 
   Map<String, dynamic> toMap() => {
-        'affectedHandleIds': affectedHandleIds,
-        'deviceContactCount': deviceContactCount,
-        'matchedContactCount': matchedContactCount,
-      };
+    'affectedHandleIds': affectedHandleIds,
+    'deviceContactCount': deviceContactCount,
+    'matchedContactCount': matchedContactCount,
+  };
 }

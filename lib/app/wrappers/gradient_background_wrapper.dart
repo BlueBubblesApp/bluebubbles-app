@@ -12,11 +12,8 @@ import 'package:simple_animations/simple_animations.dart';
 class GradientBackground extends CustomStateful<ConversationViewController> {
   final Widget child;
 
-  const GradientBackground({
-    super.key,
-    required this.child,
-    required ConversationViewController controller,
-  }) : super(parentController: controller);
+  const GradientBackground({super.key, required this.child, required ConversationViewController controller})
+    : super(parentController: controller);
 
   @override
   State<StatefulWidget> createState() => _GradientBackgroundState();
@@ -58,7 +55,7 @@ class _GradientBackgroundState extends CustomState<GradientBackground, void, Con
   /// the window has held still for [_resizeSettleDelay].
   (Size, double) _geometryToDecodeFor(BuildContext context) {
     final (Size, double) live = (MediaQuery.sizeOf(context), MediaQuery.devicePixelRatioOf(context));
-    if (!kIsDesktop) return live;
+    if (!Capabilities.prefersDesktopInteractions) return live;
 
     // The first real size is decoded for immediately; the debounce only applies to changes after
     // that. An empty size (window not laid out yet) is passed through without being remembered,

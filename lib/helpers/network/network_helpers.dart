@@ -1,9 +1,7 @@
-import 'package:bluebubbles/helpers/types/helpers/misc_helpers.dart';
+import 'package:bluebubbles/helpers/platform/platform_capabilities.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:device_info_plus/device_info_plus.dart';
-import 'package:flutter/foundation.dart';
-import 'package:universal_io/io.dart';
 
 /// Take the passed [address] or serverAddress from Settings
 /// and sanitize it, making sure it includes an http schema
@@ -14,7 +12,12 @@ String? sanitizeServerAddress({String? address}) {
   if (sanitized.isEmpty) return null;
 
   Uri? uri = Uri.tryParse(sanitized);
-  if (uri?.scheme.isEmpty ?? false) {
+  // RFC 3986 parses scheme-less "localhost:1234" or "mac-mini.local:1234" as
+  // scheme="localhost", path="1234". Detect host:port inputs lacking "://" and
+  // treat them as missing a scheme, while keeping explicit non-HTTP schemes
+  // (e.g. ftp:// or javascript:) intact so validation can reject them.
+  final isSchemelessHostPort = !sanitized.contains('://') && RegExp(r'^[a-zA-Z0-9.-]+:\d+(/.*)?$').hasMatch(sanitized);
+  if (uri == null || uri.scheme.isEmpty || isSchemelessHostPort) {
     if (sanitized.contains("ngrok.io") || sanitized.contains("trycloudflare.com") || sanitized.contains("zrok.io")) {
       uri = Uri.tryParse("https://$sanitized");
     } else {
@@ -22,7 +25,7 @@ String? sanitizeServerAddress({String? address}) {
     }
   }
 
-  return uri.toString();
+  return uri?.toString();
 }
 
 bool isValidServerAddress(String address) {
@@ -35,6 +38,21 @@ bool isValidServerAddress(String address) {
   if (uri.host.isEmpty) return false;
 
   return true;
+}
+
+/// Returns true when [url] is an `http://` server address that the current Web
+/// origin cannot reach due to browser mixed-content blocking.
+///
+/// HTTPS Web pages cannot call remote `http://` servers, except loopback hosts
+/// (`localhost`, `127.0.0.1`, `::1`). Self-hosted or local `http://` Web pages
+/// may connect to any `http://` server.
+bool isUnsupportedWebHttpUrl(String url) {
+  if (!Capabilities.isWeb) return false;
+  final trimmed = url.trim().toLowerCase();
+  if (!trimmed.startsWith('http://')) return false;
+  if (Uri.base.scheme != 'https') return false;
+  final host = Uri.tryParse(trimmed)?.host ?? '';
+  return host != 'localhost' && host != '127.0.0.1' && host != '::1';
 }
 
 Future<int> getOrCreateUniqueId() async {
@@ -56,7 +74,7 @@ Future<int> getOrCreateUniqueId() async {
 ///
 /// Falls back to [getOrCreateUniqueId] on the rare device that reports no ANDROID_ID.
 Future<String> getAndroidId() async {
-  if (kIsWeb || kIsDesktop) throw UnsupportedError('getAndroidId is Android only');
+  if (!Capabilities.isAndroid) throw UnsupportedError('getAndroidId is Android only');
   final id = await MethodChannelSvc.invokeMethod('get-android-id') as String?;
   if (id != null && id.isNotEmpty) return id;
   Logger.warn('Device reports no ANDROID_ID; using the install id instead', tag: 'getAndroidId');
@@ -75,16 +93,16 @@ Future<String> getDeviceName() async {
     // so we'll have to generate one ourselves, and store it for future use.
     int uniqueId = await getOrCreateUniqueId();
 
-    if (Platform.isAndroid) {
+    if (Capabilities.isAndroid) {
       AndroidDeviceInfo androidInfo = await deviceInfo.androidInfo;
       items.addAll([androidInfo.brand, androidInfo.model, uniqueId.toString()]);
-    } else if (kIsWeb) {
+    } else if (Capabilities.isWeb) {
       WebBrowserInfo webInfo = await deviceInfo.webBrowserInfo;
-      items.addAll([webInfo.browserName.name, webInfo.platform!]);
-    } else if (Platform.isWindows) {
+      items.addAll([webInfo.browserName.name, webInfo.platform ?? 'web']);
+    } else if (Capabilities.isWindows) {
       WindowsDeviceInfo windowsInfo = await deviceInfo.windowsInfo;
       items.addAll([windowsInfo.computerName]);
-    } else if (Platform.isLinux) {
+    } else if (Capabilities.isLinux) {
       LinuxDeviceInfo linuxInfo = await deviceInfo.linuxInfo;
       items.addAll([linuxInfo.prettyName]);
     }

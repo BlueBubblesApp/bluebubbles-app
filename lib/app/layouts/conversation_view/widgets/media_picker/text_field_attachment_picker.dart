@@ -13,12 +13,10 @@ import 'package:bluebubbles/app/wrappers/theme_switcher.dart';
 import 'package:bluebubbles/database/global/platform_file.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:photo_manager/photo_manager.dart';
-import 'package:universal_io/io.dart';
 
 /// Optimized attachment picker that avoids loading bytes until absolutely necessary
 /// This significantly improves performance and reduces memory usage
@@ -80,7 +78,7 @@ class _AttachmentPickerState extends State<AttachmentPicker> with ThemeHelpers {
   }
 
   Future<void> getAttachments() async {
-    if (kIsDesktop || kIsWeb || _isLoadingImages) return;
+    if (!Capabilities.isMobileOs || _isLoadingImages) return;
 
     setState(() {
       _isLoadingImages = true;
@@ -431,7 +429,7 @@ class _AttachmentPickerState extends State<AttachmentPicker> with ThemeHelpers {
       // nothing on most devices (known upstream issue #1357). On Android, direct
       // the user to App Settings where they can update their photo selection.
       // On iOS, presentLimited() works correctly.
-      final isAndroid = !kIsWeb && Platform.isAndroid;
+      final isAndroid = Capabilities.isAndroid;
       return _buildStatusSliver(
         icon: Icons.photo_library_outlined,
         message: isAndroid

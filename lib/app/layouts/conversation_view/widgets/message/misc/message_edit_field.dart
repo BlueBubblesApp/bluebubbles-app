@@ -7,7 +7,6 @@ import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_metrics.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
@@ -76,94 +75,88 @@ class MessageEditField extends StatelessWidget {
     return Obx(() {
       final isTempMessage = controller.isSending.value;
       return Material(
-          color: Colors.transparent,
-          child: Container(
-            decoration: BoxDecoration(
-              color: !message.isBigEmoji
-                  ? context.theme.colorScheme.primary.darkenAmount(isTempMessage ? 0.2 : 0)
-                  : context.theme.colorScheme.surface,
-            ),
-            constraints: BoxConstraints(
-              maxWidth: TranscriptMetrics.current.maxBubbleWidth(context) - 40,
-              minHeight: 40,
-            ),
-            padding: const EdgeInsets.only(right: 10).add(const EdgeInsets.all(5)),
-            child: Focus(
-              focusNode: FocusNode(),
-              onKeyEvent: (_, ev) => _handleKeyEvent(ev, message),
-              child: TextField(
-                textCapitalization: TextCapitalization.sentences,
-                autocorrect: true,
-                controller: editController,
-                focusNode: editController.focusNode,
-                scrollPhysics: const CustomBouncingScrollPhysics(),
-                style: context.theme.extension<BubbleText>()!.bubbleText.apply(
-                      fontSizeFactor: message.isBigEmoji ? 3 : 1,
-                    ),
-                keyboardType: TextInputType.multiline,
-                maxLines: 14,
-                minLines: 1,
-                autofocus: !(kIsDesktop || kIsWeb),
-                enableIMEPersonalizedLearning: !SettingsSvc.settings.incognitoKeyboard.value,
-                textInputAction: SettingsSvc.settings.sendWithReturn.value && !kIsWeb && !kIsDesktop
-                    ? TextInputAction.send
-                    : TextInputAction.newline,
-                cursorColor: context.theme.extension<BubbleText>()!.bubbleText.color,
-                cursorHeight:
-                    context.theme.extension<BubbleText>()!.bubbleText.fontSize! * 1.25 * (message.isBigEmoji ? 3 : 1),
-                decoration: InputDecoration(
-                  contentPadding: EdgeInsets.all(iOS ? 10 : 12.5),
-                  isDense: true,
-                  isCollapsed: true,
-                  hintText: "Edited Message",
-                  enabledBorder: OutlineInputBorder(
-                    borderSide: BorderSide(color: context.theme.colorScheme.outline, width: 1.5),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  border: OutlineInputBorder(
-                    borderSide: BorderSide(color: context.theme.colorScheme.outline, width: 1.5),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderSide: BorderSide(color: context.theme.colorScheme.onSurface, width: 1.5),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  fillColor: Colors.transparent,
-                  hintStyle: context.theme.extension<BubbleText>()!.bubbleText.copyWith(
-                        color: context.theme.colorScheme.onSurface,
-                      ),
-                  prefixIconConstraints: const BoxConstraints(minHeight: 0, minWidth: 40),
-                  prefixIcon: IconButton(
-                    constraints: const BoxConstraints(maxWidth: 27),
-                    padding: const EdgeInsets.only(left: 5),
-                    visualDensity: VisualDensity.compact,
-                    icon: Icon(
-                      CupertinoIcons.xmark_circle_fill,
-                      color: context.theme.colorScheme.onSurface,
-                      size: 20,
-                    ),
-                    onPressed: () => _cancelEdit(message),
-                  ),
-                  suffixIconConstraints: const BoxConstraints(minHeight: 0, minWidth: 40),
-                  suffixIcon: IconButton(
-                    constraints: const BoxConstraints(maxWidth: 27),
-                    padding: const EdgeInsets.only(right: 5),
-                    visualDensity: VisualDensity.compact,
-                    icon: Icon(
-                      iOS ? CupertinoIcons.checkmark_alt_circle_fill : Icons.check_circle,
-                      color: context.theme.colorScheme.onSurface,
-                      size: 20,
-                    ),
-                    onPressed: () => onComplete(editController.text, part),
-                  ),
-                ),
-                onSubmitted: (value) {
-                  if (!SettingsSvc.settings.sendWithReturn.value || kIsWeb || kIsDesktop) return;
-                  onComplete(value, part);
-                },
+        color: Colors.transparent,
+        child: Container(
+          decoration: BoxDecoration(
+            color: !message.isBigEmoji
+                ? context.theme.colorScheme.primary.darkenAmount(isTempMessage ? 0.2 : 0)
+                : context.theme.colorScheme.surface,
+          ),
+          constraints: BoxConstraints(maxWidth: TranscriptMetrics.current.maxBubbleWidth(context) - 40, minHeight: 40),
+          padding: const EdgeInsets.only(right: 10).add(const EdgeInsets.all(5)),
+          child: Focus(
+            focusNode: FocusNode(),
+            onKeyEvent: (_, ev) => _handleKeyEvent(ev, message),
+            child: TextField(
+              textCapitalization: TextCapitalization.sentences,
+              autocorrect: true,
+              controller: editController,
+              focusNode: editController.focusNode,
+              scrollPhysics: const CustomBouncingScrollPhysics(),
+              style: context.theme.extension<BubbleText>()!.bubbleText.apply(
+                fontSizeFactor: message.isBigEmoji ? 3 : 1,
               ),
-            ), // Container closes
-          )); // Material closes
+              keyboardType: TextInputType.multiline,
+              maxLines: 14,
+              minLines: 1,
+              autofocus: !Capabilities.prefersDesktopInteractions,
+              enableIMEPersonalizedLearning: !SettingsSvc.settings.incognitoKeyboard.value,
+              textInputAction: SettingsSvc.settings.sendWithReturn.value && !Capabilities.prefersDesktopInteractions
+                  ? TextInputAction.send
+                  : TextInputAction.newline,
+              cursorColor: context.theme.extension<BubbleText>()!.bubbleText.color,
+              cursorHeight:
+                  context.theme.extension<BubbleText>()!.bubbleText.fontSize! * 1.25 * (message.isBigEmoji ? 3 : 1),
+              decoration: InputDecoration(
+                contentPadding: EdgeInsets.all(iOS ? 10 : 12.5),
+                isDense: true,
+                isCollapsed: true,
+                hintText: "Edited Message",
+                enabledBorder: OutlineInputBorder(
+                  borderSide: BorderSide(color: context.theme.colorScheme.outline, width: 1.5),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                border: OutlineInputBorder(
+                  borderSide: BorderSide(color: context.theme.colorScheme.outline, width: 1.5),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderSide: BorderSide(color: context.theme.colorScheme.onSurface, width: 1.5),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                fillColor: Colors.transparent,
+                hintStyle: context.theme.extension<BubbleText>()!.bubbleText.copyWith(
+                  color: context.theme.colorScheme.onSurface,
+                ),
+                prefixIconConstraints: const BoxConstraints(minHeight: 0, minWidth: 40),
+                prefixIcon: IconButton(
+                  constraints: const BoxConstraints(maxWidth: 27),
+                  padding: const EdgeInsets.only(left: 5),
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(CupertinoIcons.xmark_circle_fill, color: context.theme.colorScheme.onSurface, size: 20),
+                  onPressed: () => _cancelEdit(message),
+                ),
+                suffixIconConstraints: const BoxConstraints(minHeight: 0, minWidth: 40),
+                suffixIcon: IconButton(
+                  constraints: const BoxConstraints(maxWidth: 27),
+                  padding: const EdgeInsets.only(right: 5),
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(
+                    iOS ? CupertinoIcons.checkmark_alt_circle_fill : Icons.check_circle,
+                    color: context.theme.colorScheme.onSurface,
+                    size: 20,
+                  ),
+                  onPressed: () => onComplete(editController.text, part),
+                ),
+              ),
+              onSubmitted: (value) {
+                if (!SettingsSvc.settings.sendWithReturn.value || Capabilities.prefersDesktopInteractions) return;
+                onComplete(value, part);
+              },
+            ),
+          ), // Container closes
+        ),
+      ); // Material closes
     }); // Obx closes
   }
 }

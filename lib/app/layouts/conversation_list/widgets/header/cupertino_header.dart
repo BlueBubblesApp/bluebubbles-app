@@ -7,7 +7,6 @@ import 'package:bluebubbles/app/layouts/conversation_list/pages/search/search_vi
 import 'package:bluebubbles/app/wrappers/fade_on_scroll.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -20,31 +19,28 @@ class CupertinoHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final double topMargin = context.orientation == Orientation.landscape && context.isPhone
         ? 20
-        : kIsDesktop || kIsWeb
-            ? 40
-            : kToolbarHeight + 30;
+        : AppLayout.usesDesktopUi(context)
+        ? 40
+        : kToolbarHeight + 30;
 
     return SliverToBoxAdapter(
       child: FadeOnScroll(
         scrollController: controller.iosScrollController,
         zeroOpacityOffset: topMargin + 15,
-        child: Container(
-          margin: EdgeInsets.only(
-            top: topMargin,
-            left: 20,
-            right: 20,
-            bottom: 5,
-          ),
-          child: Obx(() {
-            NavigationSvc.listener.value;
-            return Row(
-              mainAxisAlignment:
-                  NavigationSvc.isAvatarOnly(context) ? MainAxisAlignment.center : MainAxisAlignment.spaceBetween,
+        child: Obx(() {
+          NavigationSvc.listener.value;
+          final avatarOnly = NavigationSvc.isAvatarOnly(context);
+          return Container(
+            margin: EdgeInsets.only(
+              top: topMargin,
+              left: avatarOnly ? 8 : 20,
+              right: avatarOnly ? 8 : 20,
+              bottom: 5,
+            ),
+            child: Row(
+              mainAxisAlignment: avatarOnly ? MainAxisAlignment.center : MainAxisAlignment.spaceBetween,
               children: <Widget>[
-                if (!NavigationSvc.isAvatarOnly(context))
-                  Expanded(
-                    child: HeaderText(controller: controller),
-                  ),
+                if (!NavigationSvc.isAvatarOnly(context)) Expanded(child: HeaderText(controller: controller)),
                 if (NavigationSvc.isAvatarOnly(context))
                   Material(
                     color: Colors.transparent,
@@ -67,8 +63,11 @@ class CupertinoHeader extends StatelessWidget {
                             width: 30,
                             height: 30,
                             child: InkWell(
-                              child: Icon(CupertinoIcons.search,
-                                  color: context.theme.colorScheme.onSurfaceVariant, size: 18),
+                              child: Icon(
+                                CupertinoIcons.search,
+                                color: context.theme.colorScheme.onSurfaceVariant,
+                                size: 18,
+                              ),
                               onTap: () {
                                 NavigationSvc.pushLeft(context, const SearchView());
                               },
@@ -98,24 +97,26 @@ class CupertinoHeader extends StatelessWidget {
                         ),
                       if (SettingsSvc.settings.moveChatCreatorToHeader.value &&
                           SettingsSvc.settings.cameraFAB.value &&
-                          !kIsWeb &&
-                          !kIsDesktop)
+                          Capabilities.hasNativeCameraScanner)
                         const SizedBox(width: 10.0),
                       if (SettingsSvc.settings.moveChatCreatorToHeader.value &&
                           SettingsSvc.settings.cameraFAB.value &&
-                          !kIsWeb &&
-                          !kIsDesktop)
+                          Capabilities.hasNativeCameraScanner)
                         ClipOval(
                           child: Material(
                             color: context.theme.colorScheme.surfaceContainerHighest,
                             child: InkWell(
-                                child: SizedBox(
-                                  width: 30,
-                                  height: 30,
-                                  child: Icon(CupertinoIcons.camera,
-                                      color: context.theme.colorScheme.onSurfaceVariant, size: 20),
+                              child: SizedBox(
+                                width: 30,
+                                height: 30,
+                                child: Icon(
+                                  CupertinoIcons.camera,
+                                  color: context.theme.colorScheme.onSurfaceVariant,
+                                  size: 20,
                                 ),
-                                onTap: () => controller.openCamera(context)),
+                              ),
+                              onTap: () => controller.openCamera(context),
+                            ),
                           ),
                         ),
                       if (SettingsSvc.settings.moveChatCreatorToHeader.value) const SizedBox(width: 10.0),
@@ -128,9 +129,9 @@ class CupertinoHeader extends StatelessWidget {
                     ],
                   ),
               ],
-            );
-          }),
-        ),
+            ),
+          );
+        }),
       ),
     );
   }
@@ -145,9 +146,9 @@ class CupertinoMiniHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final double topMargin = context.orientation == Orientation.landscape && context.isPhone
         ? 20
-        : kIsDesktop || kIsWeb
-            ? 60
-            : kToolbarHeight + 30;
+        : AppLayout.usesDesktopUi(context)
+        ? 60
+        : kToolbarHeight + 30;
 
     return IgnorePointer(
       child: FadeOnScroll(
@@ -155,27 +156,31 @@ class CupertinoMiniHeader extends StatelessWidget {
         fullOpacityOffset: topMargin + 15,
         child: ClipRect(
           child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 15, sigmaY: 15),
-              child: Obx(() {
-                NavigationSvc.listener.value;
-                return Container(
-                  width: NavigationSvc.width(context),
-                  height: (topMargin - 20).clamp(kIsDesktop ? 65 : 40, double.infinity),
-                  color: context.theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
-                  alignment: Alignment.bottomCenter,
-                  child: Padding(
-                    padding: EdgeInsets.only(bottom: kIsDesktop ? 10 : 5),
-                    child: Text(
-                      controller.showArchivedChats
-                          ? "Archive"
-                          : controller.showUnknownSenders
-                              ? "Unknown Senders"
-                              : "Messages",
-                      style: context.textTheme.titleMedium!.copyWith(color: context.theme.colorScheme.onSurfaceVariant),
-                    ),
+            filter: ImageFilter.blur(sigmaX: 15, sigmaY: 15),
+            child: Obx(() {
+              NavigationSvc.listener.value;
+              if (NavigationSvc.isAvatarOnly(context)) {
+                return const SizedBox.shrink();
+              }
+              return Container(
+                width: NavigationSvc.width(context),
+                height: (topMargin - 20).clamp(Capabilities.hasWindowControls ? 65 : 40, double.infinity),
+                color: context.theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                alignment: Alignment.bottomCenter,
+                child: Padding(
+                  padding: EdgeInsets.only(bottom: Capabilities.hasWindowControls ? 10 : 5),
+                  child: Text(
+                    controller.showArchivedChats
+                        ? "Archive"
+                        : controller.showUnknownSenders
+                        ? "Unknown Senders"
+                        : "Messages",
+                    style: context.textTheme.titleMedium!.copyWith(color: context.theme.colorScheme.onSurfaceVariant),
                   ),
-                );
-              })),
+                ),
+              );
+            }),
+          ),
         ),
       ),
     );

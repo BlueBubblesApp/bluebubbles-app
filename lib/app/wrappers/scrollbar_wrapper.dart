@@ -1,6 +1,5 @@
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_improved_scrolling/flutter_improved_scrolling.dart';
@@ -23,7 +22,7 @@ class ScrollbarWrapper extends StatelessWidget {
   final RxBool preventFocus = true.obs;
 
   @override
-  Widget build(BuildContext context) => !kIsDesktop && !kIsWeb
+  Widget build(BuildContext context) => !Capabilities.prefersDesktopInteractions
       ? child
       : Focus(
           onKeyEvent: (node, event) {

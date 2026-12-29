@@ -5,7 +5,6 @@ import 'package:bluebubbles/app/layouts/setup/dialogs/failed_to_scan_dialog.dart
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart' hide Response;
@@ -29,8 +28,8 @@ class _ManualEntryDialogState extends State<ManualEntryDialog> {
     if (url.endsWith("/")) {
       url = url.substring(0, url.length - 1);
     }
-    if (kIsWeb && url.startsWith("http://")) {
-      error.value = "HTTP URLs are not supported on Web! You must use an HTTPS URL.";
+    if (isUnsupportedWebHttpUrl(url)) {
+      error.value = "HTTP URLs are not supported on HTTPS Web! You must use an HTTPS URL.";
       return;
     }
     if (!isValidServerAddress(url) || password.isEmpty) {
@@ -58,22 +57,26 @@ class _ManualEntryDialogState extends State<ManualEntryDialog> {
     // The socket has already connected successfully by the time this runs —
     // FCM/push registration is a secondary concern, so its failure is
     // reported as a non-blocking toast rather than a failed connection.
-    HttpSvc.fcm.getServiceAccount().then((response) async {
-      Map<String, dynamic>? data = response.data["data"];
-      if (!isNullOrEmpty(data)) {
-        FCMData newData = FCMData.fromMap(data!);
-        await SettingsSvc.saveFCMData(newData);
-      }
-    }).catchError((err) {
-      final String message = err is Response ? err.data["error"]["message"] : err.toString();
-      if (message == 'Google Services file not found.') {
-        showToast('Connected! Firebase is not set up on the server.');
-      } else {
-        showToast('Connected, but push notification setup failed', isError: true);
-      }
-    }).whenComplete(() {
-      widget.onConnect();
-    });
+    HttpSvc.fcm
+        .getServiceAccount()
+        .then((response) async {
+          Map<String, dynamic>? data = response.data["data"];
+          if (!isNullOrEmpty(data)) {
+            FCMData newData = FCMData.fromMap(data!);
+            await SettingsSvc.saveFCMData(newData);
+          }
+        })
+        .catchError((err) {
+          final String message = err is Response ? err.data["error"]["message"] : err.toString();
+          if (message == 'Google Services file not found.') {
+            showToast('Connected! Firebase is not set up on the server.');
+          } else {
+            showToast('Connected, but push notification setup failed', isError: true);
+          }
+        })
+        .whenComplete(() {
+          widget.onConnect();
+        });
   }
 
   @override
@@ -81,10 +84,7 @@ class _ManualEntryDialogState extends State<ManualEntryDialog> {
     return Obx(() {
       if (!connecting.value) {
         return AlertDialog(
-          title: Text(
-            "Enter Server Details",
-            style: context.theme.textTheme.titleLarge,
-          ),
+          title: Text("Enter Server Details", style: context.theme.textTheme.titleLarge),
           backgroundColor: context.theme.colorScheme.surfaceContainerHighest,
           content: AutofillGroup(
             child: Column(
@@ -109,11 +109,13 @@ class _ManualEntryDialogState extends State<ManualEntryDialog> {
                     autofillHints: [AutofillHints.username, AutofillHints.url],
                     decoration: InputDecoration(
                       enabledBorder: OutlineInputBorder(
-                          borderSide: BorderSide(color: context.theme.colorScheme.outline),
-                          borderRadius: BorderRadius.circular(20)),
+                        borderSide: BorderSide(color: context.theme.colorScheme.outline),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
                       focusedBorder: OutlineInputBorder(
-                          borderSide: BorderSide(color: context.theme.colorScheme.primary),
-                          borderRadius: BorderRadius.circular(20)),
+                        borderSide: BorderSide(color: context.theme.colorScheme.primary),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
                       labelText: "URL",
                     ),
                   ),
@@ -143,11 +145,13 @@ class _ManualEntryDialogState extends State<ManualEntryDialog> {
                     },
                     decoration: InputDecoration(
                       enabledBorder: OutlineInputBorder(
-                          borderSide: BorderSide(color: context.theme.colorScheme.outline),
-                          borderRadius: BorderRadius.circular(20)),
+                        borderSide: BorderSide(color: context.theme.colorScheme.outline),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
                       focusedBorder: OutlineInputBorder(
-                          borderSide: BorderSide(color: context.theme.colorScheme.primary),
-                          borderRadius: BorderRadius.circular(20)),
+                        borderSide: BorderSide(color: context.theme.colorScheme.primary),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
                       labelText: "Password",
                     ),
                     obscureText: true,
@@ -159,12 +163,16 @@ class _ManualEntryDialogState extends State<ManualEntryDialog> {
           actions: [
             TextButton(
               onPressed: widget.onClose,
-              child: Text("Cancel",
-                  style: context.theme.textTheme.bodyLarge!.copyWith(color: context.theme.colorScheme.primary)),
+              child: Text(
+                "Cancel",
+                style: context.theme.textTheme.bodyLarge!.copyWith(color: context.theme.colorScheme.primary),
+              ),
             ),
             TextButton(
-              child: Text("OK",
-                  style: context.theme.textTheme.bodyLarge!.copyWith(color: context.theme.colorScheme.primary)),
+              child: Text(
+                "OK",
+                style: context.theme.textTheme.bodyLarge!.copyWith(color: context.theme.colorScheme.primary),
+              ),
               onPressed: () {
                 connect(urlController.text, passwordController.text);
                 connecting.value = true;
@@ -173,10 +181,7 @@ class _ManualEntryDialogState extends State<ManualEntryDialog> {
           ],
         );
       } else if (error.value != null) {
-        return FailedToScanDialog(
-          title: "An error occured while trying to retreive data!",
-          exception: error.value,
-        );
+        return FailedToScanDialog(title: "An error occured while trying to retreive data!", exception: error.value);
       } else {
         return ConnectingDialog(
           onConnect: (bool result) {

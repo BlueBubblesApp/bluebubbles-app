@@ -1,3 +1,7 @@
+export 'package:bluebubbles/database/repositories/repositories.dart';
+export 'execution/task_runner.dart';
+export 'media/media_player_adapter.dart';
+export 'media/media_store.dart';
 export 'backend/filesystem/filesystem_service.dart';
 export 'backend/java_dart_interop/background_isolate.dart';
 export 'backend/java_dart_interop/intents_service.dart';
@@ -15,7 +19,6 @@ export 'backend/sync/handle_sync_manager.dart';
 export 'backend/sync/incremental_sync_manager.dart';
 export 'backend/sync/sync_manager_impl.dart' show SyncStatus;
 export 'backend/sync/sync_service.dart';
-export 'backend/web/listeners.dart';
 export 'backend/action_handler.dart';
 export 'backend/incoming_message_handler.dart';
 export 'backend_ui_interop/event_dispatcher.dart';

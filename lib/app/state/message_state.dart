@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:ui' show Size;
 
 import 'package:bluebubbles/app/state/attachment_state.dart';
@@ -254,7 +253,7 @@ class MessageState extends StatefulController {
   /// even for outgoing group-event messages).
   String get senderDisplayName {
     if (isFromMe.value || sender == null) return 'You';
-    return sender?.displayName.value ?? message.handleRelation.target?.displayName ?? 'Unknown';
+    return sender?.displayName.value ?? message.handle?.displayName ?? 'Unknown';
   }
 
   /// Adjacent messages for layout context (set by the message's rows in initState)
@@ -264,51 +263,54 @@ class MessageState extends StatefulController {
   /// Parent conversation view controller (set by the message's rows in initState)
   ConversationViewController? cvController;
 
-  StreamSubscription? _sub;
   bool built = false;
   bool _partsCached = false;
 
+  /// Optional persistence hook injected by [MessagesService] so [MessageState]
+  /// stays free of direct repository/database writes.
+  final void Function(String guid)? _onEffectPlayed;
+
   // ========== End Widget Controller Fields ==========
 
-  MessageState(this.message)
-      : guid = RxnString(message.guid),
-        text = RxnString(message.text),
-        subject = RxnString(message.subject),
-        isFromMe = (message.isFromMe ?? true).obs,
-        dateCreated = Rxn<DateTime>(message.dateCreated),
-        dateDelivered = Rxn<DateTime>(message.dateDelivered),
-        dateRead = Rxn<DateTime>(message.dateRead),
-        dateEdited = Rxn<DateTime>(message.dateEdited),
-        error = message.error.obs,
-        isDelivered = message.isDelivered.obs,
-        hasAttachments = message.hasAttachments.obs,
-        hasReactions = message.hasReactions.obs,
-        associatedMessages = message.associatedMessages.obs,
-        didNotifyRecipient = message.didNotifyRecipient.obs,
-        wasDeliveredQuietly = message.wasDeliveredQuietly.obs,
-        isBookmarked = message.isBookmarked.obs,
-        scheduleType = RxnInt(message.scheduleType),
-        scheduleState = RxnInt(message.scheduleState),
-        threadOriginatorGuid = RxnString(message.threadOriginatorGuid),
-        threadReplyCount = 0.obs,
-        associatedMessageGuid = RxnString(message.associatedMessageGuid),
-        associatedMessageType = RxnString(message.associatedMessageType),
-        associatedMessagePart = RxnInt(message.associatedMessagePart),
-        errorMessage = RxnString(message.errorMessage),
-        hasError = isMessageFailure(message.error, isFromMe: message.isFromMe).obs,
-        isSending = (message.guid?.startsWith('temp') == true && message.error == 0).obs,
-        isSent = (!(message.guid?.startsWith('temp') ?? false)).obs,
-        isReaction = message.isReaction.obs,
-        hasEffectPlayed = message.hasEffectPlayed.obs {
+  MessageState(this.message, {this._onEffectPlayed})
+    : guid = RxnString(message.guid),
+      text = RxnString(message.text),
+      subject = RxnString(message.subject),
+      isFromMe = (message.isFromMe ?? true).obs,
+      dateCreated = Rxn<DateTime>(message.dateCreated),
+      dateDelivered = Rxn<DateTime>(message.dateDelivered),
+      dateRead = Rxn<DateTime>(message.dateRead),
+      dateEdited = Rxn<DateTime>(message.dateEdited),
+      error = message.error.obs,
+      isDelivered = message.isDelivered.obs,
+      hasAttachments = message.hasAttachments.obs,
+      hasReactions = message.hasReactions.obs,
+      associatedMessages = message.associatedMessages.obs,
+      didNotifyRecipient = message.didNotifyRecipient.obs,
+      wasDeliveredQuietly = message.wasDeliveredQuietly.obs,
+      isBookmarked = message.isBookmarked.obs,
+      scheduleType = RxnInt(message.scheduleType),
+      scheduleState = RxnInt(message.scheduleState),
+      threadOriginatorGuid = RxnString(message.threadOriginatorGuid),
+      threadReplyCount = 0.obs,
+      associatedMessageGuid = RxnString(message.associatedMessageGuid),
+      associatedMessageType = RxnString(message.associatedMessageType),
+      associatedMessagePart = RxnInt(message.associatedMessagePart),
+      errorMessage = RxnString(message.errorMessage),
+      hasError = isMessageFailure(message.error, isFromMe: message.isFromMe).obs,
+      isSending = (message.guid?.startsWith('temp') == true && message.error == 0).obs,
+      isSent = (!(message.guid?.startsWith('temp') ?? false)).obs,
+      isReaction = message.isReaction.obs,
+      hasEffectPlayed = message.hasEffectPlayed.obs {
     // Create AttachmentState for every attachment already on the message.
-    for (final attachment in message.dbAttachments) {
+    for (final attachment in message.attachments) {
       if (attachment.guid != null) {
         attachmentStates[attachment.guid!] = AttachmentState(attachment);
       }
     }
     // Resolve sender HandleState for incoming messages.
-    if (message.isFromMe != true && message.handleRelation.target != null && !kIsWeb) {
-      sender = HandleSvc.getOrCreateHandleState(message.handleRelation.target!);
+    if (message.isFromMe != true && message.handle != null) {
+      sender = HandleSvc.getOrCreateHandleState(message.handle!);
     }
   }
 
@@ -318,15 +320,6 @@ class MessageState extends StatefulController {
     buildMessageParts();
     // Apply initial redaction after parts are built.
     if (SettingsSvc.settings.redactedMode.value) redactFields();
-    if (kIsWeb) {
-      _sub = WebListeners.messageUpdate.listen((tuple) {
-        final msg = tuple.message;
-        final tempGuid = tuple.tempGuid;
-        if (msg.guid == message.guid || tempGuid == message.guid) {
-          updateMessage(msg);
-        }
-      });
-    }
   }
 
   /// Signals that the bubble animation for [part] should play.
@@ -354,13 +347,16 @@ class MessageState extends StatefulController {
     }
   }
 
-  /// Marks this message's send effect as having been played once.
-  /// Persists the flag to the database so it survives app restarts.
+  /// Marks this message's send effect as having been played once and notifies
+  /// the owning [MessagesService] persistence callback so it survives restarts.
   /// Called when an auto-played bubble effect finishes, and when a screen effect starts, auto-played or replayed.
   void markEffectPlayed() {
     if (hasEffectPlayed.value) return;
     hasEffectPlayed.value = true;
-    message.setEffectPlayed();
+    message.hasEffectPlayed = true;
+    if (message.guid != null) {
+      _onEffectPlayed?.call(message.guid!);
+    }
   }
 
   /// Returns the [AttachmentState] for [attachmentGuid], or `null` if none
@@ -379,11 +375,11 @@ class MessageState extends StatefulController {
   /// by [attachment] if it does not already exist.
   ///
   /// If [attachment] is omitted and the state does not exist, one is created
-  /// by looking [attachmentGuid] up in [message.dbAttachments].  Throws if the
+  /// by looking [attachmentGuid] up in [message.attachments].  Throws if the
   /// attachment cannot be resolved.
   AttachmentState getOrCreateAttachmentState(String attachmentGuid, {Attachment? attachment}) {
     if (!attachmentStates.containsKey(attachmentGuid)) {
-      final resolved = attachment ?? message.dbAttachments.firstWhereOrNull((a) => a.guid == attachmentGuid);
+      final resolved = attachment ?? message.attachments.firstWhereOrNull((a) => a.guid == attachmentGuid);
       if (resolved == null) {
         throw StateError(
           'Cannot create AttachmentState for $attachmentGuid: '
@@ -436,7 +432,6 @@ class MessageState extends StatefulController {
 
   @override
   void onClose() {
-    _sub?.cancel();
     for (final state in attachmentStates.values) {
       state.dispose();
     }
@@ -478,32 +473,25 @@ class MessageState extends StatefulController {
 
   /// Update message subject
   void updateSubjectInternal(String? value) {
-    if (subject.value != value) {
-      subject.value = value;
-      message.subject = value;
-    }
+    if (subject.setIfChanged(value)) message.subject = value;
   }
 
   /// Update creation timestamp
   void updateDateCreatedInternal(DateTime? value) {
-    if (dateCreated.value != value) {
-      dateCreated.value = value;
-      message.dateCreated = value;
-    }
+    if (dateCreated.setIfChanged(value)) message.dateCreated = value;
   }
 
   /// Update the Send Later schedule. Null for both once the message is sent.
   void updateScheduleInternal(int? type, int? state) {
     message.scheduleType = type;
     message.scheduleState = state;
-    if (scheduleType.value != type) scheduleType.value = type;
-    if (scheduleState.value != state) scheduleState.value = state;
+    scheduleType.setIfChanged(type);
+    scheduleState.setIfChanged(state);
   }
 
   /// Update delivery timestamp
   void updateDateDeliveredInternal(DateTime? value) {
-    if (dateDelivered.value != value) {
-      dateDelivered.value = value;
+    if (dateDelivered.setIfChanged(value)) {
       message.dateDelivered = value;
       // Auto-update isDelivered flag
       isDelivered.value = value != null;
@@ -512,24 +500,17 @@ class MessageState extends StatefulController {
 
   /// Update read timestamp
   void updateDateReadInternal(DateTime? value) {
-    if (dateRead.value != value) {
-      dateRead.value = value;
-      message.dateRead = value;
-    }
+    if (dateRead.setIfChanged(value)) message.dateRead = value;
   }
 
   /// Update edited timestamp
   void updateDateEditedInternal(DateTime? value) {
-    if (dateEdited.value != value) {
-      dateEdited.value = value;
-      message.dateEdited = value;
-    }
+    if (dateEdited.setIfChanged(value)) message.dateEdited = value;
   }
 
   /// Update error code
   void updateErrorInternal(int value) {
-    if (error.value != value) {
-      error.value = value;
+    if (error.setIfChanged(value)) {
       message.error = value;
       // Auto-update hasError flag
       hasError.value = isMessageFailure(value, isFromMe: message.isFromMe);
@@ -540,18 +521,12 @@ class MessageState extends StatefulController {
 
   /// Update the client-side error message
   void updateErrorMessageInternal(String? value) {
-    if (errorMessage.value != value) {
-      errorMessage.value = value;
-      message.errorMessage = value;
-    }
+    if (errorMessage.setIfChanged(value)) message.errorMessage = value;
   }
 
   /// Update isDelivered flag directly (for cases without timestamp)
   void updateIsDeliveredInternal(bool value) {
-    if (isDelivered.value != value) {
-      isDelivered.value = value;
-      message.isDelivered = value;
-    }
+    if (isDelivered.setIfChanged(value)) message.isDelivered = value;
   }
 
   /// Replace all associated messages (reactions/edits)
@@ -566,10 +541,12 @@ class MessageState extends StatefulController {
   /// Optional tempGuid parameter to replace temp reactions with real ones
   void addAssociatedMessageInternal(Message reaction, {String? tempGuid}) {
     // Try to find existing reaction by ID or GUID
-    int index = associatedMessages.indexWhere((e) =>
-        (e.id == reaction.id && e.id != null) ||
-        (e.guid == reaction.guid && !reaction.guid!.startsWith('temp')) ||
-        (tempGuid != null && e.guid == tempGuid));
+    int index = associatedMessages.indexWhere(
+      (e) =>
+          (e.id == reaction.id && e.id != null) ||
+          (e.guid == reaction.guid && !reaction.guid!.startsWith('temp')) ||
+          (tempGuid != null && e.guid == tempGuid),
+    );
 
     if (index >= 0) {
       // Update existing reaction
@@ -580,10 +557,12 @@ class MessageState extends StatefulController {
       // Check if this replaces a temp reaction. Stickers send their temp GUID, so they match above.
       final tempIndex = ReactionTypes.sendsSticker(reaction.associatedMessageType)
           ? -1
-          : associatedMessages.indexWhere((e) =>
-          (e.guid?.startsWith('temp') == true || e.guid?.startsWith('error') == true) &&
-          e.associatedMessageType == reaction.associatedMessageType &&
-          (e.associatedMessagePart ?? 0) == (reaction.associatedMessagePart ?? 0));
+          : associatedMessages.indexWhere(
+              (e) =>
+                  (e.guid?.startsWith('temp') == true || e.guid?.startsWith('error') == true) &&
+                  e.associatedMessageType == reaction.associatedMessageType &&
+                  (e.associatedMessagePart ?? 0) == (reaction.associatedMessagePart ?? 0),
+            );
 
       if (tempIndex >= 0) {
         // Replace temp reaction
@@ -605,15 +584,15 @@ class MessageState extends StatefulController {
   /// row). Replacing the stored copy with it would drop a sticker's image until the stored copy is read back, so it
   /// keeps the ones already linked, as [Message.merge] does.
   void _carryAttachments(Message from, Message to) {
-    if (to.dbAttachments.isEmpty && from.dbAttachments.isNotEmpty) to.dbAttachments.addAll(from.dbAttachments);
+    if (to.attachments.isEmpty && from.attachments.isNotEmpty) to.attachments.addAll(from.attachments);
   }
 
   /// The server's copy of a sent sticker has a new attachment guid and no measured size until its file downloads, so
   /// it takes the sent one's, or [StickerSpace] would resize the bubble in between
   void _carryStickerSize(Message from, Message to) {
     if (from.associatedMessageType != ReactionTypes.PLACED_STICKER) return;
-    final size = stickerSizes[from.dbAttachments.firstOrNull?.guid];
-    final guid = to.dbAttachments.firstOrNull?.guid;
+    final size = stickerSizes[from.attachments.firstOrNull?.guid];
+    final guid = to.attachments.firstOrNull?.guid;
     if (size != null && guid != null && !stickerSizes.containsKey(guid)) stickerSizes[guid] = size;
   }
 
@@ -631,59 +610,36 @@ class MessageState extends StatefulController {
 
   /// Update recipient notification flag
   void updateDidNotifyRecipientInternal(bool value) {
-    if (didNotifyRecipient.value != value) {
-      didNotifyRecipient.value = value;
-      message.didNotifyRecipient = value;
-    }
+    if (didNotifyRecipient.setIfChanged(value)) message.didNotifyRecipient = value;
   }
 
   /// Update quiet delivery flag
   void updateWasDeliveredQuietlyInternal(bool value) {
-    if (wasDeliveredQuietly.value != value) {
-      wasDeliveredQuietly.value = value;
-      message.wasDeliveredQuietly = value;
-    }
+    if (wasDeliveredQuietly.setIfChanged(value)) message.wasDeliveredQuietly = value;
   }
 
   /// Update bookmark status
   void updateIsBookmarkedInternal(bool value) {
-    if (isBookmarked.value != value) {
-      isBookmarked.value = value;
-      message.isBookmarked = value;
-    }
+    if (isBookmarked.setIfChanged(value)) message.isBookmarked = value;
   }
 
   /// Called by [MessagesService] — do not invoke from UI code.
-  void updateShowReadIndicatorInternal(bool value) {
-    if (showReadIndicator.value != value) showReadIndicator.value = value;
-  }
+  void updateShowReadIndicatorInternal(bool value) => showReadIndicator.setIfChanged(value);
 
   /// Called by [MessagesService] — do not invoke from UI code.
-  void updateShowDeliveredIndicatorInternal(bool value) {
-    if (showDeliveredIndicator.value != value) showDeliveredIndicator.value = value;
-  }
+  void updateShowDeliveredIndicatorInternal(bool value) => showDeliveredIndicator.setIfChanged(value);
 
   /// Update thread reply count (computed from thread messages)
-  void updateThreadReplyCountInternal(int count) {
-    if (threadReplyCount.value != count) {
-      threadReplyCount.value = count;
-    }
-  }
+  void updateThreadReplyCountInternal(int count) => threadReplyCount.setIfChanged(count);
 
   /// Update thread originator GUID
   void updateThreadOriginatorGuidInternal(String? value) {
-    if (threadOriginatorGuid.value != value) {
-      threadOriginatorGuid.value = value;
-      message.threadOriginatorGuid = value;
-    }
+    if (threadOriginatorGuid.setIfChanged(value)) message.threadOriginatorGuid = value;
   }
 
   /// Update hasAttachments flag
   void updateHasAttachmentsInternal(bool value) {
-    if (hasAttachments.value != value) {
-      hasAttachments.value = value;
-      message.hasAttachments = value;
-    }
+    if (hasAttachments.setIfChanged(value)) message.hasAttachments = value;
   }
 
   /// Update hasReactions flag directly (in addition to auto-update from associatedMessages)
@@ -781,10 +737,10 @@ class MessageState extends StatefulController {
     message.metadata = updatedMessage.metadata;
     message.bigEmoji = updatedMessage.bigEmoji;
     message.hasApplePayloadData = updatedMessage.hasApplePayloadData;
-    message.isBookmarked = updatedMessage.isBookmarked;
+    updateIsBookmarkedInternal(updatedMessage.isBookmarked);
 
-    // Keep AttachmentState as the UI source of truth, synchronized from dbAttachments.
-    _syncAttachmentStates(updatedMessage.dbAttachments);
+    // Keep AttachmentState as the UI source of truth, synchronized from attachments.
+    _syncAttachmentStates(updatedMessage.attachments);
   }
 
   /// Whether this is a Send Later message still waiting to go out ([Message.isPendingSendLater]). Reactive.
@@ -890,12 +846,14 @@ class MessageState extends StatefulController {
         final edits = message.messageSummaryInfo.first.editedContent[part.toString()] ?? [];
         final existingPart = newParts.firstWhereOrNull((element) => element.part == part);
         if (existingPart != null) {
-          existingPart.edits.addAll(edits
-              .where((e) => e.text?.values.isNotEmpty ?? false)
-              .map((e) => attributedBodyToMessagePart(e.text!.values.first).firstOrNull)
-              .where((e) => e != null)
-              .map((e) => e!)
-              .toList());
+          existingPart.edits.addAll(
+            edits
+                .where((e) => e.text?.values.isNotEmpty ?? false)
+                .map((e) => attributedBodyToMessagePart(e.text!.values.first).firstOrNull)
+                .where((e) => e != null)
+                .map((e) => e!)
+                .toList(),
+          );
           if (existingPart.edits.isNotEmpty) {
             existingPart.edits.removeLast();
           }
@@ -908,10 +866,7 @@ class MessageState extends StatefulController {
         if (existing >= 0) {
           newParts.removeAt(existing);
         }
-        newParts.add(MessagePart(
-          part: part,
-          isUnsent: true,
-        ));
+        newParts.add(MessagePart(part: part, isUnsent: true));
       }
     }
     if (newParts.isEmpty) {
@@ -919,22 +874,13 @@ class MessageState extends StatefulController {
           !message.isLegacyUrlPreview &&
           !message.isInteractive &&
           !message.isGroupEvent) {
-        newParts.addAll(message.dbAttachments.mapIndexed((index, e) => MessagePart(
-              attachments: [e],
-              part: index,
-            )));
+        newParts.addAll(message.attachments.mapIndexed((index, e) => MessagePart(attachments: [e], part: index)));
       } else if (message.isInteractive) {
-        newParts.add(MessagePart(
-          part: 0,
-        ));
+        newParts.add(MessagePart(part: 0));
       }
 
       if (message.fullText.isNotEmpty || message.isGroupEvent) {
-        newParts.add(MessagePart(
-          subject: message.subject,
-          text: message.text,
-          part: newParts.length,
-        ));
+        newParts.add(MessagePart(subject: message.subject, text: message.text, part: newParts.length));
       }
     }
     // An app balloon draws everything from its payload, on its first part. The rest (a game's fallback text, say)
@@ -957,13 +903,21 @@ class MessageState extends StatefulController {
   List<MessagePart> attributedBodyToMessagePart(AttributedBody body) {
     final mainString = body.string;
     final list = <MessagePart>[];
-    final runs = body.runs.where((r) => r.range.length == 2 && r.range[0] >= 0 && r.range[1] > 0 &&
-        r.range[0] + r.range[1] <= mainString.length).toList()
-      ..sort((a, b) => a.range.first.compareTo(b.range.first));
+    final runs =
+        body.runs
+            .where(
+              (r) =>
+                  r.range.length == 2 &&
+                  r.range[0] >= 0 &&
+                  r.range[1] > 0 &&
+                  r.range[0] + r.range[1] <= mainString.length,
+            )
+            .toList()
+          ..sort((a, b) => a.range.first.compareTo(b.range.first));
     final inlineGuids = body.inlineRuns.map((e) => e.attributes!.attachmentGuid).toSet();
     final chatGuid = cvController?.chat.guid ?? ChatsSvc.activeChat?.chat.guid;
     Attachment? loadedAttachment(String guid) =>
-        message.dbAttachments.firstWhereOrNull((a) => a.guid == guid) ??
+        message.attachments.firstWhereOrNull((a) => a.guid == guid) ??
         (chatGuid == null ? null : maybeFindMessagesSvc(chatGuid)?.struct.getAttachment(guid));
     // Synchronous on purpose: the caller assigns the parts as soon as this returns, so a part found after an await
     // was lost, and later runs of its part were built without it
@@ -988,13 +942,21 @@ class MessageState extends StatefulController {
         // Not loaded: skipped, as the lost async lookup effectively did, rather than drawn as an empty part
         if (e.isAttachment && attachment == null) continue;
 
-        list.add(MessagePart(
-          subject: i == 0 ? message.subject : null,
-          text: e.isAttachment && !isInline ? null : mainString.substring(e.range.first, e.range.first + e.range.last),
-          attachments: attachment != null ? [attachment] : [],
-          runs: e.isAttachment && !isInline ? [] : [Run(range: [0, e.range.last], attributes: e.attributes)],
-          part: e.attributes!.messagePart!,
-        ));
+        list.add(
+          MessagePart(
+            subject: i == 0 ? message.subject : null,
+            text: e.isAttachment && !isInline
+                ? null
+                : mainString.substring(e.range.first, e.range.first + e.range.last),
+            attachments: attachment != null ? [attachment] : [],
+            runs: e.isAttachment && !isInline
+                ? []
+                : [
+                    Run(range: [0, e.range.last], attributes: e.attributes),
+                  ],
+            part: e.attributes!.messagePart!,
+          ),
+        );
       }
     }
     return list;
@@ -1014,7 +976,7 @@ class MessageState extends StatefulController {
   /// Merges the new data and delegates to [MessagesService.updateMessage]
   /// for struct/state coordination.
   void updateMessage(Message newItem) {
-    final chat = message.chat.target?.guid ?? cvController?.chat.guid ?? ChatsSvc.activeChat!.chat.guid;
+    final chat = message.chat?.guid ?? cvController?.chat.guid ?? ChatsSvc.activeChat!.chat.guid;
     final oldGuid = message.guid;
 
     if (newItem.guid != oldGuid && oldGuid!.contains("temp")) {

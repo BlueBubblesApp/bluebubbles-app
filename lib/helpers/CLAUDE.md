@@ -2,6 +2,13 @@
 
 Import via barrel: `package:bluebubbles/helpers/helpers.dart` (re-exports most files below — a few are imported directly; see note).
 
+## Platform Helpers (`platform/`)
+- `platform_capabilities.dart` — `PlatformCapabilities` (`Capabilities` global getter, overridable via `setCapabilitiesForTesting()`); replaces scattered `kIsDesktop`/`kIsWeb`/`Platform.is*` checks
+- `app_layout.dart` — viewport-driven responsive layout (`AppLayout.usesDesktopUi(context)`, compact/wide breakpoints)
+- `main_platform_hooks.dart` — conditional native/web startup hooks (`main_platform_hooks_native.dart` / `_web.dart`)
+- `web_browser_helpers.dart` — conditional `package:web` browser helpers (`web_browser_helpers_web.dart` / `_stub.dart`)
+- `windows_clipboard_helper.dart` — conditional Win32 clipboard helper isolating `package:win32` / `dart:ffi` from Web builds
+
 ## UI Helpers (`ui/`) → `ui/CLAUDE.md`
 - `ui_helpers.dart` — general UI utilities (back button, safe area, etc.)
 - `theme_helpers.dart` — `ThemeHelpers` mixin; mixed into `CustomState`; provides `iOS`, `material`, `samsung` skin booleans

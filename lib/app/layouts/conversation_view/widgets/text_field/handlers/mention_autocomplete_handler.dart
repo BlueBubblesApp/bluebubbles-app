@@ -45,10 +45,11 @@ class MentionAutocompleteHandler {
 
     // Down arrow: cycle through matches
     if (isDownArrow) {
-      if (controller.mentionMatches.length > controller.mentionSelectedIndex.value) {
+      if (controller.mentionMatches.length - 1 > controller.mentionSelectedIndex.value) {
         controller.mentionSelectedIndex.value++;
         if (controller.mentionSelectedIndex.value >= downMovementIndex! &&
-            controller.mentionSelectedIndex < controller.mentionMatches.length - maxShown! + downMovementIndex + 1) {
+            controller.mentionSelectedIndex < controller.mentionMatches.length - maxShown! + downMovementIndex + 1 &&
+            controller.emojiScrollController.hasClients) {
           controller.emojiScrollController.jumpTo(max((controller.mentionSelectedIndex.value - downMovementIndex) * 40,
               controller.emojiScrollController.offset));
         }
@@ -61,7 +62,8 @@ class MentionAutocompleteHandler {
       if (controller.mentionSelectedIndex.value > 0) {
         controller.mentionSelectedIndex.value--;
         if (controller.mentionSelectedIndex.value >= upMovementIndex! &&
-            controller.mentionSelectedIndex < controller.mentionMatches.length - maxShown! + upMovementIndex + 1) {
+            controller.mentionSelectedIndex < controller.mentionMatches.length - maxShown! + upMovementIndex + 1 &&
+            controller.emojiScrollController.hasClients) {
           controller.emojiScrollController.jumpTo(min(
               (controller.mentionSelectedIndex.value - upMovementIndex) * 40, controller.emojiScrollController.offset));
         }
@@ -83,7 +85,9 @@ class MentionAutocompleteHandler {
 
       if (!controller.textController.addMention(controller.mentionMatches[controller.mentionSelectedIndex.value])) {
         // If user moved cursor before inserting, reset picker
-        controller.emojiScrollController.jumpTo(0);
+        if (controller.emojiScrollController.hasClients) {
+          controller.emojiScrollController.jumpTo(0);
+        }
       }
 
       controller.mentionSelectedIndex.value = 0;

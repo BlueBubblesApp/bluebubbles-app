@@ -346,7 +346,7 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
                     Padding(
                       padding: EdgeInsets.only(left: metrics.avatarLeading),
                       child: ContactAvatarWidget(
-                        handle: message.handleRelation.target,
+                        handle: message.handle,
                         size: metrics.avatarSize,
                         fontSize: context.theme.textTheme.bodyLarge!.fontSize!,
                         borderThickness: 0.1,
@@ -452,7 +452,7 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
 
   /// Whether [e] is a single received photo or video; collections place their own button.
   bool _hasSaveButton(MessagePart e) =>
-      !kIsDesktop &&
+      !Capabilities.prefersDesktopInteractions &&
       CollectionDownloadButton.isSupported &&
       !message.isFromMe! &&
       !message.isGroupEvent &&
@@ -465,7 +465,7 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
 
   Widget _withHoverBar(MessagePart e, Widget bubble) {
     // A collection's items each have their own popup and tapbacks, so there's no one part for the bar to act on
-    if (!kIsDesktop || widget.isReplyThread || e.isMediaCollection) return bubble;
+    if (!Capabilities.prefersDesktopInteractions || widget.isReplyThread || e.isMediaCollection) return bubble;
     return MessageHoverBar(
       messageState: controller,
       part: e,
@@ -577,7 +577,7 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
                     ),
                   ),
                   StickerObserver(part: e, cvController: widget.cvController, placed: true),
-                  if (!kIsWeb && SettingsSvc.getServerDetails().supportsStickers)
+                  if (Capabilities.hasLocalFileSystem && SettingsSvc.getServerDetails().supportsStickers)
                     Positioned.fill(
                       child: StickerDropTarget(
                         message: message,

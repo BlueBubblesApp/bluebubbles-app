@@ -12,7 +12,7 @@ import 'package:bluebubbles/app/layouts/conversation_details/pages/wallpaper_pic
 import 'package:bluebubbles/app/wrappers/theme_switcher.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
-import 'package:flutter/foundation.dart';
+import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:path/path.dart' as p;
@@ -58,7 +58,12 @@ class ExpressiveChatOptions extends StatelessWidget {
     );
   }
 
-  Widget _group(BuildContext context, String label, List<_OptionRow> rows, {M3ESectionTone tone = M3ESectionTone.neutral}) {
+  Widget _group(
+    BuildContext context,
+    String label,
+    List<_OptionRow> rows, {
+    M3ESectionTone tone = M3ESectionTone.neutral,
+  }) {
     final children = rows.where((r) => r.enabled).map((r) => r.build(context)).toList(growable: false);
     if (children.isEmpty) return const SizedBox.shrink();
     return Column(
@@ -66,11 +71,7 @@ class ExpressiveChatOptions extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         M3ESectionHeader(label: label),
-        M3ESection(
-          backgroundColor: context.tileColor,
-          tone: tone,
-          children: children,
-        ),
+        M3ESection(backgroundColor: context.tileColor, tone: tone, children: children),
       ],
     );
   }
@@ -78,7 +79,7 @@ class ExpressiveChatOptions extends StatelessWidget {
   Widget _buildAppearanceGroup(BuildContext context) {
     final rows = <_OptionRow>[
       _OptionRow(
-        enabled: !kIsWeb,
+        enabled: Capabilities.hasLocalFileSystem,
         build: (context) => M3EListTile(
           icon: Icons.person_outlined,
           title: "Change chat avatar",
@@ -90,10 +91,7 @@ class ExpressiveChatOptions extends StatelessWidget {
                 title: "Custom Avatar",
                 body: "You already have a custom avatar for this chat. What would you like to do?",
                 actions: [
-                  BBDialogAction(
-                    text: "Cancel",
-                    onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
-                  ),
+                  BBDialogAction(text: "Cancel", onPressed: () => Navigator.of(context, rootNavigator: true).pop()),
                   BBDialogAction(
                     text: "Reset",
                     onPressed: () async {
@@ -106,9 +104,9 @@ class ExpressiveChatOptions extends StatelessWidget {
                     isDefault: true,
                     onPressed: () async {
                       Navigator.of(context, rootNavigator: true).pop();
-                      final result = await Navigator.of(context).push<String?>(
-                        ThemeSwitcher.buildPageRoute(builder: (context) => AvatarCrop(chat: chat)),
-                      );
+                      final result = await Navigator.of(
+                        context,
+                      ).push<String?>(ThemeSwitcher.buildPageRoute(builder: (context) => AvatarCrop(chat: chat)));
                       if (result != null) {
                         await ChatsSvc.setChatCustomAvatarPath(chat, result);
                       }
@@ -117,9 +115,9 @@ class ExpressiveChatOptions extends StatelessWidget {
                 ],
               );
             } else {
-              final result = await Navigator.of(context).push<String?>(
-                ThemeSwitcher.buildPageRoute(builder: (context) => AvatarCrop(chat: chat)),
-              );
+              final result = await Navigator.of(
+                context,
+              ).push<String?>(ThemeSwitcher.buildPageRoute(builder: (context) => AvatarCrop(chat: chat)));
               if (result == null) return;
               await ChatsSvc.setChatCustomAvatarPath(chat, result);
             }
@@ -127,7 +125,7 @@ class ExpressiveChatOptions extends StatelessWidget {
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb,
+        enabled: true,
         build: (context) => M3EListTile(
           icon: Icons.wallpaper,
           title: "Wallpaper",
@@ -136,14 +134,14 @@ class ExpressiveChatOptions extends StatelessWidget {
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb,
+        enabled: true,
         build: (context) => M3EListTile(
           icon: Icons.palette_outlined,
           title: "Set custom theme",
           supportingText: "Pick light and dark themes",
           onTap: () {
-            final lightThemeName = chat.customThemeLight ?? ThemeStruct.getLightTheme().name;
-            final darkThemeName = chat.customThemeDark ?? ThemeStruct.getDarkTheme().name;
+            final lightThemeName = chat.customThemeLight ?? ThemeSvc.getLightTheme().name;
+            final darkThemeName = chat.customThemeDark ?? ThemeSvc.getDarkTheme().name;
 
             NavigationSvc.push(
               context,
@@ -154,8 +152,8 @@ class ExpressiveChatOptions extends StatelessWidget {
                   adaptiveImagePath: FilesystemSvc.getExistingChatBackgroundPath(chat.guid),
                   adaptiveThemeScopeKey: chat.guid,
                   onApply: (lightTheme, darkTheme) async {
-                    final globalLight = ThemeStruct.getLightTheme().name;
-                    final globalDark = ThemeStruct.getDarkTheme().name;
+                    final globalLight = ThemeSvc.getLightTheme().name;
+                    final globalDark = ThemeSvc.getDarkTheme().name;
                     await ChatsSvc.setChatCustomThemes(
                       chat,
                       lightTheme: lightTheme.name == globalLight ? null : lightTheme.name,
@@ -179,7 +177,7 @@ class ExpressiveChatOptions extends StatelessWidget {
 
     final rows = <_OptionRow>[
       _OptionRow(
-        enabled: !kIsWeb && !kIsDesktop && (FilesystemSvc.androidInfo?.version.sdkInt ?? 0) >= 30,
+        enabled: Capabilities.isAndroid && (FilesystemSvc.androidInfo?.version.sdkInt ?? 0) >= 30,
         build: (context) => M3EListTile(
           icon: Icons.notifications_on,
           title: "Notification settings",
@@ -202,12 +200,7 @@ class ExpressiveChatOptions extends StatelessWidget {
             value: chatState?.lockChatName.value ?? chat.lockChatName,
             activeThumbColor: _switchColor(context),
             onChanged: (value) {
-              if (chatState != null) {
-                ChatsSvc.setChatLockName(chatState.chat, value);
-              } else {
-                chat.lockChatName = value;
-                chat.saveAsync(updateLockChatName: true);
-              }
+              ChatsSvc.setChatLockName(chatState?.chat ?? chat, value);
             },
           ),
         ),
@@ -222,18 +215,13 @@ class ExpressiveChatOptions extends StatelessWidget {
             value: chatState?.lockChatIcon.value ?? chat.lockChatIcon,
             activeThumbColor: _switchColor(context),
             onChanged: (value) {
-              if (chatState != null) {
-                ChatsSvc.setChatLockIcon(chatState.chat, value);
-              } else {
-                chat.lockChatIcon = value;
-                chat.saveAsync(updateLockChatIcon: true);
-              }
+              ChatsSvc.setChatLockIcon(chatState?.chat ?? chat, value);
             },
           ),
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb,
+        enabled: true,
         build: (context) => M3EListTile(
           icon: Icons.push_pin_outlined,
           title: "Pin conversation",
@@ -248,28 +236,24 @@ class ExpressiveChatOptions extends StatelessWidget {
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb,
+        enabled: true,
         build: (context) => M3EListTile(
-          icon: (chatState?.muteType.value ?? chat.muteType) == "mute"
+          icon: (chatState?.isMuted ?? chat.isMuted)
               ? Icons.notifications_off_outlined
               : Icons.notifications_active_outlined,
           title: "Mute conversation",
           supportingText: "Silence notifications",
           trailing: Switch(
-            value: (chatState?.muteType.value ?? chat.muteType) == "mute",
+            value: chatState?.isMuted ?? chat.isMuted,
             activeThumbColor: _switchColor(context),
             onChanged: (value) {
-              if (chatState != null) {
-                ChatsSvc.setChatMuted(chatState.chat, value);
-              } else {
-                chat.toggleMuteAsync(value);
-              }
+              ChatsSvc.setChatMuted(chatState?.chat ?? chat, value);
             },
           ),
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb,
+        enabled: true,
         build: (context) => M3EListTile(
           icon: Icons.archive_outlined,
           title: "Archive conversation",
@@ -284,7 +268,7 @@ class ExpressiveChatOptions extends StatelessWidget {
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb && !chat.isGroup && SettingsSvc.settings.enablePrivateAPI.value,
+        enabled: !chat.isGroup && SettingsSvc.settings.enablePrivateAPI.value,
         build: (context) => M3EListTile(
           icon: Icons.keyboard_outlined,
           title: "Send typing indicators",
@@ -293,40 +277,33 @@ class ExpressiveChatOptions extends StatelessWidget {
             value: typingOverride ?? SettingsSvc.settings.privateSendTypingIndicators.value,
             activeThumbColor: _switchColor(context),
             onChanged: (value) {
-              if (chatState != null) {
-                ChatsSvc.setChatAutoSendTypingIndicators(chatState.chat, value);
-              } else {
-                chat.toggleAutoTypeAsync(value);
-              }
+              ChatsSvc.setChatAutoSendTypingIndicators(chatState?.chat ?? chat, value);
             },
           ),
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb && !chat.isGroup && SettingsSvc.settings.enablePrivateAPI.value && typingOverride != null,
+        enabled: !chat.isGroup && SettingsSvc.settings.enablePrivateAPI.value && typingOverride != null,
         build: (context) => M3EListTile(
           nested: true,
           icon: Icons.sync_outlined,
           title: "Follow global setting",
-          supportingText: "Typing indicators ${SettingsSvc.settings.privateSendTypingIndicators.value ? "enabled" : "disabled"}",
+          supportingText:
+              "Typing indicators ${SettingsSvc.settings.privateSendTypingIndicators.value ? "enabled" : "disabled"}",
           trailing: Switch(
             value: typingOverride == null,
             activeThumbColor: _switchColor(context),
             onChanged: (value) {
-              if (chatState != null) {
-                ChatsSvc.setChatAutoSendTypingIndicators(
-                  chatState.chat,
-                  value ? null : SettingsSvc.settings.privateSendTypingIndicators.value,
-                );
-              } else {
-                chat.toggleAutoTypeAsync(value ? null : SettingsSvc.settings.privateSendTypingIndicators.value);
-              }
+              ChatsSvc.setChatAutoSendTypingIndicators(
+                chatState?.chat ?? chat,
+                value ? null : SettingsSvc.settings.privateSendTypingIndicators.value,
+              );
             },
           ),
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb && !chat.isGroup && SettingsSvc.settings.enablePrivateAPI.value,
+        enabled: !chat.isGroup && SettingsSvc.settings.enablePrivateAPI.value,
         build: (context) => M3EListTile(
           icon: Icons.mark_email_read_outlined,
           title: "${SettingsSvc.settings.privateManualMarkAsRead.value ? "Automatically send " : "Send "}read receipts",
@@ -335,18 +312,13 @@ class ExpressiveChatOptions extends StatelessWidget {
             value: readReceiptOverride ?? SettingsSvc.settings.privateMarkChatAsRead.value,
             activeThumbColor: _switchColor(context),
             onChanged: (value) {
-              if (chatState != null) {
-                ChatsSvc.setChatAutoSendReadReceipts(chatState.chat, value);
-              } else {
-                chat.toggleAutoReadAsync(value);
-              }
+              ChatsSvc.setChatAutoSendReadReceipts(chatState?.chat ?? chat, value);
             },
           ),
         ),
       ),
       _OptionRow(
-        enabled:
-            !kIsWeb && !chat.isGroup && SettingsSvc.settings.enablePrivateAPI.value && readReceiptOverride != null,
+        enabled: !chat.isGroup && SettingsSvc.settings.enablePrivateAPI.value && readReceiptOverride != null,
         build: (context) => M3EListTile(
           nested: true,
           icon: Icons.sync_outlined,
@@ -357,14 +329,10 @@ class ExpressiveChatOptions extends StatelessWidget {
             value: readReceiptOverride == null,
             activeThumbColor: _switchColor(context),
             onChanged: (value) {
-              if (chatState != null) {
-                ChatsSvc.setChatAutoSendReadReceipts(
-                  chatState.chat,
-                  value ? null : SettingsSvc.settings.privateMarkChatAsRead.value,
-                );
-              } else {
-                chat.toggleAutoReadAsync(value ? null : SettingsSvc.settings.privateMarkChatAsRead.value);
-              }
+              ChatsSvc.setChatAutoSendReadReceipts(
+                chatState?.chat ?? chat,
+                value ? null : SettingsSvc.settings.privateMarkChatAsRead.value,
+              );
             },
           ),
         ),
@@ -377,7 +345,7 @@ class ExpressiveChatOptions extends StatelessWidget {
   Widget _buildContentGroup(BuildContext context) {
     final rows = <_OptionRow>[
       _OptionRow(
-        enabled: !kIsWeb,
+        enabled: true,
         build: (context) => M3EListTile(
           icon: Icons.insights,
           title: "Chat stats",
@@ -386,7 +354,7 @@ class ExpressiveChatOptions extends StatelessWidget {
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb,
+        enabled: Capabilities.hasLocalFileSystem,
         build: (context) => M3EListTile(
           icon: Icons.pie_chart_outline,
           title: "Storage",
@@ -427,7 +395,7 @@ class ExpressiveChatOptions extends StatelessWidget {
             final updatedChat = await ChatsSvc.fetchChat(chat.guid);
             if (updatedChat != null) {
               if (chat.isGroup) {
-                await Chat.getIcon(updatedChat, force: true);
+                await _fetchChatIcon(updatedChat, force: true);
               }
               ChatsSvc.updateChat(updatedChat, override: true);
             }
@@ -447,22 +415,20 @@ class ExpressiveChatOptions extends StatelessWidget {
             await showDialog(
               context: context,
               barrierDismissible: false,
-              builder: (context) => ChatSyncDialog(
-                chat: chat,
-                initialMessage: "Syncing messages...",
-                start: range.start,
-                end: range.end,
-              ),
+              builder: (context) =>
+                  ChatSyncDialog(chat: chat, initialMessage: "Syncing messages...", start: range.start, end: range.end),
             );
           },
         ),
       ),
       _OptionRow(
-        enabled: !kIsWeb,
+        enabled: Capabilities.hasDownloadFolder,
         build: (context) => M3EListTile(
           icon: Icons.note_outlined,
           title: "Download chat transcript",
-          supportingText: kIsDesktop ? "Left click for text, right click for PDF" : "Tap for text, hold for PDF",
+          supportingText: Capabilities.prefersDesktopInteractions
+              ? "Left click for text, right click for PDF"
+              : "Tap for text, hold for PDF",
           onTap: () => _downloadTranscript(context, asPdf: false),
           onLongPress: () => _downloadTranscript(context, asPdf: true),
         ),
@@ -475,7 +441,7 @@ class ExpressiveChatOptions extends StatelessWidget {
   Widget _buildDangerZoneGroup(BuildContext context) {
     final rows = <_OptionRow>[
       _OptionRow(
-        enabled: !kIsWeb,
+        enabled: true,
         build: (context) => M3EListTile(
           destructive: true,
           icon: Icons.delete_outlined,
@@ -488,16 +454,15 @@ class ExpressiveChatOptions extends StatelessWidget {
               body:
                   'Clearing the transcript will permanently delete all messages in this chat. It will also prevent any previous messages from being loaded by the app, until you perform a full reset.',
               actions: [
-                BBDialogAction(
-                  text: "Cancel",
-                  onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
-                ),
+                BBDialogAction(text: "Cancel", onPressed: () => Navigator.of(context, rootNavigator: true).pop()),
                 BBDialogAction(
                   text: "Yes",
                   isDefault: true,
                   onPressed: () async {
                     Navigator.of(context, rootNavigator: true).pop();
-                    chat.clearTranscript();
+                    if (chat.id != null) {
+                      await ChatRepo.clearTranscript(chat.id!);
+                    }
                     EventDispatcherSvc.emit("refresh-messagebloc", {"chatGuid": chat.guid});
                   },
                 ),
@@ -517,7 +482,8 @@ class ExpressiveChatOptions extends StatelessWidget {
         ),
       ),
       _OptionRow(
-        enabled: chat.people.length > 2 &&
+        enabled:
+            chat.people.length > 2 &&
             SettingsSvc.settings.enablePrivateAPI.value &&
             SettingsSvc.serverDetails.supportsGroupChatManagement,
         build: (context) => M3EListTile(
@@ -539,10 +505,7 @@ class ExpressiveChatOptions extends StatelessWidget {
       title: "Cancel Outgoing Messages?",
       body: 'This will cancel all messages currently waiting to be sent in this chat. They will be marked as failed.',
       actions: [
-        BBDialogAction(
-          text: "Keep Sending",
-          onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
-        ),
+        BBDialogAction(text: "Keep Sending", onPressed: () => Navigator.of(context, rootNavigator: true).pop()),
         BBDialogAction(
           text: "Cancel Messages",
           isDestructive: true,
@@ -561,7 +524,8 @@ class ExpressiveChatOptions extends StatelessWidget {
       context,
       title: "Leave Chat?",
       content: const Text(
-          "Are you sure you want to leave this chat? You will no longer receive messages from this group."),
+        "Are you sure you want to leave this chat? You will no longer receive messages from this group.",
+      ),
       yesText: "Leave",
       yesColor: context.theme.colorScheme.error,
       onNo: () => Navigator.of(context, rootNavigator: true).pop(),
@@ -593,7 +557,11 @@ class ExpressiveChatOptions extends StatelessWidget {
       builder: (context) => BBProgressDialog(title: asPdf ? "Generating PDF..." : "Generating document..."),
     );
     final messages =
-        (await Chat.getMessagesAsync(chat, limit: 0, includeDeleted: true)).reversed.where((e) => e.dateCreated!.isAfter(date));
+        (chat.id != null
+                ? await MessageRepo.getMessagesForChat(chat.id!, limit: -1, includeDeleted: true)
+                : <Message>[])
+            .reversed
+            .where((e) => e.dateCreated != null && e.dateCreated!.isAfter(date));
     if (messages.isEmpty) {
       if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
       showSnackbar("Error", "No messages found!", type: SnackbarType.error);
@@ -611,8 +579,10 @@ class ExpressiveChatOptions extends StatelessWidget {
         lines.add(line);
       }
       final now = DateTime.now().toLocal();
-      final filePath = p.join(await FilesystemSvc.downloadsDirectory,
-          "${chat.getTitle().replaceAll(RegExp(r'[<>:"/\\|?*]'), "")}-transcript-${now.year}${now.month}${now.day}_${now.hour}${now.minute}${now.second}.txt");
+      final filePath = p.join(
+        await FilesystemSvc.downloadsDirectory,
+        "${chat.getTitle().replaceAll(RegExp(r'[<>:"/\\|?*]'), "")}-transcript-${now.year}${now.month}${now.day}_${now.hour}${now.minute}${now.second}.txt",
+      );
       File file = File(filePath);
       await file.create(recursive: true);
       await file.writeAsString(lines.join('\n'));
@@ -630,9 +600,12 @@ class ExpressiveChatOptions extends StatelessWidget {
       final deliveredStr = m.dateDelivered != null ? "Delivered: ${buildFullDate(m.dateDelivered!)}, " : "";
       final sentStr = "Sent: ${buildFullDate(m.dateCreated!)}";
       if (m.hasAttachments) {
-        final attachments =
-            m.dbAttachments.where((e) => e.guid != null && ["image/png", "image/jpg", "image/jpeg"].contains(e.mimeType));
-        final files = attachments.map((e) => AttachmentsSvc.getContent(e, autoDownload: false)).whereType<PlatformFile>();
+        final attachments = m.attachments.where(
+          (e) => e.guid != null && ["image/png", "image/jpg", "image/jpeg"].contains(e.mimeType),
+        );
+        final files = attachments
+            .map((e) => AttachmentsSvc.getContent(e, autoDownload: false))
+            .whereType<PlatformFile>();
         if (files.isNotEmpty) {
           for (PlatformFile f in files) {
             final a = attachments.firstWhere((e) => e.transferName == f.name);
@@ -652,42 +625,84 @@ class ExpressiveChatOptions extends StatelessWidget {
       }
     }
     final font = await PdfGoogleFonts.openSansRegular();
-    doc.addPage(pw.MultiPage(
+    doc.addPage(
+      pw.MultiPage(
         maxPages: 1000,
         header: (pw.Context context) => pw.Padding(
-            padding: const pw.EdgeInsets.only(bottom: 10),
-            child: pw.Text(chat.getTitle(),
-                textScaleFactor: 2,
-                style: pw.Theme.of(context).defaultTextStyle.copyWith(fontWeight: pw.FontWeight.bold, font: font))),
+          padding: const pw.EdgeInsets.only(bottom: 10),
+          child: pw.Text(
+            chat.getTitle(),
+            textScaleFactor: 2,
+            style: pw.Theme.of(context).defaultTextStyle.copyWith(fontWeight: pw.FontWeight.bold, font: font),
+          ),
+        ),
         build: (pw.Context context) => [
-              pw.Partitions(children: [
-                pw.Partition(
-                    child: pw.Table(
-                        children: List.generate(
-                            timestamps.length,
-                            (index) => pw.TableRow(children: [
-                                  pw.Padding(
-                                    padding: const pw.EdgeInsets.symmetric(horizontal: 3, vertical: 10),
-                                    child: pw.Text(timestamps[index],
-                                        style: pw.Theme.of(context).defaultTextStyle.copyWith(font: font)),
-                                  ),
-                                  pw.Container(
-                                      child: pw.Padding(
-                                          padding: const pw.EdgeInsets.symmetric(horizontal: 3, vertical: 10),
-                                          child: content[index] is pw.MemoryImage
-                                              ? pw.Image(content[index],
-                                                  width: dimensions[index]!.width, height: dimensions[index]!.height)
-                                              : pw.Text(content[index].toString(), style: pw.TextStyle(font: font))))
-                                ])))),
-              ]),
-            ]));
+          pw.Partitions(
+            children: [
+              pw.Partition(
+                child: pw.Table(
+                  children: List.generate(
+                    timestamps.length,
+                    (index) => pw.TableRow(
+                      children: [
+                        pw.Padding(
+                          padding: const pw.EdgeInsets.symmetric(horizontal: 3, vertical: 10),
+                          child: pw.Text(
+                            timestamps[index],
+                            style: pw.Theme.of(context).defaultTextStyle.copyWith(font: font),
+                          ),
+                        ),
+                        pw.Container(
+                          child: pw.Padding(
+                            padding: const pw.EdgeInsets.symmetric(horizontal: 3, vertical: 10),
+                            child: content[index] is pw.MemoryImage
+                                ? pw.Image(
+                                    content[index],
+                                    width: dimensions[index]!.width,
+                                    height: dimensions[index]!.height,
+                                  )
+                                : pw.Text(content[index].toString(), style: pw.TextStyle(font: font)),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
     final now = DateTime.now().toLocal();
-    final filePath = p.join(await FilesystemSvc.downloadsDirectory,
-        "${chat.getTitle().replaceAll(RegExp(r'[<>:"/\\|?*]'), "")}-transcript-${now.year}${now.month}${now.day}_${now.hour}${now.minute}${now.second}.pdf");
+    final filePath = p.join(
+      await FilesystemSvc.downloadsDirectory,
+      "${chat.getTitle().replaceAll(RegExp(r'[<>:"/\\|?*]'), "")}-transcript-${now.year}${now.month}${now.day}_${now.hour}${now.minute}${now.second}.pdf",
+    );
     File file = File(filePath);
     await file.create(recursive: true);
     await file.writeAsBytes(await doc.save());
     if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
     showSnackbar("Success", "Saved transcript to the downloads folder", type: SnackbarType.success);
+  }
+}
+
+Future<void> _fetchChatIcon(Chat c, {bool force = false}) async {
+  if (!force && c.lockChatIcon) return;
+  try {
+    final response = await HttpSvc.chat.getIcon(c.guid);
+    if (response.statusCode != 200 || isNullOrEmpty(response.data)) {
+      if (c.customAvatarPath != null) {
+        await ChatsSvc.setChatCustomAvatarPath(c, null);
+      }
+    } else {
+      Logger.debug("Got chat icon for chat ${c.getTitle()}");
+      final file = File(FilesystemSvc.chatAvatarPath(c.guid));
+      await file.create(recursive: true);
+      await file.writeAsBytes(response.data);
+      await ChatsSvc.setChatCustomAvatarPath(c, file.path);
+    }
+  } catch (err, stack) {
+    Logger.error("Failed to get chat icon for chat ${c.getTitle()}", error: err, trace: stack);
   }
 }

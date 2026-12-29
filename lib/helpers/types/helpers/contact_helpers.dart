@@ -1,10 +1,15 @@
-import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:dlibphonenumber/dlibphonenumber.dart';
 import 'package:get/get.dart';
 
-String formatPhoneNumber(dynamic item) {
-  String cc = Get.deviceLocale?.countryCode ?? "US";
+final RegExp _unicodeLetter = RegExp(r'\p{L}', unicode: true);
+final RegExp _extensionSuffix = RegExp(r'(?:;ext=|\s*(?:ext\.?|extension|x)\s*)\d+$', caseSensitive: false);
+
+String formatPhoneNumber(dynamic item, {String? countryCode}) {
+  String cc = (countryCode != null && countryCode.trim().isNotEmpty)
+      ? countryCode.trim().toUpperCase()
+      : (Get.deviceLocale?.countryCode?.trim().toUpperCase() ?? "US");
+  if (cc.isEmpty) cc = "US";
   String? address;
 
   // Set the address/country accordingly
@@ -12,22 +17,56 @@ String formatPhoneNumber(dynamic item) {
     address = item;
   } else if (item is Handle?) {
     address = item?.address;
-    cc = item?.country ?? cc;
+    final handleCountry = item?.country?.trim();
+    if (handleCountry != null && handleCountry.isNotEmpty) {
+      cc = handleCountry.toUpperCase();
+    }
   } else {
     return item.toString();
   }
 
-  // If we don't have a valid address, or it's an email, return it
-  if (isNullOrEmpty(address) || address!.isEmail || address.contains("urn:biz")) return address ?? "Unknown";
-  address = address.trim();
+  if (address == null) return "Unknown";
+  final trimmed = address.trim();
 
-  String? formatted;
-  try {
-    final parsed = PhoneNumberUtil.instance.parse(address, address.startsWith("+") ? null : cc);
-    formatted = PhoneNumberUtil.instance.format(parsed, PhoneNumberFormat.international);
-  } catch (_) {}
+  // If we don't have a valid address, or it's an email or business chat, return it untouched
+  if (trimmed.isEmpty || trimmed.contains('@') || trimmed.toLowerCase().contains("urn:biz")) {
+    return trimmed;
+  }
 
-  return formatted ?? address;
+  // Alphanumeric SMS sender IDs (e.g. APPLE, VERIFY, FedEx, 360Bank, AUTH24) must not be
+  // converted into vanity keypad digits or stripped down to trailing numbers.
+  if (_unicodeLetter.hasMatch(trimmed.replaceFirst(_extensionSuffix, ''))) {
+    return trimmed;
+  }
+
+  final util = PhoneNumberUtil.instance;
+
+  String? tryFormat(String input, String? defaultRegion, {required bool allowLocalOnly}) {
+    try {
+      final parsed = util.parse(input, defaultRegion);
+      final reason = util.isPossibleNumberWithReason(parsed);
+      if (reason == ValidationResult.isPossible) {
+        return util.format(parsed, PhoneNumberFormat.international);
+      }
+      if (allowLocalOnly && reason == ValidationResult.isPossibleLocalOnly) {
+        return util.format(parsed, PhoneNumberFormat.national);
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  final hasPlus = trimmed.startsWith("+");
+  final direct = tryFormat(trimmed, hasPlus ? null : cc, allowLocalOnly: !hasPlus);
+  if (direct != null) return direct;
+
+  // Support 00-prefixed international dialing (e.g. 00447911123456) even when the
+  // device/handle region uses a different IDD prefix (such as US 011).
+  if (trimmed.startsWith("00")) {
+    final intl = tryFormat("+${trimmed.substring(2).trimLeft()}", null, allowLocalOnly: false);
+    if (intl != null) return intl;
+  }
+
+  return trimmed;
 }
 
 List<String> getUniqueNumbers(Iterable<String> numbers) {
@@ -52,9 +91,10 @@ List<String> getUniqueNumbers(Iterable<String> numbers) {
 List<String> getUniqueEmails(Iterable<String> list) {
   List<String> emails = [];
   for (String email in list) {
+    final normalized = email.trim().toLowerCase();
     bool exists = false;
     for (String current in emails) {
-      if (email.trim() == current.trim()) {
+      if (normalized == current.trim().toLowerCase()) {
         exists = true;
         break;
       }
@@ -69,8 +109,9 @@ List<String> getUniqueEmails(Iterable<String> list) {
 }
 
 String getDisplayName(String? displayName, String? firstName, String? lastName) {
-  String? _displayName = (displayName?.isEmpty ?? false) ? null : displayName;
-  return _displayName ?? [firstName, lastName].where((e) => e?.isNotEmpty ?? false).toList().join(" ");
+  final trimmedDisplay = displayName?.trim();
+  if (trimmedDisplay != null && trimmedDisplay.isNotEmpty) return trimmedDisplay;
+  return [firstName?.trim(), lastName?.trim()].where((e) => e != null && e.isNotEmpty).join(" ");
 }
 
 /// The fewest digits a number may have left once a guessed country code is dropped from it. Carrier short codes have

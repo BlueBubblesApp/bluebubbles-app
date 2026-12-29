@@ -111,7 +111,7 @@ class ColorEditorTile extends StatelessWidget {
 
   Future<void> _editColor(BuildContext context, String key, Color current) async {
     final picked = await showColorPickerDialog(context, current);
-    if (picked != null) {
+    if (picked != null && context.mounted) {
       controller.updateColorKey(context, key, picked);
     }
   }

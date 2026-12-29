@@ -25,13 +25,15 @@ class _MaterialHeaderState extends CustomState<MaterialHeader, void, Conversatio
   Widget build(BuildContext context) {
     return Stack(
       children: [
-        Obx(() => Container(
-              height: controller.selectedChats.isEmpty ? 100 : null,
-              width: NavigationSvc.width(context),
-              color: SettingsSvc.settings.windowEffect.value == WindowEffect.disabled
-                  ? context.theme.colorScheme.surfaceContainerHighest
-                  : Colors.transparent,
-            )),
+        Obx(
+          () => Container(
+            height: controller.selectedChats.isEmpty ? 100 : null,
+            width: NavigationSvc.width(context),
+            color: SettingsSvc.settings.windowEffect.value == WindowEffect.disabled
+                ? context.theme.colorScheme.surfaceContainerHighest
+                : Colors.transparent,
+          ),
+        ),
         AnimatedSwitcher(
           duration: const Duration(milliseconds: 500),
           child: controller.selectedChats.isEmpty
@@ -42,13 +44,20 @@ class _MaterialHeaderState extends CustomState<MaterialHeader, void, Conversatio
                       decoration: BoxDecoration(
                         color: !NavigationSvc.isAvatarOnly(context) && !showArchived && !showUnknown
                             ? context.theme.colorScheme.surfaceContainerHighest.withValues(
-                                alpha: SettingsSvc.settings.windowEffect.value == WindowEffect.disabled ? 1 : 0.7)
+                                alpha: SettingsSvc.settings.windowEffect.value == WindowEffect.disabled ? 1 : 0.7,
+                              )
                             : Colors.transparent,
                       ),
                       child: Padding(
-                        padding: const EdgeInsets.only(left: 5.0, top: 6.0, bottom: 6.0),
+                        padding: EdgeInsets.only(
+                          left: NavigationSvc.isAvatarOnly(context) ? 0.0 : 5.0,
+                          top: 6.0,
+                          bottom: 6.0,
+                        ),
                         child: Row(
-                          mainAxisAlignment: MainAxisAlignment.start,
+                          mainAxisAlignment: NavigationSvc.isAvatarOnly(context)
+                              ? MainAxisAlignment.center
+                              : MainAxisAlignment.start,
                           children: [
                             if (NavigationSvc.isAvatarOnly(context))
                               Material(
@@ -61,20 +70,21 @@ class _MaterialHeaderState extends CustomState<MaterialHeader, void, Conversatio
                               Padding(
                                 padding: const EdgeInsets.only(left: 18, right: 10),
                                 child: (!showArchived && !showUnknown)
-                                    ? SvgPicture.asset('assets/icon/bb-icon.svg',
+                                    ? SvgPicture.asset(
+                                        'assets/icon/bb-icon.svg',
                                         width: 26,
                                         height: 26,
                                         colorFilter: ColorFilter.mode(
-                                            context.theme.colorScheme.onSurfaceVariant, BlendMode.srcIn))
+                                          context.theme.colorScheme.onSurfaceVariant,
+                                          BlendMode.srcIn,
+                                        ),
+                                      )
                                     : IconButton(
                                         onPressed: () async {
                                           Navigator.of(context).pop();
                                         },
                                         padding: EdgeInsets.zero,
-                                        icon: Icon(
-                                          Icons.arrow_back,
-                                          color: context.theme.colorScheme.onSurfaceVariant,
-                                        ),
+                                        icon: Icon(Icons.arrow_back, color: context.theme.colorScheme.onSurfaceVariant),
                                       ),
                               ),
                             if (!NavigationSvc.isAvatarOnly(context)) HeaderText(controller: controller, fontSize: 18),
@@ -94,24 +104,19 @@ class _MaterialHeaderState extends CustomState<MaterialHeader, void, Conversatio
                                       ),
                                     ),
                                     Padding(
-                                        padding: const EdgeInsets.only(left: 2),
-                                        child: IconButton(
-                                          onPressed: () async {
-                                            NavigationSvc.pushLeft(
-                                              context,
-                                              const SearchView(),
-                                            );
-                                          },
-                                          icon: Icon(
-                                            Icons.search_rounded,
-                                            color: context.theme.colorScheme.onSurfaceVariant,
-                                          ),
-                                        )),
-                                    const ChatListFilterButton(),
-                                    const Padding(
-                                      padding: EdgeInsets.only(right: 8),
-                                      child: OverflowMenu(),
+                                      padding: const EdgeInsets.only(left: 2),
+                                      child: IconButton(
+                                        onPressed: () async {
+                                          NavigationSvc.pushLeft(context, const SearchView());
+                                        },
+                                        icon: Icon(
+                                          Icons.search_rounded,
+                                          color: context.theme.colorScheme.onSurfaceVariant,
+                                        ),
+                                      ),
                                     ),
+                                    const ChatListFilterButton(),
+                                    const Padding(padding: EdgeInsets.only(right: 8), child: OverflowMenu()),
                                   ],
                                 ),
                               ),
@@ -123,11 +128,7 @@ class _MaterialHeaderState extends CustomState<MaterialHeader, void, Conversatio
                 )
               : SafeArea(
                   child: Padding(
-                    padding: const EdgeInsets.only(
-                      right: 20.0,
-                      left: 20.0,
-                      top: 10,
-                    ),
+                    padding: const EdgeInsets.only(right: 20.0, left: 20.0, top: 10),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
@@ -138,10 +139,7 @@ class _MaterialHeaderState extends CustomState<MaterialHeader, void, Conversatio
                               onPressed: () {
                                 controller.clearSelectedChats();
                               },
-                              icon: Icon(
-                                Icons.close,
-                                color: context.theme.colorScheme.primary,
-                              ),
+                              icon: Icon(Icons.close, color: context.theme.colorScheme.primary),
                             ),
                             const SizedBox(width: 10),
                             Text(
@@ -157,17 +155,13 @@ class _MaterialHeaderState extends CustomState<MaterialHeader, void, Conversatio
                           children: [
                             if (([
                               0,
-                              controller.selectedChats.length
+                              controller.selectedChats.length,
                             ]).contains(controller.selectedChats.where((element) => element.hasUnreadMessage!).length))
                               IconButton(
                                 onPressed: () {
                                   for (Chat element in controller.selectedChats) {
                                     final chatState = ChatsSvc.getChatState(element.guid);
-                                    if (chatState != null) {
-                                      ChatsSvc.setChatHasUnread(chatState.chat, !element.hasUnreadMessage!);
-                                    } else {
-                                      element.toggleHasUnreadAsync(!element.hasUnreadMessage!);
-                                    }
+                                    ChatsSvc.setChatHasUnread(chatState?.chat ?? element, !element.hasUnreadMessage!);
                                   }
                                   controller.clearSelectedChats();
                                 },
@@ -180,29 +174,27 @@ class _MaterialHeaderState extends CustomState<MaterialHeader, void, Conversatio
                               ),
                             if (([
                               0,
-                              controller.selectedChats.length
-                            ]).contains(controller.selectedChats.where((element) => element.muteType == "mute").length))
+                              controller.selectedChats.length,
+                            ]).contains(controller.selectedChats.where((element) => element.isMuted).length))
                               IconButton(
                                 onPressed: () {
                                   for (Chat element in controller.selectedChats) {
                                     final chatState = ChatsSvc.getChatState(element.guid);
-                                    if (chatState != null) {
-                                      ChatsSvc.setChatMuted(chatState.chat, element.muteType != "mute");
-                                    } else {
-                                      element.toggleMuteAsync(element.muteType != "mute");
-                                    }
+                                    ChatsSvc.setChatMuted(chatState?.chat ?? element, !element.isMuted);
                                   }
                                   controller.clearSelectedChats();
                                 },
                                 icon: Icon(
-                                  controller.selectedChats[0].muteType == "mute"
+                                  controller.selectedChats[0].isMuted
                                       ? Icons.notifications_active_outlined
                                       : Icons.notifications_off_outlined,
                                   color: context.theme.colorScheme.primary,
                                 ),
                               ),
-                            if (([0, controller.selectedChats.length])
-                                .contains(controller.selectedChats.where((element) => element.isPinned!).length))
+                            if (([
+                              0,
+                              controller.selectedChats.length,
+                            ]).contains(controller.selectedChats.where((element) => element.isPinned!).length))
                               IconButton(
                                 onPressed: () {
                                   for (Chat element in controller.selectedChats) {
@@ -237,13 +229,10 @@ class _MaterialHeaderState extends CustomState<MaterialHeader, void, Conversatio
                                 }
                                 controller.clearSelectedChats();
                               },
-                              icon: Icon(
-                                Icons.delete_outlined,
-                                color: context.theme.colorScheme.primary,
-                              ),
+                              icon: Icon(Icons.delete_outlined, color: context.theme.colorScheme.primary),
                             ),
                           ],
-                        )
+                        ),
                       ],
                     ),
                   ),

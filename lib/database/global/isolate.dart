@@ -1,5 +1,3 @@
-import 'dart:isolate';
-
 import 'package:bluebubbles/database/models.dart';
 import 'package:image/image.dart';
 import 'package:universal_io/io.dart';
@@ -14,7 +12,7 @@ Future<Image?> decodeIsolate(PlatformFile file) async {
 
 class IsolateData {
   final PlatformFile file;
-  final SendPort sendPort;
+  final dynamic sendPort;
 
   IsolateData(this.file, this.sendPort);
 }

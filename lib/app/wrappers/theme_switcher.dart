@@ -12,21 +12,27 @@ class ThemeSwitcher extends StatefulWidget {
   final Widget materialSkin;
   final Widget? samsungSkin;
 
-  static PageRoute<T> buildPageRoute<T>(
-      {required Widget Function(BuildContext context) builder, RouteSettings? settings}) {
+  static PageRoute<T> buildPageRoute<T>({
+    required Widget Function(BuildContext context) builder,
+    RouteSettings? settings,
+  }) {
     // A page moving over another would show it through the see-through window
-    if (kIsDesktop && SettingsSvc.settings.windowEffect.value != WindowEffect.disabled) {
+    if (Capabilities.hasDesktopAcrylic && SettingsSvc.settings.windowEffect.value != WindowEffect.disabled) {
       return _CoveringRoute<T>(builder: builder, settings: settings);
     }
     switch (SettingsSvc.settings.skin.value) {
       case Skins.iOS:
         return PageRouteBuilder<T>(
-            settings: settings,
-            pageBuilder: (context, animation, secondaryAnimation) => builder.call(context),
-            transitionsBuilder: (context, animation, secondaryAnimation, child) {
-              return CustomCupertinoPageTransition(
-                  primaryRouteAnimation: animation, linearTransition: false, child: child);
-            });
+          settings: settings,
+          pageBuilder: (context, animation, secondaryAnimation) => builder.call(context),
+          transitionsBuilder: (context, animation, secondaryAnimation, child) {
+            return CustomCupertinoPageTransition(
+              primaryRouteAnimation: animation,
+              linearTransition: false,
+              child: child,
+            );
+          },
+        );
       case Skins.Material:
         return MaterialPageRoute<T>(builder: builder, settings: settings);
       case Skins.Samsung:
@@ -37,17 +43,11 @@ class ThemeSwitcher extends StatefulWidget {
   static ScrollPhysics getScrollPhysics() {
     switch (SettingsSvc.settings.skin.value) {
       case Skins.iOS:
-        return const AlwaysScrollableScrollPhysics(
-          parent: CustomBouncingScrollPhysics(),
-        );
+        return const AlwaysScrollableScrollPhysics(parent: CustomBouncingScrollPhysics());
       case Skins.Material:
-        return const AlwaysScrollableScrollPhysics(
-          parent: ClampingScrollPhysics(),
-        );
+        return const AlwaysScrollableScrollPhysics(parent: ClampingScrollPhysics());
       case Skins.Samsung:
-        return const AlwaysScrollableScrollPhysics(
-          parent: ClampingScrollPhysics(),
-        );
+        return const AlwaysScrollableScrollPhysics(parent: ClampingScrollPhysics());
     }
   }
 
@@ -89,11 +89,15 @@ class _ShownAnimation extends Animation<double> with AnimationWithParentMixin<do
 /// The skin's transition, with the page below hidden while it's covered
 class _CoveringRoute<T> extends PageRouteBuilder<T> {
   _CoveringRoute({required WidgetBuilder builder, super.settings})
-      : super(pageBuilder: (context, _, _) => builder(context));
+    : super(pageBuilder: (context, _, _) => builder(context));
 
   @override
   Widget buildTransitions(
-      BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation, Widget child) {
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
     final skinned = SettingsSvc.settings.skin.value == Skins.iOS
         ? CustomCupertinoPageTransition(primaryRouteAnimation: animation, linearTransition: false, child: child)
         : Theme.of(context).pageTransitionsTheme.buildTransitions(this, context, animation, secondaryAnimation, child);
@@ -108,7 +112,11 @@ class _CoveringRoute<T> extends PageRouteBuilder<T> {
   @override
   DelegatedTransitionBuilder? get delegatedTransition => _delegated;
 
-  static Widget? _delegated(BuildContext _, Animation<double> _, Animation<double> secondaryAnimation, bool _,
-          Widget? child) =>
-      _hideWhenCovered(secondaryAnimation, child);
+  static Widget? _delegated(
+    BuildContext _,
+    Animation<double> _,
+    Animation<double> secondaryAnimation,
+    bool _,
+    Widget? child,
+  ) => _hideWhenCovered(secondaryAnimation, child);
 }

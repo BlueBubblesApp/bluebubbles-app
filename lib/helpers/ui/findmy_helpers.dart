@@ -34,11 +34,7 @@ LatLng redactedFindMyPoint(String key) {
 }
 
 /// Returns [redactedFindMyPoint] when contact info is hidden, otherwise the real coordinates.
-LatLng resolveFindMyMarkerPoint({
-  required String stableKey,
-  required double latitude,
-  required double longitude,
-}) {
+LatLng resolveFindMyMarkerPoint({required String stableKey, required double latitude, required double longitude}) {
   if (shouldRedactFindMyContactInfo()) return redactedFindMyPoint(stableKey);
   return LatLng(latitude, longitude);
 }

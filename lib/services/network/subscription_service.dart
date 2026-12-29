@@ -109,8 +109,8 @@ class SubscriptionService {
       purchaseUrl.value = pro?['purchase_url'] as String? ?? purchaseUrl.value;
       // Pro or above, compared by rank. A tier the server doesn't list is newer than its build, and the server still
       // ranks it from the license, so only a listed tier below Pro is refused.
-      _pro.value = data['tier'] != null &&
-          (held == null || pro == null || (held['rank'] as int) >= (pro['rank'] as int));
+      _pro.value =
+          data['tier'] != null && (held == null || pro == null || (held['rank'] as int) >= (pro['rank'] as int));
     } catch (e) {
       // A reply this build can't read isn't an answer either
       Logger.warn('Could not read the server subscription', error: e, tag: 'Subscription');

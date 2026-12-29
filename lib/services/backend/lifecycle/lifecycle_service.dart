@@ -1,18 +1,14 @@
 import 'dart:async';
-import 'dart:isolate';
-import 'dart:ui' hide window;
 
 import 'package:bluebubbles/database/database.dart';
 import 'package:bluebubbles/helpers/backend/startup_tasks.dart';
-import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
-import 'package:bluebubbles/utils/logger/logger.dart';
-import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart';
+import 'package:bluebubbles/helpers/platform/native_port_registry.dart';
+import 'package:bluebubbles/helpers/platform/web_browser_helpers.dart';
 import 'package:bluebubbles/services/isolates/global_isolate.dart';
-
-import 'package:universal_html/html.dart' hide Platform;
-import 'dart:io' show Platform;
+import 'package:bluebubbles/services/services.dart';
+import 'package:bluebubbles/utils/logger/logger.dart';
+import 'package:flutter/widgets.dart';
 import 'package:get_it/get_it.dart';
 
 // ignore: non_constant_identifier_names
@@ -23,15 +19,17 @@ class LifecycleService with WidgetsBindingObserver {
   bool headless = false;
   bool windowFocused = true;
   bool? wasActiveAliveBefore;
+  bool _webDocumentVisible = true;
+  bool _webVisibilityRegistered = false;
 
   bool get isAlive {
-    if (kIsWeb) return !(window.document.hidden ?? false);
-    if (kIsDesktop) return windowFocused;
+    if (Capabilities.isWeb) return !isWebDocumentHidden;
+    if (Capabilities.isDesktopOs) return windowFocused;
     // Headless isolates may not have a widgets binding (e.g. the GlobalIsolate),
     // where touching WidgetsBinding.instance throws — rely on the port marker only.
-    if (headless) return IsolateNameServer.lookupPortByName('bg_isolate') != null;
+    if (headless) return NativePortRegistry.hasPort('bg_isolate');
     return WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed ||
-        IsolateNameServer.lookupPortByName('bg_isolate') != null;
+        NativePortRegistry.hasPort('bg_isolate');
   }
 
   /// Whether *this* isolate's UI is actually in the foreground right now.
@@ -44,8 +42,8 @@ class LifecycleService with WidgetsBindingObserver {
   /// direction, e.g. dropping a push notification because the UI is expected to
   /// receive the message over the socket instead.
   bool get isForeground {
-    if (kIsWeb) return !(window.document.hidden ?? false);
-    if (kIsDesktop) return windowFocused;
+    if (Capabilities.isWeb) return !isWebDocumentHidden;
+    if (Capabilities.isDesktopOs) return windowFocused;
     if (headless) return false;
     return WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
   }
@@ -81,6 +79,26 @@ class LifecycleService with WidgetsBindingObserver {
     this.headless = headless;
     this.isBubble = isBubble;
 
+    if (Capabilities.isWeb && !headless && !_webVisibilityRegistered) {
+      _webVisibilityRegistered = true;
+      _webDocumentVisible = !isWebDocumentHidden;
+      registerWebVisibilityListeners(
+        onVisible: () {
+          if (_webDocumentVisible) return;
+          _webDocumentVisible = true;
+          if (GetIt.I.isRegistered<ChatsService>()) {
+            ChatsSvc.setActiveToAlive();
+          }
+          open();
+        },
+        onHidden: () {
+          if (!_webDocumentVisible) return;
+          _webDocumentVisible = false;
+          unawaited(close(triggerState: AppLifecycleState.hidden));
+        },
+      );
+    }
+
     unawaited(handleForegroundService(AppLifecycleState.resumed));
     Logger.debug("LifecycleService initialized");
   }
@@ -101,9 +119,10 @@ class LifecycleService with WidgetsBindingObserver {
     statesSinceLastResume.add(state);
 
     if (state == AppLifecycleState.resumed) {
+      if (Capabilities.isWeb) _webDocumentVisible = true;
       // If we resumed before the pause-initiated isolate drain finished, cancel
       // it so foreground sends/receives aren't rejected (Android-only drain).
-      if (Platform.isAndroid && GetIt.I.isRegistered<GlobalIsolate>()) {
+      if (Capabilities.isAndroid && Capabilities.hasBackgroundIsolates && GetIt.I.isRegistered<GlobalIsolate>()) {
         GetIt.I<GlobalIsolate>().cancelDrain();
       }
 
@@ -113,7 +132,7 @@ class LifecycleService with WidgetsBindingObserver {
       // This also happens in the `open -> StartupTasks.onAppResume` flow.
       // We still want to do it here to avoid any race conditions.
       if (GetIt.I.isRegistered<ChatsService>()) {
-        if (!kIsDesktop || wasActiveAliveBefore != false) {
+        if (!Capabilities.isDesktopOs || wasActiveAliveBefore != false) {
           ChatsSvc.setActiveToAlive();
         }
       }
@@ -130,6 +149,7 @@ class LifecycleService with WidgetsBindingObserver {
 
       open();
     } else if (state != AppLifecycleState.inactive) {
+      if (Capabilities.isWeb) _webDocumentVisible = false;
       if (isBubble) {
         closeBubble(state);
         if (state == AppLifecycleState.detached && GetIt.I.isRegistered<IntentsService>()) {
@@ -164,7 +184,7 @@ class LifecycleService with WidgetsBindingObserver {
 
     // Read live from the reactive settings value so toggling the setting during
     // a session takes effect immediately without requiring an app restart.
-    if (Platform.isAndroid && SettingsSvc.settings.keepAppAlive.value) {
+    if (Capabilities.isAndroid && SettingsSvc.settings.keepAppAlive.value) {
       // We only want the foreground service to run when the app is not active
       if (state == AppLifecycleState.resumed) {
         Logger.info(tag: "LifecycleService", "Stopping foreground service");
@@ -190,9 +210,7 @@ class LifecycleService with WidgetsBindingObserver {
 
   // clever trick so we can see if the app is active in an isolate or not
   void createFakePort() {
-    final port = ReceivePort();
-    IsolateNameServer.removePortNameMapping('bg_isolate');
-    IsolateNameServer.registerPortWithName(port.sendPort, 'bg_isolate');
+    NativePortRegistry.registerAliveMarker('bg_isolate');
   }
 
   /// [triggerState] is the lifecycle state that caused this close. Cleanup
@@ -207,7 +225,7 @@ class LifecycleService with WidgetsBindingObserver {
 
     // Flip liveness state FIRST and synchronously — everything below can await
     // (or fail), and isAlive must not report "alive" while we're backgrounded.
-    if (kIsDesktop) {
+    if (Capabilities.isDesktopOs) {
       windowFocused = false;
     }
 
@@ -215,15 +233,15 @@ class LifecycleService with WidgetsBindingObserver {
     // (share sheet, file picker) hide the activity without the user leaving
     // the app, and we don't want liveness or sync behavior to change for those.
     final backgrounded = triggerState == AppLifecycleState.paused || triggerState == AppLifecycleState.detached;
-    if (Platform.isAndroid && backgrounded) {
-      IsolateNameServer.removePortNameMapping('bg_isolate');
+    if (Capabilities.isAndroid && Capabilities.hasBackgroundIsolates && backgrounded) {
+      NativePortRegistry.removePort('bg_isolate');
     }
 
-    if (kIsDesktop && GetIt.I.isRegistered<ChatsService>()) {
+    if (Capabilities.isDesktopOs && GetIt.I.isRegistered<ChatsService>()) {
       wasActiveAliveBefore = ChatsSvc.activeChat?.isAlive.value;
     }
 
-    if ((!kIsDesktop || wasActiveAliveBefore != false) && GetIt.I.isRegistered<ChatsService>()) {
+    if ((!Capabilities.isDesktopOs || wasActiveAliveBefore != false) && GetIt.I.isRegistered<ChatsService>()) {
       ChatsSvc.setActiveToDead();
     }
 
@@ -244,7 +262,7 @@ class LifecycleService with WidgetsBindingObserver {
     // largest cached process first, and decoded images, inline video players and
     // GPU textures are the bulk of what this app holds in the background. Mobile
     // only: a hidden desktop window is never cached and killed.
-    if (!kIsDesktop && !kIsWeb && backgrounded && GetIt.I.isRegistered<CacheService>()) {
+    if (Capabilities.isMobileOs && backgrounded && GetIt.I.isRegistered<CacheService>()) {
       if (currentState == AppLifecycleState.resumed) {
         Logger.info(tag: "LifecycleService", "App resumed during close() — skipping cache purge");
       } else {
@@ -255,7 +273,7 @@ class LifecycleService with WidgetsBindingObserver {
     // Only stop the isolate and disconnect if the app is actually backgrounded
     // (paused, or detached when the activity is destroyed). If it's inactive or
     // hidden, the app may still technically be in the foreground, just obscured.
-    if (Platform.isAndroid &&
+    if (Capabilities.isAndroid &&
         (triggerState == AppLifecycleState.paused || triggerState == AppLifecycleState.detached)) {
       // The awaits above can span an entire background → foreground bounce (a slow
       // or hanging stopAllTyping() request is enough). Tearing the socket and the

@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:bluebubbles/app/layouts/settings/widgets/tiles/contact_upload_progress.dart';
 import 'package:bluebubbles/database/database.dart';
 import 'package:bluebubbles/database/global/settings.dart';
-import 'package:bluebubbles/database/io/fcm_data.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/backend/interfaces/contact_v2_interface.dart';
 import 'package:bluebubbles/services/services.dart';
@@ -63,21 +62,25 @@ class SettingsItemsActions {
     // The upload runs in the GlobalIsolate, which can't report bytes sent, so the dialog shows an indeterminate bar
     // (null progress) until it finishes.
     uploadingContacts.value = true;
-    unawaited(upload().then((_) {
-      uploadingContacts.value = false;
-      progress.value = 1.0;
-      showSnackbar("Notice", "Successfully exported contacts to server");
-    }).catchError((err, stack) {
-      uploadingContacts.value = false;
-      if (err is Response) {
-        Logger.error(err.data["error"]["message"].toString(), error: err, trace: stack);
-      } else {
-        Logger.error("Failed to export contacts!", error: err, trace: stack);
-      }
+    unawaited(
+      upload()
+          .then((_) {
+            uploadingContacts.value = false;
+            progress.value = 1.0;
+            showSnackbar("Notice", "Successfully exported contacts to server");
+          })
+          .catchError((err, stack) {
+            uploadingContacts.value = false;
+            if (err is Response) {
+              Logger.error(err.data["error"]["message"].toString(), error: err, trace: stack);
+            } else {
+              Logger.error("Failed to export contacts!", error: err, trace: stack);
+            }
 
-      closeDialog();
-      showSnackbar("Error", "Failed to export contacts to server", type: SnackbarType.error);
-    }));
+            closeDialog();
+            showSnackbar("Error", "Failed to export contacts to server", type: SnackbarType.error);
+          }),
+    );
   }
 
   static Future<void> openStoreReview() async {
@@ -110,7 +113,7 @@ class SettingsItemsActions {
   /// `PrefsSvc.*` category, so running it after would silently discard the
   /// freshly-written defaults (including `finishedSetup`).
   static Future<void> resetApp() async {
-    Database.reset();
+    await Database.reset();
     await FilesystemSvc.deleteCacheDirectories();
     await clearRemoteLibraryCaches();
     SocketSvc.forgetConnection();
@@ -121,9 +124,9 @@ class SettingsItemsActions {
     await SettingsSvc.settings.saveAsync();
 
     await PrefsSvc.theme.setSelectedThemes(darkTheme: "OLED Dark", lightTheme: "Bright White");
-    Database.themes.putMany(ThemesService.defaultThemes);
+    await ThemeRepo.bulkUpsertThemes(ThemesService.defaultThemes);
 
-    await FCMData.deleteFcmData();
+    await SettingsSvc.deleteFcmData();
 
     try {
       if (FirebaseSvc.token != null) {

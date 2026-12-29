@@ -19,18 +19,22 @@ class CreateNewThemeDialog extends StatelessWidget {
       backgroundColor: context.theme.colorScheme.surfaceContainerHighest,
       actions: [
         TextButton(
-          child: Text("Cancel",
-              style: context.theme.textTheme.bodyLarge!.copyWith(color: context.theme.colorScheme.primary)),
+          child: Text(
+            "Cancel",
+            style: context.theme.textTheme.bodyLarge!.copyWith(color: context.theme.colorScheme.primary),
+          ),
           onPressed: () => Navigator.of(context).pop(),
         ),
         TextButton(
-          child:
-              Text("OK", style: context.theme.textTheme.bodyLarge!.copyWith(color: context.theme.colorScheme.primary)),
+          child: Text(
+            "OK",
+            style: context.theme.textTheme.bodyLarge!.copyWith(color: context.theme.colorScheme.primary),
+          ),
           onPressed: () {
-            if (ThemeStruct.findOne(controller.text) != null || controller.text.isEmpty) {
+            if (ThemeSvc.findByName(controller.text) != null || controller.text.isEmpty) {
               showSnackbar("Error", "Please use a unique name for your new theme", type: SnackbarType.error);
             } else {
-              Navigator.of(kIsDesktop ? context : _context).pop();
+              Navigator.of(Capabilities.prefersDesktopInteractions ? context : _context).pop();
               ThemeData finalData = currentTheme.data;
               final tuple = ThemeSvc.getStructsFromData(finalData, finalData);
               if (isDarkMode) {
@@ -53,17 +57,22 @@ class CreateNewThemeDialog extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Obx(() => Icon(
-                      SettingsSvc.settings.skin.value == Skins.iOS ? CupertinoIcons.info : Icons.info_outline,
-                      size: 20,
-                      color: context.theme.colorScheme.primary,
-                    )),
+                Obx(
+                  () => Icon(
+                    SettingsSvc.settings.skin.value == Skins.iOS ? CupertinoIcons.info : Icons.info_outline,
+                    size: 20,
+                    color: context.theme.colorScheme.primary,
+                  ),
+                ),
                 const SizedBox(width: 20),
                 Expanded(
-                    child: Text(
-                  "Your new theme will copy the colors currently displayed in the advanced theming menu",
-                  style: context.theme.textTheme.bodySmall!.copyWith(color: context.theme.colorScheme.onSurfaceVariant),
-                )),
+                  child: Text(
+                    "Your new theme will copy the colors currently displayed in the advanced theming menu",
+                    style: context.theme.textTheme.bodySmall!.copyWith(
+                      color: context.theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
@@ -71,14 +80,8 @@ class CreateNewThemeDialog extends StatelessWidget {
             controller: controller,
             decoration: InputDecoration(
               labelText: "Theme Name",
-              enabledBorder: OutlineInputBorder(
-                  borderSide: BorderSide(
-                color: context.theme.colorScheme.outline,
-              )),
-              focusedBorder: OutlineInputBorder(
-                  borderSide: BorderSide(
-                color: context.theme.colorScheme.primary,
-              )),
+              enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: context.theme.colorScheme.outline)),
+              focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: context.theme.colorScheme.primary)),
             ),
           ),
         ],

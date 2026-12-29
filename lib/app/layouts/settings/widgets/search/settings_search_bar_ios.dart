@@ -38,6 +38,7 @@ class _SettingsSearchBariOSState extends State<SettingsSearchBariOS> {
         });
         // Defer the callback to prevent accessing size during layout
         SchedulerBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
           widget.onChanged?.call(query);
         });
       },

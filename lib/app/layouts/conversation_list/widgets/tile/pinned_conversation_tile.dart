@@ -17,7 +17,6 @@ import 'package:bluebubbles/app/components/avatars/contact_avatar_widget.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
@@ -46,14 +45,13 @@ class PinnedConversationTile extends CustomStateful<ConversationTileController> 
     required this.avatarSize,
     this.pinDrag,
   }) : super(
-            parentController: Get.isRegistered<ConversationTileController>(tag: chat.guid)
-                ? Get.find<ConversationTileController>(tag: chat.guid)
-                : Get.put(
-                    ConversationTileController(
-                      chatState: ChatsSvc.getOrCreateChatState(chat),
-                      listController: controller,
-                    ),
-                    tag: "${chat.guid}-pinned"));
+         parentController: Get.isRegistered<ConversationTileController>(tag: chat.guid)
+             ? Get.find<ConversationTileController>(tag: chat.guid)
+             : Get.put(
+                 ConversationTileController(chatState: ChatsSvc.getOrCreateChatState(chat), listController: controller),
+                 tag: "${chat.guid}-pinned",
+               ),
+       );
 
   @override
   State<PinnedConversationTile> createState() => _PinnedConversationTileState();
@@ -67,6 +65,7 @@ class _PinnedConversationTileState extends CustomState<PinnedConversationTile, v
   ConversationListController get listController => controller.listController;
   Offset? longPressPosition;
   StreamSubscription? _activeSub;
+  bool _isTabletMode = false;
 
   @override
   void initState() {
@@ -79,7 +78,9 @@ class _PinnedConversationTileState extends CustomState<PinnedConversationTile, v
 
     _activeSub = ChatsSvc.activeChatGuid.listen((guid) {
       Future.microtask(() {
-        if (mounted) controller.shouldHighlight.value = NavigationSvc.isTabletMode(context) && guid == controller.chat.guid;
+        // don't touch `context` here — by the time this runs the element may be
+        // deactivated (e.g. mid list-rebuild), which `mounted` alone doesn't catch
+        if (mounted) controller.shouldHighlight.value = _isTabletMode && guid == controller.chat.guid;
       });
     });
   }
@@ -88,7 +89,8 @@ class _PinnedConversationTileState extends CustomState<PinnedConversationTile, v
   void didChangeDependencies() {
     super.didChangeDependencies();
     // isTabletMode reads MediaQuery, so it can't run in initState
-    controller.shouldHighlight.value = NavigationSvc.isTabletMode(context) && ChatsSvc.activeChatGuid.value == controller.chat.guid;
+    _isTabletMode = NavigationSvc.isTabletMode(context);
+    controller.shouldHighlight.value = _isTabletMode && ChatsSvc.activeChatGuid.value == controller.chat.guid;
   }
 
   @override
@@ -100,7 +102,7 @@ class _PinnedConversationTileState extends CustomState<PinnedConversationTile, v
   /// Material and Samsung select on long press, like their list tiles, so the header actions apply to pins.
   bool get _selectable => !iOS;
 
-  bool get _touch => !kIsDesktop && !kIsWeb;
+  bool get _touch => !Capabilities.prefersDesktopInteractions;
 
   /// A hold on touch: peek on iOS, select on Material and Samsung.
   Future<void> _onHold() async {
@@ -153,13 +155,10 @@ class _PinnedConversationTileState extends CustomState<PinnedConversationTile, v
           decoration: BoxDecoration(
             color: selected
                 ? context.theme.colorScheme.primaryContainer.withValues(alpha: 0.5)
-                : controller.shouldPartialHighlight.value
-                    ? context.theme.colorScheme.surfaceContainerHighest.lightenOrDarken(10)
-                    : controller.shouldHighlight.value
-                        ? context.theme.colorScheme.bubble(context, controller.chat.isIMessage)
-                        : Colors.transparent,
-            borderRadius: BorderRadius.circular(
-                selected || controller.shouldHighlight.value || controller.shouldPartialHighlight.value ? 8 : 0),
+                : controller.shouldHighlight.value
+                ? context.theme.colorScheme.bubble(context, controller.chat.isIMessage)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(selected || controller.shouldHighlight.value ? 8 : 0),
           ),
           child: Material(
             type: MaterialType.transparency,
@@ -167,18 +166,17 @@ class _PinnedConversationTileState extends CustomState<PinnedConversationTile, v
               onPointerDown: (event) => longPressPosition = event.position,
               child: InkWell(
                 borderRadius: BorderRadius.circular(8),
+                hoverColor: Colors.transparent,
+                focusColor: Colors.transparent,
+                highlightColor: Colors.transparent,
                 onTap: () => _selectable && listController.selectedChats.isNotEmpty
                     ? _toggleSelected()
                     : controller.onTap(context),
                 onLongPress: _touch && !holdHandledByDrag ? _onHold : null,
-                onSecondaryTapUp: (details) => controller.onSecondaryTap(Get.context!, details),
+                onSecondaryTapDown: controller.onSecondaryTapDown,
+                onSecondaryTapUp: (details) => controller.onSecondaryTap(context, details),
                 child: Padding(
-                  padding: const EdgeInsets.only(
-                    top: 4,
-                    left: 8,
-                    right: 8,
-                    bottom: 2,
-                  ),
+                  padding: const EdgeInsets.only(top: 4, left: 8, right: 8, bottom: 2),
                   child: ConstrainedBox(
                     constraints: BoxConstraints(maxWidth: widget.avatarSize),
                     child: Stack(
@@ -213,8 +211,11 @@ class _PinnedConversationTileState extends CustomState<PinnedConversationTile, v
                                         color: context.theme.colorScheme.primary,
                                         border: Border.all(color: context.theme.colorScheme.surface, width: 2),
                                       ),
-                                      child: Icon(Icons.check,
-                                          size: widget.avatarSize * 0.2, color: context.theme.colorScheme.onPrimary),
+                                      child: Icon(
+                                        Icons.check,
+                                        size: widget.avatarSize * 0.2,
+                                        color: context.theme.colorScheme.onPrimary,
+                                      ),
                                     ),
                                   ),
                                 // Group bubble: anchored so its bottom aligns with the
@@ -289,10 +290,7 @@ class _UnreadIconState extends CustomState<UnreadIcon, void, ConversationTileCon
               child: Container(
                 width: widget.width * 0.2,
                 height: widget.width * 0.2,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: context.theme.colorScheme.primary,
-                ),
+                decoration: BoxDecoration(shape: BoxShape.circle, color: context.theme.colorScheme.primary),
                 margin: const EdgeInsets.only(right: 3),
               ),
             )
@@ -323,10 +321,10 @@ class _MuteIconState extends CustomState<MuteIcon, void, ConversationTileControl
   @override
   Widget build(BuildContext context) {
     return Obx(() {
-      final muteType = controller.chat.muteType;
-      final unread = ChatsSvc.getChatState(controller.chat.guid)?.hasUnreadMessage.value ?? false;
+      final muteType = controller.chatState.muteType.value;
+      final unread = controller.chatState.hasUnreadMessage.value;
 
-      return muteType == "mute"
+      return ChatMuteType.fromKey(muteType) == ChatMuteType.mute
           ? Positioned(
               left: sqrt(widget.width) - widget.width * 0.05 * sqrt(2),
               top: sqrt(widget.width) - widget.width * 0.05 * sqrt(2),
@@ -335,8 +333,9 @@ class _MuteIconState extends CustomState<MuteIcon, void, ConversationTileControl
                 height: widget.width * 0.2,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color:
-                      unread ? context.theme.colorScheme.primaryContainer : context.theme.colorScheme.tertiaryContainer,
+                  color: unread
+                      ? context.theme.colorScheme.primaryContainer
+                      : context.theme.colorScheme.tertiaryContainer,
                 ),
                 child: Icon(
                   CupertinoIcons.bell_slash_fill,
@@ -408,20 +407,14 @@ class _ChatTitleState extends CustomState<ChatTitle, void, ConversationTileContr
                           child: Container(
                             width: dotSize,
                             height: dotSize,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: context.theme.colorScheme.primary,
-                            ),
+                            decoration: BoxDecoration(shape: BoxShape.circle, color: context.theme.colorScheme.primary),
                           ),
                         )
                       : null,
                 ),
                 Flexible(
                   child: RichText(
-                    text: TextSpan(
-                      children: MessageHelper.buildEmojiText(_title, style),
-                      style: style,
-                    ),
+                    text: TextSpan(children: MessageHelper.buildEmojiText(_title, style), style: style),
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.center,
                     maxLines: 1,
@@ -447,16 +440,14 @@ class PinnedIndicators extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Obx(() {
-      final showTypingIndicator = cvc(controller.chat).showTypingIndicator.value;
+      final showTypingIndicator = controller.chatState.showTypingIndicator.value;
       if (showTypingIndicator) {
         return Positioned(
           top: -sqrt(width / 2) + width * 0.05,
           right: -sqrt(width / 2) + width * 0.025,
           child: ConstrainedBox(
             constraints: BoxConstraints(maxHeight: width / 3),
-            child: const FittedBox(
-              child: TypingIndicator(visible: true),
-            ),
+            child: const FittedBox(child: TypingIndicator(visible: true)),
           ),
         );
       }
@@ -485,8 +476,8 @@ class PinnedIndicators extends StatelessWidget {
                 showMarker == MessageStatusIndicator.DELIVERED
                     ? CupertinoIcons.location_north_fill
                     : showMarker == MessageStatusIndicator.READ
-                        ? CupertinoIcons.location_north
-                        : CupertinoIcons.location_fill,
+                    ? CupertinoIcons.location_north
+                    : CupertinoIcons.location_fill,
                 color: context.theme.colorScheme.onTertiaryContainer,
                 size: width * 0.14,
               ),
@@ -522,8 +513,8 @@ class _ReactionIconState extends CustomState<ReactionIcon, void, ConversationTil
   @override
   Widget build(BuildContext context) {
     return Obx(() {
-      final unread = ChatsSvc.getChatState(controller.chat.guid)?.hasUnreadMessage.value ?? false;
-      final latestMsg = controller.chat.dbLatestMessage.target;
+      final unread = controller.chatState.hasUnreadMessage.value;
+      final latestMsg = controller.chatState.latestMessage.value;
       final isReaction = latestMsg?.isReaction ?? false;
       // Null-safe isFromMe: treat null as "from me" so we don't show the icon
       // for messages with unknown sender, mirroring the text-bubble behavior.
@@ -531,27 +522,27 @@ class _ReactionIconState extends CustomState<ReactionIcon, void, ConversationTil
 
       return latestMsg != null && unread && isReaction && isNotFromMe
           ? controller.chat.isGroup
-              // Groups: same anchor as the text bubble — bottom of sender avatar,
-              // left edge of avatar area, growing rightward.
-              ? Positioned(
-                  bottom: widget.width * 0.575,
-                  left: widget.width * 0.05,
-                  child: ReactionWidget(
-                    reaction: latestMsg,
-                    chatGuid: controller.chat.guid,
-                    tailDirection: ReactionTailDirection.left,
-                  ),
-                )
-              // DMs: top-right of the avatar.
-              : Positioned(
-                  top: -sqrt(widget.width / 2) + widget.width * 0.05,
-                  right: -sqrt(widget.width / 2) + widget.width * 0.025,
-                  child: ReactionWidget(
-                    reaction: latestMsg,
-                    chatGuid: controller.chat.guid,
-                    tailDirection: ReactionTailDirection.left,
-                  ),
-                )
+                // Groups: same anchor as the text bubble — bottom of sender avatar,
+                // left edge of avatar area, growing rightward.
+                ? Positioned(
+                    bottom: widget.width * 0.575,
+                    left: widget.width * 0.05,
+                    child: ReactionWidget(
+                      reaction: latestMsg,
+                      chatGuid: controller.chat.guid,
+                      tailDirection: ReactionTailDirection.left,
+                    ),
+                  )
+                // DMs: top-right of the avatar.
+                : Positioned(
+                    top: -sqrt(widget.width / 2) + widget.width * 0.05,
+                    right: -sqrt(widget.width / 2) + widget.width * 0.025,
+                    child: ReactionWidget(
+                      reaction: latestMsg,
+                      chatGuid: controller.chat.guid,
+                      tailDirection: ReactionTailDirection.left,
+                    ),
+                  )
           : const SizedBox.shrink();
     });
   }
@@ -587,7 +578,7 @@ class _SenderIconState extends CustomState<SenderIcon, void, ConversationTileCon
         return const SizedBox.shrink();
       }
 
-      final sender = lastMessage.handleRelation.target;
+      final sender = lastMessage.handle;
       if (sender == null) return const SizedBox.shrink();
 
       final double senderSize = widget.width * 0.25;
@@ -598,17 +589,9 @@ class _SenderIconState extends CustomState<SenderIcon, void, ConversationTileCon
         child: Container(
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            border: Border.all(
-              color: context.theme.colorScheme.surface,
-              width: 1.5,
-            ),
+            border: Border.all(color: context.theme.colorScheme.surface, width: 1.5),
           ),
-          child: ContactAvatarWidget(
-            handle: sender,
-            size: senderSize,
-            editable: false,
-            borderThickness: 0,
-          ),
+          child: ContactAvatarWidget(handle: sender, size: senderSize, editable: false, borderThickness: 0),
         ),
       );
     });

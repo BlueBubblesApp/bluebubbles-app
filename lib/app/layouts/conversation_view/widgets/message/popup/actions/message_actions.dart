@@ -5,22 +5,23 @@ import 'package:bluebubbles/app/layouts/conversation_details/dialogs/timeframe_p
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/message_popup_action_context.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:permission_handler/permission_handler.dart';
-import 'package:universal_io/io.dart';
 
 Future<void> remindLater(MessagePopupActionContext ctx) async {
-  if (Platform.isAndroid) {
+  if (Capabilities.isAndroid) {
     final bool denied = await Permission.scheduleExactAlarm.isDenied;
     final bool permanentlyDenied = await Permission.scheduleExactAlarm.isPermanentlyDenied;
     if (denied && !permanentlyDenied) {
       await Permission.scheduleExactAlarm.request();
     } else if (permanentlyDenied) {
-      ctx.showSnack("Error", "You must enable the manage alarm permission to use this feature",
-          type: SnackbarType.error);
+      ctx.showSnack(
+        "Error",
+        "You must enable the manage alarm permission to use this feature",
+        type: SnackbarType.error,
+      );
       return;
     }
   }
@@ -51,8 +52,8 @@ Future<void> remindLater(MessagePopupActionContext ctx) async {
 Future<void> createContact(MessagePopupActionContext ctx) async {
   ctx.popDetails();
   await MethodChannelSvc.actions.openContactForm(
-    address: ctx.message.handleRelation.target!.address,
-    isEmail: ctx.message.handleRelation.target!.address.isEmail,
+    address: ctx.message.handle!.address,
+    isEmail: ctx.message.handle!.address.isEmail,
   );
 }
 
@@ -63,7 +64,7 @@ Future<void> unsend(MessagePopupActionContext ctx) async {
 
 void edit(MessagePopupActionContext ctx) {
   ctx.popDetails();
-  final FocusNode? node = kIsDesktop || kIsWeb ? FocusNode() : null;
+  final FocusNode? node = Capabilities.prefersDesktopInteractions ? FocusNode() : null;
   ctx.cvController.editing.add(
     MessageEditEntry(
       message: ctx.message,
@@ -95,19 +96,22 @@ void messageInfo(MessagePopupActionContext ctx) {
   const encoder = JsonEncoder.withIndent("     ");
   final Map map = ctx.message.toMap();
   if (map["dateCreated"] is int) {
-    map["dateCreated"] =
-        DateFormat("MMMM d, yyyy h:mm:ss a").format(DateTime.fromMillisecondsSinceEpoch(map["dateCreated"]));
+    map["dateCreated"] = DateFormat(
+      "MMMM d, yyyy h:mm:ss a",
+    ).format(DateTime.fromMillisecondsSinceEpoch(map["dateCreated"]));
   }
   if (map["dateDelivered"] is int) {
-    map["dateDelivered"] =
-        DateFormat("MMMM d, yyyy h:mm:ss a").format(DateTime.fromMillisecondsSinceEpoch(map["dateDelivered"]));
+    map["dateDelivered"] = DateFormat(
+      "MMMM d, yyyy h:mm:ss a",
+    ).format(DateTime.fromMillisecondsSinceEpoch(map["dateDelivered"]));
   }
   if (map["dateRead"] is int) {
     map["dateRead"] = DateFormat("MMMM d, yyyy h:mm:ss a").format(DateTime.fromMillisecondsSinceEpoch(map["dateRead"]));
   }
   if (map["dateEdited"] is int) {
-    map["dateEdited"] =
-        DateFormat("MMMM d, yyyy h:mm:ss a").format(DateTime.fromMillisecondsSinceEpoch(map["dateEdited"]));
+    map["dateEdited"] = DateFormat(
+      "MMMM d, yyyy h:mm:ss a",
+    ).format(DateTime.fromMillisecondsSinceEpoch(map["dateEdited"]));
   }
   final String str = encoder.convert(map);
   final adaptiveTheme = Theme.of(ctx.context);
@@ -127,9 +131,7 @@ void messageInfo(MessagePopupActionContext ctx) {
               color: adaptiveTheme.colorScheme.surface,
               borderRadius: const BorderRadius.all(Radius.circular(10)),
             ),
-            child: SingleChildScrollView(
-              child: SelectableText(str, style: adaptiveTheme.textTheme.bodyLarge),
-            ),
+            child: SingleChildScrollView(child: SelectableText(str, style: adaptiveTheme.textTheme.bodyLarge)),
           ),
         ),
         actions: [

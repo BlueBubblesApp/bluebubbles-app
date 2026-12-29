@@ -71,12 +71,12 @@ String get appVersion {
   final distribution = isSnap
       ? "_Snap"
       : isFlatpak
-          ? "_Flatpak"
-          : isStoreMsix
-              ? "_Msix_Store"
-              : isSideloadMsix
-                  ? "_Msix_Sideload"
-                  : "";
+      ? "_Flatpak"
+      : isStoreMsix
+      ? "_Msix_Store"
+      : isSideloadMsix
+      ? "_Msix_Sideload"
+      : "";
   return "${info.version}${build}_${Platform.operatingSystem.capitalizeFirst!}$distribution";
 }
 

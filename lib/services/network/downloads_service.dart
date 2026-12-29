@@ -2,6 +2,7 @@ import 'package:bluebubbles/utils/file_utils.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/models.dart';
+import 'package:bluebubbles/services/backend/interfaces/attachment_interface.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:collection/collection.dart';
 import 'package:dio/dio.dart';
@@ -76,7 +77,7 @@ class AttachmentDownloadService extends GetxService {
     }
 
     // Ensure queue map reflects the currently active controller instance.
-    final chatGuid = registered.attachment.message.target?.chat.target?.guid ?? "unknown";
+    final chatGuid = registered.attachment.message?.chat?.guid ?? "unknown";
     _downloaders.putIfAbsent(chatGuid, () => []);
     if (!_downloaders[chatGuid]!.contains(registered)) {
       _downloaders[chatGuid]!.add(registered);
@@ -103,8 +104,12 @@ class AttachmentDownloadService extends GetxService {
     }
   }
 
-  AttachmentDownloadController startDownload(Attachment a,
-      {Function(PlatformFile)? onComplete, Function? onError, bool forceFresh = false}) {
+  AttachmentDownloadController startDownload(
+    Attachment a, {
+    Function(PlatformFile)? onComplete,
+    Function? onError,
+    bool forceFresh = false,
+  }) {
     final guid = a.guid;
     if (guid != null && forceFresh) {
       clearControllerForGuid(guid);
@@ -120,17 +125,17 @@ class AttachmentDownloadService extends GetxService {
     }
 
     return Get.put(
-        AttachmentDownloadController(
-          attachment: a,
-          onComplete: onComplete,
-          onError: onError,
-        ),
-        tag: a.guid!);
+      AttachmentDownloadController(attachment: a, onComplete: onComplete, onError: onError),
+      tag: a.guid!,
+    );
   }
 
   void _addToQueue(AttachmentDownloadController downloader) {
-    downloaders.add(downloader.attachment.guid!);
-    final chatGuid = downloader.attachment.message.target?.chat.target?.guid ?? "unknown";
+    final guid = downloader._registeredGuid;
+    if (!downloaders.contains(guid)) {
+      downloaders.add(guid);
+    }
+    final chatGuid = downloader.attachment.message?.chat?.guid ?? "unknown";
     if (_downloaders.containsKey(chatGuid)) {
       _downloaders[chatGuid]!.add(downloader);
     } else {
@@ -140,11 +145,26 @@ class AttachmentDownloadService extends GetxService {
   }
 
   void _removeFromQueue(AttachmentDownloadController downloader) {
-    downloaders.remove(downloader.attachment.guid!);
-    final chatGuid = downloader.attachment.message.target?.chat.target?.guid ?? "unknown";
-    _downloaders[chatGuid]?.removeWhere((e) => e.attachment.guid == downloader.attachment.guid);
+    final chatGuid = downloader.attachment.message?.chat?.guid ?? "unknown";
+    _downloaders[chatGuid]?.removeWhere((e) => identical(e, downloader));
     if (_downloaders[chatGuid]?.isEmpty ?? false) _downloaders.remove(chatGuid);
-    Get.delete<AttachmentDownloadController>(tag: downloader.attachment.guid!);
+
+    final guidsToCheck = <String>{
+      downloader._registeredGuid,
+      if (downloader.attachment.guid != null) downloader.attachment.guid!,
+    };
+    for (final guid in guidsToCheck) {
+      final stillQueued = _downloaders.values.flattened.any(
+        (e) => e._registeredGuid == guid || e.attachment.guid == guid,
+      );
+      if (!stillQueued) {
+        downloaders.remove(guid);
+      }
+      if (Get.isRegistered<AttachmentDownloadController>(tag: guid) &&
+          identical(Get.find<AttachmentDownloadController>(tag: guid), downloader)) {
+        Get.delete<AttachmentDownloadController>(tag: guid);
+      }
+    }
     _fetchNext();
   }
 
@@ -155,8 +175,9 @@ class AttachmentDownloadService extends GetxService {
       AttachmentDownloadController? activeChatDownloader;
       // first check if we have an active chat that needs downloads, if so prioritize that chat
       if (ChatsSvc.activeChat != null && _downloaders.containsKey(ChatsSvc.activeChat!.chat.guid)) {
-        activeChatDownloader = _downloaders[ChatsSvc.activeChat!.chat.guid]!
-            .firstWhereOrNull((e) => e.state.value == AttachmentDownloadState.queued);
+        activeChatDownloader = _downloaders[ChatsSvc.activeChat!.chat.guid]!.firstWhereOrNull(
+          (e) => e.state.value == AttachmentDownloadState.queued,
+        );
         activeChatDownloader?.fetchAttachment();
       }
       // otherwise just grab a random attachment that needs fetching
@@ -191,14 +212,14 @@ class AttachmentDownloadController extends GetxController {
   /// and the checks that follow it can't run the error path twice.
   bool _failed = false;
 
+  /// Original GUID under which this controller was registered in GetX and [AttachmentDownloadService.downloaders].
+  /// Retained separately from `attachment.guid` because `_repairStaleGuid` can mutate `attachment.guid` on 404.
+  late final String _registeredGuid = attachment.guid!;
+
   /// A 404 tries [_repairStaleGuid] once per controller.
   bool _repairTried = false;
 
-  AttachmentDownloadController({
-    required this.attachment,
-    Function(PlatformFile)? onComplete,
-    Function? onError,
-  }) {
+  AttachmentDownloadController({required this.attachment, Function(PlatformFile)? onComplete, Function? onError}) {
     if (onComplete != null) completeFuncs.add(onComplete);
     if (onError != null) errorFuncs.add(onError);
   }
@@ -230,13 +251,12 @@ class AttachmentDownloadController extends GetxController {
     if (_failed) return;
     _failed = true;
 
-    Logger.error(
-      "Attachment download failed for ${attachment.guid} ($reason)",
-      error: error,
-      trace: trace,
-    );
+    Logger.error("Attachment download failed for ${attachment.guid} ($reason)", error: error, trace: trace);
 
-    if (!kIsWeb && tempPath != null) {
+    final ownedByReplacement =
+        Get.isRegistered<AttachmentDownloadController>(tag: _registeredGuid) &&
+        !identical(Get.find<AttachmentDownloadController>(tag: _registeredGuid), this);
+    if (Capabilities.hasLocalFileSystem && tempPath != null && !ownedByReplacement) {
       try {
         final tempFile = File(tempPath);
         if (await tempFile.exists()) await tempFile.delete();
@@ -260,7 +280,9 @@ class AttachmentDownloadController extends GetxController {
   /// sync hasn't already renamed through `AttachmentActions.adoptRekeyedGuids`.
   Future<bool> _repairStaleGuid() async {
     final oldGuid = attachment.guid!;
-    final messageGuid = attachment.message.target?.guid;
+    final parentMessage =
+        attachment.message ?? (attachment.messageId != null ? await MessageRepo.findById(attachment.messageId!) : null);
+    final messageGuid = parentMessage?.guid;
     if (messageGuid == null) return false;
     try {
       final response = await HttpSvc.message.fetchOne(messageGuid, withQuery: "attachment");
@@ -268,18 +290,18 @@ class AttachmentDownloadController extends GetxController {
           .whereType<Map>()
           .map((e) => e.cast<String, dynamic>())
           .toList();
-      final match = attachments.firstWhereOrNull((a) => a['originalGuid'] == oldGuid) ??
+      final match =
+          attachments.firstWhereOrNull((a) => a['originalGuid'] == oldGuid) ??
           (attachments.length == 1 ? attachments.single : null);
       final newGuid = match?['guid'] as String?;
       if (newGuid == null || newGuid == oldGuid) return false;
 
       final fresh = Attachment.fromMap(match!);
       if (fresh.originalGuid == oldGuid) {
-        // The same rename the sync paths apply: it renames the row and moves its files in the global isolate
-        await fresh.saveAsync(null);
+        await AttachmentInterface.saveAttachmentAsync(attachmentData: fresh.toMap());
       } else {
         // Older rows the server no longer links by originalGuid; matched only as the message's sole attachment
-        await Attachment.replaceAttachmentAsync(oldGuid, fresh);
+        await AttachmentInterface.replaceAttachmentWithDiskRename(oldGuid, fresh);
       }
       attachment.guid = newGuid;
       Logger.info("Repaired stale attachment GUID $oldGuid -> $newGuid");
@@ -291,7 +313,14 @@ class AttachmentDownloadController extends GetxController {
   }
 
   Future<void> fetchAttachment() async {
-    if (attachment.guid == null || attachment.guid!.contains("temp")) return;
+    if (attachment.guid == null || attachment.guid!.contains("temp")) {
+      // Transition out of `queued` synchronously so `_fetchNext()` never stalls on
+      // this controller, then defer `_failDownload` to a microtask so `Get.delete`
+      // does not run synchronously inside `Get.put`'s `onInit()` lifecycle.
+      state.value = AttachmentDownloadState.error;
+      Future.microtask(() => _failDownload(null, 'Invalid or temporary attachment GUID'));
+      return;
+    }
     if (_fetchStarted) return;
     _fetchStarted = true;
     state.value = AttachmentDownloadState.downloading;
@@ -309,33 +338,33 @@ class AttachmentDownloadController extends GetxController {
     // AttachmentsSvc.getContent and the gallery's image-size prober treat file presence
     // as readiness, and decoding a partially-written image poisons Flutter's ImageCache
     // with a failure that sticks until the widget is disposed ("Failed to display image").
-    final savePath = kIsWeb ? null : attachment.path;
+    final savePath = Capabilities.hasLocalFileSystem ? attachment.path : null;
     final tempPath = savePath == null ? null : "$savePath.part";
 
     final Response? response = await HttpSvc.attachment
         .download(
-      attachment.guid!,
-      savePath: tempPath,
-      cancelToken: _cancelToken,
-      onReceiveProgress: (count, total) {
-        // `attachment.totalBytes` is preferred on native because dio reports
-        // -1 for `total` when the server omits Content-Length. Either can be
-        // missing, so fall back to whichever is usable rather than asserting
-        // one with `!` -- a throw here fails an otherwise fine download.
-        final int denominator = kIsWeb ? total : (attachment.totalBytes ?? total);
-        setProgress(denominator > 0 ? count / denominator : 0);
-      },
-    )
+          attachment.guid!,
+          savePath: tempPath,
+          cancelToken: _cancelToken,
+          onReceiveProgress: (count, total) {
+            // `attachment.totalBytes` is preferred on native because dio reports
+            // -1 for `total` when the server omits Content-Length. Either can be
+            // missing, so fall back to whichever is usable rather than asserting
+            // one with `!` -- a throw here fails an otherwise fine download.
+            final int denominator = !Capabilities.hasLocalFileSystem ? total : (attachment.totalBytes ?? total);
+            setProgress(denominator > 0 ? count / denominator : 0);
+          },
+        )
         .then<Response?>((r) => r)
         .catchError((err, stack) async {
-      // null: the GUID was stale and has been repaired, so retry under the new one
-      if (!_repairTried && err is DioException && err.response?.statusCode == 404) {
-        _repairTried = true;
-        if (await _repairStaleGuid()) return null;
-      }
-      await _failDownload(tempPath, "request failed", error: err, trace: stack);
-      return Response(requestOptions: RequestOptions(path: ''));
-    });
+          // null: the GUID was stale and has been repaired, so retry under the new one
+          if (!_repairTried && err is DioException && err.response?.statusCode == 404) {
+            _repairTried = true;
+            if (await _repairStaleGuid()) return null;
+          }
+          await _failDownload(tempPath, "request failed", error: err, trace: stack);
+          return Response(requestOptions: RequestOptions(path: ''));
+        });
 
     if (response == null) {
       _fetchStarted = false;
@@ -395,7 +424,7 @@ class AttachmentDownloadController extends GetxController {
 
     // Handle web-specific processing (bytes in memory)
     Uint8List? bytes;
-    if (kIsWeb) {
+    if (!Capabilities.hasLocalFileSystem) {
       if (attachment.mimeType == "image/gif") {
         bytes = await fixSpeedyGifs(response.data);
       } else {
@@ -437,7 +466,7 @@ class AttachmentDownloadController extends GetxController {
     }
 
     // Load image properties before displaying (so UI shows correct dimensions immediately)
-    if (!kIsWeb && attachment.mimeStart == "image") {
+    if (Capabilities.hasLocalFileSystem && attachment.mimeStart == "image") {
       try {
         await AttachmentsSvc.loadImageProperties(attachment, actualPath: attachment.path);
       } catch (ex) {
@@ -448,14 +477,14 @@ class AttachmentDownloadController extends GetxController {
     // Create the PlatformFile
     file.value = PlatformFile(
       name: attachment.transferName!,
-      path: kIsWeb ? null : attachment.path,
-      size: kIsWeb ? bytes!.length : await File(attachment.path).length(),
-      bytes: kIsWeb ? bytes : null,
+      path: Capabilities.hasLocalFileSystem ? attachment.path : null,
+      size: !Capabilities.hasLocalFileSystem ? bytes!.length : await File(attachment.path).length(),
+      bytes: !Capabilities.hasLocalFileSystem ? bytes : null,
     );
 
     // Mark attachment as downloaded and save to database
     attachment.isDownloaded = true;
-    await attachment.saveAsync(attachment.message.target);
+    await AttachmentRepo.upsertAttachment(attachment);
 
     // Mark as complete
     state.value = AttachmentDownloadState.complete;
@@ -465,17 +494,16 @@ class AttachmentDownloadController extends GetxController {
   /// complete: mirroring bytes to disk on desktop, and the auto-save setting.
   Future<void> _runPostCompletionHandling() async {
     // Desktop-specific handling
-    if (kIsDesktop && attachment.bytes != null) {
+    if (Capabilities.isDesktopOs && attachment.bytes != null) {
       File _file = await File(attachment.path).create(recursive: true);
       await _file.writeAsBytes(attachment.bytes!.toList());
     }
 
     // Auto-save handling
     if (SettingsSvc.settings.autoSave.value &&
-        !kIsWeb &&
-        !kIsDesktop &&
+        Capabilities.isMobileOs &&
         !(attachment.isOutgoing ?? false) &&
-        !(attachment.message.target?.isInteractive ?? false)) {
+        !(attachment.message?.isInteractive ?? false)) {
       if (attachment.mimeType?.startsWith("image") ?? false) {
         await AttachmentsSvc.saveToDisk(file.value!, isAutoDownload: true);
       } else if (file.value?.bytes != null) {

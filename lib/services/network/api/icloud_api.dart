@@ -26,10 +26,7 @@ class iCloudApi {
         "${_svc.apiRoot}/icloud/findmy/devices/refresh",
         queryParameters: _svc.buildQueryParams(),
         cancelToken: cancelToken,
-        options: Options(
-          receiveTimeout: _svc.dio.options.receiveTimeout! * 12,
-          headers: _svc.headers,
-        ),
+        options: Options(receiveTimeout: _svc.dio.options.receiveTimeout! * 12, headers: _svc.headers),
       );
       return _svc.returnSuccessOrError(response);
     });

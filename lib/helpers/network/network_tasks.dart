@@ -1,7 +1,7 @@
 import 'dart:async';
-import 'dart:isolate';
 
 import 'package:bluebubbles/helpers/helpers.dart';
+import 'package:bluebubbles/helpers/network/lan_scanner.dart';
 import 'package:bluebubbles/services/isolates/global_isolate.dart';
 import 'package:bluebubbles/services/backend/sync/server_v2_migrations.dart';
 import 'package:bluebubbles/services/services.dart';
@@ -9,14 +9,8 @@ import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:get_it/get_it.dart';
-import 'package:network_info_plus/network_info_plus.dart';
-import 'package:network_tools/network_tools.dart'
-    if (dart.library.html) 'package:bluebubbles/models/html/network_tools.dart';
-import 'package:universal_io/io.dart';
 
 class NetworkTasks {
-  static Future<void>? _configureNetworkToolsFuture;
-
   /// Deduplicates concurrent detectLocalhost() calls — callers share one result.
   static Future<void>? _detectLocalhostFuture;
 
@@ -36,13 +30,6 @@ class NetworkTasks {
     if (!SettingsSvc.settings.finishedSetup.value) return;
     Logger.info('[NetworkTasks] Handling onConnect tasks. Finished Setup: ${SettingsSvc.settings.finishedSetup.value}');
 
-    if (kIsWeb) {
-      if (ChatsSvc.isEmpty) {
-        ChatsSvc.reset();
-        await ChatsSvc.init();
-      }
-    }
-
     // When we re-connect, try an incremental sync. The sync's cooldown keeps it from running several times in quick
     // succession. Without pushes this one is a catch-up: a sync that started before the socket connected (the one on
     // resume) may have missed what reached the server in between, so it runs once the cooldown is over instead of
@@ -59,8 +46,7 @@ class NetworkTasks {
 
   /// Whether the server pushes this device every message (FCM or UnifiedPush), socket or not.
   static bool get _receivesPushes =>
-      !kIsWeb &&
-      Platform.isAndroid &&
+      Capabilities.hasFcmPush &&
       (SettingsSvc.settings.endpointUnifiedPush.value.isNotEmpty ||
           (!SettingsSvc.fcmData.isNull && SettingsSvc.settings.firstFcmRegisterDate.value != 0));
 
@@ -76,7 +62,7 @@ class NetworkTasks {
 
   static Future<void> _detectLocalhostImpl({bool createSnackbar = false}) async {
     final port = SettingsSvc.settings.localhostPort.value;
-    if (port == null || kIsWeb) {
+    if (port == null || !Capabilities.hasLocalNetworkScan) {
       setOriginOverride(null);
       return;
     }
@@ -134,49 +120,21 @@ class NetworkTasks {
       return;
     }
     _lastSubnetScanTime = now;
-    _configureNetworkToolsFuture ??= configureNetworkTools(FilesystemSvc.appDocDir.path, enableDebugging: kDebugMode);
-    await _configureNetworkToolsFuture;
-
     Logger.debug('Falling back to port scanning', tag: 'NetworkTasks');
-    final wifiIP = await _lanIPv4();
-    if (wifiIP == null) {
+    final hosts = await scanLanForPort(
+      appDocDirPath: FilesystemSvc.appDocDir.path,
+      port: int.parse(port),
+      enableDebugging: kDebugMode,
+    );
+    if (hosts == null) {
       setOriginOverride(null);
       return;
     }
 
-    final subnet = wifiIP.substring(0, wifiIP.lastIndexOf('.'));
-    final hosts = <ActiveHost>{};
-    final completer = Completer<void>();
-    HostScannerService.instance.scanDevicesForSinglePort(subnet, int.parse(port)).listen(
-      (host) => hosts.add(host),
-      onDone: () async {
-        setOriginOverride(await _probeAddresses(hosts.map((h) => h.address).toList(), port));
-        if (createSnackbar && HttpSvc.originOverride != null) {
-          showToast('Connected to ${HttpSvc.originOverride}');
-        }
-        completer.complete();
-      },
-      onError: (_, _) {
-        setOriginOverride(null);
-        completer.complete();
-      },
-    );
-    await completer.future;
-  }
-
-  /// The Wi-Fi IPv4 whose /24 gets scanned. On Windows network_info_plus answers through synchronous WLAN API FFI,
-  /// which can take seconds while the network is changing; on the main isolate that blocks the merged UI/platform
-  /// thread and freezes typing, so it runs in a short-lived isolate there.
-  static Future<String?> _lanIPv4() async {
-    if (kIsWeb || !Platform.isWindows) return NetworkInfo().getWifiIP();
-    return Isolate.run(() async {
-      final plugin = NetworkInfoPlusWindowsPlugin();
-      try {
-        return await plugin.getWifiIP();
-      } finally {
-        plugin.closeHandle();
-      }
-    });
+    setOriginOverride(await _probeAddresses(hosts, port));
+    if (createSnackbar && HttpSvc.originOverride != null) {
+      showToast('Connected to ${HttpSvc.originOverride}');
+    }
   }
 
   /// Sets [HttpSvc.originOverride] and syncs the new value to registered isolates.
@@ -189,7 +147,7 @@ class NetworkTasks {
   /// called with no argument — to every registered isolate that is currently
   /// running (dormant isolates with idleTimeout=zero are skipped).
   static void syncOriginOverrideToIsolate([GlobalIsolate? isolate]) {
-    if (kIsWeb) return;
+    if (!Capabilities.hasBackgroundIsolates) return;
     if (isolate != null) {
       isolate.broadcast(IsolateRequestType.setOriginOverride, HttpSvc.originOverride);
       return;

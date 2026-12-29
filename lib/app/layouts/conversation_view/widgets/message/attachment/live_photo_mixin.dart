@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/network/http_service.dart';
@@ -8,6 +6,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:path/path.dart' as p;
+import 'package:universal_io/io.dart';
 
 /// Mixin that provides live photo functionality for image viewers
 /// Handles downloading, caching, and playback of live photos
@@ -97,11 +96,7 @@ mixin LivePhotoMixin<T extends StatefulWidget> on State<T> {
       // Initialize and play existing file
       try {
         final fileInfo = await livePhotoFileOnDisk.stat();
-        livePhotoFile = PlatformFile(
-          name: p.basename(livePhotoPath),
-          size: fileInfo.size,
-          path: livePhotoPath,
-        );
+        livePhotoFile = PlatformFile(name: p.basename(livePhotoPath), size: fileInfo.size, path: livePhotoPath);
 
         livePhotoPlayer = Player();
         livePhotoController = VideoController(livePhotoPlayer!);
@@ -160,11 +155,7 @@ mixin LivePhotoMixin<T extends StatefulWidget> on State<T> {
       await livePhotoFileOnDisk.parent.create(recursive: true);
       await livePhotoFileOnDisk.writeAsBytes(response.data);
 
-      livePhotoFile = PlatformFile(
-        name: p.basename(livePhotoPath),
-        size: response.data.length,
-        path: livePhotoPath,
-      );
+      livePhotoFile = PlatformFile(name: p.basename(livePhotoPath), size: response.data.length, path: livePhotoPath);
 
       // Initialize video player
       livePhotoPlayer = Player();
@@ -216,38 +207,29 @@ mixin LivePhotoMixin<T extends StatefulWidget> on State<T> {
       child: Container(
         width: 28,
         height: 28,
-        decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: 0.3),
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Obx(() => Stack(
-              alignment: Alignment.center,
-              children: [
-                if (isDownloadingLivePhoto.value)
-                  SizedBox(
-                    width: 24,
-                    height: 24,
-                    child: CircularProgressIndicator(
-                      value: livePhotoProgress.value,
-                      strokeWidth: 2,
-                      valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
-                      backgroundColor: Colors.white.withValues(alpha: 0.3),
-                    ),
-                  )
-                else if (isPlayingLivePhoto.value)
-                  const Icon(
-                    CupertinoIcons.pause_fill,
-                    color: Colors.white,
-                    size: 16,
-                  )
-                else
-                  const Icon(
-                    CupertinoIcons.smallcircle_circle,
-                    color: Colors.white,
-                    size: 20,
+        decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.3), borderRadius: BorderRadius.circular(14)),
+        child: Obx(
+          () => Stack(
+            alignment: Alignment.center,
+            children: [
+              if (isDownloadingLivePhoto.value)
+                SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: CircularProgressIndicator(
+                    value: livePhotoProgress.value,
+                    strokeWidth: 2,
+                    valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
+                    backgroundColor: Colors.white.withValues(alpha: 0.3),
                   ),
-              ],
-            )),
+                )
+              else if (isPlayingLivePhoto.value)
+                const Icon(CupertinoIcons.pause_fill, color: Colors.white, size: 16)
+              else
+                const Icon(CupertinoIcons.smallcircle_circle, color: Colors.white, size: 20),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -263,11 +245,7 @@ mixin LivePhotoMixin<T extends StatefulWidget> on State<T> {
         child: AnimatedOpacity(
           opacity: livePhotoOpacity.value,
           duration: const Duration(milliseconds: 200),
-          child: Video(
-            controller: livePhotoController!,
-            fit: BoxFit.contain,
-            controls: null,
-          ),
+          child: Video(controller: livePhotoController!, fit: BoxFit.contain, controls: null),
         ),
       );
     });

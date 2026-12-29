@@ -55,7 +55,24 @@ class HandleService {
       // Transient/unsaved handle — return an ephemeral state (not cached)
       return HandleState(handle);
     }
-    return _handleStates.putIfAbsent(id, () => HandleState(handle));
+    final existing = _handleStates[id];
+    if (existing != null) {
+      // Upgrade an unhydrated cached handle when a hydrated copy arrives.
+      if (existing.handle.contacts.isEmpty && handle.contacts.isNotEmpty) {
+        existing.updateFromHandle(handle);
+      }
+      return existing;
+    }
+    final created = HandleState(handle);
+    _handleStates[id] = created;
+    return created;
+  }
+
+  /// Evicts deleted handles from the cache so stale [HandleState]s do not accumulate.
+  void removeHandleStates(Iterable<int> handleIds) {
+    for (final id in handleIds) {
+      _handleStates.remove(id);
+    }
   }
 
   /// Returns the cached [HandleState] for [handleId], or null if it has not

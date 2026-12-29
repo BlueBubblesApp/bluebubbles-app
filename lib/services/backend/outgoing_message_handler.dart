@@ -4,6 +4,9 @@ import 'dart:async';
 import 'dart:collection';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
+import 'package:bluebubbles/services/backend/interfaces/attachment_interface.dart';
+import 'package:bluebubbles/services/backend/interfaces/chat_interface.dart';
+import 'package:bluebubbles/services/backend/interfaces/message_interface.dart';
 import 'package:bluebubbles/services/backend/interfaces/send_message_interface.dart';
 import 'package:bluebubbles/services/isolates/global_isolate.dart';
 import 'package:bluebubbles/services/network/api/message_api.dart';
@@ -82,8 +85,10 @@ class _SendProgressTracker {
 class OutgoingMessageHandler {
   OutgoingMessageHandler() {
     if (GetIt.I.isRegistered<GlobalIsolate>()) {
-      GetIt.I<GlobalIsolate>()
-          .addEventListener(IsolateEvent.attachmentUploadProgress, _handleAttachmentUploadProgressEvent);
+      GetIt.I<GlobalIsolate>().addEventListener(
+        IsolateEvent.attachmentUploadProgress,
+        _handleAttachmentUploadProgressEvent,
+      );
     }
   }
 
@@ -145,7 +150,7 @@ class OutgoingMessageHandler {
   final Map<String, _SendProgressTracker> _sendProgressTrackers = {};
 
   /// Registers a tracker so that [completeSendProgressIfExists] can complete
-  /// [completer] and update [chat.sendProgress] if the socket event wins the
+  /// [completer] and update `ChatState.sendProgress` if the socket event wins the
   /// HTTP vs. socket race.
   void registerSendProgressTracker(String tempGuid, Chat chat, Completer<void> completer) {
     _sendProgressTrackers[tempGuid] = _SendProgressTracker(chat, completer);
@@ -157,12 +162,7 @@ class OutgoingMessageHandler {
   /// Completes the registered completer early and drives the progress
   /// animation to its final state so the UI doesn't wait for the HTTP
   /// response.
-  void completeSendProgressIfExists(
-    String tempGuid,
-    Origin origin, {
-    Object? error,
-    StackTrace? stack,
-  }) {
+  void completeSendProgressIfExists(String tempGuid, Origin origin, {Object? error, StackTrace? stack}) {
     final tracker = _sendProgressTrackers.remove(tempGuid);
     if (tracker == null) return;
 
@@ -174,10 +174,11 @@ class OutgoingMessageHandler {
 
     final chat = tracker.chat;
     final completer = tracker.completer;
-    if (chat.sendProgress.value != 0) {
-      chat.sendProgress.value = 1;
+    final chatState = ChatsSvc.getChatState(chat.guid);
+    if (chatState != null && chatState.sendProgress.value != 0) {
+      chatState.updateSendProgressInternal(1);
       Timer(const Duration(milliseconds: 500), () {
-        chat.sendProgress.value = 0;
+        ChatsSvc.getChatState(chat.guid)?.updateSendProgressInternal(0);
       });
     }
     if (!completer.isCompleted) {
@@ -204,6 +205,14 @@ class OutgoingMessageHandler {
 
   /// tempGuid → what lets the chat's queue go on to the next item while this one's send is still unresolved.
   final Map<String, Completer<void>> _queueReleases = {};
+
+  /// Waits until all per-chat outgoing send queues are idle (or [timeout] elapses).
+  Future<void> waitForIdle({Duration timeout = const Duration(seconds: 15)}) async {
+    final deadline = DateTime.now().add(timeout);
+    while (_queues.isNotEmpty && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+  }
 
   /// Reacts to [part] of [selected] with the sticker in [bytes], or with [remove] takes your sticker tapback back.
   /// Shown while sending like any tapback: the temp reaction carries the sticker.
@@ -404,15 +413,11 @@ class OutgoingMessageHandler {
       attempts = attempt;
       try {
         if (isAttachment) {
-          await prepAttachments(
-            item.chat,
-            item.message,
-            switch (item) {
-              OutgoingMultiAttachment() => item.attachments,
-              OutgoingAppMessage(:final attachment) => [?attachment],
-              _ => [(item as OutgoingAttachment).attachment],
-            },
-          );
+          await prepAttachments(item.chat, item.message, switch (item) {
+            OutgoingMultiAttachment() => item.attachments,
+            OutgoingAppMessage(:final attachment) => [?attachment],
+            _ => [(item as OutgoingAttachment).attachment],
+          });
           return (ok: true, result: null);
         } else {
           return (
@@ -431,9 +436,14 @@ class OutgoingMessageHandler {
         lastStack = st;
         // Only retry while at least one unit of work (the single message, the
         // attachment, or one of the up-to-2 split messages) is still unsaved.
-        final stillUnsaved = isAttachment
-            ? Message.findOne(guid: item.message.guid) == null
-            : built!.any((m) => Message.findOne(guid: m.guid) == null);
+        final bool stillUnsaved;
+        if (isAttachment) {
+          stillUnsaved = item.message.guid == null || await MessageRepo.findByGuid(item.message.guid!) == null;
+        } else {
+          final guids = [for (final m in built!) ?m.guid];
+          final existing = await MessageRepo.findExistingGuids(guids);
+          stillUnsaved = built.any((m) => m.guid == null || !existing.contains(m.guid));
+        }
         if (!stillUnsaved || attempt >= _maxPrepAttempts) break;
         Logger.warn('Outgoing prep attempt $attempt failed; retrying', error: ex, trace: st, tag: _tag);
         await Future.delayed(Duration(milliseconds: _retryBackoffMs * attempt));
@@ -586,27 +596,27 @@ class OutgoingMessageHandler {
   ///
   /// The currently-dispatching item (if any) is left to complete on its own —
   /// only items still waiting in the queue are affected.
-  Future<void> cancelPendingForChat(String chatGuid) =>
-      _cancelEntries(_queues[chatGuid] ?? const []);
+  Future<void> cancelPendingForChat(String chatGuid) => _cancelEntries(_queues[chatGuid] ?? const []);
 
   /// Wraps a send [process] with the send-progress animation:
   ///
-  /// * A 5-second timer sets [chat.sendProgress] to 0.9 to signal a long
+  /// * A 5-second timer sets `ChatState.sendProgress` to 0.9 to signal a long
   ///   send.
   /// * When [process] completes (success or error), the timer is cancelled
   ///   and progress is driven to 1 → 0 (unless an early socket event already
   ///   did so via [completeSendProgressIfExists]).
   Future<T> _handleSend<T>(Future<T> Function() process, Chat chat) {
     final timer = Timer(const Duration(seconds: 5), () {
-      chat.sendProgress.value = .9;
+      ChatsSvc.getChatState(chat.guid)?.updateSendProgressInternal(.9);
     });
     final t = process();
     void _finalize(dynamic _) {
       timer.cancel();
-      if (chat.sendProgress.value != 0 && chat.sendProgress.value != 1) {
-        chat.sendProgress.value = 1;
+      final chatState = ChatsSvc.getChatState(chat.guid);
+      if (chatState != null && chatState.sendProgress.value != 0 && chatState.sendProgress.value != 1) {
+        chatState.updateSendProgressInternal(1);
         Timer(const Duration(milliseconds: 500), () {
-          chat.sendProgress.value = 0;
+          ChatsSvc.getChatState(chat.guid)?.updateSendProgressInternal(0);
         });
       }
     }
@@ -677,30 +687,28 @@ class OutgoingMessageHandler {
       _pendingUploads.remove(tempGuid);
     }
 
-    httpCall().then((data) async {
-      settleHttp();
-      completeSendProgressIfExists(tempGuid, Origin.outgoingMessageHandler);
-      try {
-        await onSuccess(data);
-      } catch (ex, st) {
-        Logger.warn('Send success handler threw for $tempGuid', error: ex, trace: st, tag: _tag);
-      }
-      if (!outcome.isCompleted) outcome.complete();
-    }, onError: (Object error, StackTrace stack) async {
-      settleHttp();
-      completeSendProgressIfExists(
-        tempGuid,
-        Origin.outgoingMessageHandler,
-        error: error,
-        stack: stack,
-      );
-      try {
-        await onError(error, stack);
-      } catch (ex, st) {
-        Logger.warn('Send error handler threw for $tempGuid', error: ex, trace: st, tag: _tag);
-      }
-      if (!outcome.isCompleted) outcome.completeError(error, stack);
-    });
+    httpCall().then(
+      (data) async {
+        settleHttp();
+        completeSendProgressIfExists(tempGuid, Origin.outgoingMessageHandler);
+        try {
+          await onSuccess(data);
+        } catch (ex, st) {
+          Logger.warn('Send success handler threw for $tempGuid', error: ex, trace: st, tag: _tag);
+        }
+        if (!outcome.isCompleted) outcome.complete();
+      },
+      onError: (Object error, StackTrace stack) async {
+        settleHttp();
+        completeSendProgressIfExists(tempGuid, Origin.outgoingMessageHandler, error: error, stack: stack);
+        try {
+          await onError(error, stack);
+        } catch (ex, st) {
+          Logger.warn('Send error handler threw for $tempGuid', error: ex, trace: st, tag: _tag);
+        }
+        if (!outcome.isCompleted) outcome.completeError(error, stack);
+      },
+    );
 
     return outcome.future;
   }
@@ -712,18 +720,13 @@ class OutgoingMessageHandler {
         return sendMessage(typed.chat, typed.message, null, null);
       case QueueType.sendReaction:
         final typed = item as OutgoingReaction;
-        return sendMessage(typed.chat, typed.message, typed.selectedMessage, typed.reaction);
+        return sendMessage(typed.chat, typed.message, typed.selectedMessage, typed.reaction, sticker: typed.sticker);
       case QueueType.sendMultipart:
         final typed = item as OutgoingMultipartMessage;
         return sendMultipart(typed.chat, typed.message, null, null);
       case QueueType.sendAttachment:
         final typed = item as OutgoingAttachment;
-        return sendAttachment(
-          typed.chat,
-          typed.message,
-          typed.isAudioMessage,
-          typed.attachment,
-        );
+        return sendAttachment(typed.chat, typed.message, typed.isAudioMessage, typed.attachment);
       case QueueType.sendMultiAttachment:
         final typed = item as OutgoingMultiAttachment;
         return sendMultiAttachment(typed.chat, typed.message, typed.attachments);
@@ -756,16 +759,17 @@ class OutgoingMessageHandler {
 
     if (!SettingsSvc.serverDetails.isMinBigSur && r == null) {
       // Split URL messages on OS X to prevent message matching glitches.
-      String mainText = m.text!;
+      final sourceText = m.text ?? '';
+      String mainText = sourceText;
       String? secondaryText;
-      final match = parseLinks(m.text!.replaceAll('\n', ' ')).firstOrNull;
+      final match = parseLinks(sourceText.replaceAll('\n', ' ')).firstOrNull;
       if (match != null) {
         if (match.start == 0) {
-          mainText = m.text!.substring(0, match.end).trimRight();
-          secondaryText = m.text!.substring(match.end).trimLeft();
-        } else if (match.end == m.text!.length) {
-          mainText = m.text!.substring(0, match.start).trimRight();
-          secondaryText = m.text!.substring(match.start).trimLeft();
+          mainText = sourceText.substring(0, match.end).trimRight();
+          secondaryText = sourceText.substring(match.end).trimLeft();
+        } else if (match.end == sourceText.length) {
+          mainText = sourceText.substring(0, match.start).trimRight();
+          secondaryText = sourceText.substring(match.start).trimLeft();
         }
       }
 
@@ -810,18 +814,24 @@ class OutgoingMessageHandler {
   }) async {
     final List<Message> saved = [];
     for (final message in messages) {
-      final existing = Message.findOne(guid: message.guid);
+      final existing = message.guid != null ? await MessageRepo.findByGuid(message.guid!) : null;
       // A sticker tapback's image is on disk before its reaction is saved, so the reaction draws it at once
-      if (existing == null && sticker?.bytes != null && !kIsWeb) {
+      if (existing == null && sticker?.bytes != null && Capabilities.hasLocalFileSystem) {
         await (await File(sticker!.path).create(recursive: true)).writeAsBytes(sticker.bytes!);
       }
-      final Message hydrated = existing ??
-          (await c.addMessage(
+      final Message hydrated =
+          existing ??
+          (await ChatInterface.addMessageToChatFull(
+            c,
             message,
             clearNotificationsIfFromMe: clearNotificationsIfFromMe,
             attachments: [?sticker],
-          ))
-              .message;
+          )).message;
+      // Preserve in-memory sticker bytes on platforms without local disk storage (Web),
+      // since SQLite hydration drops Attachment.bytes.
+      if (!Capabilities.hasLocalFileSystem && sticker?.bytes != null && hydrated.attachments.isNotEmpty) {
+        hydrated.attachments.first.bytes ??= sticker!.bytes;
+      }
       saved.add(hydrated);
 
       final msgSvcRegistered = Get.isRegistered<MessagesService>(tag: c.guid);
@@ -860,7 +870,7 @@ class OutgoingMessageHandler {
     // GlobalIsolate transaction commits.  This object has its id set and its
     // dbAttachments ToMany linked to the main Store, so _handleNewMessage can
     // reload attachments from DB without racing against cross-isolate write timing.
-    final savedMessage = (await c.addMessage(m, attachments: attachments)).message;
+    final savedMessage = (await ChatInterface.addMessageToChatFull(c, m, attachments: attachments)).message;
 
     // The DB write goes through the GlobalIsolate, so the main-isolate OB watch
     // subscription won't fire for it.  Explicitly push the message into the view
@@ -882,7 +892,7 @@ class OutgoingMessageHandler {
     final progress = AttachmentUploadProgress(attachment.guid!, 0.0.obs);
     attachmentProgress.add(progress);
 
-    if (!kIsWeb) {
+    if (Capabilities.hasLocalFileSystem) {
       final sourcePath = attachment.metadata?['source_path'] as String?;
       if (sourcePath == null && attachment.bytes == null) {
         throw Exception('Attachment has no source_path in metadata or bytes');
@@ -939,6 +949,8 @@ class OutgoingMessageHandler {
       }
 
       attachment.isDownloaded = true;
+    } else if (attachment.bytes != null && attachment.mimeType == 'image/gif') {
+      attachment.bytes = await fixSpeedyGifs(attachment.bytes!);
     }
   }
 
@@ -953,8 +965,9 @@ class OutgoingMessageHandler {
   ///   originator, or expressive effect).
   String _resolveMethod(Message m, {bool forAttachment = false}) {
     final papiEnabled = SettingsSvc.settings.enablePrivateAPI.value;
-    final papiSend =
-        forAttachment ? SettingsSvc.settings.privateAPIAttachmentSend.value : SettingsSvc.settings.privateAPISend.value;
+    final papiSend = forAttachment
+        ? SettingsSvc.settings.privateAPIAttachmentSend.value
+        : SettingsSvc.settings.privateAPISend.value;
     if ((papiEnabled && papiSend) ||
         (m.subject?.isNotEmpty ?? false) ||
         m.threadOriginatorGuid != null ||
@@ -965,7 +978,7 @@ class OutgoingMessageHandler {
   }
 
   /// Sends a text message (or a reaction/tapback) to [c].
-  Future<void> sendMessage(Chat c, Message m, Message? selected, String? r) {
+  Future<void> sendMessage(Chat c, Message m, Message? selected, String? r, {Attachment? sticker}) {
     ChatsSvc.updateChat(c);
 
     // Only update latest message if the failed message is the current latest message.
@@ -986,16 +999,16 @@ class OutgoingMessageHandler {
           ? SendMessageInterface.sendTextMessage(
               chatGuid: c.guid,
               tempGuid: tempGuid,
-              message: m.text!,
+              message: m.text ?? '',
               method: _resolveMethod(m),
               selectedMessageGuid: m.threadOriginatorGuid,
               effectId: m.expressiveSendStyleId,
               subject: m.subject,
               partIndex: int.tryParse(m.threadOriginatorPart?.split(':').firstOrNull ?? ''),
-              ddScan: SettingsSvc.serverDetails.supportsLinkScan && m.text!.hasUrl,
+              ddScan: SettingsSvc.serverDetails.supportsLinkScan && (m.text ?? '').hasUrl,
             )
           : ReactionTypes.sendsSticker(r)
-          ? _sendSticker(c, m, selected!, r)
+          ? _sendSticker(c, m, selected!, r, fallbackSticker: sticker)
           : r == AppSessionTypes.POLL_VOTE
           ? _sendPollVote(c, m, selected!)
           : SendMessageInterface.sendTapback(
@@ -1009,15 +1022,17 @@ class OutgoingMessageHandler {
       onSuccess: (data) async {
         // A sticker's attachment takes its real GUID too
         if (ReactionTypes.sendsSticker(r)) {
-          final attachments = ((data['data']?['attachments'] as List?) ?? const [])
-              .whereType<Map>()
-              .map((e) => Attachment.fromMap(e.cast<String, dynamic>()));
+          final attachments = ((data['data']?['attachments'] as List?) ?? const []).whereType<Map>().map(
+            (e) => Attachment.fromMap(e.cast<String, dynamic>()),
+          );
           for (final a in attachments) {
             await _matchAttachmentWithExisting(c, tempGuid, a);
           }
         }
         await _finalizeOutgoingSuccess(
-          c, tempGuid, data,
+          c,
+          tempGuid,
+          data,
           // updateMessage updates a reaction's parent, but not when the socket won the race and removed the temp
           // record first, and its copy has no sticker image; swap the temp reaction in the parent here too.
           onExtra: r != null
@@ -1026,13 +1041,15 @@ class OutgoingMessageHandler {
                     // The saved sticker links its image; the server's copy has no dbAttachments. A saved vote
                     // keeps the selection it was sent with when the server's copy leaves its payload out
                     if (ReactionTypes.sendsSticker(r) || r == AppSessionTypes.POLL_VOTE) {
-                      confirmed = Message.findOne(guid: confirmed.guid) ?? confirmed;
+                      confirmed =
+                          (confirmed.guid != null ? await MessageRepo.findByGuid(confirmed.guid!) : null) ?? confirmed;
                     }
                     if (r == AppSessionTypes.POLL_VOTE) {
                       maybeFindMessagesSvc(c.guid)?.updatePollStateFor(confirmed, oldGuid: tempGuid);
                     }
-                    final parentState =
-                        maybeFindMessagesSvc(c.guid)?.getMessageStateIfExists(confirmed.associatedMessageGuid!);
+                    final parentState = maybeFindMessagesSvc(
+                      c.guid,
+                    )?.getMessageStateIfExists(confirmed.associatedMessageGuid!);
                     if (parentState != null) {
                       parentState.updateAssociatedMessageInternal(confirmed, tempGuid: tempGuid);
                     } else {
@@ -1047,7 +1064,9 @@ class OutgoingMessageHandler {
         );
       },
       onError: (error, stack) => _finalizeOutgoingFailure(
-        c, m, tempGuid,
+        c,
+        m,
+        tempGuid,
         logMessage: r == null ? 'Failed to send message' : 'Failed to send reaction',
         error: error,
         stack: stack,
@@ -1064,23 +1083,35 @@ class OutgoingMessageHandler {
       await service.deleteMessage(vote);
       service.getMessageStateIfExists(vote.associatedMessageGuid!)?.removeAssociatedMessageInternal(vote);
     } else {
-      await Message.delete(vote.guid!);
+      await MessageRepo.deleteByGuid(vote.guid!);
     }
     showSnackbar("Couldn't vote", vote.errorMessage ?? "Your vote didn't send", type: SnackbarType.error);
   }
 
   /// A sticker tapback, its removal, or a placed sticker sends the sticker image itself: the temp reaction's
   /// attachment, which also carries a placed sticker's placement.
-  Future<Map<String, dynamic>> _sendSticker(Chat c, Message m, Message selected, String r) async {
-    final sticker = m.dbAttachments.firstOrNull;
-    final file = sticker == null || kIsWeb ? null : File(sticker.path);
-    if (file == null || !await file.exists()) throw Exception('This sticker has no image to send');
+  Future<Map<String, dynamic>> _sendSticker(
+    Chat c,
+    Message m,
+    Message selected,
+    String r, {
+    Attachment? fallbackSticker,
+  }) async {
+    final sticker = m.attachments.firstOrNull ?? fallbackSticker;
+    Uint8List? bytes = sticker?.bytes ?? fallbackSticker?.bytes;
+    if (bytes == null && sticker != null && Capabilities.hasLocalFileSystem) {
+      final file = File(sticker.path);
+      if (await file.exists()) {
+        bytes = await file.readAsBytes();
+      }
+    }
+    if (bytes == null) throw Exception('This sticker has no image to send');
     final response = await HttpSvc.sticker.send(
       chatGuid: c.guid,
       tempGuid: m.guid!,
       messageGuid: selected.guid!,
       partIndex: m.associatedMessagePart ?? 0,
-      bytes: await file.readAsBytes(),
+      bytes: bytes,
       fileName: sticker!.transferName ?? 'sticker.png',
       tapback: ReactionTypes.isStickerTapback(r),
       remove: r == ReactionTypes.REMOVED_STICKER,
@@ -1169,14 +1200,19 @@ class OutgoingMessageHandler {
       ChatsSvc.updateChatLatestMessage(c.guid, m);
     }
 
-    // On web the isolate path is not supported (web is deprecated).
-    if (kIsWeb) return;
-
     // A file prepAttachments didn't stage fails the send through the race, so the bubble shows the error and a retry
     // instead of staying "sending"
-    final file = File(attachment.path);
-    final staged = file.existsSync();
-    final fileSize = staged ? file.lengthSync() : 0;
+    final Uint8List? webBytes = !Capabilities.hasLocalFileSystem ? attachment.bytes : null;
+    final bool staged;
+    final int fileSize;
+    if (Capabilities.hasLocalFileSystem) {
+      final file = File(attachment.path);
+      staged = file.existsSync();
+      fileSize = staged ? file.lengthSync() : 0;
+    } else {
+      staged = webBytes != null && webBytes.isNotEmpty;
+      fileSize = webBytes?.length ?? 0;
+    }
 
     return _sendWithRace(
       tempGuid: tempGuid,
@@ -1184,18 +1220,19 @@ class OutgoingMessageHandler {
       httpCall: () => !staged
           ? Future.error(Exception('Attachment file not found at ${attachment.path}'))
           : SendMessageInterface.sendAttachmentMessage(
-        chatGuid: c.guid,
-        tempGuid: attachment.guid!,
-        filePath: attachment.path,
-        fileName: attachment.transferName!,
-        fileSize: fileSize,
-        method: _resolveMethod(m, forAttachment: true),
-        selectedMessageGuid: m.threadOriginatorGuid,
-        effectId: m.expressiveSendStyleId,
-        partIndex: int.tryParse(m.threadOriginatorPart?.split(':').firstOrNull ?? ''),
-        isAudioMessage: isAudioMessage,
-        chunked: SettingsSvc.serverDetails.isV2Server && fileSize > MessageApi.attachmentChunkSize,
-      ),
+              chatGuid: c.guid,
+              tempGuid: attachment.guid!,
+              filePath: Capabilities.hasLocalFileSystem ? attachment.path : null,
+              fileBytes: webBytes,
+              fileName: attachment.transferName!,
+              fileSize: fileSize,
+              method: _resolveMethod(m, forAttachment: true),
+              selectedMessageGuid: m.threadOriginatorGuid,
+              effectId: m.expressiveSendStyleId,
+              partIndex: int.tryParse(m.threadOriginatorPart?.split(':').firstOrNull ?? ''),
+              isAudioMessage: isAudioMessage,
+              chunked: SettingsSvc.serverDetails.isV2Server && fileSize > MessageApi.attachmentChunkSize,
+            ),
       uploads: staged ? {attachment.guid!} : const {},
       onSuccess: (Map<String, dynamic> data) async {
         final newMessage = Message.fromMap(data['data']);
@@ -1247,7 +1284,6 @@ class OutgoingMessageHandler {
   /// Sends [m] as an iMessage app balloon from its app payload, with [image] (already staged) as its picture.
   Future<void> sendAppMessage(Chat c, Message m, Attachment? image) async {
     final tempGuid = m.guid!;
-    if (kIsWeb) return;
     final app = m.payloadData?.appData?.firstOrNull;
     void clearProgress() => attachmentProgress.removeWhere((e) => e.guid == tempGuid);
 
@@ -1269,7 +1305,10 @@ class OutgoingMessageHandler {
               appId: AppSessionTypes.isGame(m) ? AppSessionTypes.gamePigeonAppId : null,
               summary: app.ldText,
               caption: app.userInfo?.caption,
-              imagePath: image != null && File(image.path).existsSync() ? image.path : null,
+              imagePath: Capabilities.hasLocalFileSystem && image != null && File(image.path).existsSync()
+                  ? image.path
+                  : null,
+              imageBytes: !Capabilities.hasLocalFileSystem ? image?.bytes : null,
               // Every message a current GamePigeon sends is live; without it the recipient sees the caption and icon
               liveLayout: AppSessionTypes.isGame(m),
             ),
@@ -1313,15 +1352,18 @@ class OutgoingMessageHandler {
       ChatsSvc.updateChatLatestMessage(c.guid, m);
     }
 
-    if (kIsWeb) return;
-
-    final missing = attachments.where((a) => !File(a.path).existsSync()).map((a) => a.path).toList();
+    final missing = Capabilities.hasLocalFileSystem
+        ? attachments.where((a) => !File(a.path).existsSync()).map((a) => a.path).toList()
+        : attachments
+              .where((a) => a.bytes == null || a.bytes!.isEmpty)
+              .map((a) => a.transferName ?? a.guid ?? 'attachment')
+              .toList();
     // A retry can come after the server or the Private API setting changed
     final unsendable = missing.isNotEmpty
         ? 'Attachment files not found: ${missing.join(', ')}'
         : !SettingsSvc.canSendAttachmentsTogether
-            ? 'Sending several attachments as one message needs server v1.7.0 or newer and Private API attachment sending'
-            : null;
+        ? 'Sending several attachments as one message needs server v1.7.0 or newer and Private API attachment sending'
+        : null;
 
     void clearProgress() => attachmentProgress.removeWhere((e) => attachments.any((a) => a.guid == e.guid));
 
@@ -1331,14 +1373,23 @@ class OutgoingMessageHandler {
       httpCall: () => unsendable != null
           ? Future.error(Exception(unsendable))
           : SendMessageInterface.sendMultiAttachmentMessage(
-        chatGuid: c.guid,
-        tempGuid: tempGuid,
-        files: attachments.map((a) => {'guid': a.guid, 'path': a.path, 'name': a.transferName}).toList(),
-        subject: m.subject,
-        selectedMessageGuid: m.threadOriginatorGuid,
-        effectId: m.expressiveSendStyleId,
-        partIndex: int.tryParse(m.threadOriginatorPart?.split(':').firstOrNull ?? ''),
-      ),
+              chatGuid: c.guid,
+              tempGuid: tempGuid,
+              files: attachments
+                  .map(
+                    (a) => {
+                      'guid': a.guid,
+                      'path': Capabilities.hasLocalFileSystem ? a.path : null,
+                      'bytes': !Capabilities.hasLocalFileSystem ? a.bytes : null,
+                      'name': a.transferName,
+                    },
+                  )
+                  .toList(),
+              subject: m.subject,
+              selectedMessageGuid: m.threadOriginatorGuid,
+              effectId: m.expressiveSendStyleId,
+              partIndex: int.tryParse(m.threadOriginatorPart?.split(':').firstOrNull ?? ''),
+            ),
       uploads: unsendable != null ? const {} : attachments.map((a) => a.guid!).toSet(),
       onSuccess: (Map<String, dynamic> data) async {
         final newMessage = Message.fromMap(data['data']);
@@ -1350,7 +1401,8 @@ class OutgoingMessageHandler {
         final unmatched = [...attachments];
         for (final a in responseAttachments) {
           final partGuid = OutgoingMultiAttachment.sentTempGuid(tempGuid, newMessage, a);
-          final temp = unmatched.firstWhereOrNull((t) => partGuid != null && t.guid == partGuid) ??
+          final temp =
+              unmatched.firstWhereOrNull((t) => partGuid != null && t.guid == partGuid) ??
               unmatched.firstWhereOrNull((t) => t.transferName == a.transferName) ??
               unmatched.firstOrNull;
           if (temp == null) break;
@@ -1444,14 +1496,14 @@ class OutgoingMessageHandler {
     }
     if (error != null) {
       m = handleSendError(error, m);
-      if (!LifecycleSvc.isAlive || !ChatsSvc.isChatActive(c.guid)) {
-        await NotificationsSvc.createFailedToSend(c);
-      }
     }
 
     try {
       // Replace may fail, meaning it's already been replaced (likely by a socket event)
-      final errorMsg = await Message.replaceMessage(tempGuid, m);
+      final errorMsg = await MessageInterface.replaceMessage(oldGuid: tempGuid, newMessage: m);
+      if (error != null && (!LifecycleSvc.isAlive || !ChatsSvc.isChatActive(c.guid))) {
+        await NotificationsSvc.createFailedToSend(c);
+      }
       if (Get.isRegistered<MessagesService>(tag: c.guid)) {
         MessagesSvc(c.guid).updateMessage(errorMsg, oldGuid: tempGuid);
       }
@@ -1483,59 +1535,58 @@ class OutgoingMessageHandler {
   ///   and update the controller.
   /// * Otherwise: call [Message.replaceMessage] to rename the temp record to
   ///   the real GUID.
-  Future<void> _matchMessageWithExisting(
-    Chat chat,
-    String existingGuid,
-    Message replacement,
-  ) async {
-    final alreadyPresent = Message.findOne(guid: replacement.guid);
+  Future<void> _matchMessageWithExisting(Chat chat, String existingGuid, Message replacement) async {
+    final alreadyPresent = replacement.guid != null ? await MessageRepo.findByGuid(replacement.guid!) : null;
 
     // Track the DB-hydrated confirmed message so we can update ChatState after the swap.
     late Message _confirmedMessage;
 
     if (alreadyPresent != null) {
       // Socket event won the race — real GUID is already in the DB.
+      _confirmedMessage = alreadyPresent;
       final isNewer = replacement.isNewerThan(alreadyPresent);
       if (isNewer) {
         try {
-          await Message.replaceMessage(replacement.guid, replacement);
+          _confirmedMessage = await MessageInterface.replaceMessage(
+            oldGuid: replacement.guid,
+            newMessage: replacement,
+          );
         } catch (ex, st) {
           Logger.warn(
-              'Unable to replace message with GUID, "${replacement.guid}". The socket likely confirmed the message first.',
-              error: ex,
-              trace: st,
-              tag: _tag);
+            'Unable to replace message with GUID, "${replacement.guid}". The socket likely confirmed the message first.',
+            error: ex,
+            trace: st,
+            tag: _tag,
+          );
         }
       }
-      // alreadyPresent was fetched from the DB and has a valid id.
-      _confirmedMessage = alreadyPresent;
 
       // Clean up the stale temp record if it's distinct from the real one.
       if (existingGuid != replacement.guid) {
-        final stale = Message.findOne(guid: existingGuid);
+        final stale = await MessageRepo.findByGuid(existingGuid);
         if (stale != null) {
-          Message.delete(stale.guid!);
+          await MessageRepo.deleteByGuid(stale.guid!);
           if (Get.isRegistered<MessagesService>(tag: chat.guid)) {
             // The socket's copy is already on screen under the real GUID, so the placeholder is removed rather than
             // renamed into a second bubble
             MessagesSvc(chat.guid).removeMessage(stale);
-            MessagesSvc(chat.guid).updateMessage(replacement);
+            MessagesSvc(chat.guid).updateMessage(_confirmedMessage);
           }
         }
-      } else {}
+      }
     } else {
       // Normal path: rename the temp record to the real GUID.
       try {
         // Capture the return value — it is fetched from the DB and has a valid id.
-        final saved = await Message.replaceMessage(existingGuid, replacement);
+        final saved = await MessageInterface.replaceMessage(oldGuid: existingGuid, newMessage: replacement);
         _confirmedMessage = saved;
         if (Get.isRegistered<MessagesService>(tag: chat.guid)) {
           MessagesSvc(chat.guid).updateMessage(saved, oldGuid: existingGuid);
         }
       } catch (ex, st) {
-        // If the temp message isn't found in the isolate store, it was never saved.
-        // This can happen if prepMessage failed silently. Fall back to just saving
-        // the replacement message and updating the UI.
+        // If the temp message isn't found in the DB, the socket may have raced and
+        // already inserted/replaced it under the real GUID. Re-check before upserting
+        // so we don't clobber newer socket fields (e.g. dateDelivered/dateRead).
         Logger.warn(
           'Unable to replace message with GUID "$existingGuid". Socket likely confirmed the message first.',
           error: ex,
@@ -1543,13 +1594,23 @@ class OutgoingMessageHandler {
           tag: _tag,
         );
 
-        // Instead of trying to replace, just save the replacement and update the UI to use it.
-        // This handles the case where the temp message was never saved to the main thread's store.
-        replacement.save(); // sets replacement.id via Database.messages.put()
-        _confirmedMessage = replacement;
+        final raced = replacement.guid != null ? await MessageRepo.findByGuid(replacement.guid!) : null;
+        if (raced != null) {
+          if (raced.shouldTake(replacement)) {
+            _confirmedMessage = await MessageInterface.replaceMessage(
+              oldGuid: replacement.guid,
+              newMessage: replacement,
+            );
+          } else {
+            _confirmedMessage = raced;
+          }
+        } else {
+          replacement.chatId ??= chat.id;
+          _confirmedMessage = await MessageRepo.upsertMessage(replacement);
+        }
         if (Get.isRegistered<MessagesService>(tag: chat.guid)) {
           // Update the UI, treating this as transitioning from temp to real GUID
-          MessagesSvc(chat.guid).updateMessage(replacement, oldGuid: existingGuid);
+          MessagesSvc(chat.guid).updateMessage(_confirmedMessage, oldGuid: existingGuid);
         }
       }
     }
@@ -1563,7 +1624,7 @@ class OutgoingMessageHandler {
     // messages) from the temp-GUID path to the real-GUID path so that
     // EmbeddedMedia.getContent finds the pre-staged local file immediately
     // instead of falling back to a server download.
-    if (!kIsWeb && existingGuid != replacement.guid && existingGuid.startsWith('temp')) {
+    if (Capabilities.hasLocalFileSystem && existingGuid != replacement.guid && existingGuid.startsWith('temp')) {
       try {
         final oldMessageDir = Directory(join(FilesystemSvc.messagesPath, existingGuid));
         final newMessageDir = Directory(join(FilesystemSvc.messagesPath, replacement.guid!));
@@ -1582,23 +1643,19 @@ class OutgoingMessageHandler {
 
   /// Swaps a temp attachment GUID for the real one after the server confirms
   /// the upload.
-  Future<void> _matchAttachmentWithExisting(
-    Chat chat,
-    String existingGuid,
-    Attachment replacement,
-  ) async {
-    final alreadyPresent = await Attachment.findOneAsync(replacement.guid!);
+  Future<void> _matchAttachmentWithExisting(Chat chat, String existingGuid, Attachment replacement) async {
+    final alreadyPresent = await AttachmentRepo.findByGuid(replacement.guid!);
     if (alreadyPresent != null) {
-      await Attachment.replaceAttachmentAsync(replacement.guid, replacement);
+      await AttachmentInterface.replaceAttachmentWithDiskRename(replacement.guid!, replacement);
       if (existingGuid != replacement.guid) {
-        final stale = await Attachment.findOneAsync(existingGuid);
-        if (stale != null) {
-          await Attachment.deleteAsync(stale.guid!);
+        final stale = await AttachmentRepo.findByGuid(existingGuid);
+        if (stale?.guid != null) {
+          await AttachmentRepo.deleteByGuid(stale!.guid!);
         }
       } else {}
     } else {
       try {
-        await Attachment.replaceAttachmentAsync(existingGuid, replacement);
+        await AttachmentInterface.replaceAttachmentWithDiskRename(existingGuid, replacement);
       } catch (ex) {
         Logger.warn(
           '[_matchAttachmentWithExisting] FAILED: Unable to find & replace attachment with GUID $existingGuid',
@@ -1610,9 +1667,9 @@ class OutgoingMessageHandler {
 
     // Move the file directory from the temp-GUID path to the real-GUID path so that
     // getContent finds the local file immediately without triggering a server download.
-    if (!kIsWeb && existingGuid != replacement.guid && existingGuid.startsWith('temp')) {
+    if (Capabilities.hasLocalFileSystem && existingGuid != replacement.guid && existingGuid.startsWith('temp')) {
       try {
-        final oldDir = Directory('${Attachment.baseDirectory}/$existingGuid');
+        final oldDir = Directory('${FilesystemSvc.attachmentsPath}/$existingGuid');
         final newDir = Directory(replacement.directory);
         if (oldDir.existsSync() && !newDir.existsSync()) {
           oldDir.renameSync(newDir.path);
@@ -1634,8 +1691,10 @@ class OutgoingMessageHandler {
   /// Called by GetIt when the singleton is unregistered.
   void dispose() {
     if (GetIt.I.isRegistered<GlobalIsolate>()) {
-      GetIt.I<GlobalIsolate>()
-          .removeEventListener(IsolateEvent.attachmentUploadProgress, _handleAttachmentUploadProgressEvent);
+      GetIt.I<GlobalIsolate>().removeEventListener(
+        IsolateEvent.attachmentUploadProgress,
+        _handleAttachmentUploadProgressEvent,
+      );
     }
 
     latestCancelToken?.cancel('OutgoingMessageHandler disposed');
@@ -1649,9 +1708,10 @@ class OutgoingMessageHandler {
     _queueReleases.clear();
 
     for (final entry in _allEntries) {
-      entry.item.completer?.completeError(
-        StateError('OutgoingMessageHandler disposed before item was processed'),
-      );
+      final completer = entry.item.completer;
+      if (completer != null && !completer.isCompleted) {
+        completer.completeError(StateError('OutgoingMessageHandler disposed before item was processed'));
+      }
     }
     for (final q in _queues.values) {
       q.clear();

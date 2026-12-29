@@ -15,7 +15,6 @@ import 'package:bluebubbles/services/backend/interfaces/custom_group_interface.d
 import 'package:bluebubbles/services/services.dart';
 import 'package:defer_pointer/defer_pointer.dart';
 import 'package:flutter/cupertino.dart' as cupertino;
-import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:bluebubbles/database/models.dart';
@@ -36,17 +35,31 @@ Future<void> peekChat(BuildContext context, Chat c, Offset offset) async {
   // Not in tablet mode, where the chat opens beside the list anyway, as on desktop.
   if (_peekNavigator.currentState != null || NavigationSvc.isTabletMode(context)) return;
   HapticFeedback.mediumImpact();
-  final messages = Chat.getMessages(c, getDetails: true).where((e) => !e.isReaction).toList();
+  final messages = c.id != null
+      ? (await MessageRepo.getMessagesForChat(c.id!, limit: 25)).where((e) => !e.isReaction).toList()
+      : <Message>[];
+  for (final m in messages) {
+    m.chat ??= c;
+  }
+  if (messages.isNotEmpty) {
+    final guids = messages.map((m) => m.guid).whereType<String>().toList();
+    final associated = await MessageRepo.findAssociatedMessagesForGuids(guids);
+    final reactions = MessageHelper.normalizedAssociatedMessages(
+      associated.values.expand((list) => list).where((e) => e.dateDeleted == null && e.isReaction).toList(),
+    );
+    for (final m in messages) {
+      if (m.guid != null) {
+        m.associatedMessages = reactions.where((e) => e.associatedMessageGuid == m.guid).toList();
+      }
+    }
+  }
+  if (!context.mounted) return;
   final peek = PageRouteBuilder<void>(
     transitionDuration: const Duration(milliseconds: 150),
     pageBuilder: (context, animation, secondaryAnimation) {
       return FadeTransition(
         opacity: animation,
-        child: ConversationPeekView(
-          position: offset,
-          chat: c,
-          messages: messages,
-        ),
+        child: ConversationPeekView(position: offset, chat: c, messages: messages),
       );
     },
     fullscreenDialog: true,
@@ -58,14 +71,13 @@ Future<void> peekChat(BuildContext context, Chat c, Offset offset) async {
     opaque: false,
     transitionDuration: Duration.zero,
   );
-  final overlay = Overlay.of(Get.context!, rootOverlay: true);
+  final overlay = Overlay.of(context, rootOverlay: true);
+  if (!overlay.mounted) return;
   // An overlay entry only inherits what's above the root overlay, so bring the caller's themes along, as dialogs do.
   final themes = InheritedTheme.capture(from: context, to: overlay.context);
   final entry = OverlayEntry(
-    builder: (context) => themes.wrap(Navigator(
-      key: _peekNavigator,
-      onGenerateInitialRoutes: (navigator, initialRoute) => [base, peek],
-    )),
+    builder: (context) =>
+        themes.wrap(Navigator(key: _peekNavigator, onGenerateInitialRoutes: (navigator, initialRoute) => [base, peek])),
   );
   overlay.insert(entry);
 
@@ -124,7 +136,7 @@ class _ConversationPeekViewState extends State<ConversationPeekView>
     with SingleTickerProviderStateMixin, MessagesServiceMixin, ThemeHelpers {
   late final AnimationController controller;
   late final ConversationViewController cvController = cvc(widget.chat);
-  final double itemHeight = kIsDesktop || kIsWeb ? 56 : 48;
+  final double itemHeight = Capabilities.prefersDesktopInteractions ? 56 : 48;
   bool disposed = false;
 
   @override
@@ -132,11 +144,7 @@ class _ConversationPeekViewState extends State<ConversationPeekView>
     super.initState();
 
     // Initialize messages service with message states for proper reactivity
-    initializeMessagesService(
-      widget.chat,
-      widget.messages,
-      cvController,
-    );
+    initializeMessagesService(widget.chat, widget.messages, cvController);
 
     controller = AnimationController(
       vsync: this,
@@ -191,7 +199,9 @@ class _ConversationPeekViewState extends State<ConversationPeekView>
               final menuItemCount = 5 + (CustomGroupsSvc.groups.isNotEmpty ? 1 : 0);
               final menuHeight = itemHeight * menuItemCount + 5;
               final previewHeight = min(
-                  max(min(availableHeight / 2, availableHeight - menuHeight - 25), itemHeight * 2), availableHeight);
+                max(min(availableHeight / 2, availableHeight - menuHeight - 25), itemHeight * 2),
+                availableHeight,
+              );
               final maxLeft = max(availableWidth - previewWidth - 25, 0.0);
               final maxTop = max(availableHeight - previewHeight - menuHeight - 25, 0.0);
 
@@ -205,8 +215,9 @@ class _ConversationPeekViewState extends State<ConversationPeekView>
                     child: BackdropFilter(
                       filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
                       child: Container(
-                        color:
-                            context.theme.colorScheme.surfaceContainerHighest.darkenPercent(30).withValues(alpha: 0.2),
+                        color: context.theme.colorScheme.surfaceContainerHighest
+                            .darkenPercent(30)
+                            .withValues(alpha: 0.2),
                       ),
                     ),
                   ),
@@ -236,9 +247,7 @@ class _ConversationPeekViewState extends State<ConversationPeekView>
                                 Navigator.of(context).pop();
                                 NavigationSvc.pushAndRemoveUntil(
                                   Get.context!,
-                                  ConversationView(
-                                    chat: widget.chat,
-                                  ),
+                                  ConversationView(chat: widget.chat),
                                   (route) => route.isFirst,
                                 );
                               },
@@ -305,10 +314,7 @@ class _ConversationPeekViewState extends State<ConversationPeekView>
                         ),
                       ),
                       builder: (context, size, child) {
-                        return Transform.scale(
-                          scale: size,
-                          child: child,
-                        );
+                        return Transform.scale(scale: size, child: child);
                       },
                     ),
                   ),
@@ -336,16 +342,17 @@ class _ConversationPeekViewState extends State<ConversationPeekView>
           },
           child: ListTile(
             mouseCursor: MouseCursor.defer,
-            dense: !kIsDesktop && !kIsWeb,
+            dense: !Capabilities.prefersDesktopInteractions,
             title: Text(
               widget.chat.isPinned! ? "Unpin" : "Pin",
               style: context.theme.textTheme.bodyLarge!.copyWith(color: context.theme.colorScheme.onSurfaceVariant),
             ),
             trailing: Icon(
-                widget.chat.isPinned!
-                    ? (ios ? cupertino.CupertinoIcons.pin_slash : Icons.star_outline)
-                    : (ios ? cupertino.CupertinoIcons.pin : Icons.star),
-                color: context.theme.colorScheme.onSurfaceVariant),
+              widget.chat.isPinned!
+                  ? (ios ? cupertino.CupertinoIcons.pin_slash : Icons.star_outline)
+                  : (ios ? cupertino.CupertinoIcons.pin : Icons.star),
+              color: context.theme.colorScheme.onSurfaceVariant,
+            ),
           ),
         ),
       ),
@@ -354,25 +361,22 @@ class _ConversationPeekViewState extends State<ConversationPeekView>
         child: InkWell(
           onTap: () async {
             final chatState = ChatsSvc.getChatState(widget.chat.guid);
-            if (chatState != null) {
-              await ChatsSvc.setChatMuted(chatState.chat, widget.chat.muteType != "mute");
-            } else {
-              await widget.chat.toggleMuteAsync(widget.chat.muteType != "mute");
-            }
+            await ChatsSvc.setChatMuted(chatState?.chat ?? widget.chat, !widget.chat.isMuted);
             popPeekView();
           },
           child: ListTile(
             mouseCursor: MouseCursor.defer,
-            dense: !kIsDesktop && !kIsWeb,
+            dense: !Capabilities.prefersDesktopInteractions,
             title: Text(
-              widget.chat.muteType == "mute" ? 'Show Alerts' : 'Hide Alerts',
+              widget.chat.isMuted ? 'Show Alerts' : 'Hide Alerts',
               style: context.theme.textTheme.bodyLarge!.copyWith(color: context.theme.colorScheme.onSurfaceVariant),
             ),
             trailing: Icon(
-                widget.chat.muteType == "mute"
-                    ? (ios ? cupertino.CupertinoIcons.bell : Icons.notifications_active)
-                    : (ios ? cupertino.CupertinoIcons.bell_slash : Icons.notifications_off),
-                color: context.theme.colorScheme.onSurfaceVariant),
+              widget.chat.isMuted
+                  ? (ios ? cupertino.CupertinoIcons.bell : Icons.notifications_active)
+                  : (ios ? cupertino.CupertinoIcons.bell_slash : Icons.notifications_off),
+              color: context.theme.colorScheme.onSurfaceVariant,
+            ),
           ),
         ),
       ),
@@ -381,25 +385,26 @@ class _ConversationPeekViewState extends State<ConversationPeekView>
         child: InkWell(
           onTap: () async {
             final chatState = ChatsSvc.getChatState(widget.chat.guid);
-            if (chatState != null) {
-              await ChatsSvc.setChatHasUnread(chatState.chat, !widget.chat.hasUnreadMessage!, force: true);
-            } else {
-              await widget.chat.toggleHasUnreadAsync(!widget.chat.hasUnreadMessage!, force: true);
-            }
+            await ChatsSvc.setChatHasUnread(
+              chatState?.chat ?? widget.chat,
+              !widget.chat.hasUnreadMessage!,
+              force: true,
+            );
             popPeekView();
           },
           child: ListTile(
             mouseCursor: MouseCursor.defer,
-            dense: !kIsDesktop && !kIsWeb,
+            dense: !Capabilities.prefersDesktopInteractions,
             title: Text(
               widget.chat.hasUnreadMessage! ? 'Mark Read' : 'Mark Unread',
               style: context.theme.textTheme.bodyLarge!.copyWith(color: context.theme.colorScheme.onSurfaceVariant),
             ),
             trailing: Icon(
-                widget.chat.hasUnreadMessage!
-                    ? (ios ? cupertino.CupertinoIcons.person_crop_circle_badge_xmark : Icons.mark_chat_unread)
-                    : (ios ? cupertino.CupertinoIcons.person_crop_circle_badge_checkmark : Icons.mark_chat_read),
-                color: context.theme.colorScheme.onSurfaceVariant),
+              widget.chat.hasUnreadMessage!
+                  ? (ios ? cupertino.CupertinoIcons.person_crop_circle_badge_xmark : Icons.mark_chat_unread)
+                  : (ios ? cupertino.CupertinoIcons.person_crop_circle_badge_checkmark : Icons.mark_chat_read),
+              color: context.theme.colorScheme.onSurfaceVariant,
+            ),
           ),
         ),
       ),
@@ -413,16 +418,17 @@ class _ConversationPeekViewState extends State<ConversationPeekView>
           },
           child: ListTile(
             mouseCursor: MouseCursor.defer,
-            dense: !kIsDesktop && !kIsWeb,
+            dense: !Capabilities.prefersDesktopInteractions,
             title: Text(
               widget.chat.isArchived! ? 'Unarchive' : 'Archive',
               style: context.theme.textTheme.bodyLarge!.copyWith(color: context.theme.colorScheme.onSurfaceVariant),
             ),
             trailing: Icon(
-                widget.chat.isArchived!
-                    ? (ios ? cupertino.CupertinoIcons.tray_arrow_up : Icons.unarchive)
-                    : (ios ? cupertino.CupertinoIcons.tray_arrow_down : Icons.archive),
-                color: context.theme.colorScheme.onSurfaceVariant),
+              widget.chat.isArchived!
+                  ? (ios ? cupertino.CupertinoIcons.tray_arrow_up : Icons.unarchive)
+                  : (ios ? cupertino.CupertinoIcons.tray_arrow_down : Icons.archive),
+              color: context.theme.colorScheme.onSurfaceVariant,
+            ),
           ),
         ),
       ),
@@ -437,9 +443,7 @@ class _ConversationPeekViewState extends State<ConversationPeekView>
               final group = await showBBListSelector<CustomGroup>(
                 context: Get.context!,
                 title: "Add to Custom Group",
-                options: CustomGroupsSvc.groups
-                    .map((g) => BBListSelectorOption(label: g.name, value: g))
-                    .toList(),
+                options: CustomGroupsSvc.groups.map((g) => BBListSelectorOption(label: g.name, value: g)).toList(),
               );
               if (group != null) {
                 final chatGuids = group.chats.map((c) => c.guid).toSet();
@@ -449,14 +453,15 @@ class _ConversationPeekViewState extends State<ConversationPeekView>
             },
             child: ListTile(
               mouseCursor: MouseCursor.defer,
-              dense: !kIsDesktop && !kIsWeb,
+              dense: !Capabilities.prefersDesktopInteractions,
               title: Text(
                 'Add to Custom Group',
                 style: context.theme.textTheme.bodyLarge!.copyWith(color: context.theme.colorScheme.onSurfaceVariant),
               ),
               trailing: Icon(
-                  ios ? cupertino.CupertinoIcons.folder_badge_plus : Icons.playlist_add,
-                  color: context.theme.colorScheme.onSurfaceVariant),
+                ios ? cupertino.CupertinoIcons.folder_badge_plus : Icons.playlist_add,
+                color: context.theme.colorScheme.onSurfaceVariant,
+              ),
             ),
           ),
         ),
@@ -474,10 +479,7 @@ class _ConversationPeekViewState extends State<ConversationPeekView>
               title: "Are you sure?",
               body: "This chat will be deleted from this device only",
               actions: [
-                BBDialogAction(
-                  text: "No",
-                  onPressed: () => Navigator.of(appContext, rootNavigator: true).pop(),
-                ),
+                BBDialogAction(text: "No", onPressed: () => Navigator.of(appContext, rootNavigator: true).pop()),
                 BBDialogAction(
                   text: "Yes",
                   isDefault: true,
@@ -492,7 +494,7 @@ class _ConversationPeekViewState extends State<ConversationPeekView>
           },
           child: ListTile(
             mouseCursor: MouseCursor.defer,
-            dense: !kIsDesktop && !kIsWeb,
+            dense: !Capabilities.prefersDesktopInteractions,
             title: Text(
               'Delete',
               style: context.theme.textTheme.bodyLarge!.copyWith(color: context.theme.colorScheme.onSurfaceVariant),
@@ -508,13 +510,17 @@ class _ConversationPeekViewState extends State<ConversationPeekView>
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 15, sigmaY: 15),
         child: Container(
-          color: (ThemeSvc.inDarkMode(context)
-                  ? context.theme.colorScheme.surfaceContainerHighest
-                  : context.theme.colorScheme.surface)
-              .withAlpha(150),
+          color:
+              (ThemeSvc.inDarkMode(context)
+                      ? context.theme.colorScheme.surfaceContainerHighest
+                      : context.theme.colorScheme.surface)
+                  .withAlpha(150),
           width: maxMenuWidth,
-          child:
-              Column(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: allActions),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: allActions,
+          ),
         ),
       ),
     );

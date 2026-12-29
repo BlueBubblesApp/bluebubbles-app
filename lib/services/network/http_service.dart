@@ -1,4 +1,5 @@
 import 'package:bluebubbles/helpers/network/url_utils.dart';
+import 'package:bluebubbles/helpers/platform/platform_capabilities.dart';
 import 'package:bluebubbles/helpers/ui/ui_helpers.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:bluebubbles/services/services.dart';
@@ -16,12 +17,9 @@ import 'package:bluebubbles/services/network/api/sticker_api.dart';
 import 'package:bluebubbles/services/network/api/handle_api.dart';
 import 'package:bluebubbles/services/network/api/message_api.dart';
 import 'package:bluebubbles/services/network/api/server_api.dart';
-import 'package:bluebubbles/services/network/http_overrides.dart';
-import 'package:bluebubbles/services/network/user_certificates.dart';
+import 'package:bluebubbles/services/network/http_client_adapter_factory.dart';
 import 'package:dio/dio.dart';
-import 'package:dio/io.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/foundation.dart';
 import 'package:path/path.dart';
 import 'package:get/get.dart' hide Response, FormData, MultipartFile;
 import 'package:universal_io/io.dart';
@@ -55,11 +53,14 @@ class HttpService implements BaseApi {
 
   /// Get the URL origin from the current server address
   @override
-  String get origin =>
-      originOverride ??
-      (Uri.parse(SettingsSvc.settings.serverAddress.value).hasScheme
-          ? Uri.parse(SettingsSvc.settings.serverAddress.value).origin
-          : '');
+  String get origin {
+    if (originOverride != null) return originOverride!;
+    final uri = Uri.tryParse(SettingsSvc.settings.serverAddress.value);
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https') || uri.host.isEmpty) {
+      return '';
+    }
+    return uri.origin;
+  }
   @override
   String get apiRoot => "$origin/api/v1";
   @override
@@ -99,8 +100,8 @@ class HttpService implements BaseApi {
       final statusCode = e is Response
           ? e.statusCode
           : e is DioException
-              ? e.response?.statusCode
-              : null;
+          ? e.response?.statusCode
+          : null;
       // A paid route refusing: the server has no subscription, whatever the last check said
       if (statusCode == 402 && GetIt.I.isRegistered<SubscriptionService>()) {
         SubscriptionSvc.refused(e is Response ? e.data : (e as DioException).response?.data);
@@ -139,29 +140,15 @@ class HttpService implements BaseApi {
   }
 
   Future<void> init() async {
-    dio = Dio(BaseOptions(
-      connectTimeout: Duration(milliseconds: SettingsSvc.settings.apiTimeout.value),
-      receiveTimeout: Duration(milliseconds: SettingsSvc.settings.apiTimeout.value),
-      sendTimeout: Duration(milliseconds: SettingsSvc.settings.apiTimeout.value),
-      headers: headers,
-    ));
-    // Use IOHttpClientAdapter with certificate validation so that:
-    // 1. Self-signed server certs are accepted via shouldAcceptCertificate.
-    // 2. Device-level user-installed certificates (Android) are trusted by
-    //    loading them into the SecurityContext via UserCertificates.
-    // NativeAdapter was removed because it bypasses Dart's HttpOverrides and
-    // therefore the shouldAcceptCertificate callback, breaking self-signed cert support.
-    if (!kIsWeb) {
-      // Pre-fetch user cert context (async; Android only — null on other platforms).
-      final SecurityContext? userCertContext = await UserCertificates().getContext();
-      dio.httpClientAdapter = IOHttpClientAdapter(
-        createHttpClient: () {
-          final client = HttpClient(context: userCertContext);
-          client.badCertificateCallback = shouldAcceptCertificate;
-          return client;
-        },
-      );
-    }
+    dio = Dio(
+      BaseOptions(
+        connectTimeout: Duration(milliseconds: SettingsSvc.settings.apiTimeout.value),
+        receiveTimeout: Duration(milliseconds: SettingsSvc.settings.apiTimeout.value),
+        sendTimeout: Duration(milliseconds: SettingsSvc.settings.apiTimeout.value),
+        headers: headers,
+      ),
+    );
+    dio.httpClientAdapter = await createHttpClientAdapter();
     dio.interceptors.add(ApiInterceptor());
 
     // Initialize sub-services after dio is ready.
@@ -189,7 +176,10 @@ class HttpService implements BaseApi {
       final response = await dio.get(
         url,
         options: Options(
-            responseType: ResponseType.bytes, receiveTimeout: dio.options.receiveTimeout! * 12, headers: headers),
+          responseType: ResponseType.bytes,
+          receiveTimeout: dio.options.receiveTimeout! * 12,
+          headers: headers,
+        ),
         cancelToken: cancelToken,
         onReceiveProgress: progress,
       );
@@ -200,34 +190,38 @@ class HttpService implements BaseApi {
   Future<void> downloadAppleEmojiFont() async {
     if (downloadingFont.value) return;
 
-    final response = await downloadFromUrl(
-        "https://github.com/BlueBubblesApp/bluebubbles-fonts/releases/latest/download/AppleColorEmoji.ttf",
-        progress: (current, total) {
-      if (current <= total) {
-        downloadingFont.value = true;
-        fontDownloadProgress.value = current / total;
-        fontDownloadTotalSize.value = total;
-      }
-    }).catchError((error) {
-      downloadingFont.value = false;
-      fontDownloadProgress.value = null;
-      fontDownloadTotalSize.value = null;
+    final response =
+        await downloadFromUrl(
+          "https://github.com/BlueBubblesApp/bluebubbles-fonts/releases/latest/download/AppleColorEmoji.ttf",
+          progress: (current, total) {
+            if (current <= total) {
+              downloadingFont.value = true;
+              fontDownloadProgress.value = current / total;
+              fontDownloadTotalSize.value = total;
+            }
+          },
+        ).catchError((error) {
+          downloadingFont.value = false;
+          fontDownloadProgress.value = null;
+          fontDownloadTotalSize.value = null;
 
-      return Response(requestOptions: RequestOptions(path: ''));
-    });
+          return Response(requestOptions: RequestOptions(path: ''));
+        });
 
     if (response.statusCode == 200) {
       try {
         final Uint8List data = response.data;
-        final file = File(join(FilesystemSvc.fontPath, 'apple.ttf'));
-        await file.create(recursive: true);
-        await file.writeAsBytes(data);
+        if (!Capabilities.hasLocalFileSystem) {
+          await MediaStoreSvc.writeCachedAsset(MediaCacheNamespace.fonts, 'apple.ttf', data);
+        } else {
+          final file = File(join(FilesystemSvc.fontPath, 'apple.ttf'));
+          await file.create(recursive: true);
+          await file.writeAsBytes(data);
+        }
         FilesystemSvc.fontExistsOnDisk.value = true;
         final fontLoader = FontLoader("Apple Color Emoji");
         final cachedFontBytes = ByteData.view(data.buffer);
-        fontLoader.addFont(
-          Future<ByteData>.value(cachedFontBytes),
-        );
+        fontLoader.addFont(Future<ByteData>.value(cachedFontBytes));
         await fontLoader.load();
         showSnackbar("Notice", "Font loaded");
       } catch (e, stack) {
@@ -302,24 +296,36 @@ class ApiInterceptor extends Interceptor {
     if (err.response != null && err.response!.data is Map) return handler.resolve(err.response!);
     if (err.response != null) {
       final body = err.response!.data.toString();
-      return handler.resolve(Response(data: {
-        'status': err.response!.statusCode,
-        'error': {
-          'type': 'Error',
-          'error': body,
-          'message': body.isEmpty ? 'Server returned ${err.response!.statusCode}' : body,
-        }
-      }, requestOptions: err.requestOptions, statusCode: err.response!.statusCode));
+      return handler.resolve(
+        Response(
+          data: {
+            'status': err.response!.statusCode,
+            'error': {
+              'type': 'Error',
+              'error': body,
+              'message': body.isEmpty ? 'Server returned ${err.response!.statusCode}' : body,
+            },
+          },
+          requestOptions: err.requestOptions,
+          statusCode: err.response!.statusCode,
+        ),
+      );
     }
     if (err.type.name.contains("Timeout")) {
-      return handler.resolve(Response(data: {
-        'status': 500,
-        'error': {
-          'type': 'timeout',
-          'error': 'Failed to receive response from server.',
-          'message': 'Failed to receive response from server.',
-        }
-      }, requestOptions: err.requestOptions, statusCode: 500));
+      return handler.resolve(
+        Response(
+          data: {
+            'status': 500,
+            'error': {
+              'type': 'timeout',
+              'error': 'Failed to receive response from server.',
+              'message': 'Failed to receive response from server.',
+            },
+          },
+          requestOptions: err.requestOptions,
+          statusCode: 500,
+        ),
+      );
     }
     return super.onError(err, handler);
   }

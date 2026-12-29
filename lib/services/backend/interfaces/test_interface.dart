@@ -8,8 +8,10 @@ class TestInterface {
     if (isIsolate) {
       return TestActions.executeTestReturnInput('Hello from TestIsolate');
     } else {
-      return await GetIt.I<GlobalIsolate>()
-          .send<String>(IsolateRequestType.testReturnInput, input: 'Hello from TestIsolate');
+      return await GetIt.I<GlobalIsolate>().send<String>(
+        IsolateRequestType.testReturnInput,
+        input: 'Hello from TestIsolate',
+      );
     }
   }
 }

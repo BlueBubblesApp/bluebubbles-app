@@ -88,7 +88,7 @@ class _NewChatCreatorState extends State<NewChatCreator> with ThemeHelpers<NewCh
         titleText: 'New Message',
         leading: buildBackButton(context),
         // backgroundColor: Colors.transparent,
-        toolbarHeight: kIsDesktop ? 90 : 60,
+        toolbarHeight: Capabilities.hasWindowControls ? 90 : 60,
       ),
       body: FocusScope(
         child: Column(
@@ -132,11 +132,7 @@ class _AnimatedHeader extends StatelessWidget {
                     ServiceTypePicker(controller: controller),
                     RecipientChipsRow(controller: controller),
                     const SizedBox(height: 8),
-                    Divider(
-                      height: 1,
-                      thickness: 1,
-                      color: context.theme.dividerColor.withValues(alpha: 0.25),
-                    ),
+                    Divider(height: 1, thickness: 1, color: context.theme.dividerColor.withValues(alpha: 0.25)),
                   ],
                 )
               : const SizedBox.shrink(),
@@ -182,18 +178,12 @@ class _ContentArea extends StatelessWidget {
           ),
           child: ChatStateScope(
             chatState: ChatsSvc.getOrCreateChatState(activeCVC.chat),
-            child: MessagesView(
-              customService: controller.messagesService,
-              controller: activeCVC,
-            ),
+            child: MessagesView(customService: controller.messagesService, controller: activeCVC),
           ),
         );
       }
 
-      return AnimatedSwitcher(
-        duration: const Duration(milliseconds: 150),
-        child: child,
-      );
+      return AnimatedSwitcher(duration: const Duration(milliseconds: 150), child: child);
     });
   }
 }

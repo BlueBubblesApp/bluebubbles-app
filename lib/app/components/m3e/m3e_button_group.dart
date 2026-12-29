@@ -32,7 +32,9 @@ class M3EButtonGroup extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final maxPerRow = (constraints.maxWidth / _minItemWidth).floor().clamp(1, items.length);
+        final maxPerRow = constraints.maxWidth.isFinite
+            ? (constraints.maxWidth / _minItemWidth).floor().clamp(1, items.length)
+            : items.length;
         final perRow = items.length > 4 || maxPerRow < items.length
             ? (items.length / ((items.length / maxPerRow).ceil())).ceil()
             : items.length;

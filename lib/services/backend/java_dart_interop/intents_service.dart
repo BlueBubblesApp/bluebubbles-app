@@ -12,10 +12,8 @@ import 'package:bluebubbles/app/layouts/chat_creator/chat_creator.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/pages/conversation_view.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' hide Intent;
 import 'package:get/get.dart';
-import 'package:bluebubbles/models/models.dart' show HandleLookupKey;
 import 'package:path/path.dart';
 import 'package:receive_intent/receive_intent.dart';
 import 'package:universal_io/io.dart';
@@ -26,7 +24,7 @@ import 'package:get_it/get_it.dart';
 IntentsService get IntentsSvc => GetIt.I<IntentsService>();
 
 class IntentsService {
-  late final StreamSubscription sub;
+  StreamSubscription? sub;
 
   /// When a notification tap triggers navigation to a specific chat, this is
   /// set synchronously (before any async gap) so that [onAppResume] can skip
@@ -34,7 +32,7 @@ class IntentsService {
   String? pendingOpenChatGuid;
 
   Future<void> init() async {
-    if (kIsWeb || kIsDesktop) return;
+    if (!Capabilities.isMobileOs) return;
 
     // getInitialIntent() reflects Activity.getIntent() at attach time, which fires
     // on every new/recreated Activity — including cases where the OS destroyed the
@@ -47,15 +45,19 @@ class IntentsService {
     final intent = await ReceiveIntent.getInitialIntent();
     handleIntent(intent, isInitialIntent: true);
 
-    sub = ReceiveIntent.receivedIntentStream.listen((Intent? intent) {
-      handleIntent(intent, isInitialIntent: false);
-    }, onError: (err) {
-      Logger.error("Failed to get intent!", error: err);
-    });
+    sub = ReceiveIntent.receivedIntentStream.listen(
+      (Intent? intent) {
+        handleIntent(intent, isInitialIntent: false);
+      },
+      onError: (err) {
+        Logger.error("Failed to get intent!", error: err);
+      },
+    );
   }
 
-  void close() async {
-    await sub.cancel();
+  Future<void> close() async {
+    await sub?.cancel();
+    sub = null;
   }
 
   /// Android keeps the bubble's engine for the next bubble, which must not start on this chat.
@@ -100,34 +102,25 @@ class IntentsService {
               if (s == null) continue;
               final path = await MethodChannelSvc.actions.getContentUriPath(uri: s);
               final bytes = await File(path).readAsBytes();
-              files.add(PlatformFile(
-                path: path,
-                name: basename(path),
-                bytes: bytes,
-                size: bytes.length,
-              ));
+              files.add(PlatformFile(path: path, name: basename(path), bytes: bytes, size: bytes.length));
             }
           } else if (data != null) {
             final path = await MethodChannelSvc.actions.getContentUriPath(uri: data.toString());
             final bytes = await File(path).readAsBytes();
-            files.add(PlatformFile(
-              path: path,
-              name: basename(path),
-              bytes: bytes,
-              size: bytes.length,
-            ));
+            files.add(PlatformFile(path: path, name: basename(path), bytes: bytes, size: bytes.length));
           }
         }
         await openChat(id, text: text, attachments: files, isInitialIntent: isInitialIntent);
         return;
       default:
         if (intent.data?.startsWith("imessage://") ?? false) {
-          final uri =
-              Uri.tryParse(intent.data!.replaceFirst("imessage://", "imessage:").replaceFirst("&body=", "?body="));
+          final uri = Uri.tryParse(
+            intent.data!.replaceFirst("imessage://", "imessage:").replaceFirst("&body=", "?body="),
+          );
           if (uri != null) {
             await StartupTasks.waitForUI();
             final address = uri.path;
-            final handle = Handle.findOne(addressAndService: HandleLookupKey(address, "iMessage"));
+            final handle = await HandleRepo.findByUniqueKey('$address/iMessage');
             NavigationSvc.pushAndRemoveUntil(
               Get.context!,
               NewChatCreator(
@@ -154,25 +147,23 @@ class IntentsService {
   Future<void> answerFaceTime(String callUuid) async {
     if (Get.context != null) {
       showDialog(
-          context: Get.context!,
-          builder: (BuildContext context) {
-            return AlertDialog(
-              backgroundColor: context.theme.colorScheme.surfaceContainerHighest,
-              title: Text(
-                "Generating link for call...",
-                style: context.theme.textTheme.titleLarge,
-              ),
-              content: SizedBox(
-                height: 70,
-                child: Center(
-                  child: CircularProgressIndicator(
-                    backgroundColor: context.theme.colorScheme.surfaceContainerHighest,
-                    valueColor: AlwaysStoppedAnimation<Color>(context.theme.colorScheme.primary),
-                  ),
+        context: Get.context!,
+        builder: (BuildContext context) {
+          return AlertDialog(
+            backgroundColor: context.theme.colorScheme.surfaceContainerHighest,
+            title: Text("Generating link for call...", style: context.theme.textTheme.titleLarge),
+            content: SizedBox(
+              height: 70,
+              child: Center(
+                child: CircularProgressIndicator(
+                  backgroundColor: context.theme.colorScheme.surfaceContainerHighest,
+                  valueColor: AlwaysStoppedAnimation<Color>(context.theme.colorScheme.primary),
                 ),
               ),
-            );
-          });
+            ),
+          );
+        },
+      );
       hideFaceTimeOverlay(callUuid);
     }
 
@@ -190,15 +181,15 @@ class IntentsService {
       return showSnackbar("Failed to answer FaceTime", "Unable to generate FaceTime link!", type: SnackbarType.error);
     }
 
-    if (!kIsWeb) {
-      await launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication);
-    } else if (kIsWeb) {
-      // TODO: Implement web FaceTime
-    }
+    await launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication);
   }
 
-  Future<void> openChat(String? guid,
-      {String? text, List<PlatformFile> attachments = const [], required bool isInitialIntent}) async {
+  Future<void> openChat(
+    String? guid, {
+    String? text,
+    List<PlatformFile> attachments = const [],
+    required bool isInitialIntent,
+  }) async {
     Logger.info("Handling open chat intent with guid: $guid", tag: "IntentsService");
 
     if (guid == null) {
@@ -206,10 +197,7 @@ class IntentsService {
       await StartupTasks.waitForUI();
       NavigationSvc.pushAndRemoveUntil(
         Get.context!,
-        NewChatCreator(
-          initialAttachments: attachments,
-          initialText: text,
-        ),
+        NewChatCreator(initialAttachments: attachments, initialText: text),
         (route) => route.isFirst,
       );
     } else if (guid == "-1") {
@@ -226,9 +214,11 @@ class IntentsService {
       Logger.debug("Opening scheduled messages panel...", tag: "IntentsService");
       NavigationSvc.openSettings(initialPage: const ScheduledMessagesPanel());
     } else {
-      Logger.debug("Opening existing chat (Attachments: ${attachments.length}; Text: ${text?.shorten(10) ?? 'N/A'})",
-          tag: "IntentsService");
-      final chat = Chat.findOne(guid: guid);
+      Logger.debug(
+        "Opening existing chat (Attachments: ${attachments.length}; Text: ${text?.shorten(10) ?? 'N/A'})",
+        tag: "IntentsService",
+      );
+      final chat = await ChatRepo.findByGuid(guid);
       if (chat == null) {
         Logger.debug("Chat not found with guid: $guid", tag: "IntentsService");
         return;
@@ -272,11 +262,7 @@ class IntentsService {
         setPickedAttachments();
         pendingOpenChatGuid = null;
 
-        await NavigationSvc.pushAndRemoveUntil(
-          Get.context!,
-          ConversationView(chat: chat),
-          (route) => route.isFirst,
-        );
+        await NavigationSvc.pushAndRemoveUntil(Get.context!, ConversationView(chat: chat), (route) => route.isFirst);
       } else {
         Logger.debug("Chat is already open, not navigating", tag: "IntentsService");
         // It may still be open under Settings or Find My: bring it back into view

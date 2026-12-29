@@ -73,7 +73,7 @@ class _LiveLoggingPanel extends State<LiveLoggingPanel> {
     return Obx(
       () => BBScaffold(
         appBar: PreferredSize(
-          preferredSize: Size(NavigationSvc.width(context), kIsDesktop ? 80 : 50),
+          preferredSize: Size(NavigationSvc.width(context), Capabilities.hasWindowControls ? 80 : 50),
           child: ClipRRect(
             child: BackdropFilter(
               filter: ImageFilter.blur(sigmaX: 15, sigmaY: 15),
@@ -124,46 +124,44 @@ class _LiveLoggingPanel extends State<LiveLoggingPanel> {
           showScrollbar: true,
           controller: scrollController,
           child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10.0),
-              child: StreamBuilder<String>(
-                stream: Logger.logStream.stream,
-                builder: (context, snapshot) {
-                  if (snapshot.connectionState == ConnectionState.waiting) {
-                    return const Center(child: Text('Waiting for logs...'));
-                  } else if (snapshot.hasError) {
-                    return Center(child: Text('Error: ${snapshot.error}'));
-                  } else if (snapshot.hasData) {
-                    _logs.add(snapshot.data!);
-                  }
+            padding: const EdgeInsets.symmetric(horizontal: 10.0),
+            child: StreamBuilder<String>(
+              stream: Logger.logStream.stream,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Center(child: Text('Waiting for logs...'));
+                } else if (snapshot.hasError) {
+                  return Center(child: Text('Error: ${snapshot.error}'));
+                } else if (snapshot.hasData) {
+                  _logs.add(snapshot.data!);
+                }
 
-                  return ListView.separated(
-                    itemCount: _logs.length,
-                    shrinkWrap: true,
-                    controller: scrollController,
-                    separatorBuilder: (context, index) =>
-                        Divider(thickness: 0.25, color: context.theme.colorScheme.onSurface),
-                    itemBuilder: (context, index) {
-                      Color textColor = Colors.black;
-                      if (_logs[index].startsWith('[ERROR]')) {
-                        textColor = Colors.red;
-                      } else if (_logs[index].startsWith('[WARNING]')) {
-                        textColor = Colors.orange;
-                      } else if (_logs[index].startsWith('[TRACE]')) {
-                        textColor = context.theme.colorScheme.primary;
-                      } else if (_logs[index].startsWith('[FATAL]')) {
-                        textColor = Colors.red;
-                      } else if (_logs[index].startsWith('[DEBUG]')) {
-                        textColor = context.theme.colorScheme.secondary;
-                      }
+                return ListView.separated(
+                  itemCount: _logs.length,
+                  shrinkWrap: true,
+                  controller: scrollController,
+                  separatorBuilder: (context, index) =>
+                      Divider(thickness: 0.25, color: context.theme.colorScheme.onSurface),
+                  itemBuilder: (context, index) {
+                    Color textColor = Colors.black;
+                    if (_logs[index].startsWith('[ERROR]')) {
+                      textColor = Colors.red;
+                    } else if (_logs[index].startsWith('[WARNING]')) {
+                      textColor = Colors.orange;
+                    } else if (_logs[index].startsWith('[TRACE]')) {
+                      textColor = context.theme.colorScheme.primary;
+                    } else if (_logs[index].startsWith('[FATAL]')) {
+                      textColor = Colors.red;
+                    } else if (_logs[index].startsWith('[DEBUG]')) {
+                      textColor = context.theme.colorScheme.secondary;
+                    }
 
-                      return Text(
-                        _logs[index].trim(),
-                        style: TextStyle(fontSize: 12.0, color: textColor),
-                      );
-                    },
-                  );
-                },
-              )),
+                    return Text(_logs[index].trim(), style: TextStyle(fontSize: 12.0, color: textColor));
+                  },
+                );
+              },
+            ),
+          ),
         ),
       ),
     );

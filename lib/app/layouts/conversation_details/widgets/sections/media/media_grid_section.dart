@@ -9,7 +9,6 @@ import 'package:bluebubbles/app/layouts/conversation_details/widgets/sections/me
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -89,14 +88,15 @@ class _MediaGridSectionState extends State<MediaGridSection> with ThemeHelpers {
               height: 24,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: isSelected
-                    ? context.theme.colorScheme.primary
-                    : (hovered ? Colors.white38 : Colors.black26),
+                color: isSelected ? context.theme.colorScheme.primary : (hovered ? Colors.white38 : Colors.black26),
                 border: isSelected ? null : Border.all(color: Colors.white, width: 2),
               ),
               child: isSelected
-                  ? Icon(iOS ? CupertinoIcons.check_mark : Icons.check,
-                      color: context.theme.colorScheme.onPrimary, size: 16)
+                  ? Icon(
+                      iOS ? CupertinoIcons.check_mark : Icons.check,
+                      color: context.theme.colorScheme.onPrimary,
+                      size: 16,
+                    )
                   : null,
             ),
           ),
@@ -109,11 +109,11 @@ class _MediaGridSectionState extends State<MediaGridSection> with ThemeHelpers {
 
   /// Filtered once per widget: every cell reads it, twice
   List<Attachment> get _filteredMedia => _cachedFilteredMedia ??= applyMediaFilters(
-        widget.media,
-        typeFilter: widget.mediaFilter,
-        senderFilter: widget.senderFilter,
-        sinceDate: widget.sinceDate,
-      );
+    widget.media,
+    typeFilter: widget.mediaFilter,
+    senderFilter: widget.senderFilter,
+    sinceDate: widget.sinceDate,
+  );
 
   @override
   void didUpdateWidget(MediaGridSection oldWidget) {
@@ -170,7 +170,8 @@ class _MediaGridSectionState extends State<MediaGridSection> with ThemeHelpers {
 
     return Obx(() {
       final isSelected = widget.selected.contains(attachment.guid);
-      final showCircle = kIsDesktop && (widget.selected.isNotEmpty || _flag(_hovered, attachment).value);
+      final usesDesktopSelection = AppLayout.usesDesktopUi(context);
+      final showCircle = usesDesktopSelection && (widget.selected.isNotEmpty || _flag(_hovered, attachment).value);
       const motion = M3EMotion.spatialFast;
       // Only the thumbnail is clipped (with an animated radius), never the cell, so
       // [MediaGridSection.cellOverlayBuilder] content such as tapbacks can overhang the tile.
@@ -188,7 +189,7 @@ class _MediaGridSectionState extends State<MediaGridSection> with ThemeHelpers {
         margin: EdgeInsets.all(isSelected ? 10 : 0),
         child: GestureDetector(
           onTap: widget.selected.isNotEmpty ? () => _toggle(attachment) : null,
-          onLongPress: kIsDesktop ? null : () => _toggle(attachment),
+          onLongPress: usesDesktopSelection ? null : () => _toggle(attachment),
           child: AbsorbPointer(
             absorbing: widget.selected.isNotEmpty,
             child: Stack(
@@ -198,12 +199,9 @@ class _MediaGridSectionState extends State<MediaGridSection> with ThemeHelpers {
                 // Sized by the thumbnail, so the circle sits on the image rather than the cell's corner. It sits
                 // outside the thumbnail's clip so the animated corner radius never trims it.
                 Stack(children: [clippedThumbnail, if (showCircle) _selectCircle(context, attachment, isSelected)]),
-                if (isSelected && !kIsDesktop)
+                if (isSelected && !usesDesktopSelection)
                   Container(
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: context.theme.colorScheme.primary,
-                    ),
+                    decoration: BoxDecoration(shape: BoxShape.circle, color: context.theme.colorScheme.primary),
                     child: Padding(
                       padding: const EdgeInsets.all(5.0),
                       child: Icon(
@@ -219,22 +217,14 @@ class _MediaGridSectionState extends State<MediaGridSection> with ThemeHelpers {
           ),
         ),
       );
-      if (!kIsDesktop) return cell;
+      if (!usesDesktopSelection) return cell;
       final hovered = _flag(_hovered, attachment);
-      return MouseRegion(
-        onEnter: (_) => hovered.value = true,
-        onExit: (_) => hovered.value = false,
-        child: cell,
-      );
+      return MouseRegion(onEnter: (_) => hovered.value = true, onExit: (_) => hovered.value = false, child: cell);
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    if (kIsWeb) {
-      return const SliverToBoxAdapter(child: SizedBox.shrink());
-    }
-
     final hideWhenEmpty = !widget.fullPage && !widget.isLoading && _filteredMedia.isEmpty;
 
     final slivers = <Widget>[
@@ -255,10 +245,7 @@ class _MediaGridSectionState extends State<MediaGridSection> with ThemeHelpers {
         ),
       if (widget.fullPage && !widget.isLoading && widget.onMediaFilterChanged != null)
         SliverToBoxAdapter(
-          child: MediaFilterSelector(
-            value: widget.mediaFilter,
-            onChanged: widget.onMediaFilterChanged!,
-          ),
+          child: MediaFilterSelector(value: widget.mediaFilter, onChanged: widget.onMediaFilterChanged!),
         ),
       if (widget.isLoading)
         SliverToBoxAdapter(
@@ -282,18 +269,14 @@ class _MediaGridSectionState extends State<MediaGridSection> with ThemeHelpers {
             child: Center(
               child: Text(
                 widget.fullPage ? widget.mediaFilter.emptyMessage : "No photos or videos",
-                style: context.theme.textTheme.bodyMedium!.copyWith(
-                  color: context.theme.colorScheme.outline,
-                ),
+                style: context.theme.textTheme.bodyMedium!.copyWith(color: context.theme.colorScheme.outline),
               ),
             ),
           ),
         )
       else ...[
         SliverPadding(
-          padding: attachmentSectionListPadding(
-            top: widget.fullPage ? 10 : 0,
-          ),
+          padding: attachmentSectionListPadding(top: widget.fullPage ? 10 : 0),
           sliver: SliverLayoutBuilder(
             builder: (context, constraints) {
               return SliverGrid(

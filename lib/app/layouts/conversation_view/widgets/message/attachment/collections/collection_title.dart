@@ -29,10 +29,7 @@ class CollectionTitledLayout extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: isFromMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
       children: [
-        CollectionTitle(
-          label: collection.title,
-          onTap: () => collection.openGallery(context),
-        ),
+        CollectionTitle(label: collection.title, onTap: () => collection.openGallery(context)),
         spacing,
         child,
       ],
@@ -44,11 +41,7 @@ class CollectionTitledLayout extends StatelessWidget {
 ///
 /// Usually placed via [CollectionTitledLayout]. Tap opens the full collection grid.
 class CollectionTitle extends StatefulWidget {
-  const CollectionTitle({
-    super.key,
-    required this.label,
-    required this.onTap,
-  });
+  const CollectionTitle({super.key, required this.label, required this.onTap});
 
   final String label;
   final VoidCallback onTap;
@@ -63,8 +56,8 @@ class _CollectionTitleState extends State<CollectionTitle> {
   @override
   Widget build(BuildContext context) {
     return MouseRegion(
-      onEnter: kIsDesktop ? (_) => setState(() => _labelHovered = true) : null,
-      onExit: kIsDesktop ? (_) => setState(() => _labelHovered = false) : null,
+      onEnter: Capabilities.prefersDesktopInteractions ? (_) => setState(() => _labelHovered = true) : null,
+      onExit: Capabilities.prefersDesktopInteractions ? (_) => setState(() => _labelHovered = false) : null,
       child: GestureDetector(
         onTap: widget.onTap,
         child: Stack(
@@ -78,9 +71,7 @@ class _CollectionTitleState extends State<CollectionTitle> {
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 150),
                 decoration: BoxDecoration(
-                  color: _labelHovered
-                      ? context.theme.colorScheme.primary.withValues(alpha: 0.12)
-                      : Colors.transparent,
+                  color: _labelHovered ? context.theme.colorScheme.primary.withValues(alpha: 0.12) : Colors.transparent,
                   borderRadius: BorderRadius.circular(6),
                 ),
               ),
@@ -88,18 +79,14 @@ class _CollectionTitleState extends State<CollectionTitle> {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(
-                  Icons.grid_view_rounded,
-                  size: 10,
-                  color: context.theme.colorScheme.primary,
-                ),
+                Icon(Icons.grid_view_rounded, size: 10, color: context.theme.colorScheme.primary),
                 const SizedBox(width: 3),
                 Text(
                   widget.label,
                   style: context.theme.textTheme.labelSmall?.copyWith(
-                        color: context.theme.colorScheme.primary,
-                        fontWeight: FontWeight.bold,
-                      ),
+                    color: context.theme.colorScheme.primary,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ],
             ),

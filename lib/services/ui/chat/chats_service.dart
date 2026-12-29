@@ -13,12 +13,11 @@ import 'package:bluebubbles/helpers/backend/startup_tasks.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/backend/interfaces/chat_interface.dart';
-import 'package:bluebubbles/services/backend/interfaces/prefs_interface.dart';
 import 'package:bluebubbles/services/backend/notifications/desktop_notification.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:collection/collection.dart';
-import 'package:bluebubbles/models/models.dart' show HandleLookupKey, MessageSaveResult;
+import 'package:bluebubbles/models/models.dart' show MessageSaveResult;
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
@@ -33,6 +32,8 @@ ChatsService get ChatsSvc => GetIt.I<ChatsService>();
 class ChatsService {
   static const batchSize = 100;
   int currentCount = 0;
+  int _maxSeenChatId = 0;
+  int _initGeneration = 0;
   StreamSubscription? countSub;
   bool headless = false;
 
@@ -101,6 +102,11 @@ class ChatsService {
   /// since the `customGroupIds` filter branch in [getFilteredChats] reads
   /// membership from there.
   StreamSubscription? _customGroupsListener;
+  StreamSubscription<String>? _appLinksSub;
+  final Map<String, StreamSubscription<bool>> _chatUnreadSubs = {};
+  final Set<ChatState> _activeChatStates = {};
+  bool _suppressUnreadRecalc = false;
+  Future<void> _countSubChain = Future.value();
 
   // ========== Helper Getters (replacing direct chats access) ==========
 
@@ -159,10 +165,10 @@ class ChatsService {
     // Apply unknown senders filter
     if (showUnknown != null && SettingsSvc.settings.filterUnknownSenders.value) {
       if (showUnknown) {
-        chats = chats.where((e) => !e.isGroup && e.handles.firstOrNull?.contactsV2.isEmpty != false).toList();
+        chats = chats.where((e) => !e.isGroup && e.handles.firstOrNull?.contacts.isEmpty != false).toList();
       } else {
         chats = chats
-            .where((e) => e.isGroup || (!e.isGroup && e.handles.firstOrNull?.contactsV2.isNotEmpty == true))
+            .where((e) => e.isGroup || (!e.isGroup && e.handles.firstOrNull?.contacts.isNotEmpty == true))
             .toList();
       }
     }
@@ -174,7 +180,9 @@ class ChatsService {
         // updates ChatState.hasUnreadMessage instantly but writes the underlying
         // Chat.hasUnreadMessage field asynchronously via a background DB/HTTP call,
         // so the model field can briefly lag behind the reactive state.
-        chats = chats.where((e) => getChatState(e.guid)?.hasUnreadMessage.value ?? (e.hasUnreadMessage ?? false)).toList();
+        chats = chats
+            .where((e) => getChatState(e.guid)?.hasUnreadMessage.value ?? (e.hasUnreadMessage ?? false))
+            .toList();
       }
 
       // The legacy "Filter Unknown Senders" setting already siphons unknown-sender
@@ -184,10 +192,10 @@ class ChatsService {
       if (!SettingsSvc.settings.filterUnknownSenders.value) {
         if (filters.senderFilter == ChatSenderFilter.known) {
           chats = chats
-              .where((e) => e.isGroup || (!e.isGroup && e.handles.firstOrNull?.contactsV2.isNotEmpty == true))
+              .where((e) => e.isGroup || (!e.isGroup && e.handles.firstOrNull?.contacts.isNotEmpty == true))
               .toList();
         } else if (filters.senderFilter == ChatSenderFilter.unknown) {
-          chats = chats.where((e) => !e.isGroup && e.handles.firstOrNull?.contactsV2.isEmpty != false).toList();
+          chats = chats.where((e) => !e.isGroup && e.handles.firstOrNull?.contacts.isEmpty != false).toList();
         }
       }
 
@@ -211,20 +219,16 @@ class ChatsService {
 
       if (filters.customGroupIds.isNotEmpty) {
         // Sourced from CustomGroupsSvc.groups (refreshed on every
-        // 'custom-groups-updated' event) rather than `e.customGroups` —
-        // that backlink ToMany is lazily loaded and cached per Chat instance
-        // (e.g. by CustomGroupFilterChipRow's unread-count badges), so it
-        // goes stale as soon as a chat is added to/removed from a group and
-        // never picks up the change without this.
-        final matchingGuids = CustomGroupsSvc.groups
+        // 'custom-groups-updated' event) so membership changes immediately
+        // reflect in the filtered chat list.
+        final matchingIds = CustomGroupsSvc.groups
             .where((g) => filters.customGroupIds.contains(g.id))
-            .expand((g) => g.chats)
-            .map((c) => c.guid)
+            .expand((g) => g.chatIds)
             .toSet();
-        chats = chats.where((e) => matchingGuids.contains(e.guid)).toList();
+        chats = chats.where((e) => e.id != null && matchingIds.contains(e.id)).toList();
       } else if (filters.showUngroupedOnly) {
-        final groupedGuids = CustomGroupsSvc.groups.expand((g) => g.chats).map((c) => c.guid).toSet();
-        chats = chats.where((e) => !groupedGuids.contains(e.guid)).toList();
+        final groupedIds = CustomGroupsSvc.groups.expand((g) => g.chatIds).toSet();
+        chats = chats.where((e) => e.id == null || !groupedIds.contains(e.id)).toList();
       }
     }
 
@@ -280,30 +284,19 @@ class ChatsService {
     if (previous.isEmpty) return;
     // Re-sort before saving so the grid shows the new order without waiting on the DB.
     _refreshPinOrder();
-    // All of them, even past a failure, so one bad write doesn't leave the rest of the order unsaved.
-    final saved = <Chat>[];
-    Object? error;
-    StackTrace? trace;
-    await Future.wait(previous.keys.map((chat) async {
-      try {
-        await chat.saveAsync(updatePinIndex: true);
-        saved.add(chat);
-      } catch (e, s) {
-        error ??= e;
-        trace ??= s;
-      }
-    }));
-    if (error == null) return;
-
-    Logger.error("Failed to save the pin order", error: error, trace: trace, tag: "ChatsService");
-    showToast("Failed to save the pin order!", isError: true);
-    // Back to the order before the drag, so the pins show what the database has: the writes that did land are
-    // written back too.
-    previous.forEach(_setPinIndex);
-    _refreshPinOrder();
-    await Future.wait(saved.map((chat) => chat.saveAsync(updatePinIndex: true).then<void>((_) {}, onError: (e, s) {
-          Logger.error("Failed to restore a pin's index", error: e, trace: s, tag: "ChatsService");
-        })));
+    final pinUpdates = <int, int?>{
+      for (final chat in previous.keys)
+        if (chat.id != null) chat.id!: chat.pinIndex,
+    };
+    try {
+      await ChatRepo.updatePinOrder(pinUpdates);
+    } catch (e, s) {
+      Logger.error("Failed to save the pin order", error: e, trace: s, tag: "ChatsService");
+      showToast("Failed to save the pin order!", isError: true);
+      // Back to the order before the drag, so the pins show what the database has.
+      previous.forEach(_setPinIndex);
+      _refreshPinOrder();
+    }
   }
 
   void _setPinIndex(Chat chat, int? index) {
@@ -315,8 +308,9 @@ class ChatsService {
 
   /// Search chats by title
   List<Chat> searchChats(String query) {
+    final normalizedQuery = query.toLowerCase().replaceAll(" ", "");
     return allChats
-        .where((element) => element.getTitle().toLowerCase().replaceAll(" ", "").contains(query.toLowerCase()))
+        .where((element) => element.getTitle().toLowerCase().replaceAll(" ", "").contains(normalizedQuery))
         .toList();
   }
 
@@ -340,33 +334,38 @@ class ChatsService {
     return null;
   }
 
-  final List<Handle> webCachedHandles = [];
-
   void initDbWatchers() {
     if (headless) return;
-    if (!kIsWeb) {
-      // watch for new chats
-      final countQuery = (Database.chats.query(Chat_.dateDeleted.isNull())..order(Chat_.id, flags: Order.descending))
-          .watch(triggerImmediately: true);
-      countSub = countQuery.listen((event) async {
-        if (!SettingsSvc.settings.finishedSetup.value) return;
-        final newCount = event.count();
-        if (newCount > currentCount && currentCount != 0) {
-          final chat = event.findFirst()!;
-          if (chat.dbOnlyLatestMessageDate == null || chat.dbOnlyLatestMessageDate!.millisecondsSinceEpoch == 0) {
-            // wait for the chat.addMessage to go through
-            await Future.delayed(const Duration(milliseconds: 500));
-          }
-          await addChat(chat, immediate: true);
-        }
-        currentCount = newCount;
-      });
-    } else {
-      countSub = WebListeners.newChat.listen((chat) async {
-        if (!SettingsSvc.settings.finishedSetup.value) return;
-        await addChat(chat, immediate: true);
-      });
-    }
+    countSub?.cancel();
+    // Watch for newly inserted active chats via reactive count stream and fetch
+    // every chat inserted past _maxSeenChatId so multi-chat bursts never drop rows.
+    countSub = ChatRepo.watchActiveChatCount().listen((newCount) {
+      _countSubChain = _countSubChain
+          .then((_) async {
+            if (!SettingsSvc.settings.finishedSetup.value) return;
+            if (newCount > currentCount) {
+              final newChats = await ChatRepo.findActiveAfterId(_maxSeenChatId);
+              for (var chat in newChats) {
+                if (chat.id != null && chat.id! > _maxSeenChatId) {
+                  _maxSeenChatId = chat.id!;
+                }
+                if (chat.latestMessageDate == null || chat.latestMessageDate!.millisecondsSinceEpoch == 0) {
+                  // Wait briefly for addMessageToChat to land.
+                  await Future.delayed(const Duration(milliseconds: 500));
+                  chat = (await ChatRepo.findByGuid(chat.guid)) ?? chat;
+                }
+                await addChat(chat, immediate: true);
+              }
+              if (newChats.isNotEmpty) {
+                hasChats.value = true;
+              }
+            }
+            currentCount = newCount;
+          })
+          .catchError((Object e, StackTrace s) {
+            Logger.warn('Failed to process active chat count change', error: e, trace: s, tag: 'ChatsService');
+          });
+    });
   }
 
   Future<void> init({bool force = false, bool headless = false}) async {
@@ -375,26 +374,24 @@ class ChatsService {
     Logger.info("Fetching chats...", tag: "ChatBloc");
 
     reset();
+    final int gen = _initGeneration;
 
     // Preload the saved default filter selection (if any) — independent of
     // chat count, so set this up unconditionally.
     _loadDefaultChatListFilters();
 
-    // Get current count from database or server
-    currentCount = getChatCount() ??
-        (await HttpSvc.chat.getCount().catchError((err) {
-          Logger.info("Error when fetching chat count!", tag: "ChatBloc");
-          return Response(requestOptions: RequestOptions(path: ''));
-        }))
-            .data['data']['total'] ??
-        0;
+    // Get current count from Drift database
+    currentCount = await getChatCount() ?? 0;
+    if (gen != _initGeneration) return;
 
-    loadedAllChats = Completer();
     if (currentCount != 0) {
       hasChats.value = true;
     } else {
       loadedFirstChatBatch.value = true;
-      initDbWatchers();
+      if (!loadedAllChats.isCompleted) {
+        loadedAllChats.complete();
+      }
+      _setupPostInitListeners();
       return;
     }
 
@@ -406,18 +403,19 @@ class ChatsService {
 
     final batches = (currentCount / batchSize).ceil();
     for (int i = 0; i < batches; i++) {
-      final chatBatch = await Chat.getChatsAsync(limit: batchSize, offset: i * batchSize);
-      if (kIsWeb) {
-        webCachedHandles.addAll(chatBatch.map((e) => e.handles).flattened.toList());
-        final ids = webCachedHandles.map((e) => e.address).toSet();
-        webCachedHandles.retainWhere((element) => ids.remove(element.address));
-      }
+      final chatBatch = await ChatRepo.getActiveChats(limit: batchSize, offset: i * batchSize);
+      if (gen != _initGeneration) return;
 
       // Insert each chat at the correct position using binary search
       // This maintains proper ordering including pinIndex which DB queries cannot handle
       for (Chat c in chatBatch) {
+        if (c.id != null && c.id! > _maxSeenChatId) {
+          _maxSeenChatId = c.id!;
+        }
+        if (chatStates.containsKey(c.guid)) continue;
+
         // Create ChatState and add to map
-        final state = chatStates[c.guid] = ChatState(c);
+        final state = chatStates[c.guid] = _buildChatState(c);
         _setupChatStateListeners(state);
 
         if (activeChatGuid.value == c.guid) {
@@ -435,7 +433,10 @@ class ChatsService {
       _scheduleListVersionUpdate();
     }
 
-    loadedAllChats.complete();
+    if (gen != _initGeneration) return;
+    if (!loadedAllChats.isCompleted) {
+      loadedAllChats.complete();
+    }
     Logger.info("Finished fetching chats (${chatStates.length}).", tag: "ChatBloc");
 
     // Calculate initial unread count now that all chat states are populated.
@@ -443,46 +444,49 @@ class ChatsService {
     // seed the badge with the correct value before any message is received.
     _recalculateUnreadCount();
 
-    if (kIsDesktop) {
+    if (Capabilities.isDesktopOs) {
       unawaited(
         DesktopNotifications.cancelStale(
           keepGroups: chatStates.values.where((s) => s.hasUnreadMessage.value).map((s) => s.chat.guid).toList(),
           keep: NotificationsService.isReminderId,
-        )
+        ),
       );
     }
 
-    // Initialize watchers AFTER loading all chats to avoid duplicates
+    // Initialize watchers and reactive listeners AFTER loading all chats to avoid duplicates
+    _setupPostInitListeners();
+  }
+
+  void _setupPostInitListeners() {
     initDbWatchers();
 
     // Set up global listeners for redacted mode settings
     _setupRedactedModeListeners();
 
-    // Rebuild the chat list whenever custom-group membership changes. Listens
-    // to CustomGroupsSvc.groups directly (rather than the raw
-    // 'custom-groups-updated' event) so it only fires once CustomGroupsSvc has
-    // already re-fetched — no redundant DB query here — and debounces via
-    // _scheduleListVersionUpdate so a burst of changes (e.g. restoring many
-    // groups from a backup, each of which fires its own event) collapses into
-    // a single rebuild instead of one per group.
+    // Rebuild the chat list whenever custom-group membership changes.
     _customGroupsListener?.cancel();
-    _customGroupsListener = CustomGroupsSvc.groups.listen((_) => _scheduleListVersionUpdate());
+    if (GetIt.I.isRegistered<CustomGroupsService>()) {
+      _customGroupsListener = CustomGroupsSvc.groups.listen((_) => _scheduleListVersionUpdate());
+    }
 
-    if (kIsDesktop) {
+    if (Capabilities.isDesktopOs) {
       /* ----- IMESSAGE:// HANDLER ----- */
-      final _appLinks = AppLinks();
-      _appLinks.stringLinkStream.listen((String string) async {
+      _appLinksSub?.cancel();
+      final appLinks = AppLinks();
+      _appLinksSub = appLinks.stringLinkStream.listen((String string) async {
         // Second instances forward their argument here, including COM launches the toast forwarder couldn't handle.
         Logger.info("Received app link: $string", tag: "ChatsService");
         if (!string.startsWith("imessage://")) return;
-        final uri = Uri.tryParse(string
-            .replaceFirst("imessage://", "imessage:")
-            .replaceFirst("&body=", "?body=")
-            .replaceFirst(RegExp(r'/$'), ''));
+        final uri = Uri.tryParse(
+          string
+              .replaceFirst("imessage://", "imessage:")
+              .replaceFirst("&body=", "?body=")
+              .replaceFirst(RegExp(r'/$'), ''),
+        );
         if (uri == null) return;
 
         final address = uri.path;
-        final handle = Handle.findOne(addressAndService: HandleLookupKey(address, "iMessage"));
+        final handle = await HandleRepo.findByUniqueKey("$address/iMessage");
         await NavigationSvc.pushAndRemoveUntil(
           Get.context!,
           NewChatCreator(
@@ -500,20 +504,52 @@ class ChatsService {
     return chatStates[guid];
   }
 
+  ChatState _buildChatState(Chat chat) {
+    final state = ChatState(chat);
+    if (chat.customBackgroundPath == null && Capabilities.hasLocalFileSystem) {
+      unawaited(_hydrateLegacyChatBackground(chat.guid));
+    }
+    return state;
+  }
+
+  /// Lazily checks for legacy disk-only chat backgrounds created before
+  /// `Chat.customBackgroundPath` was persisted in the DB, then backfills the DB
+  /// once so future launches avoid disk scans completely.
+  Future<void> _hydrateLegacyChatBackground(String chatGuid) async {
+    try {
+      final path = await FilesystemSvc.getExistingChatBackgroundPathAsync(chatGuid);
+      if (path == null) return;
+      final state = getChatState(chatGuid);
+      if (state == null) return;
+      if (state.customBackgroundPath.value == null) {
+        state.updateCustomBackgroundPathInternal(path);
+        state.updateWallpaperTypeInternal(ChatWallpaperType.resolve(state.chat.wallpaperType, path));
+      }
+      if (state.chat.customBackgroundPath != path) {
+        state.chat.customBackgroundPath = path;
+        await ChatRepo.upsertChat(state.chat, updateFields: const {ChatUpdateField.customBackgroundPath});
+      }
+    } catch (_) {}
+  }
+
   /// Returns the [ChatState] for [chat], creating a bare one if it doesn't exist yet.
   ///
   /// Used by [ConversationView] to obtain a state instance before the chat list
   /// has fully loaded (e.g. opened via deep-link or chat creator). The returned
   /// state is cached in [chatStates] so subsequent lookups return the same instance.
   ChatState getOrCreateChatState(Chat chat) {
-    return chatStates.putIfAbsent(chat.guid, () => ChatState(chat));
+    return chatStates.putIfAbsent(chat.guid, () => _buildChatState(chat));
   }
 
   /// Set up listeners on a ChatState to track unread count changes
   void _setupChatStateListeners(ChatState chatState) {
+    final guid = chatState.chat.guid;
+    _chatUnreadSubs.remove(guid)?.cancel();
     // Listen to hasUnreadMessage changes to update global unread count
-    chatState.hasUnreadMessage.listen((hasUnread) {
-      _recalculateUnreadCount();
+    _chatUnreadSubs[guid] = chatState.hasUnreadMessage.listen((hasUnread) {
+      if (!_suppressUnreadRecalc) {
+        _recalculateUnreadCount();
+      }
     });
   }
 
@@ -554,6 +590,7 @@ class ChatsService {
   /// [CustomGroupsSvc] refreshes in response to a `custom-groups-updated`
   /// event, so a deleted group's id can never sit "active" in the filter.
   void pruneStaleCustomGroupIds() {
+    if (!GetIt.I.isRegistered<CustomGroupsService>()) return;
     final validIds = CustomGroupsSvc.groups.map((g) => g.id!).toSet();
     final current = chatListFilters.value;
     final pruned = current.customGroupIds.intersection(validIds);
@@ -712,12 +749,24 @@ class ChatsService {
   void close() {
     countSub?.cancel();
     _listVersionUpdateTimer?.cancel();
+    _listVersionUpdateTimer = null;
     _redactedModeListener?.cancel();
     _hideContactInfoListener?.cancel();
     _hideMessageContentListener?.cancel();
     _generateFakeAvatarsListener?.cancel();
     _hideAttachmentsListener?.cancel();
     _customGroupsListener?.cancel();
+    _appLinksSub?.cancel();
+    _appLinksSub = null;
+    for (final sub in _chatUnreadSubs.values) {
+      sub.cancel();
+    }
+    _chatUnreadSubs.clear();
+    for (final state in chatStates.values) {
+      state.dispose();
+    }
+    chatStates.clear();
+    _activeChatStates.clear();
   }
 
   /// Get sorted chats (pin index first, then by latest message date)
@@ -729,7 +778,7 @@ class ChatsService {
   /// State-aware sort comparison used by [_findInsertionIndex] and [refreshSortOrder].
   ///
   /// Pins first in [Chat.pinIndex] order, then everything else by latest message. The date comes from
-  /// [chatStates] rather than [Chat.dbOnlyLatestMessageDate], because the DB write for a new message may not
+  /// [chatStates] rather than [Chat.latestMessageDate], because the DB write for a new message may not
   /// have landed yet when the list is repositioned.
   int _sortCompare(Chat a, Chat b) {
     final byPin = comparePinOrder(
@@ -740,11 +789,13 @@ class ChatsService {
     );
     if (byPin != 0) return byPin;
 
-    final aDate = chatStates[a.guid]?.latestMessage.value?.dateCreated ??
-        a.dbOnlyLatestMessageDate ??
+    final aDate =
+        chatStates[a.guid]?.latestMessage.value?.dateCreated ??
+        a.latestMessageDate ??
         DateTime.fromMillisecondsSinceEpoch(0);
-    final bDate = chatStates[b.guid]?.latestMessage.value?.dateCreated ??
-        b.dbOnlyLatestMessageDate ??
+    final bDate =
+        chatStates[b.guid]?.latestMessage.value?.dateCreated ??
+        b.latestMessageDate ??
         DateTime.fromMillisecondsSinceEpoch(0);
     return -aDate.compareTo(bDate);
   }
@@ -813,9 +864,10 @@ class ChatsService {
       final currentIsPinned = state.isPinned.value;
 
       // Check if sort-order-relevant fields have changed
-      final latestMessageChanged = updated.dbLatestMessage.target?.guid != currentLatestMessage?.guid ||
-          updated.dbOnlyLatestMessageDate != currentLatestMessage?.dateCreated;
-      final latestMessageTimestampChanged = updated.dbOnlyLatestMessageDate != currentLatestMessage?.dateCreated;
+      final latestMessageChanged =
+          updated.latestMessage?.guid != currentLatestMessage?.guid ||
+          updated.latestMessageDate != currentLatestMessage?.dateCreated;
+      final latestMessageTimestampChanged = updated.latestMessageDate != currentLatestMessage?.dateCreated;
       final pinIndexChanged = updated.pinIndex != currentPinIndex;
       final isPinnedChanged = (updated.isPinned ?? false) != currentIsPinned;
       final sortOrderChanged =
@@ -843,6 +895,9 @@ class ChatsService {
 
   Future<void> addChat(Chat toAdd, {bool immediate = false}) async {
     if (headless) return;
+    if (toAdd.id != null && toAdd.id! > _maxSeenChatId) {
+      _maxSeenChatId = toAdd.id!;
+    }
     // Check if chat already exists
     if (chatStates.containsKey(toAdd.guid)) {
       // Update existing chat instead (debounced during init, immediate for new chats)
@@ -851,11 +906,12 @@ class ChatsService {
     }
 
     // Create new ChatState and add to map
-    chatStates[toAdd.guid] = ChatState(toAdd);
+    chatStates[toAdd.guid] = _buildChatState(toAdd);
     _setupChatStateListeners(chatStates[toAdd.guid]!);
 
     // Insert into sorted list at correct position
     _insertChatSorted(toAdd);
+    _recalculateUnreadCount();
 
     // _sortedChats isn't reactive; bump the list version so the UI rebuilds.
     _scheduleListVersionUpdate(immediate: immediate);
@@ -863,8 +919,14 @@ class ChatsService {
 
   void removeChat(Chat toRemove) {
     if (headless) return;
-    chatStates.remove(toRemove.guid);
+    _chatUnreadSubs.remove(toRemove.guid)?.cancel();
+    final removed = chatStates.remove(toRemove.guid);
+    if (removed != null) {
+      _activeChatStates.remove(removed);
+      removed.dispose();
+    }
     _sortedChats.removeWhere((c) => c.guid == toRemove.guid);
+    _recalculateUnreadCount();
     _scheduleListVersionUpdate(immediate: true);
   }
 
@@ -873,33 +935,46 @@ class ChatsService {
   /// otherwise every unread chat is marked, regardless of any active filter.
   Future<void> markAllAsRead({Set<String>? chatGuids}) async {
     try {
-      // Phase 1: instant UI update from in-memory state — no DB query needed
+      // Phase 1: instant UI update from in-memory state — no DB query needed.
+      // Suppress per-item unread recalculation so marking K chats is O(K + N), not O(K * N).
       final unreadStates = chatStates.values
           .where((s) => s.hasUnreadMessage.value && (chatGuids == null || chatGuids.contains(s.chat.guid)))
           .toList();
       final chatIds = <int>[];
 
-      for (final state in unreadStates) {
-        state.hasUnreadMessage.value = false;
-        final id = state.chat.id;
-        if (id != null) {
-          chatIds.add(id);
-          if (!kIsDesktop && !kIsWeb) {
-            MethodChannelSvc.actions.deleteNotification(
-              notificationId: id,
-              tag: NotificationsService.NEW_MESSAGE_TAG,
-              keepBubble: true,
-            );
+      _suppressUnreadRecalc = true;
+      try {
+        for (final state in unreadStates) {
+          state.hasUnreadMessage.value = false;
+          state.chat.hasUnreadMessage = false;
+          final id = state.chat.id;
+          if (id != null) {
+            chatIds.add(id);
+            if (Capabilities.isMobileOs) {
+              MethodChannelSvc.actions.deleteNotification(
+                notificationId: id,
+                tag: NotificationsService.NEW_MESSAGE_TAG,
+                keepBubble: true,
+              );
+            }
           }
         }
+      } finally {
+        _suppressUnreadRecalc = false;
       }
+      _recalculateUnreadCount();
 
       if (chatIds.isEmpty) return;
 
-      // Phase 2: DB write + HTTP calls dispatched to background isolate
+      // Phase 2: DB write via Drift + optional server Private API mark-read calls
+      await ChatRepo.markAllRead(chatIds);
       final shouldMark =
           SettingsSvc.settings.enablePrivateAPI.value && SettingsSvc.settings.privateMarkChatAsRead.value;
-      await ChatInterface.markAllChatsRead(chatIds: chatIds, shouldMarkOnServer: shouldMark);
+      if (shouldMark) {
+        for (final state in unreadStates) {
+          await HttpSvc.chat.markRead(state.chat.guid);
+        }
+      }
     } catch (e, stack) {
       Logger.error("Error marking all chats as read", error: e, trace: stack, tag: "ChatsService");
       showToast("Failed to mark all chats as read!", isError: true);
@@ -907,7 +982,7 @@ class ChatsService {
   }
 
   Future<void> updateShareTargets() async {
-    if (Platform.isAndroid) {
+    if (Capabilities.isAndroid) {
       StartupTasks.waitForUI().then((_) async {
         // Create a snapshot to avoid concurrent modification during iteration
         final chatList = getSortedChats();
@@ -940,7 +1015,7 @@ class ChatsService {
       Map<String, dynamic> chatData = response.data["data"];
 
       Logger.info("Got updated chat metadata from server. Saving.", tag: "Fetch-Chat");
-      return (await ChatInterface.bulkSyncChats(chatsData: [chatData])).chats.first;
+      return (await ChatInterface.bulkSyncChats(chatsData: [chatData])).chats.firstOrNull;
     }
 
     return null;
@@ -959,9 +1034,13 @@ class ChatsService {
     final response = await HttpSvc.chat
         .query(withQuery: withQuery, offset: offset, limit: limit, sort: withLastMessage ? "lastmessage" : null)
         .catchError((err, stack) {
-      Logger.error("Failed to fetch chats!", error: err, trace: stack, tag: "Fetch-Chat");
-      return Response(requestOptions: RequestOptions(path: ''));
-    });
+          Logger.error("Failed to fetch chats!", error: err, trace: stack, tag: "Fetch-Chat");
+          return Response(requestOptions: RequestOptions(path: ''));
+        });
+
+    if (response.statusCode != 200 || response.data is! Map || response.data["data"] is! List) {
+      return [];
+    }
 
     // parse chats from the response
     final chats = <Chat>[];
@@ -977,14 +1056,16 @@ class ChatsService {
     return chats;
   }
 
-  Future<List<dynamic>> getMessages(String guid,
-      {bool withAttachment = true,
-      bool withHandle = true,
-      int offset = 0,
-      int limit = 25,
-      String sort = "DESC",
-      int? after,
-      int? before}) async {
+  Future<List<dynamic>> getMessages(
+    String guid, {
+    bool withAttachment = true,
+    bool withHandle = true,
+    int offset = 0,
+    int limit = 25,
+    String sort = "DESC",
+    int? after,
+    int? before,
+  }) async {
     Completer<List<dynamic>> completer = Completer();
     final withQuery = <String>[
       "message.attributedBody",
@@ -996,17 +1077,26 @@ class ChatsService {
     if (withHandle) withQuery.add("handle");
 
     HttpSvc.chat
-        .getMessages(guid,
-            withQuery: withQuery.join(","), offset: offset, limit: limit, sort: sort, after: after, before: before)
+        .getMessages(
+          guid,
+          withQuery: withQuery.join(","),
+          offset: offset,
+          limit: limit,
+          sort: sort,
+          after: after,
+          before: before,
+        )
         .then((response) {
-      if (!completer.isCompleted) completer.complete(response.data["data"]);
-    }).catchError((err) {
-      // completeError rejects null, so this must never resolve to one — a
-      // server error body without a `message` key used to crash here rather
-      // than surfacing the failure.
-      final Object error = (err is Response ? err.data?["error"]?["message"] : null) ?? err?.toString() ?? 'Unknown error';
-      if (!completer.isCompleted) completer.completeError(error);
-    });
+          if (!completer.isCompleted) completer.complete(response.data["data"]);
+        })
+        .catchError((err) {
+          // completeError rejects null, so this must never resolve to one — a
+          // server error body without a `message` key used to crash here rather
+          // than surfacing the failure.
+          final Object error =
+              (err is Response ? err.data?["error"]?["message"] : null) ?? err?.toString() ?? 'Unknown error';
+          if (!completer.isCompleted) completer.completeError(error);
+        });
 
     return completer.future;
   }
@@ -1025,11 +1115,12 @@ class ChatsService {
       skip = activeChat?.chat.guid;
     }
 
-    chatStates.forEach((key, state) {
-      if (key == skip) return;
+    final toDeactivate = _activeChatStates.where((s) => s.chat.guid != skip).toList();
+    for (final state in toDeactivate) {
       state.updateActiveInternal(false);
       state.updateAliveInternal(false);
-    });
+      _activeChatStates.remove(state);
+    }
 
     if (save) {
       unawaited(PrefsSvc.messaging.clearLastOpenedChat());
@@ -1059,8 +1150,9 @@ class ChatsService {
     // Set this chat as active
     activeChat = chatState;
     chatState.updateActiveAndAliveInternal(true);
+    _activeChatStates.add(chatState);
 
-    // Clear all other chats to inactive
+    // Clear all other active chats to inactive in O(1)
     setAllInactiveSync(save: false, clearActive: false);
 
     if (clearNotifications) {
@@ -1112,16 +1204,14 @@ class ChatsService {
 
   // ========== Chat Operations with Service Orchestration ==========
 
-  /// Get chat count
-  int? getChatCount() {
-    return Database.chats.count();
+  /// Get active chat count from Drift.
+  Future<int?> getChatCount() async {
+    return ChatRepo.countActiveChats();
   }
 
   /// Delete a chat with full UI cleanup and service state management.
   /// Set [deleteHandles] to true to also remove the chat's participant handles.
   Future<void> deleteChat(Chat chat, {bool deleteHandles = false}) async {
-    if (kIsWeb) return;
-
     // Handle active chat cleanup
     if (activeChat?.chat.guid == chat.guid) {
       NavigationSvc.closeAllConversationView(Get.context!);
@@ -1129,7 +1219,7 @@ class ChatsService {
       await Future.delayed(const Duration(milliseconds: 500));
     }
 
-    // Collect handle IDs before deleting the chat (handles are lazy-loaded via ToMany).
+    // Collect handle IDs before deleting the chat.
     // Only include handles that are not shared with any other chat — if a handle
     // participates in multiple chats, removing it would break those other chats.
     List<int> handleIds = <int>[];
@@ -1139,13 +1229,16 @@ class ChatsService {
       handleIds = chat.handles.map((e) => e.id).whereType<int>().where((id) => !otherHandleIds.contains(id)).toList();
     }
 
-    // Perform the actual DB deletion
-    List<Message> messages = Chat.getMessages(chat);
-    await ChatInterface.deleteChat(
-      chatId: chat.id!,
-      messageIds: messages.map((e) => e.id!).toList(),
-      handleIds: handleIds,
-    );
+    // Perform the actual DB deletion (cascades messages, attachments, and junction rows)
+    if (chat.id != null) {
+      await ChatRepo.deleteChat(chat.id!);
+    }
+    for (final handleId in handleIds) {
+      await HandleRepo.deleteById(handleId);
+    }
+    if (handleIds.isNotEmpty && GetIt.I.isRegistered<HandleService>()) {
+      HandleSvc.removeHandleStates(handleIds);
+    }
     await _clearChatPrefs(chat.guid);
 
     // Remove from service state
@@ -1155,7 +1248,7 @@ class ChatsService {
   /// Forgets the prefs kept for [chatGuid]: its tapback emoji, its saved reply and being the chat to reopen.
   Future<void> _clearChatPrefs(String chatGuid) async {
     await PrefsSvc.messaging.clearChat(chatGuid);
-    await PrefsInterface.saveReplyToMessageState(chatGuid, null, null);
+    await PrefsSvc.messaging.saveReplyToMessageState(chatGuid: chatGuid, messageGuid: null, messagePart: null);
   }
 
   /// Performs a full messaging reset: wipes all Messages, Attachments, Chats,
@@ -1167,12 +1260,10 @@ class ChatsService {
   /// NOT show any confirmation UI — callers must confirm with the user
   /// before invoking this.
   Future<void> deleteAllMessagingData() async {
-    if (kIsWeb) return;
-
     // Close any active conversation view first (mirrors deleteChat() above).
     if (activeChat != null) {
       NavigationSvc.closeAllConversationView(Get.context!);
-      setAllInactive();
+      await setAllInactive();
       await Future.delayed(const Duration(milliseconds: 500));
     }
 
@@ -1180,7 +1271,7 @@ class ChatsService {
     // init() below clears chatStates — it's our only enumeration source.
     final chatGuids = chatStates.keys.toList();
 
-    Database.resetMessagingData();
+    await Database.resetMessagingData();
     await FilesystemSvc.deleteCacheDirectories();
     await clearRemoteLibraryCaches();
 
@@ -1189,8 +1280,9 @@ class ChatsService {
     }
     // By key, so chats that were never loaded (or were deleted before their prefs were cleared) go too
     await PrefsSvc.messaging.clearAllChats();
-    await PrefsInterface.clearAllReplyToMessageStates();
+    await PrefsSvc.messaging.clearAllReplyToMessageStates();
     HandleSvc.reset();
+    unreadCount.value = 0;
 
     // Use init() rather than reset() so the empty-database case is handled
     // correctly: reset() alone leaves loadedFirstChatBatch=false forever since
@@ -1200,12 +1292,13 @@ class ChatsService {
     // database, sets loadedFirstChatBatch=true and re-initializes DB watchers
     // (same codepath FullSyncManager.complete() uses after a full resync).
     await init(force: true);
+    if (GetIt.I.isRegistered<CustomGroupsService>()) {
+      await CustomGroupsSvc.refresh();
+    }
   }
 
   /// Soft delete a chat with full UI cleanup and service state management
   Future<void> softDeleteChat(Chat chat) async {
-    if (kIsWeb) return;
-
     // Handle active chat cleanup
     if (activeChat?.chat.guid == chat.guid) {
       NavigationSvc.closeAllConversationView(Get.context!);
@@ -1213,19 +1306,34 @@ class ChatsService {
       await Future.delayed(const Duration(milliseconds: 500));
     }
 
-    // Perform the actual DB soft delete
-    await ChatInterface.softDeleteChat(chatData: chat.toMap());
-    chat.clearTranscript();
-    // The DB row's draft is cleared, but this object can be reused if the chat comes back
+    final deletedAt = DateTime.now().toUtc();
+    // The DB row's draft is cleared, and this object can be reused if the chat comes back
+    chat.dateDeleted = deletedAt;
+    chat.hasUnreadMessage = false;
     chat.textFieldText = null;
     chat.textFieldRuns = null;
     chat.textFieldAttachments = [];
+
+    // Perform the actual DB soft delete + transcript clear
+    await ChatRepo.upsertChat(
+      chat,
+      updateFields: const {
+        ChatUpdateField.dateDeleted,
+        ChatUpdateField.hasUnreadMessage,
+        ChatUpdateField.textFieldText,
+        ChatUpdateField.textFieldAttachments,
+      },
+    );
+    if (chat.id != null) {
+      await ChatRepo.clearTranscript(chat.id!, deletedAt: deletedAt);
+    }
+
     // Its transcript is gone, so what was kept for it goes too
     await _clearChatPrefs(chat.guid);
 
     // Propagate dateDeleted to ChatState before removing it so any live
     // listeners (e.g. ConversationTileController) can react reactively.
-    getChatState(chat.guid)?.updateDateDeletedInternal(DateTime.now().toUtc());
+    getChatState(chat.guid)?.updateDateDeletedInternal(deletedAt);
 
     // Remove from service state
     removeChat(chat);
@@ -1233,14 +1341,18 @@ class ChatsService {
 
   /// Undelete a chat
   Future<void> unDeleteChat(Chat chat) async {
-    if (kIsWeb) return;
-    await ChatInterface.unDeleteChat(chatData: chat.toMap());
+    chat.dateDeleted = null;
+    await ChatRepo.unDelete(chat.guid);
   }
 
   /// Toggle chat pin status with service updates
   Future<Chat> _toggleChatPin(Chat chat, bool isPinned) async {
     // A new pin goes at the end, like Messages on the Mac.
-    await chat.togglePinAsync(isPinned, pinIndex: isPinned ? _nextPinIndex : null);
+    if (chat.id != null) {
+      chat.isPinned = isPinned;
+      chat.pinIndex = isPinned ? _nextPinIndex : null;
+      await ChatRepo.upsertChat(chat, updateFields: const {ChatUpdateField.isPinned, ChatUpdateField.pinIndex});
+    }
 
     // Update service state
     updateChat(chat);
@@ -1254,8 +1366,16 @@ class ChatsService {
 
   /// Toggle chat archive status with service updates
   Future<Chat> _toggleChatArchive(Chat chat, bool isArchived) async {
-    // Perform DB operation
-    await chat.toggleArchivedAsync(isArchived);
+    // Perform DB operation (archiving also unpins)
+    if (chat.id != null) {
+      chat.isPinned = false;
+      chat.pinIndex = null;
+      chat.isArchived = isArchived;
+      await ChatRepo.upsertChat(
+        chat,
+        updateFields: const {ChatUpdateField.isPinned, ChatUpdateField.pinIndex, ChatUpdateField.isArchived},
+      );
+    }
 
     // Update service state
     updateChat(chat);
@@ -1268,8 +1388,14 @@ class ChatsService {
   }
 
   /// Toggle chat unread status with active chat awareness
-  Future<Chat> _toggleChatHasUnread(Chat chat, bool hasUnread,
-      {bool force = false, bool clearLocalNotifications = true, bool privateMark = true, int? readBefore}) async {
+  Future<Chat> _toggleChatHasUnread(
+    Chat chat,
+    bool hasUnread, {
+    bool force = false,
+    bool clearLocalNotifications = true,
+    bool privateMark = true,
+    int? readBefore,
+  }) async {
     // Check if chat is active and adjust behavior
     final isActive = isChatActive(chat.guid);
 
@@ -1278,12 +1404,46 @@ class ChatsService {
       return chat;
     }
 
+    // Determine actual parameters based on active status.
     // Keep the caller's privateMark: the server echoes every read back, so marking again here would loop.
-    await chat.toggleHasUnreadAsync(hasUnread,
-        force: force || isActive,
-        clearLocalNotifications: clearLocalNotifications,
-        privateMark: privateMark,
-        readBefore: readBefore);
+    bool actualClearNotifications = clearLocalNotifications;
+    bool actualPrivateMark = privateMark;
+    bool actualForce = force || isActive;
+
+    if (Capabilities.isDesktopOs && !hasUnread) {
+      unawaited(NotificationsSvc.clearDesktopNotificationsForChat(chat.guid, readBefore: readBefore));
+    }
+
+    if (chat.hasUnreadMessage != hasUnread || actualForce) {
+      chat.hasUnreadMessage = hasUnread;
+      await ChatRepo.upsertChat(chat, updateFields: const {ChatUpdateField.hasUnreadMessage});
+
+      try {
+        if (actualClearNotifications &&
+            !hasUnread &&
+            chat.id != null &&
+            Capabilities.isMobileOs &&
+            !LifecycleSvc.isBubble) {
+          await MethodChannelSvc.actions.deleteNotification(
+            notificationId: chat.id!,
+            tag: NotificationsService.NEW_MESSAGE_TAG,
+            readBefore: readBefore,
+            keepBubble: true,
+          );
+        }
+        if (actualPrivateMark &&
+            SettingsSvc.settings.enablePrivateAPI.value &&
+            (chat.autoSendReadReceipts ?? SettingsSvc.settings.privateMarkChatAsRead.value)) {
+          if (!hasUnread) {
+            unawaited(HttpSvc.chat.markRead(chat.guid));
+          } else {
+            unawaited(HttpSvc.chat.markUnread(chat.guid));
+          }
+        }
+      } catch (e, s) {
+        Logger.warn("Failed to mark chat as read on message add", error: e, trace: s, tag: 'ChatsService');
+      }
+    }
 
     // Update service state
     updateChat(chat);
@@ -1292,18 +1452,141 @@ class ChatsService {
   }
 
   /// Add message to chat with full service orchestration
-  Future<MessageSaveResult> addMessageToChat(Chat chat, Message message,
-      {bool changeUnreadStatus = true, bool checkForMessageText = true, bool clearNotificationsIfFromMe = true}) async {
-    // Perform the DB operation to add the message
-    final result = await chat.addMessage(message,
-        changeUnreadStatus: false, // We'll handle this with service awareness
-        checkForMessageText: checkForMessageText,
-        clearNotificationsIfFromMe: clearNotificationsIfFromMe);
+  Future<MessageSaveResult> addMessageToChat(
+    Chat chat,
+    Message message, {
+    bool changeUnreadStatus = true,
+    bool checkForMessageText = true,
+    bool clearNotificationsIfFromMe = true,
+    List<Attachment> attachments = const [],
+  }) async {
+    // Ensure chat has a local DB ID before saving the message.
+    if (chat.id == null) {
+      final dbChat = await ChatRepo.findByGuid(chat.guid);
+      if (dbChat != null) {
+        chat.id = dbChat.id;
+      } else {
+        final savedChat = await ChatRepo.upsertChat(chat, syncHandles: chat.handles.isNotEmpty);
+        chat.id = savedChat.id;
+      }
+    }
 
-    final isNewer = result.isNewer;
+    final existing = message.guid == null ? null : await MessageRepo.findByGuid(message.guid!);
+    if (existing != null && existing.scheduleUpdateFrom(message) == ScheduleUpdate.stale) {
+      return MessageSaveResult(existing, false);
+    }
+    if (existing != null) {
+      message.id = existing.id;
+      message.text ??= existing.text;
+    }
 
-    // Handle service-level operations if this is a newer message
+    // Resolve sender handle foreign key for incoming messages.
+    final bool hasSenderHandle = !(message.isFromMe ?? false) && (message.handleId ?? 0) != 0;
+    if (message.handle != null) {
+      final existingHandle = await HandleRepo.findByUniqueKey(message.handle!.uniqueAddressAndService);
+      final resolved = existingHandle ?? await HandleRepo.upsertHandle(message.handle!);
+      message.handle = resolved;
+      message.handleFk = resolved.id;
+    } else if (hasSenderHandle) {
+      Handle? handleToLink = await HandleRepo.findByOriginalRowId(message.handleId!);
+      if (handleToLink == null && chat.handles.length == 1) {
+        handleToLink = chat.handles.first;
+      }
+      if (handleToLink != null) {
+        message.handle = handleToLink;
+        message.handleFk = handleToLink.id;
+      }
+    }
+
+    // Link message to chat
+    message.chatId = chat.id;
+    message.chat = chat;
+
+    // Maintain hasReactions flag on parent or incoming message
+    if (message.associatedMessageType != null && message.isReaction && message.associatedMessageGuid != null) {
+      final target = await MessageRepo.findByGuid(message.associatedMessageGuid!);
+      if (target != null && !target.hasReactions) {
+        target.hasReactions = true;
+        await MessageRepo.upsertMessage(target);
+      }
+    } else if (!message.hasReactions && message.guid != null) {
+      final existingReactions = await MessageRepo.findByAssociatedGuid(message.guid!);
+      if (existingReactions.isNotEmpty) {
+        message.hasReactions = true;
+      }
+    }
+
+    final savedMessage = await MessageRepo.upsertMessage(message);
+
+    // Retire earlier iMessage app turns superseded by this message
+    if (AppSessionTypes.replacesEarlierTurns(savedMessage) && savedMessage.associatedMessageGuid != null) {
+      final first = savedMessage.associatedMessageGuid!;
+      final firstMsg = await MessageRepo.findByGuid(first);
+      final associated = await MessageRepo.findByAssociatedGuid(first);
+      final candidates = <Message>[?firstMsg, ...associated];
+      final turnDate = savedMessage.dateCreated;
+      final toRetire = <Message>[];
+      for (final candidate in candidates) {
+        if (candidate.guid == savedMessage.guid) continue;
+        if (turnDate != null && candidate.dateCreated != null && !candidate.dateCreated!.isBefore(turnDate)) {
+          continue;
+        }
+        if (AppSessionTypes.isReplacedBy(candidate, savedMessage)) {
+          candidate.associatedMessageType = AppSessionTypes.SUPERSEDED;
+          candidate.associatedMessageGuid = first;
+          toRetire.add(candidate);
+        }
+      }
+      if (toRetire.isNotEmpty) {
+        await MessageRepo.bulkUpsertMessages(toRetire);
+      }
+    }
+
+    // Persist attachments linked to this message
+    final attachmentsToSave = attachments.isNotEmpty ? attachments : message.attachments;
+    if (attachmentsToSave.isNotEmpty) {
+      final rekeyMap = <String, String>{
+        for (final a in attachmentsToSave)
+          if (a.originalGuid != null && a.guid != null && a.originalGuid != a.guid) a.originalGuid!: a.guid!,
+      };
+      if (rekeyMap.isNotEmpty) {
+        await AttachmentRepo.adoptRekeyedGuids(rekeyMap);
+      }
+      for (final a in attachmentsToSave) {
+        a.messageId = savedMessage.id;
+        a.message = savedMessage;
+      }
+      await AttachmentRepo.bulkUpsertAttachments(attachmentsToSave);
+      savedMessage.attachments = List<Attachment>.from(attachmentsToSave);
+    }
+
+    // Determine whether this message advances the chat's latest-message pointer
+    final currentLatestDate =
+        chat.latestMessage?.dateCreated ?? chat.latestMessageDate ?? DateTime.fromMillisecondsSinceEpoch(0);
+    final currentLatestGuid = chat.latestMessage?.guid ?? chat.guid;
+    bool isNewer = false;
+    if (savedMessage.id != null &&
+        checkForMessageText &&
+        !savedMessage.isSendLater &&
+        savedMessage.dateCreated != null) {
+      isNewer =
+          savedMessage.dateCreated!.isAfter(currentLatestDate) ||
+          (savedMessage.guid != currentLatestGuid && savedMessage.dateCreated == currentLatestDate);
+    }
+
     if (isNewer) {
+      chat.latestMessage = savedMessage;
+      chat.latestMessageId = savedMessage.id;
+      chat.latestMessageDate = savedMessage.dateCreated;
+      if (chat.id != null) {
+        await ChatRepo.updateLatestMessage(chat.id!, savedMessage.id, savedMessage.dateCreated);
+      }
+      if ((chat.isArchived ?? false) &&
+          !(savedMessage.isFromMe ?? false) &&
+          SettingsSvc.settings.unarchiveOnNewMessage.value) {
+        await _toggleChatArchive(chat, false);
+      }
+
       // Add chat to service if it was previously deleted
       if (chat.dateDeleted != null) {
         await addChat(chat);
@@ -1317,17 +1600,27 @@ class ChatsService {
     if (checkForMessageText && changeUnreadStatus && isNewer) {
       final isActive = isChatActive(chat.guid);
 
-      if (message.isFromMe! || isActive) {
+      if ((savedMessage.isFromMe ?? false) || isActive) {
         // Mark as read if from me or chat is active
-        await _toggleChatHasUnread(chat, false,
-            clearLocalNotifications: clearNotificationsIfFromMe, force: isActive, privateMark: isActive);
+        await _toggleChatHasUnread(
+          chat,
+          false,
+          clearLocalNotifications: clearNotificationsIfFromMe,
+          force: isActive,
+          privateMark: isActive,
+        );
       } else {
         // Mark as unread if not from me and chat is not active
         await _toggleChatHasUnread(chat, true, privateMark: false);
       }
     }
 
-    return result;
+    // Sync participants from server when a participant-change group event arrives
+    if (savedMessage.isParticipantEvent && checkForMessageText) {
+      unawaited(fetchChat(chat.guid, withParticipants: true));
+    }
+
+    return MessageSaveResult(savedMessage, isNewer);
   }
 
   // ========== Chat Property Setters ==========
@@ -1359,13 +1652,17 @@ class ChatsService {
     final state = getChatState(chat.guid);
 
     if (state != null && state.hasUnreadMessage.value == value && !force) return;
+    if (isChatActive(chat.guid) && value && !force) return;
 
     // Update DB with active chat awareness
-    await _toggleChatHasUnread(chat, value,
-        force: force,
-        clearLocalNotifications: clearLocalNotifications,
-        privateMark: privateMark,
-        readBefore: readBefore);
+    await _toggleChatHasUnread(
+      chat,
+      value,
+      force: force,
+      clearLocalNotifications: clearLocalNotifications,
+      privateMark: privateMark,
+      readBefore: readBefore,
+    );
 
     // Update state if available
     state?.updateHasUnreadInternal(value);
@@ -1375,12 +1672,16 @@ class ChatsService {
   Future<void> setChatMuted(Chat chat, bool isMuted) async {
     final state = getChatState(chat.guid);
 
-    final newMuteType = isMuted ? "mute" : null;
+    final newMuteType = isMuted ? ChatMuteType.mute.key : null;
     if (state != null && state.muteType.value == newMuteType) return;
 
     // Update Chat model (use state.chat if available, otherwise use passed in chat)
     final chatToUpdate = state?.chat ?? chat;
-    await chatToUpdate.toggleMuteAsync(isMuted);
+    if (chatToUpdate.id != null) {
+      chatToUpdate.muteType = newMuteType;
+      chatToUpdate.muteArgs = null;
+      await ChatRepo.upsertChat(chatToUpdate, updateFields: const {ChatUpdateField.muteType, ChatUpdateField.muteArgs});
+    }
 
     // Update state if available
     state?.updateMutedInternal(newMuteType, null);
@@ -1410,7 +1711,13 @@ class ChatsService {
 
     // Update Chat model (use state.chat if available, otherwise use passed in chat)
     final chatToUpdate = state?.chat ?? chat;
-    await chatToUpdate.toggleAutoReadAsync(value);
+    if (chatToUpdate.id != null) {
+      chatToUpdate.autoSendReadReceipts = value;
+      await ChatRepo.upsertChat(chatToUpdate, updateFields: const {ChatUpdateField.autoSendReadReceipts});
+      if (value ?? SettingsSvc.settings.privateMarkChatAsRead.value) {
+        unawaited(HttpSvc.chat.markRead(chatToUpdate.guid));
+      }
+    }
 
     // Update state if available
     state?.updateAutoSendReadReceiptsInternal(value);
@@ -1424,7 +1731,13 @@ class ChatsService {
 
     // Update Chat model (use state.chat if available, otherwise use passed in chat)
     final chatToUpdate = state?.chat ?? chat;
-    await chatToUpdate.toggleAutoTypeAsync(value);
+    if (chatToUpdate.id != null) {
+      chatToUpdate.autoSendTypingIndicators = value;
+      await ChatRepo.upsertChat(chatToUpdate, updateFields: const {ChatUpdateField.autoSendTypingIndicators});
+      if (!(value ?? SettingsSvc.settings.privateSendTypingIndicators.value)) {
+        unawaited(HttpSvc.chat.stopTyping(chatToUpdate.guid));
+      }
+    }
 
     // Update state if available
     state?.updateAutoSendTypingIndicatorsInternal(value);
@@ -1439,7 +1752,7 @@ class ChatsService {
     // Update Chat model (use state.chat if available, otherwise use passed in chat)
     final chatToUpdate = state?.chat ?? chat;
     chatToUpdate.lockChatName = value;
-    await chatToUpdate.saveAsync(updateLockChatName: true);
+    await ChatRepo.upsertChat(chatToUpdate, updateFields: const {ChatUpdateField.lockChatName});
 
     // Update state if available
     state?.updateLockChatNameInternal(value);
@@ -1454,7 +1767,7 @@ class ChatsService {
     // Update Chat model (use state.chat if available, otherwise use passed in chat)
     final chatToUpdate = state?.chat ?? chat;
     chatToUpdate.lockChatIcon = value;
-    await chatToUpdate.saveAsync(updateLockChatIcon: true);
+    await ChatRepo.upsertChat(chatToUpdate, updateFields: const {ChatUpdateField.lockChatIcon});
 
     // Update state if available
     state?.updateLockChatIconInternal(value);
@@ -1473,7 +1786,7 @@ class ChatsService {
     // Update state eagerly so the UI reflects the change immediately
     state?.updateDisplayNameInternal(value);
 
-    await chatToUpdate.saveAsync(updateDisplayName: true);
+    await ChatRepo.upsertChat(chatToUpdate, updateFields: const {ChatUpdateField.displayName});
   }
 
   /// Set chat custom avatar path
@@ -1485,12 +1798,12 @@ class ChatsService {
     if (oldPath == value) return;
 
     chatToUpdate.customAvatarPath = value;
-    await chatToUpdate.saveAsync(updateCustomAvatarPath: true);
+    await ChatRepo.upsertChat(chatToUpdate, updateFields: const {ChatUpdateField.customAvatarPath});
 
     // Update state if available
     state?.updateCustomAvatarPathInternal(value);
 
-    if (!kIsWeb && oldPath != null && oldPath != value) {
+    if (Capabilities.hasLocalFileSystem && oldPath != null && oldPath != value) {
       try {
         final file = File(oldPath);
         if (await file.exists()) {
@@ -1522,7 +1835,7 @@ class ChatsService {
     final darkThemeName = state?.customThemeDark.value ?? chat.customThemeDark;
     final usesAdaptiveBackgroundTheme =
         (lightThemeName != null && ThemesService.isAdaptiveBackgroundThemeName(lightThemeName)) ||
-            (darkThemeName != null && ThemesService.isAdaptiveBackgroundThemeName(darkThemeName));
+        (darkThemeName != null && ThemesService.isAdaptiveBackgroundThemeName(darkThemeName));
     if (resolvedPath != null && usesAdaptiveBackgroundTheme) {
       await ThemesService.upsertAdaptiveBackgroundThemesFromImage(resolvedPath, scopeKey: chat.guid);
     }
@@ -1534,12 +1847,16 @@ class ChatsService {
     }
 
     final chatToUpdate = state?.chat ?? chat;
+    chatToUpdate.customBackgroundPath = resolvedPath;
     chatToUpdate.wallpaperType = newWallpaperType == ChatWallpaperType.none ? null : newWallpaperType.name;
     if (newWallpaperType == ChatWallpaperType.image) {
       chatToUpdate.dynamicWallpaperId = null;
       chatToUpdate.dynamicWallpaperConfig = null;
     }
-    await chatToUpdate.saveAsync(updateWallpaperSettings: true);
+    await ChatRepo.upsertChat(
+      chatToUpdate,
+      updateFields: const {ChatUpdateField.customBackgroundPath, ChatUpdateField.wallpaperSettings},
+    );
   }
 
   /// Selects a dynamic (animated) wallpaper for [chat] — sets
@@ -1556,7 +1873,7 @@ class ChatsService {
     chatToUpdate.wallpaperType = ChatWallpaperType.dynamic.name;
     chatToUpdate.dynamicWallpaperId = wallpaperId;
     chatToUpdate.dynamicWallpaperConfig = WallpaperConfigCodec.encode(config);
-    await chatToUpdate.saveAsync(updateWallpaperSettings: true);
+    await ChatRepo.upsertChat(chatToUpdate, updateFields: const {ChatUpdateField.wallpaperSettings});
   }
 
   /// Clears any wallpaper (image or dynamic) back to the default app-wide
@@ -1579,25 +1896,25 @@ class ChatsService {
     state?.updateDynamicWallpaperInternal(null, null);
 
     final chatToUpdate = state?.chat ?? chat;
+    chatToUpdate.customBackgroundPath = null;
     chatToUpdate.wallpaperType = null;
     chatToUpdate.dynamicWallpaperId = null;
     chatToUpdate.dynamicWallpaperConfig = null;
-    await chatToUpdate.saveAsync(updateWallpaperSettings: true);
+    await ChatRepo.upsertChat(
+      chatToUpdate,
+      updateFields: const {ChatUpdateField.customBackgroundPath, ChatUpdateField.wallpaperSettings},
+    );
   }
 
   /// Set the custom light and dark themes for a specific chat.
-  Future<void> setChatCustomThemes(
-    Chat chat, {
-    String? lightTheme,
-    String? darkTheme,
-  }) async {
+  Future<void> setChatCustomThemes(Chat chat, {String? lightTheme, String? darkTheme}) async {
     final state = getChatState(chat.guid);
     final changed =
         state == null || state.customThemeLight.value != lightTheme || state.customThemeDark.value != darkTheme;
     final chatToUpdate = state?.chat ?? chat;
     chatToUpdate.customThemeLight = lightTheme;
     chatToUpdate.customThemeDark = darkTheme;
-    await chatToUpdate.saveAsync(updateCustomThemes: true);
+    await ChatRepo.upsertChat(chatToUpdate, updateFields: const {ChatUpdateField.customThemes});
 
     state?.updateCustomThemeLightInternal(lightTheme);
     state?.updateCustomThemeDarkInternal(darkTheme);
@@ -1616,7 +1933,12 @@ class ChatsService {
 
     // Only save in the DB if it's not already the same latest message.
     if (state.latestMessage.value?.guid != value.guid) {
-      chatToUpdate.setLatestMessage(value);
+      chatToUpdate.latestMessage = value;
+      chatToUpdate.latestMessageId = value.id;
+      chatToUpdate.latestMessageDate = value.dateCreated;
+      if (chatToUpdate.id != null) {
+        await ChatRepo.updateLatestMessage(chatToUpdate.id!, value.id, value.dateCreated);
+      }
     }
 
     // Update state if available
@@ -1633,8 +1955,12 @@ class ChatsService {
   /// post-deletion recompute, which must fall back to an older surviving message.
   /// [repositionImmediate] controls the chat list rebuild only — the ChatState update is always
   /// synchronous. Pass false when updating many chats in a row so the rebuilds coalesce.
-  void updateChatLatestMessage(String chatGuid, Message message,
-      {bool allowOlder = false, bool repositionImmediate = true}) {
+  void updateChatLatestMessage(
+    String chatGuid,
+    Message message, {
+    bool allowOlder = false,
+    bool repositionImmediate = true,
+  }) {
     final state = getChatState(chatGuid);
     // The preview and position are for what was sent; a Send Later message counts once it is
     if (state == null || message.isSendLater) return;
@@ -1658,9 +1984,22 @@ class ChatsService {
     final redacted = SettingsSvc.settings.redactedMode.value;
     final hideContactInfo = redacted && SettingsSvc.settings.hideContactInfo.value;
     final hideMessageContent = redacted && SettingsSvc.settings.hideMessageContent.value;
-    state.updateSubtitleInternal(message.getNotificationText(
-        hideContactInfo: hideContactInfo, hideMessageContent: hideMessageContent, keepInlineAttachments: true));
-    state.chat.setLatestMessage(message);
+    state.updateSubtitleInternal(
+      message.getNotificationText(
+        hideContactInfo: hideContactInfo,
+        hideMessageContent: hideMessageContent,
+        keepInlineAttachments: true,
+      ),
+    );
+    final previousLatestGuid = state.chat.latestMessage?.guid;
+    state.chat.latestMessage = message;
+    final resolvedLatestId = message.id ??
+        (previousLatestGuid != null && previousLatestGuid == message.guid ? state.chat.latestMessageId : null);
+    state.chat.latestMessageId = resolvedLatestId;
+    state.chat.latestMessageDate = message.dateCreated;
+    if (state.chat.id != null && resolvedLatestId != null) {
+      unawaited(ChatRepo.updateLatestMessage(state.chat.id!, resolvedLatestId, message.dateCreated));
+    }
     _repositionChat(state.chat, immediate: repositionImmediate);
   }
 
@@ -1689,7 +2028,7 @@ class ChatsService {
     final chatToUpdate = state?.chat ?? chat;
     chatToUpdate.textFieldText = value;
     chatToUpdate.textFieldRuns = encodedRuns;
-    unawaited(chatToUpdate.saveAsync(updateTextFieldText: true));
+    unawaited(ChatRepo.upsertChat(chatToUpdate, updateFields: const {ChatUpdateField.textFieldText}));
   }
 
   /// Set chat text field attachments
@@ -1706,7 +2045,7 @@ class ChatsService {
     // Persist to the chat model and DB asynchronously (fire-and-forget).
     final chatToUpdate = state?.chat ?? chat;
     chatToUpdate.textFieldAttachments = value;
-    unawaited(chatToUpdate.saveAsync(updateTextFieldAttachments: true));
+    unawaited(ChatRepo.upsertChat(chatToUpdate, updateFields: const {ChatUpdateField.textFieldAttachments}));
   }
 
   // ========== End Chat Property Setters ==========
@@ -1714,14 +2053,28 @@ class ChatsService {
   // ========== End Chat Operations ==========
 
   void reset({bool reinitWatchers = false}) {
+    _initGeneration++;
     currentCount = 0;
+    _maxSeenChatId = 0;
     hasChats.value = false;
-    _activeChat = null;
+    unreadCount.value = 0;
+    _listVersionUpdateTimer?.cancel();
+    _listVersionUpdateTimer = null;
+    activeChat = null;
+    _activeChatStates.clear();
+    for (final sub in _chatUnreadSubs.values) {
+      sub.cancel();
+    }
+    _chatUnreadSubs.clear();
+    for (final state in chatStates.values) {
+      state.dispose();
+    }
     chatStates.clear();
     _sortedChats.clear();
-    loadedAllChats = Completer();
+    if (loadedAllChats.isCompleted) {
+      loadedAllChats = Completer();
+    }
     loadedFirstChatBatch.value = false;
-    webCachedHandles.clear();
 
     countSub?.cancel();
     if (reinitWatchers) {

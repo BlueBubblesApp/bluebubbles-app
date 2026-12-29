@@ -17,8 +17,8 @@ Server WebSocket event: "new-message" / "updated-message"
   → IncomingMessageHandler._processNewMessage() or _processUpdatedMessage()
       (out-of-order updates for a not-yet-saved message are parked and
       flushed once the matching new-message lands)
-  → chat.addMessage() → ChatInterface.addMessageToChat() → GlobalIsolate → ChatActions (ObjectBox write)
-  → hydrate ID → Message object
+  → ChatInterface.addMessageToChat() → ChatRepo / MessageRepo / AttachmentRepo
+      (Drift SQLite via DriftIsolate / drift_worker.js, or legacy ObjectBox adapter)
   → ChatsSvc.updateChat() / addChat()  → ChatState.*Internal()     → Obx() rebuild
   → MessagesSvc.updateMessage() / addNewMessage() → MessageState.*Internal()  → Obx() rebuild
 ```
@@ -86,7 +86,7 @@ Routing by `MessageEventType`:
 
 3. **Chat hydration** — calls `_hydrateChat()` to ensure the chat has valid participants and a DB ID before insertion. If not running in an isolate and hydration resolved new contact links, fires `ContactsSvcV2.notifyHandlesUpdated()`.
 
-4. **Save message to DB** — calls `chat.addMessage(message, clearNotificationsIfFromMe: ..., attachments: ...)`. This is the DB write entry point (see Step 5). `clearNotificationsIfFromMe` is only suppressed for reactions, so a notification-triggered reaction doesn't lose its source notification.
+4. **Save message to DB** — calls `ChatInterface.addMessageToChat(chat: c, message: m, clearNotificationsIfFromMe: ..., attachments: ...)` (see Step 5). `clearNotificationsIfFromMe` is only suppressed for reactions, so a notification-triggered reaction doesn't lose its source notification.
 
 5. **Mark as processed** — adds the saved GUID to `_processedGuids` before any async I/O so a duplicate delivery that races in while playing a sound or sending a notification is skipped.
 
@@ -117,12 +117,12 @@ Routing by `MessageEventType`:
 
 4. **Chat hydration** — calls `_hydrateChat()`, same as new-message step 3.
 
-5. **Persist GUID swap / field update** — calls `_replaceMessage()`, which resolves to `Message.replaceMessage()` (`lib/database/io/message.dart`) → `MessageInterface.replaceMessage()`, handling the case where the real GUID is already present due to a parallel delivery (see `docs/MESSAGE_SEND_FLOW.md`).
+5. **Persist GUID swap / field update** — calls `_replaceMessage()`, which checks `alreadyPresent.shouldTake(replacement)` and calls `MessageInterface.replaceMessage()`, handling the case where the real GUID is already present due to a parallel delivery (see `docs/MESSAGE_SEND_FLOW.md`).
 
 6. **Persist attachment GUID swaps** — calls `_replaceAttachments()`, which resolves the correct local attachment slot by `temp-` prefix or by index, handles parallel-delivery collisions, and (after all swaps) reloads the message from the DB and calls `MessagesSvc(chat.guid).updateMessage()` once for the whole batch.
 
 7. **Drive UI reactivity — gated on `!isIsolate`:**
-   - Calls `_dispatchUpdatedMessage()` → `MessagesSvc(chat.guid).updateMessage(message, oldGuid: tempGuid)` + `EventDispatcherSvc.emit('updated-message', ...)`. If the open view wasn't showing the message, it calls `addMissedMessage(message)`, which adds it unless it's deleted or older than everything loaded. On Android another engine can save a message first (a push is saved by the main or worker engine, never a bubble's), so this engine's socket copy arrives as an update. On resume, Android also calls `refreshFromDb()` for the active chat, which compares everything saved since the oldest message showing (`ChatInterface.getMessageIds(since:)`, in `GlobalIsolate`) with what's showing, and takes in new messages, changes and deletions. A bubble also does this whenever a message is saved, by watching the database, so it stays current while it's collapsed.
+   - Calls `_dispatchUpdatedMessage()` → `MessagesSvc(chat.guid).updateMessage(message, oldGuid: tempGuid)` + `EventDispatcherSvc.emit('updated-message', ...)`. If the open view wasn't showing the message, it calls `addMissedMessage(message)`, which adds it unless it's deleted or older than everything loaded. On Android another engine can save a message first (a push is saved by the main or worker engine, never a bubble's), so this engine's socket copy arrives as an update. On resume, Android also calls `refreshFromDb()` for the active chat, which compares everything saved since the oldest message showing (`MessageRepo.findIdsForChat(since:)` + batched `MessageRepo.findManyByIds()`) with what's showing, and takes in new messages, changes and deletions. A bubble also does this whenever a message is saved, via `MessageRepo.watchMessageChanges()` (SQLite/WAL watcher on Drift, `Store.watch` on legacy ObjectBox), so it stays current while it's collapsed.
    - Calls `ChatsSvc.updateChat(c, override: true)` to refresh chat-list ordering, or `ChatsSvc.addChat(c, immediate: true)` when this engine has no `ChatState` for the chat. That happens when another engine (a bubble, or the DartWorker handling a push) saved the message and its new chat first, so this engine's copy arrives here as an update.
    - Only calls `ChatsSvc.updateChatLatestMessage(c.guid, m)` if this chat's current `ChatState.latestMessage` already points at the same message GUID — i.e. it re-syncs the latest-message pointer rather than blindly overwriting it.
 
@@ -141,47 +141,31 @@ A cancel is an `updated-message` with `dateDeleted` that otherwise still looks p
 
 ---
 
-### Step 5 — Database Write (via Interface + GlobalIsolate)
+### Step 5 — Database Write (Async Dual-Engine Repositories)
 
-**Entry point:** `chat.addMessage(message, {clearNotificationsIfFromMe, attachments})` in `lib/database/io/chat.dart`. This method is documented as a "pure DB operation" — UI-service updates (Steps 7-9) are driven separately by `IncomingMessageHandler`, not by `addMessage()` itself.
+**Entry point:** `ChatInterface.addMessageToChat(...)` (`lib/services/backend/interfaces/chat_interface.dart`). UI-service updates (Steps 7-9) are driven separately by `IncomingMessageHandler`.
 
-**`ChatInterface.addMessageToChat()`** (`lib/services/backend/interfaces/chat_interface.dart`):
+- Persists the `Message` (and its `Attachment`s) through the active storage backend's async repositories (`MessageRepo`, `ChatRepo`, `AttachmentRepo`) — Drift SQLite (`DriftIsolate` on native, `drift_worker.js` on Web) or the legacy ObjectBox adapter.
+- Updates `Chat.latestMessage` when the new message is newer, clears `dateDeleted` if set, and unarchives the chat when appropriate (`SettingsSvc.settings.unarchiveOnNewMessage`).
+- Updates unread status via `ChatInterface.toggleHasUnreadAsync(...)` (clearing unread if from this device, marking unread otherwise).
+- If the message is a participant-add/remove event, triggers participant sync with the server.
 
-- Packs arguments into a `Map<String, dynamic>` (all values must be primitive — no ObjectBox entities cross the isolate boundary)
-- **If already inside an isolate** (`isIsolate == true`): calls `ChatActions.addMessageToChat(data)` directly
-- **If on the main thread:** dispatches to `GlobalIsolate.send(IsolateRequestType.addMessageToChat, data)` and awaits the response
-- After the isolate returns `{ messageId: int?, isNewer: bool }`, hydrates the result: `Database.messages.get(messageId)` → full `Message` object. If that lookup fails (ID null/stale), falls back to `Message.findOne(guid: ...)`, and as a last resort constructs a `Message.fromMap()` directly rather than crashing on a null unwrap.
-
-**`ChatActions.addMessageToChat()`** (`lib/services/backend/actions/chat_actions.dart`) runs inside the isolate:
-- Upserts the `Message` record into ObjectBox
-- Updates `Chat.latestMessage` pointer if the new message is newer
-- Returns a plain map — never ObjectBox entities
-
-Back in `Chat.addMessage()` on the calling side (still a "pure DB" step, not gated on isolate):
-- If `isNewer`, links the hydrated message via `setLatestMessage()`, clears `dateDeleted` if set, and — only if the message isn't from this device and `SettingsSvc.settings.unarchiveOnNewMessage` is enabled — unarchives the chat.
-- Calls `chat.saveAsync()` unconditionally to persist chat-level field mirroring.
-- If `isNewer`, toggles unread status: `toggleHasUnreadAsync(false, ...)` if the message is from this device, `toggleHasUnreadAsync(true, ...)` otherwise.
-- If the message is a participant-add/remove event, kicks off `serverSyncParticipantsAsync()` to re-fetch authoritative participant data from the server.
-
-For a temp → real GUID swap, `Message.replaceMessage()` → `MessageInterface.replaceMessage()` follows the same isolate routing pattern and atomically updates the GUID on the existing record.
+For a temp → real GUID swap, `MessageInterface.replaceMessage()` calls `MessageRepo.replaceMessage()` to atomically update the GUID on the existing row while preserving its local `id` and attachment links.
 
 **Key files:**
-- `lib/database/io/chat.dart` — `addMessage()`
 - `lib/services/backend/interfaces/chat_interface.dart` — `addMessageToChat()`
-- `lib/services/backend/actions/chat_actions.dart` — `addMessageToChat()` (runs in isolate)
-- `lib/database/io/message.dart` — `replaceMessage()`
 - `lib/services/backend/interfaces/message_interface.dart` — `replaceMessage()`
+- `lib/database/repositories/interfaces/` — `ChatRepository`, `MessageRepository`, `AttachmentRepository`
+- `lib/database/repositories/drift/` & `lib/database/repositories/objectbox/` — concrete adapters
 
 ---
 
 ### Step 6 — Unread / Archive State Update
 
-This happens inside `Chat.addMessage()` (see Step 5), not as a separate call from `IncomingMessageHandler`:
-- If the new message is **newer** and **not from this device**, and the chat was archived, and `SettingsSvc.settings.unarchiveOnNewMessage` is enabled: `chat.toggleArchivedAsync(false)` — unarchives it automatically. (If that setting is off, an archived chat stays archived even on a new incoming message.)
-- If the new message is **newer** and **from this device**: `chat.toggleHasUnreadAsync(false, ...)` — clears the unread badge.
-- If the new message is **newer** and **not from this device**: `chat.toggleHasUnreadAsync(true, ...)` — marks the chat as having an unread message. (`IncomingMessageHandler` then immediately clears this back to `false` in-memory if the chat happens to be the currently-active/open chat — see Step 4, new-message step 8.)
-
-These go through `ChatInterface`/`saveAsync()` → ObjectBox in the isolate, same as the message write.
+Handled inside `ChatInterface.addMessageToChat()` (see Step 5):
+- If the new message is **newer** and **not from this device**, and the chat was archived, and `SettingsSvc.settings.unarchiveOnNewMessage` is enabled: unarchives the chat via `ChatRepo`.
+- If the new message is **newer** and **from this device**: clears `hasUnreadMessage`.
+- If the new message is **newer** and **not from this device**: marks `hasUnreadMessage = true` (`IncomingMessageHandler` then immediately clears this back to `false` if the chat is currently active/open — see Step 4, new-message step 8).
 
 ---
 
@@ -265,10 +249,9 @@ Because each field is its own observable, `Obx()` rebuilds only the widget that 
 | Socket | `lib/services/network/socket_service.dart` | `socket.on("new-message", ...)` |
 | Event dispatch | `lib/services/backend/action_handler.dart` | `handleEvent()` |
 | Queue & dispatch | `lib/services/backend/incoming_message_handler.dart` | `handle()`, `_processNewMessage()`, `_processUpdatedMessage()` |
-| Chat DB entry | `lib/database/io/chat.dart` | `addMessage()` |
 | Interface (chat) | `lib/services/backend/interfaces/chat_interface.dart` | `addMessageToChat()` |
 | Interface (message) | `lib/services/backend/interfaces/message_interface.dart` | `replaceMessage()` |
-| Isolate actions | `lib/services/backend/actions/chat_actions.dart` | `addMessageToChat()` (runs in isolate) |
+| Persistence repos | `lib/database/repositories/` | `ChatRepo`, `MessageRepo`, `AttachmentRepo` |
 | Chat state update | `lib/services/ui/chat/chats_service.dart` | `updateChat()`, `addChat()`, `updateChatLatestMessage()` |
 | Message state update | `lib/services/ui/message/messages_service.dart` | `updateMessage()`, `addNewMessage()` |
 | Message list gate | `lib/services/ui/chat/message_list_gate.dart` | `hold()`, `run()`, `release()` |

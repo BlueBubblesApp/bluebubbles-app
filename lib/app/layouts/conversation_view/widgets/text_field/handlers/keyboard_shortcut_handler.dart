@@ -3,7 +3,6 @@ import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:collection/collection.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -34,7 +33,7 @@ class KeyboardShortcutHandler {
 
     // Chat creator: Enter sends message
     if (isChatCreator) {
-      if ((kIsDesktop || kIsWeb) &&
+      if (Capabilities.prefersDesktopInteractions &&
           ev.logicalKey.isEnter &&
           !HardwareKeyboard.instance.isShiftPressed) {
         sendMessage();
@@ -52,8 +51,8 @@ class KeyboardShortcutHandler {
         if (message != null) {
           final state = service!.getOrCreateState(message);
           final part = state.parts.where((p) => p.text?.isNotEmpty ?? false).lastOrNull;
-          if (part != null && state.isEditable(part) && state.isRecentEnoughToEdit) {
-            final FocusNode? node = kIsDesktop || kIsWeb ? FocusNode() : null;
+          if (part != null && state.isEditable(chat, part) && state.isRecentEnoughToEdit) {
+            final FocusNode? node = Capabilities.prefersDesktopInteractions ? FocusNode() : null;
             controller.editing.add(MessageEditEntry(
               message: message,
               part: part,
@@ -78,20 +77,28 @@ class KeyboardShortcutHandler {
       }
     }
 
+    final hasSendableContent =
+        !isNullOrEmpty(messageTextController.text) ||
+        !isNullOrEmpty(controller.subjectTextController.text) ||
+        controller.pickedAttachments.isNotEmpty ||
+        controller.pendingGame.value != null;
+
     // Desktop/Web: Enter (without modifier) sends message
-    if ((kIsDesktop || kIsWeb) &&
+    if (Capabilities.prefersDesktopInteractions &&
         ev.logicalKey.isEnter &&
         !HardwareKeyboard.instance.isShiftPressed) {
-      sendMessage();
+      if (hasSendableContent) {
+        sendMessage();
+      }
       controller.focusNode.requestFocus();
       return KeyEventResult.handled;
     }
 
     // Mobile: Physical Enter key with sendWithReturn setting
-    if (kIsDesktop || kIsWeb) return KeyEventResult.ignored;
+    if (Capabilities.prefersDesktopInteractions) return KeyEventResult.ignored;
     if ((ev.physicalKey == PhysicalKeyboardKey.enter || ev.physicalKey == PhysicalKeyboardKey.numpadEnter) &&
         SettingsSvc.settings.sendWithReturn.value) {
-      if (!isNullOrEmpty(messageTextController.text) || !isNullOrEmpty(controller.subjectTextController.text)) {
+      if (hasSendableContent) {
         sendMessage();
       } else {
         controller.subjectTextController.text = "";

@@ -1,12 +1,8 @@
-import 'dart:io' show Platform;
 import 'dart:math' as math;
 
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
-import 'package:bluebubbles/services/ui/cache/cache_service.dart';
-import 'package:bluebubbles/services/ui/cache/clearable_cache.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
@@ -42,8 +38,7 @@ extension CacheServiceSettings on CacheService {
 }
 
 /// The exclusion setting is a comma-separated list of cache ids.
-Set<String> parseExcludedCacheIds(String raw) =>
-    raw.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toSet();
+Set<String> parseExcludedCacheIds(String raw) => raw.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toSet();
 
 /// The caches the main app registers at startup, in the order they are purged.
 ///
@@ -51,11 +46,12 @@ Set<String> parseExcludedCacheIds(String raw) =>
 /// already unreferenced by the time the engine purge triggers a garbage
 /// collection.
 List<ClearableCache> defaultAppCaches() => [
-      FlutterImageCache(),
-      VideoPlayerCache(),
-      AdaptiveThemeCache(),
-      EngineResourceCache(),
-    ];
+  FlutterImageCache(),
+  MediaStoreMemoryCache(),
+  VideoPlayerCache(),
+  AdaptiveThemeCache(),
+  EngineResourceCache(),
+];
 
 /// Flutter's decoded-image cache: every attachment thumbnail, avatar, link
 /// preview and chat icon that has been painted recently.
@@ -97,6 +93,28 @@ class FlutterImageCache extends ClearableCache {
     final original = _cache.maximumSizeBytes;
     _cache.maximumSizeBytes = math.max(0, maxBytes);
     _cache.maximumSizeBytes = original;
+  }
+}
+
+/// In-memory small-asset fallback cache held by [MediaStore] (primarily used on
+/// Web when the browser Cache API is unavailable).
+class MediaStoreMemoryCache extends ClearableCache {
+  @override
+  String get id => 'mediaStoreMemory';
+
+  @override
+  String get description => 'In-memory media asset fallback cache';
+
+  @override
+  int? get currentSizeBytes => GetIt.I.isRegistered<MediaStore>() ? MediaStoreSvc.memoryCacheBytes : null;
+
+  @override
+  int? get entryCount => GetIt.I.isRegistered<MediaStore>() ? MediaStoreSvc.memoryCacheEntryCount : null;
+
+  @override
+  Future<void> clear() async {
+    if (!GetIt.I.isRegistered<MediaStore>()) return;
+    await MediaStoreSvc.clearMemoryCache();
   }
 }
 
@@ -173,7 +191,7 @@ class EngineResourceCache extends ClearableCache {
 
   @override
   Future<void> clear() async {
-    if (kIsWeb || kIsDesktop || !Platform.isAndroid) return;
+    if (!Capabilities.isAndroid) return;
     if (!GetIt.I.isRegistered<MethodChannelService>() || !GetIt.I.isReadySync<MethodChannelService>()) return;
     if (GetIt.I.isRegistered<CacheService>()) CacheSvc.markEnginePurgeRequested();
     await MethodChannelSvc.actions.trimMemory();

@@ -15,12 +15,7 @@ abstract class OutgoingQueueItem extends QueueItem {
   Chat chat;
   Message message;
 
-  OutgoingQueueItem({
-    required super.type,
-    super.completer,
-    required this.chat,
-    required this.message,
-  });
+  OutgoingQueueItem({required super.type, super.completer, required this.chat, required this.message});
 
   /// Whether this item is a user-initiated retry of a previously-failed send.
   /// Retries reuse the message's existing GUID/DB row rather than generating

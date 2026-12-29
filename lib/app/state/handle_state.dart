@@ -2,7 +2,6 @@ import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:faker/faker.dart';
-import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 
 /// State wrapper for [Handle] that provides granular reactivity for UI components.
@@ -19,7 +18,7 @@ import 'package:get/get.dart';
 /// ## Mutation rules
 /// Only call [*Internal()] methods from [HandleService]. UI code must never
 /// write to these observables directly. Color updates go through
-/// [Handle.saveAsync] followed by [ContactServiceV2.notifyHandlesUpdated].
+/// [HandleRepository.updateColor] followed by [ContactServiceV2.notifyHandlesUpdated].
 ///
 /// ## Redaction
 /// Redacted-mode logic (fake names, hidden contact info, fake avatars) lives
@@ -36,6 +35,12 @@ class HandleState {
   /// Display name suitable for UI labels (conversation list, message sender).
   /// Reflects redacted mode when active.
   final RxnString displayName;
+
+  /// Short label for multi-participant group titles (first name/nickname for
+  /// contacts, or address/phone when no contact is linked). Independent of
+  /// [Settings.hideNamesForReactions] so hiding reaction names never blanks
+  /// unnamed group titles. Reflects redacted mode when active.
+  final RxnString shortName;
 
   /// Display name for reaction notifications ("John liked…").
   /// May differ from [displayName] (first name only for groups).
@@ -70,16 +75,17 @@ class HandleState {
   final String fakeAddress;
 
   HandleState(this.handle)
-      : displayName = RxnString(handle.displayName),
-        reactionDisplayName = RxnString(handle.reactionDisplayName),
-        initials = RxnString(handle.initials),
-        avatarPath = RxnString(_resolveAvatarPath(handle)),
-        color = RxnString(handle.color),
-        defaultEmail = RxnString(handle.defaultEmail),
-        defaultPhone = RxnString(handle.defaultPhone),
-        formattedAddress = RxnString(handle.formattedAddress ?? handle.address),
-        fakeName = faker.person.name(),
-        fakeAddress = formatPhoneNumber(faker.phoneNumber.us().split('x').first.trim()) {
+    : displayName = RxnString(handle.displayName),
+      shortName = RxnString(handle.shortName),
+      reactionDisplayName = RxnString(handle.reactionDisplayName),
+      initials = RxnString(handle.initials),
+      avatarPath = RxnString(_resolveAvatarPath(handle)),
+      color = RxnString(handle.color),
+      defaultEmail = RxnString(handle.defaultEmail),
+      defaultPhone = RxnString(handle.defaultPhone),
+      formattedAddress = RxnString(handle.formattedAddress ?? handle.address),
+      fakeName = faker.person.name(),
+      fakeAddress = formatPhoneNumber(faker.phoneNumber.us().split('x').first.trim()) {
     if (SettingsSvc.settings.redactedMode.value) {
       redactFields();
     }
@@ -90,9 +96,8 @@ class HandleState {
   // These operate on raw handle data only — no redaction logic.
 
   static String? _resolveAvatarPath(Handle h) {
-    if (kIsWeb) return null;
     // The server can return the same person twice (Contacts record and chat.db card), only one with a photo.
-    return h.contactsV2.map((c) => c.avatarPath).nonNulls.firstOrNull;
+    return h.contacts.map((c) => c.avatarPath).nonNulls.firstOrNull;
   }
 
   // ========== Internal State Update Methods ==========
@@ -109,55 +114,50 @@ class HandleState {
 
     // Replace the stored reference so that all future compute calls
     // (including unredactAvatars, unredactContactInfo, etc.) operate on the
-    // freshly-fetched handle whose contactsV2 ToMany lazily re-queries the DB.
+    // freshly-fetched handle with hydrated contacts.
     handle = refreshed;
 
-    updateDisplayNameInternal(handle.displayName);
-    _recomputeReactionDisplayName();
-    updateInitialsInternal(handle.initials);
-    updateAvatarPathInternal(_resolveAvatarPath(handle));
+    final redacted = SettingsSvc.settings.redactedMode.value;
+    final hideContactInfo = redacted && SettingsSvc.settings.hideContactInfo.value;
+    final hideAvatar = redacted && SettingsSvc.settings.generateFakeAvatars.value;
+
+    if (!hideContactInfo) {
+      updateShortNameInternal(handle.shortName);
+      _recomputeReactionDisplayName();
+      updateFormattedAddressInternal(handle.formattedAddress ?? handle.address);
+      updateDisplayNameInternal(handle.displayName);
+      updateInitialsInternal(handle.initials);
+    }
+    if (!hideAvatar) {
+      updateAvatarPathInternal(_resolveAvatarPath(handle));
+    }
     updateColorInternal(handle.color);
     updateDefaultEmailInternal(handle.defaultEmail);
     updateDefaultPhoneInternal(handle.defaultPhone);
-    updateFormattedAddressInternal(handle.formattedAddress ?? handle.address);
 
     // Re-apply redaction over the fresh values if redacted mode is active
-    if (SettingsSvc.settings.redactedMode.value) {
+    if (redacted) {
       redactFields();
     }
   }
 
-  void updateDisplayNameInternal(String? value) {
-    if (displayName.value != value) displayName.value = value;
-  }
+  void updateDisplayNameInternal(String? value) => displayName.setIfChanged(value);
 
-  void updateReactionDisplayNameInternal(String? value) {
-    if (reactionDisplayName.value != value) reactionDisplayName.value = value;
-  }
+  void updateShortNameInternal(String? value) => shortName.setIfChanged(value);
 
-  void updateInitialsInternal(String? value) {
-    if (initials.value != value) initials.value = value;
-  }
+  void updateReactionDisplayNameInternal(String? value) => reactionDisplayName.setIfChanged(value);
 
-  void updateAvatarPathInternal(String? value) {
-    if (avatarPath.value != value) avatarPath.value = value;
-  }
+  void updateInitialsInternal(String? value) => initials.setIfChanged(value);
 
-  void updateColorInternal(String? value) {
-    if (color.value != value) color.value = value;
-  }
+  void updateAvatarPathInternal(String? value) => avatarPath.setIfChanged(value);
 
-  void updateDefaultEmailInternal(String? value) {
-    if (defaultEmail.value != value) defaultEmail.value = value;
-  }
+  void updateColorInternal(String? value) => color.setIfChanged(value);
 
-  void updateDefaultPhoneInternal(String? value) {
-    if (defaultPhone.value != value) defaultPhone.value = value;
-  }
+  void updateDefaultEmailInternal(String? value) => defaultEmail.setIfChanged(value);
 
-  void updateFormattedAddressInternal(String? value) {
-    if (formattedAddress.value != value) formattedAddress.value = value;
-  }
+  void updateDefaultPhoneInternal(String? value) => defaultPhone.setIfChanged(value);
+
+  void updateFormattedAddressInternal(String? value) => formattedAddress.setIfChanged(value);
 
   // ========== Redaction Methods ==========
   // Called by HandleService when redacted mode settings change.
@@ -180,18 +180,20 @@ class HandleState {
     if (!SettingsSvc.settings.redactedMode.value) return;
     if (!SettingsSvc.settings.hideContactInfo.value) return;
 
-    updateDisplayNameInternal(fakeName);
+    updateShortNameInternal(fakeName.firstWord);
     _recomputeReactionDisplayName();
-    updateInitialsInternal(null);
     updateFormattedAddressInternal(fakeAddress);
+    updateDisplayNameInternal(fakeName);
+    updateInitialsInternal(null);
   }
 
   /// Restore contact info to real values.
   void unredactContactInfo() {
-    updateDisplayNameInternal(handle.displayName);
+    updateShortNameInternal(handle.shortName);
     _recomputeReactionDisplayName();
-    updateInitialsInternal(handle.initials);
     updateFormattedAddressInternal(handle.formattedAddress ?? handle.address);
+    updateDisplayNameInternal(handle.displayName);
+    updateInitialsInternal(handle.initials);
   }
 
   /// Redact avatar: clears avatarPath so the widget falls back to a placeholder.

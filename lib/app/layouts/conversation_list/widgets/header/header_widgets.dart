@@ -12,8 +12,6 @@ import 'package:bluebubbles/app/wrappers/titlebar_wrapper.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:pull_down_button/pull_down_button.dart';
@@ -32,8 +30,8 @@ class HeaderText extends StatelessWidget {
         controller.showArchivedChats
             ? "Archive"
             : controller.showUnknownSenders
-                ? "Unknown Senders"
-                : "Messages",
+            ? "Unknown Senders"
+            : "Messages",
         style: context.textTheme.headlineLarge!.copyWith(
           color: context.theme.colorScheme.onSurface,
           fontWeight: FontWeight.w400,
@@ -119,8 +117,9 @@ class CupertinoChatListFilterButton extends StatelessWidget {
                     hasActiveFilter
                         ? CupertinoIcons.line_horizontal_3_decrease_circle_fill
                         : CupertinoIcons.line_horizontal_3_decrease_circle,
-                    color:
-                        hasActiveFilter ? context.theme.colorScheme.primary : context.theme.colorScheme.onSurfaceVariant,
+                    color: hasActiveFilter
+                        ? context.theme.colorScheme.primary
+                        : context.theme.colorScheme.onSurfaceVariant,
                     size: 18,
                   ),
                   onTap: () => openChatListFilterSheet(context),
@@ -152,11 +151,7 @@ class OverflowMenu extends StatelessWidget {
 }
 
 class MaterialAvatarMenu extends StatelessWidget {
-  const MaterialAvatarMenu({
-    super.key,
-    required this.controller,
-    required this.extraItems,
-  });
+  const MaterialAvatarMenu({super.key, required this.controller, required this.extraItems});
 
   final ConversationListController? controller;
   final bool extraItems;
@@ -190,11 +185,10 @@ class MaterialAvatarMenu extends StatelessWidget {
           children: [
             // Profile header
             InkWell(
-              borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(16),
-                topRight: Radius.circular(16),
-              ),
-              onTap: () => hideMenu().then((_) => goToProfile(overlayContext)),
+              borderRadius: const BorderRadius.only(topLeft: Radius.circular(16), topRight: Radius.circular(16)),
+              onTap: () => hideMenu().then((_) {
+                if (context.mounted) goToProfile(context);
+              }),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                 child: Row(
@@ -254,53 +248,71 @@ class MaterialAvatarMenu extends StatelessWidget {
             MenuItemRow(
               icon: Icons.done_all_outlined,
               label: 'Mark All As Read',
-              onTap: () => hideMenu().then((_) => markAllAsReadRespectingFilter(overlayContext, controller)),
+              onTap: () => hideMenu().then((_) {
+                if (context.mounted) markAllAsReadRespectingFilter(context, controller);
+              }),
             ),
             MenuItemRow(
               icon: Icons.archive_outlined,
               label: 'Archived',
-              onTap: () => hideMenu().then((_) => goToArchived(overlayContext)),
+              onTap: () => hideMenu().then((_) {
+                if (context.mounted) goToArchived(context);
+              }),
             ),
             MenuItemRow(
               icon: hasActiveChatFilter ? Icons.filter_list : Icons.filter_list_outlined,
               iconColor: hasActiveChatFilter ? overlayContext.theme.colorScheme.primary : null,
               label: 'Filter Chats',
-              onTap: () => hideMenu().then((_) => openChatListFilterSheet(overlayContext)),
+              onTap: () => hideMenu().then((_) {
+                if (context.mounted) openChatListFilterSheet(context);
+              }),
             ),
             if (filterUnknownSenders)
               MenuItemRow(
                 icon: Icons.person_off_outlined,
                 label: 'Unknown Senders',
-                onTap: () => hideMenu().then((_) => goToUnknownSenders(overlayContext)),
+                onTap: () => hideMenu().then((_) {
+                  if (context.mounted) goToUnknownSenders(context);
+                }),
               ),
             if (SettingsSvc.serverDetails.isMinCatalina)
               MenuItemRow(
                 icon: Icons.location_on_outlined,
                 label: 'Find My',
-                onTap: () => hideMenu().then((_) => goToFindMy(overlayContext)),
+                onTap: () => hideMenu().then((_) {
+                  if (context.mounted) goToFindMy(context);
+                }),
               ),
             if (extraItems)
               MenuItemRow(
                 icon: Icons.search,
                 label: 'Search',
-                onTap: () => hideMenu().then((_) => goToSearch(overlayContext)),
+                onTap: () => hideMenu().then((_) {
+                  if (context.mounted) goToSearch(context);
+                }),
               ),
             if (extraItems && moveChatCreatorToHeader)
               MenuItemRow(
                 icon: Icons.edit_outlined,
                 label: 'New Chat',
-                onTap: () => hideMenu().then((_) => controller?.openNewChatCreator(overlayContext)),
+                onTap: () => hideMenu().then((_) {
+                  if (context.mounted) controller?.openNewChatCreator(context);
+                }),
               ),
             MenuItemRow(
               icon: Icons.settings_outlined,
               label: 'Settings',
-              onTap: () => hideMenu().then((_) => goToSettings(overlayContext)),
+              onTap: () => hideMenu().then((_) {
+                if (context.mounted) goToSettings(context);
+              }),
             ),
-            if (kIsWeb)
+            if (Capabilities.isWeb)
               MenuItemRow(
                 icon: Icons.logout,
                 label: 'Logout',
-                onTap: () => hideMenu().then((_) => logout(overlayContext)),
+                onTap: () => hideMenu().then((_) {
+                  if (context.mounted) logout(context);
+                }),
               ),
             const SizedBox(height: 4),
           ],
@@ -311,28 +323,10 @@ class MaterialAvatarMenu extends StatelessWidget {
 }
 
 class CupertinoOverflowMenu extends StatelessWidget {
-  const CupertinoOverflowMenu({
-    super.key,
-    required this.extraItems,
-    required this.controller,
-  });
+  const CupertinoOverflowMenu({super.key, required this.extraItems, required this.controller});
 
   final bool extraItems;
   final ConversationListController? controller;
-
-  /// Also closes the menu on a click in the other pane. On the root navigator, it would open over that pane.
-  Future<void> _showMenu(BuildContext context, Future<void> Function() showMenu) async {
-    final navigator = Navigator.of(context);
-    void onPointer(PointerEvent event) {
-      if (event is! PointerDownEvent) return;
-      final pane = navigator.context.findRenderObject() as RenderBox;
-      if (!pane.size.contains(pane.globalToLocal(event.position))) navigator.pop();
-    }
-
-    GestureBinding.instance.pointerRouter.addGlobalRoute(onPointer);
-    await showMenu();
-    GestureBinding.instance.pointerRouter.removeGlobalRoute(onPointer);
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -346,97 +340,103 @@ class CupertinoOverflowMenu extends StatelessWidget {
       final hasActiveChatFilter = ChatsSvc.chatListFilters.value.hasActiveFilter;
 
       final itemTheme = PullDownMenuItemTheme(
-      textStyle: TextStyle(
-        color: context.theme.colorScheme.onSurface,
-      ),
-      onHoverTextColor: context.theme.colorScheme.onSurface,
-      onHoverBackgroundColor: context.theme.colorScheme.primaryContainer.withValues(alpha: 0.3),
-      subtitleStyle: TextStyle(
-        color: context.theme.colorScheme.onSurface.withValues(alpha: 0.7),
-      ),
-    );
+        textStyle: TextStyle(color: context.theme.colorScheme.onSurface),
+        onHoverTextColor: context.theme.colorScheme.onSurface,
+        onHoverBackgroundColor: context.theme.colorScheme.primaryContainer.withValues(alpha: 0.3),
+        subtitleStyle: TextStyle(color: context.theme.colorScheme.onSurface.withValues(alpha: 0.7)),
+      );
 
-    return PullDownButton(
-      animationAlignmentOverride: Alignment.topRight,
-      routeTheme: PullDownMenuRouteTheme(
-          backgroundColor: context.theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.9)),
-      itemBuilder: (context) => [
-        PullDownMenuHeader(
-          itemTheme: itemTheme,
-          title: userName,
-          icon: CupertinoIcons.chevron_right,
-          leadingBuilder: (context, constraints) {
-            return Container(
+      NavigationSvc.listener.value;
+      return PullDownButton(
+        useRootNavigator: true,
+        animationAlignmentOverride: NavigationSvc.isAvatarOnly(context) ? Alignment.topLeft : Alignment.topRight,
+        routeTheme: PullDownMenuRouteTheme(
+          backgroundColor: context.theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.9),
+        ),
+        itemBuilder: (context) => [
+          PullDownMenuHeader(
+            itemTheme: itemTheme,
+            title: userName,
+            icon: CupertinoIcons.chevron_right,
+            leadingBuilder: (context, constraints) {
+              return Container(
                 constraints: constraints,
                 child: const ContactAvatarWidget(
-                    size: 50, preferHighResAvatar: true, borderThickness: 0.1, editable: false, fontSize: 16));
-          },
-          subtitle: "Tap to open profile",
-          onTap: () => goToProfile(context),
-        ),
-        PullDownMenuItem(
-          itemTheme: itemTheme,
-          title: 'Mark All As Read',
-          icon: CupertinoIcons.check_mark_circled,
-          onTap: () => markAllAsReadRespectingFilter(context, controller),
-        ),
-        PullDownMenuItem(
-          itemTheme: itemTheme,
-          title: 'Archived',
-          icon: CupertinoIcons.archivebox,
-          onTap: () => goToArchived(context),
-        ),
-        PullDownMenuItem(
-          itemTheme: itemTheme,
-          title: 'Filter Chats',
-          icon: hasActiveChatFilter
-              ? CupertinoIcons.line_horizontal_3_decrease_circle_fill
-              : CupertinoIcons.line_horizontal_3_decrease_circle,
-          iconColor: hasActiveChatFilter ? context.theme.colorScheme.primary : null,
-          onTap: () => openChatListFilterSheet(context),
-        ),
-        if (filterUnknownSenders)
+                  size: 50,
+                  preferHighResAvatar: true,
+                  borderThickness: 0.1,
+                  editable: false,
+                  fontSize: 16,
+                ),
+              );
+            },
+            subtitle: "Tap to open profile",
+            onTap: () => goToProfile(context),
+          ),
           PullDownMenuItem(
             itemTheme: itemTheme,
-            title: 'Unknown Senders',
-            icon: CupertinoIcons.person_crop_circle_badge_xmark,
-            onTap: () => goToUnknownSenders(context),
+            title: 'Mark All As Read',
+            icon: CupertinoIcons.check_mark_circled,
+            onTap: () => markAllAsReadRespectingFilter(context, controller),
           ),
-        if (SettingsSvc.serverDetails.isMinCatalina)
           PullDownMenuItem(
             itemTheme: itemTheme,
-            title: 'Find My',
-            icon: CupertinoIcons.location,
-            onTap: () => goToFindMy(context),
+            title: 'Archived',
+            icon: CupertinoIcons.archivebox,
+            onTap: () => goToArchived(context),
           ),
-        if (extraItems)
           PullDownMenuItem(
             itemTheme: itemTheme,
-            title: 'Search',
-            icon: CupertinoIcons.search,
-            onTap: () => goToSearch(context),
+            title: 'Filter Chats',
+            icon: hasActiveChatFilter
+                ? CupertinoIcons.line_horizontal_3_decrease_circle_fill
+                : CupertinoIcons.line_horizontal_3_decrease_circle,
+            iconColor: hasActiveChatFilter ? context.theme.colorScheme.primary : null,
+            onTap: () => openChatListFilterSheet(context),
           ),
-        if (extraItems && moveChatCreatorToHeader)
-          PullDownMenuItem(
+          if (filterUnknownSenders)
+            PullDownMenuItem(
+              itemTheme: itemTheme,
+              title: 'Unknown Senders',
+              icon: CupertinoIcons.person_crop_circle_badge_xmark,
+              onTap: () => goToUnknownSenders(context),
+            ),
+          if (SettingsSvc.serverDetails.isMinCatalina)
+            PullDownMenuItem(
+              itemTheme: itemTheme,
+              title: 'Find My',
+              icon: CupertinoIcons.location,
+              onTap: () => goToFindMy(context),
+            ),
+          if (extraItems)
+            PullDownMenuItem(
+              itemTheme: itemTheme,
+              title: 'Search',
+              icon: CupertinoIcons.search,
+              onTap: () => goToSearch(context),
+            ),
+          if (extraItems && moveChatCreatorToHeader)
+            PullDownMenuItem(
               itemTheme: itemTheme,
               title: 'New Chat',
               icon: CupertinoIcons.plus,
-              onTap: () => controller?.openNewChatCreator(context)),
-        PullDownMenuItem(
-          itemTheme: itemTheme,
-          title: 'Settings',
-          icon: CupertinoIcons.gear,
-          onTap: () => goToSettings(context),
-        ),
-        if (kIsWeb)
+              onTap: () => controller?.openNewChatCreator(context),
+            ),
           PullDownMenuItem(
             itemTheme: itemTheme,
-            title: 'Logout',
-            icon: CupertinoIcons.power,
-            onTap: () => logout(context),
+            title: 'Settings',
+            icon: CupertinoIcons.gear,
+            onTap: () => goToSettings(context),
           ),
-      ],
-      buttonBuilder: (context, showMenu) => ThemeSwitcher(
+          if (Capabilities.isWeb)
+            PullDownMenuItem(
+              itemTheme: itemTheme,
+              title: 'Logout',
+              icon: CupertinoIcons.power,
+              onTap: () => logout(context),
+            ),
+        ],
+        buttonBuilder: (context, showMenu) => ThemeSwitcher(
           iOSSkin: ClipOval(
             child: Material(
               color: context.theme.colorScheme.surfaceContainerHighest,
@@ -444,28 +444,22 @@ class CupertinoOverflowMenu extends StatelessWidget {
                 width: 30,
                 height: 30,
                 child: InkWell(
-                  onTap: () => _showMenu(context, showMenu),
-                  child: Icon(
-                    Icons.more_horiz,
-                    color: context.theme.colorScheme.onSurfaceVariant,
-                    size: 20,
-                  ),
+                  onTap: showMenu,
+                  child: Icon(Icons.more_horiz, color: context.theme.colorScheme.onSurfaceVariant, size: 20),
                 ),
               ),
             ),
           ),
           materialSkin: const SizedBox.shrink(),
-          samsungSkin: const SizedBox.shrink()),
+          samsungSkin: const SizedBox.shrink(),
+        ),
       );
     });
   }
 }
 
 Future<void> goToSearch(BuildContext context) async {
-  final current = NavigationSvc.ratio(context);
-  EventDispatcherSvc.emit("override-split", 0.3);
   await NavigationSvc.pushLeft(context, const SearchView());
-  EventDispatcherSvc.emit("override-split", current);
 }
 
 void goToFindMy(BuildContext context) => NavigationSvc.openFindMy();
@@ -476,10 +470,7 @@ void logout(BuildContext context) {
     context: context,
     title: "Are you sure?",
     actions: [
-      BBDialogAction(
-        text: "No",
-        onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
-      ),
+      BBDialogAction(text: "No", onPressed: () => Navigator.of(context, rootNavigator: true).pop()),
       BBDialogAction(
         text: "Yes",
         isDefault: true,
@@ -490,17 +481,12 @@ void logout(BuildContext context) {
           SettingsSvc.settings = Settings();
           SettingsSvc.fcmData = FCMData();
           await PrefsSvc.admin.clearAll();
-          await PrefsSvc.theme.setSelectedThemes(
-            darkTheme: "OLED Dark",
-            lightTheme: "Bright White",
-          );
+          await PrefsSvc.theme.setSelectedThemes(darkTheme: "OLED Dark", lightTheme: "Bright White");
           Get.offAll(
-              () => const PopScope(
-                    canPop: false,
-                    child: TitleBarWrapper(child: SetupView()),
-                  ),
-              duration: Duration.zero,
-              transition: Transition.noTransition);
+            () => const PopScope(canPop: false, child: TitleBarWrapper(child: SetupView())),
+            duration: Duration.zero,
+            transition: Transition.noTransition,
+          );
         },
       ),
     ],
@@ -553,23 +539,13 @@ Future<void> markAllAsReadRespectingFilter(BuildContext context, ConversationLis
 /// makes the in-sheet Sender chip inert (see ChatsService.getFilteredChats),
 /// so this is the only way to browse those chats once it's enabled.
 void goToUnknownSenders(BuildContext context) {
-  NavigationSvc.pushLeft(
-      context,
-      ConversationList(
-        showArchivedChats: false,
-        showUnknownSenders: true,
-      ));
+  NavigationSvc.pushLeft(context, ConversationList(showArchivedChats: false, showUnknownSenders: true));
 }
 
 Future<void> goToSettings(BuildContext context) async => NavigationSvc.openSettings();
 
 void goToArchived(BuildContext context) {
-  NavigationSvc.pushLeft(
-      context,
-      ConversationList(
-        showArchivedChats: true,
-        showUnknownSenders: false,
-      ));
+  NavigationSvc.pushLeft(context, ConversationList(showArchivedChats: true, showUnknownSenders: false));
 }
 
 void goToProfile(BuildContext context) {

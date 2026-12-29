@@ -1,0 +1,233 @@
+{
+  "status": 200,
+  "headers": {
+    "content-type": "application/json",
+    "access-control-allow-origin": "*",
+    "access-control-allow-headers": "*",
+    "server": "BlueBubbles"
+  },
+  "bodyKind": "json",
+  "body": {
+    "message": "Success",
+    "status": 200,
+    "data": [
+      {
+        "firstName": "REDACTED",
+        "lastName": "REDACTED",
+        "displayName": "REDACTED",
+        "phoneNumbers": [
+          {
+            "address": "REDACTED",
+            "id": null
+          }
+        ],
+        "emails": [],
+        "avatar": "REDACTED",
+        "sourceType": "db",
+        "id": "00000000-0000-4000-8000-000000000001",
+        "externalId": null
+      },
+      {
+        "firstName": null,
+        "lastName": null,
+        "displayName": "REDACTED",
+        "phoneNumbers": [
+          {
+            "address": "REDACTED",
+            "id": null
+          }
+        ],
+        "emails": [],
+        "avatar": "REDACTED",
+        "sourceType": "db",
+        "id": "00000000-0000-4000-8000-000000000002",
+        "externalId": null
+      },
+      {
+        "firstName": "REDACTED",
+        "lastName": "REDACTED",
+        "displayName": "REDACTED",
+        "phoneNumbers": [
+          {
+            "address": "REDACTED",
+            "id": null
+          }
+        ],
+        "emails": [],
+        "avatar": "REDACTED",
+        "sourceType": "api",
+        "id": "macos:00000000-0000-4000-8000-000000000003:ABPerson",
+        "externalId": "00000000-0000-4000-8000-000000000003:ABPerson"
+      },
+      {
+        "firstName": "REDACTED",
+        "lastName": "REDACTED",
+        "displayName": "REDACTED",
+        "phoneNumbers": [
+          {
+            "address": "REDACTED",
+            "id": null
+          }
+        ],
+        "emails": [
+          {
+            "address": "REDACTED",
+            "id": null
+          }
+        ],
+        "avatar": "REDACTED",
+        "sourceType": "api",
+        "id": "macos:00000000-0000-4000-8000-000000000004:ABPerson",
+        "externalId": "00000000-0000-4000-8000-000000000004:ABPerson"
+      },
+      {
+        "firstName": "REDACTED",
+        "lastName": null,
+        "displayName": "REDACTED",
+        "phoneNumbers": [
+          {
+            "address": "REDACTED",
+            "id": null
+          }
+        ],
+        "emails": [],
+        "avatar": "REDACTED",
+        "sourceType": "api",
+        "id": "macos:00000000-0000-4000-8000-000000000005:ABPerson",
+        "externalId": "00000000-0000-4000-8000-000000000005:ABPerson"
+      },
+      {
+        "firstName": "REDACTED",
+        "lastName": null,
+        "displayName": "REDACTED",
+        "phoneNumbers": [
+          {
+            "address": "REDACTED",
+            "id": null
+          },
+          {
+            "address": "REDACTED",
+            "id": null
+          }
+        ],
+        "emails": [
+          {
+            "address": "REDACTED",
+            "id": null
+          },
+          {
+            "address": "REDACTED",
+            "id": null
+          },
+          {
+            "address": "REDACTED",
+            "id": null
+          }
+        ],
+        "avatar": "REDACTED",
+        "sourceType": "api",
+        "id": "macos:00000000-0000-4000-8000-000000000006:ABPerson",
+        "externalId": "00000000-0000-4000-8000-000000000006:ABPerson"
+      },
+      {
+        "firstName": "REDACTED",
+        "lastName": "REDACTED",
+        "displayName": "REDACTED",
+        "phoneNumbers": [],
+        "emails": [
+          {
+            "address": "REDACTED",
+            "id": null
+          }
+        ],
+        "avatar": "REDACTED",
+        "sourceType": "api",
+        "id": "macos:00000000-0000-4000-8000-000000000007:ABPerson",
+        "externalId": "00000000-0000-4000-8000-000000000007:ABPerson"
+      },
+      {
+        "firstName": null,
+        "lastName": null,
+        "displayName": "REDACTED",
+        "phoneNumbers": [
+          {
+            "address": "REDACTED",
+            "id": null
+          }
+        ],
+        "emails": [],
+        "avatar": "REDACTED",
+        "sourceType": "api",
+        "id": "macos:00000000-0000-4000-8000-000000000008:ABPerson",
+        "externalId": "00000000-0000-4000-8000-000000000008:ABPerson"
+      },
+      {
+        "firstName": "REDACTED",
+        "lastName": "REDACTED",
+        "displayName": "REDACTED",
+        "birthday": "--01-01",
+        "phoneNumbers": [
+          {
+            "address": "REDACTED",
+            "id": null
+          }
+        ],
+        "emails": [
+          {
+            "address": "REDACTED",
+            "id": null
+          }
+        ],
+        "avatar": "REDACTED",
+        "sourceType": "api",
+        "id": "macos:00000000-0000-4000-8000-000000000009",
+        "externalId": "00000000-0000-4000-8000-000000000009"
+      },
+      {
+        "firstName": "REDACTED",
+        "lastName": "REDACTED",
+        "displayName": "REDACTED",
+        "birthday": "1990-01-01",
+        "phoneNumbers": [
+          {
+            "address": "REDACTED",
+            "id": null
+          }
+        ],
+        "emails": [],
+        "avatar": "REDACTED",
+        "sourceType": "api",
+        "id": "macos:00000000-0000-4000-8000-000000000010",
+        "externalId": "00000000-0000-4000-8000-000000000010"
+      },
+      {
+        "firstName": "REDACTED",
+        "lastName": "REDACTED",
+        "displayName": "REDACTED",
+        "birthday": "1990-01-01",
+        "nickname": "REDACTED",
+        "phoneNumbers": [
+          {
+            "address": "REDACTED",
+            "id": null
+          }
+        ],
+        "emails": [
+          {
+            "address": "REDACTED",
+            "id": null
+          },
+          {
+            "address": "REDACTED",
+            "id": null
+          }
+        ],
+        "avatar": "REDACTED",
+        "sourceType": "api",
+        "id": "macos:00000000-0000-4000-8000-000000000011",
+        "externalId": "00000000-0000-4000-8000-000000000011"
+      }
+    ]
+  },
+  "recordedFrom": "swift"
+}

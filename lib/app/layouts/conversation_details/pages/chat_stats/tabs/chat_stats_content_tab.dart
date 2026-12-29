@@ -5,7 +5,6 @@ import 'package:bluebubbles/app/components/charts/donut_chart.dart';
 import 'package:bluebubbles/app/layouts/conversation_details/pages/chat_stats/widgets/participant_bar.dart';
 import 'package:bluebubbles/app/components/charts/section_skeleton.dart';
 import 'package:bluebubbles/app/components/charts/stat_tile.dart';
-import 'package:bluebubbles/database/database.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
@@ -85,14 +84,13 @@ class _AnalyzePrompt extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(isCupertino ? CupertinoIcons.text_bubble : Icons.article_outlined,
-                size: 40.0, color: context.theme.colorScheme.outline),
-            const SizedBox(height: 12.0),
-            Text(
-              "Analyze Content",
-              style: context.theme.textTheme.titleMedium,
-              textAlign: TextAlign.center,
+            Icon(
+              isCupertino ? CupertinoIcons.text_bubble : Icons.article_outlined,
+              size: 40.0,
+              color: context.theme.colorScheme.outline,
             ),
+            const SizedBox(height: 12.0),
+            Text("Analyze Content", style: context.theme.textTheme.titleMedium, textAlign: TextAlign.center),
             const SizedBox(height: 8.0),
             Text(
               "Reads message text on this device to surface top words, emoji, and tapback "
@@ -143,12 +141,18 @@ class _ContentBody extends StatelessWidget {
           ),
           const SizedBox(height: 12.0),
         ],
-        StatTileGrid(tiles: [
-          StatTile(value: content.avgLengthMine.toStringAsFixed(0), label: "Your Avg Length", caption: "characters"),
-          StatTile(value: content.avgLengthTheirs.toStringAsFixed(0), label: "$_comparisonLabel Avg Length", caption: "characters"),
-          StatTile(value: "${content.editedCount}", label: "Edited"),
-          StatTile(value: "${content.unsentCount}", label: "Unsent"),
-        ]),
+        StatTileGrid(
+          tiles: [
+            StatTile(value: content.avgLengthMine.toStringAsFixed(0), label: "Your Avg Length", caption: "characters"),
+            StatTile(
+              value: content.avgLengthTheirs.toStringAsFixed(0),
+              label: "$_comparisonLabel Avg Length",
+              caption: "characters",
+            ),
+            StatTile(value: "${content.editedCount}", label: "Edited"),
+            StatTile(value: "${content.unsentCount}", label: "Unsent"),
+          ],
+        ),
         const SizedBox(height: 24.0),
         Text("Message Length", style: context.theme.textTheme.titleMedium),
         const SizedBox(height: 10.0),
@@ -212,10 +216,7 @@ class _ContentBody extends StatelessWidget {
       children: [
         Wrap(
           spacing: 14.0,
-          children: [
-            _swatch(context, mineColor, "You"),
-            _swatch(context, theirsColor, _comparisonLabel),
-          ],
+          children: [_swatch(context, mineColor, "You"), _swatch(context, theirsColor, _comparisonLabel)],
         ),
         const SizedBox(height: 8.0),
         StatBarChart(
@@ -236,11 +237,13 @@ class _ContentBody extends StatelessWidget {
 
   Widget _audioSection(BuildContext context) {
     final playedPct = content.audioPlayedRatio == null ? "—" : "${(content.audioPlayedRatio! * 100).round()}%";
-    return StatTileGrid(tiles: [
-      StatTile(value: content.audioSent.formatStatCount(), label: "Audio Sent"),
-      StatTile(value: content.audioReceived.formatStatCount(), label: "Audio Received"),
-      StatTile(value: playedPct, label: "Received & Played"),
-    ]);
+    return StatTileGrid(
+      tiles: [
+        StatTile(value: content.audioSent.formatStatCount(), label: "Audio Sent"),
+        StatTile(value: content.audioReceived.formatStatCount(), label: "Audio Received"),
+        StatTile(value: playedPct, label: "Received & Played"),
+      ],
+    );
   }
 }
 
@@ -265,7 +268,9 @@ class _LengthLeaderboardState extends State<_LengthLeaderboard> {
 
   @override
   Widget build(BuildContext context) {
-    final maxAvg = widget.entries.isEmpty ? 1.0 : widget.entries.map((e) => e.avgLength).reduce((a, b) => a > b ? a : b);
+    final maxAvg = widget.entries.isEmpty
+        ? 1.0
+        : widget.entries.map((e) => e.avgLength).reduce((a, b) => a > b ? a : b);
     final visible = _showAll ? widget.entries : widget.entries.take(_cap).toList();
     final currentHandleIds = widget.chat.handles.map((h) => h.id).whereType<int>().toSet();
 
@@ -278,7 +283,8 @@ class _LengthLeaderboardState extends State<_LengthLeaderboard> {
             entry: visible[i],
             participants: widget.participants,
             maxAvg: maxAvg,
-            isDeparted: visible[i].participantId != kMeParticipantId && !currentHandleIds.contains(visible[i].participantId),
+            isDeparted:
+                visible[i].participantId != kMeParticipantId && !currentHandleIds.contains(visible[i].participantId),
           ),
         if (!_showAll && widget.entries.length > _cap)
           TextButton(
@@ -309,7 +315,7 @@ class _LengthLeaderboardRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final info = participants[entry.participantId];
     final isMe = entry.participantId == kMeParticipantId;
-    final handle = isMe ? null : Database.handles.get(entry.participantId);
+    final handle = isMe ? null : HandleSvc.getHandleState(entry.participantId)?.handle;
     final share = maxAvg == 0 ? 0.0 : entry.avgLength / maxAvg;
 
     return Padding(
@@ -419,10 +425,7 @@ class _EmojiSection extends StatelessWidget {
       children: [
         Wrap(
           spacing: 14.0,
-          children: [
-            _swatch(context, mineColor, "You"),
-            _swatch(context, theirsColor, comparisonLabel),
-          ],
+          children: [_swatch(context, mineColor, "You"), _swatch(context, theirsColor, comparisonLabel)],
         ),
         const SizedBox(height: 8.0),
         StatBarChart(
@@ -459,7 +462,10 @@ class _WordsSection extends StatelessWidget {
       showYAxis: true,
       groups: [
         for (final w in top)
-          BarGroupSpec(label: w.word, bars: [BarValueSpec(value: w.count.toDouble(), color: context.theme.colorScheme.primary)]),
+          BarGroupSpec(
+            label: w.word,
+            bars: [BarValueSpec(value: w.count.toDouble(), color: context.theme.colorScheme.primary)],
+          ),
       ],
     );
   }
@@ -474,7 +480,9 @@ class _ReactionsSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final types = ReactionTypes.toList();
-    final anyData = types.any((t) => (content.reactionsGivenByType[t] ?? 0) > 0 || (content.reactionsReceivedByType[t] ?? 0) > 0);
+    final anyData = types.any(
+      (t) => (content.reactionsGivenByType[t] ?? 0) > 0 || (content.reactionsReceivedByType[t] ?? 0) > 0,
+    );
     if (!anyData) return _emptyText(context, "No tapbacks yet.");
 
     final givenColor = context.theme.colorScheme.primary;
@@ -484,10 +492,7 @@ class _ReactionsSection extends StatelessWidget {
       children: [
         Wrap(
           spacing: 14.0,
-          children: [
-            _swatch(context, givenColor, "You"),
-            _swatch(context, receivedColor, comparisonLabel),
-          ],
+          children: [_swatch(context, givenColor, "You"), _swatch(context, receivedColor, comparisonLabel)],
         ),
         const SizedBox(height: 8.0),
         StatBarChart(
@@ -582,10 +587,7 @@ class _SwearWordsSection extends StatelessWidget {
       children: [
         Wrap(
           spacing: 14.0,
-          children: [
-            _swatch(context, mineColor, "You"),
-            _swatch(context, theirsColor, comparisonLabel),
-          ],
+          children: [_swatch(context, mineColor, "You"), _swatch(context, theirsColor, comparisonLabel)],
         ),
         const SizedBox(height: 8.0),
         StatBarChart(
@@ -619,18 +621,20 @@ class _CorrectionRateSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return StatTileGrid(tiles: [
-      StatTile(
-        value: _format(content.correctionRateMine),
-        label: "Your Correction Rate",
-        caption: "edited or unsent",
-      ),
-      StatTile(
-        value: _format(content.correctionRateTheirs),
-        label: "$comparisonLabel Correction Rate",
-        caption: "edited or unsent",
-      ),
-    ]);
+    return StatTileGrid(
+      tiles: [
+        StatTile(
+          value: _format(content.correctionRateMine),
+          label: "Your Correction Rate",
+          caption: "edited or unsent",
+        ),
+        StatTile(
+          value: _format(content.correctionRateTheirs),
+          label: "$comparisonLabel Correction Rate",
+          caption: "edited or unsent",
+        ),
+      ],
+    );
   }
 }
 
@@ -644,7 +648,11 @@ Widget _swatch(BuildContext context, Color color, String label) {
   return Row(
     mainAxisSize: MainAxisSize.min,
     children: [
-      Container(width: 10.0, height: 10.0, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+      Container(
+        width: 10.0,
+        height: 10.0,
+        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+      ),
       const SizedBox(width: 5.0),
       Text(label, style: context.theme.textTheme.labelSmall?.copyWith(color: context.theme.colorScheme.outline)),
     ],

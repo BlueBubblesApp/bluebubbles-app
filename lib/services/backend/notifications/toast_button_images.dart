@@ -134,8 +134,7 @@ class ToastButtonImages {
     Canvas(recorder).drawImageRect(
       image,
       ink,
-      Rect.fromCenter(
-          center: const Offset(_size / 2, _size / 2), width: ink.width * scale, height: ink.height * scale),
+      Rect.fromCenter(center: const Offset(_size / 2, _size / 2), width: ink.width * scale, height: ink.height * scale),
       Paint()..filterQuality = FilterQuality.high,
     );
     final trimmed = await recorder.endRecording().toImage(_size, _size);

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:bluebubbles/helpers/platform/platform_capabilities.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:collection/collection.dart';
@@ -118,7 +119,7 @@ abstract class RemoteLibraryCache<T extends Object> {
   Future<void> load() => _loading ??= _load();
 
   Future<void> _load() async {
-    if (kIsWeb) return;
+    if (!Capabilities.hasLocalFileSystem) return;
     try {
       if (await _indexFile.exists()) {
         final json = jsonDecode(await _indexFile.readAsString()) as Map<String, dynamic>;
@@ -144,6 +145,8 @@ abstract class RemoteLibraryCache<T extends Object> {
     } catch (e, s) {
       // A corrupt cache is only a slower first paint: the next sync rebuilds it
       Logger.warn("Discarding unreadable cache", error: e, trace: s, tag: logTag);
+      _account = null;
+      unavailableReason.value = null;
       readIndexExtras(null);
       entries.clear();
       cachedThumbnails.clear();
@@ -163,7 +166,7 @@ abstract class RemoteLibraryCache<T extends Object> {
       _syncing ??= _sync(fetch, apply).whenComplete(() => _syncing = null);
 
   Future<void> _sync<L>(Future<L> Function() fetch, Future<void> Function(L listing) apply) async {
-    if (kIsWeb || SubscriptionSvc.locked) return;
+    if (!Capabilities.hasLocalFileSystem || SubscriptionSvc.locked) return;
     await load();
     await _followAccount(SettingsSvc.serverDetails.iCloudAccount);
     syncing.value = true;
@@ -261,7 +264,7 @@ abstract class RemoteLibraryCache<T extends Object> {
     unavailableReason.value = null;
     syncError.value = null;
     readIndexExtras(null);
-    if (!kIsWeb && await _root.exists()) await _root.delete(recursive: true);
+    if (Capabilities.hasLocalFileSystem && await _root.exists()) await _root.delete(recursive: true);
   }
 
   bool _isOtherAccount(String? account) =>

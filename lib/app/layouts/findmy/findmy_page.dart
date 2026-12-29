@@ -14,7 +14,6 @@ import 'package:bluebubbles/app/wrappers/theme_switcher.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:sliding_up_panel2/sliding_up_panel2.dart';
@@ -47,9 +46,11 @@ class _FindMyPageState extends State<FindMyPage> with SingleTickerProviderStateM
     if (NavigationSvc.isTabletMode(context)) {
       return TabletModeWrapper(
         initialRatio: 0.35,
-        minRatio: kIsDesktop ? 0.2 : 0.3,
+        minWidthLeft: AppLayout.usesDesktopUi(context) ? 320 : null,
+        minRatio: AppLayout.usesDesktopUi(context) ? 0.25 : 0.3,
         maxRatio: 0.5,
         allowResize: true,
+        persistSplitRatio: false,
         left: _buildScaffold(context, _buildLists(context)),
         right: _buildScaffold(context, _buildMap(context)),
       );
@@ -74,7 +75,7 @@ class _FindMyPageState extends State<FindMyPage> with SingleTickerProviderStateM
         children: [
           FindMyMapWidget(controller: controller),
           if (!context.samsung && controller.canRefresh.value) _buildRefreshButton(context, isTablet: true),
-          if (kIsDesktop) _buildDesktopTitleBar(context),
+          if (Capabilities.hasWindowControls) _buildDesktopTitleBar(context),
         ],
       ),
     );
@@ -100,14 +101,10 @@ class _FindMyPageState extends State<FindMyPage> with SingleTickerProviderStateM
         Expanded(
           child: TabBarView(
             controller: controller.tabController,
-            children: [
-              _buildFriendsTab(context, true),
-              _buildDevicesTab(context, true),
-              _buildItemsTab(context, true),
-            ],
+            children: [_buildFriendsTab(context, true), _buildDevicesTab(context, true), _buildItemsTab(context, true)],
           ),
         ),
-        if (context.samsung) _buildDesktopTabBar()
+        if (context.samsung) _buildDesktopTabBar(),
       ],
     );
   }
@@ -124,7 +121,10 @@ class _FindMyPageState extends State<FindMyPage> with SingleTickerProviderStateM
               Expanded(child: _buildMap(context)),
             ],
           ),
-          ConstrainedBox(constraints: listWidth, child: SizedBox(width: 500, child: _buildLists(context))),
+          ConstrainedBox(
+            constraints: listWidth,
+            child: SizedBox(width: 500, child: _buildLists(context)),
+          ),
         ],
       ),
     );
@@ -136,7 +136,7 @@ class _FindMyPageState extends State<FindMyPage> with SingleTickerProviderStateM
       child: Obx(
         () => CustomScrollView(
           controller: controller.friendsController,
-          physics: kIsWeb ? const NeverScrollableScrollPhysics() : ThemeSwitcher.getScrollPhysics(),
+          physics: ThemeSwitcher.getScrollPhysics(),
           slivers: [
             if (context.samsung) _buildSamsungAppBar(context, "FindMy Friends"),
             if (!context.samsung) FindMyFriendsTabView(controller: controller),
@@ -144,8 +144,8 @@ class _FindMyPageState extends State<FindMyPage> with SingleTickerProviderStateM
               SliverToBoxAdapter(
                 child: ConstrainedBox(
                   constraints: BoxConstraints(
-                      minHeight:
-                          context.height - 50 - context.mediaQueryPadding.top - context.mediaQueryViewPadding.top),
+                    minHeight: context.height - 50 - context.mediaQueryPadding.top - context.mediaQueryViewPadding.top,
+                  ),
                   child: CustomScrollView(
                     physics: const NeverScrollableScrollPhysics(),
                     shrinkWrap: true,
@@ -165,7 +165,7 @@ class _FindMyPageState extends State<FindMyPage> with SingleTickerProviderStateM
       child: Obx(
         () => CustomScrollView(
           controller: controller.devicesController,
-          physics: kIsWeb ? const NeverScrollableScrollPhysics() : ThemeSwitcher.getScrollPhysics(),
+          physics: ThemeSwitcher.getScrollPhysics(),
           slivers: [
             if (context.samsung) _buildSamsungAppBar(context, "FindMy Devices"),
             if (!context.samsung) FindMyDevicesTabView(controller: controller),
@@ -173,8 +173,8 @@ class _FindMyPageState extends State<FindMyPage> with SingleTickerProviderStateM
               SliverToBoxAdapter(
                 child: ConstrainedBox(
                   constraints: BoxConstraints(
-                      minHeight:
-                          context.height - 50 - context.mediaQueryPadding.top - context.mediaQueryViewPadding.top),
+                    minHeight: context.height - 50 - context.mediaQueryPadding.top - context.mediaQueryViewPadding.top,
+                  ),
                   child: CustomScrollView(
                     physics: const NeverScrollableScrollPhysics(),
                     shrinkWrap: true,
@@ -194,7 +194,7 @@ class _FindMyPageState extends State<FindMyPage> with SingleTickerProviderStateM
       child: Obx(
         () => CustomScrollView(
           controller: controller.itemsController,
-          physics: kIsWeb ? const NeverScrollableScrollPhysics() : ThemeSwitcher.getScrollPhysics(),
+          physics: ThemeSwitcher.getScrollPhysics(),
           slivers: [
             if (context.samsung) _buildSamsungAppBar(context, "FindMy Items"),
             if (!context.samsung) FindMyItemsTabView(controller: controller),
@@ -202,8 +202,8 @@ class _FindMyPageState extends State<FindMyPage> with SingleTickerProviderStateM
               SliverToBoxAdapter(
                 child: ConstrainedBox(
                   constraints: BoxConstraints(
-                      minHeight:
-                          context.height - 50 - context.mediaQueryPadding.top - context.mediaQueryViewPadding.top),
+                    minHeight: context.height - 50 - context.mediaQueryPadding.top - context.mediaQueryViewPadding.top,
+                  ),
                   child: CustomScrollView(
                     physics: const NeverScrollableScrollPhysics(),
                     shrinkWrap: true,
@@ -226,30 +226,21 @@ class _FindMyPageState extends State<FindMyPage> with SingleTickerProviderStateM
           padding: const EdgeInsets.only(top: 8),
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(context.iOS ? CupertinoIcons.person_2 : Icons.person),
-              const Text("Friends"),
-            ],
+            children: [Icon(context.iOS ? CupertinoIcons.person_2 : Icons.person), const Text("Friends")],
           ),
         ),
         Container(
           padding: const EdgeInsets.only(top: 8),
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(context.iOS ? CupertinoIcons.device_desktop : Icons.devices),
-              const Text("Devices"),
-            ],
+            children: [Icon(context.iOS ? CupertinoIcons.device_desktop : Icons.devices), const Text("Devices")],
           ),
         ),
         Container(
           padding: const EdgeInsets.only(top: 8),
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(context.iOS ? CupertinoIcons.device_phone_portrait : Icons.devices),
-              const Text("Items"),
-            ],
+            children: [Icon(context.iOS ? CupertinoIcons.device_phone_portrait : Icons.devices), const Text("Items")],
           ),
         ),
       ],
@@ -267,10 +258,7 @@ class _FindMyPageState extends State<FindMyPage> with SingleTickerProviderStateM
             SlidingUpPanel(
               controller: controller.panelController,
               color: Theme.of(context).colorScheme.surface,
-              borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(25.0),
-                topRight: Radius.circular(25.0),
-              ),
+              borderRadius: const BorderRadius.only(topLeft: Radius.circular(25.0), topRight: Radius.circular(25.0)),
               minHeight: 50,
               maxHeight: MediaQuery.of(context).size.height * 0.75,
               disableDraggableOnScrolling: true,
@@ -300,25 +288,18 @@ class _FindMyPageState extends State<FindMyPage> with SingleTickerProviderStateM
                 physics: const NeverScrollableScrollPhysics(),
                 controller: controller.tabController,
                 children: <Widget>[
-                  _buildScrollNotificationWrapper(
-                    controller.friendsController,
-                    _buildFriendsTab(context, false),
-                  ),
-                  _buildScrollNotificationWrapper(
-                    controller.devicesController,
-                    _buildDevicesTab(context, false),
-                  ),
-                  _buildScrollNotificationWrapper(
-                    controller.itemsController,
-                    _buildItemsTab(context, false),
-                  ),
+                  _buildScrollNotificationWrapper(controller.friendsController, _buildFriendsTab(context, false)),
+                  _buildScrollNotificationWrapper(controller.devicesController, _buildDevicesTab(context, false)),
+                  _buildScrollNotificationWrapper(controller.itemsController, _buildItemsTab(context, false)),
                 ],
               ),
               body: FindMyMapWidget(controller: controller),
             ),
             if (!context.samsung)
               Positioned(
-                top: 10 + (kIsDesktop ? appWindow.titleBarHeight : MediaQuery.of(context).padding.top),
+                top:
+                    10 +
+                    (Capabilities.hasWindowControls ? appWindow.titleBarHeight : MediaQuery.of(context).padding.top),
                 left: 20,
                 child: Container(
                   width: 48,
@@ -331,7 +312,7 @@ class _FindMyPageState extends State<FindMyPage> with SingleTickerProviderStateM
                 ),
               ),
             if (!context.samsung && controller.canRefresh.value) _buildRefreshButton(context, isTablet: false),
-            if (kIsDesktop) _buildDesktopTitleBar(context),
+            if (Capabilities.hasWindowControls) _buildDesktopTitleBar(context),
           ],
         ),
         bottomNavigationBar: _buildBottomNavBar(),
@@ -342,14 +323,19 @@ class _FindMyPageState extends State<FindMyPage> with SingleTickerProviderStateM
   Widget _buildScrollNotificationWrapper(ScrollController scrollController, Widget child) {
     return NotificationListener<ScrollEndNotification>(
       onNotification: (_) {
-        if (SettingsSvc.settings.skin.value != Skins.Samsung || kIsWeb || kIsDesktop) return false;
+        if (SettingsSvc.settings.skin.value != Skins.Samsung || Capabilities.prefersDesktopInteractions) return false;
         final scrollDistance = context.height / 3 - 57;
 
         if (scrollController.hasClients && scrollController.offset > 0 && scrollController.offset < scrollDistance) {
           final double snapOffset = scrollController.offset / scrollDistance > 0.5 ? scrollDistance : 0;
 
-          Future.microtask(() => scrollController.animateTo(snapOffset,
-              duration: const Duration(milliseconds: 200), curve: Curves.linear));
+          Future.microtask(
+            () => scrollController.animateTo(
+              snapOffset,
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.linear,
+            ),
+          );
         }
         return false;
       },
@@ -363,18 +349,12 @@ class _FindMyPageState extends State<FindMyPage> with SingleTickerProviderStateM
         selectedIndex: controller.tabIndex.value,
         backgroundColor: context.headerColor,
         destinations: [
-          NavigationDestination(
-            icon: Icon(context.iOS ? CupertinoIcons.person_2 : Icons.person),
-            label: "FRIENDS",
-          ),
+          NavigationDestination(icon: Icon(context.iOS ? CupertinoIcons.person_2 : Icons.person), label: "FRIENDS"),
           NavigationDestination(
             icon: Icon(context.iOS ? CupertinoIcons.device_desktop : Icons.devices),
             label: "DEVICES",
           ),
-          NavigationDestination(
-            icon: Icon(context.iOS ? CupertinoIcons.headphones : Icons.earbuds),
-            label: "ITEMS",
-          ),
+          NavigationDestination(icon: Icon(context.iOS ? CupertinoIcons.headphones : Icons.earbuds), label: "ITEMS"),
         ],
         onDestinationSelected: (page) {
           bool wasOpen = controller.panelController.isPanelOpen;
@@ -398,7 +378,7 @@ class _FindMyPageState extends State<FindMyPage> with SingleTickerProviderStateM
 
   Widget _buildRefreshButton(BuildContext context, {required bool isTablet}) {
     return Positioned(
-      top: 10 + (kIsDesktop ? appWindow.titleBarHeight : MediaQuery.of(context).padding.top),
+      top: 10 + (Capabilities.hasWindowControls ? appWindow.titleBarHeight : MediaQuery.of(context).padding.top),
       right: 20,
       child: Obx(
         () => Container(
@@ -414,8 +394,11 @@ class _FindMyPageState extends State<FindMyPage> with SingleTickerProviderStateM
                 ? buildProgressIndicator(context)
                 : IconButton(
                     iconSize: 22,
-                    icon: Icon(context.iOS ? CupertinoIcons.arrow_counterclockwise : Icons.refresh,
-                        color: context.theme.colorScheme.onSurface, size: 22),
+                    icon: Icon(
+                      context.iOS ? CupertinoIcons.arrow_counterclockwise : Icons.refresh,
+                      color: context.theme.colorScheme.onSurface,
+                      size: 22,
+                    ),
                     onPressed: () {
                       controller.refreshing.value = true;
                       controller.refreshing2.value = true;
@@ -432,18 +415,21 @@ class _FindMyPageState extends State<FindMyPage> with SingleTickerProviderStateM
     return SizedBox(
       height: appWindow.titleBarHeight,
       child: AbsorbPointer(
-        child: Row(children: [
-          Expanded(child: Container()),
-          ClipRect(
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaY: 2, sigmaX: 2),
-              child: Container(
+        child: Row(
+          children: [
+            Expanded(child: Container()),
+            ClipRect(
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaY: 2, sigmaX: 2),
+                child: Container(
                   height: appWindow.titleBarHeight,
                   width: appWindow.titleBarButtonSize.width * 3,
-                  color: context.theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5)),
+                  color: context.theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                ),
+              ),
             ),
-          ),
-        ]),
+          ],
+        ),
       ),
     );
   }
@@ -469,21 +455,27 @@ class _FindMyPageState extends State<FindMyPage> with SingleTickerProviderStateM
               fit: StackFit.expand,
               children: [
                 FadeTransition(
-                  opacity: Tween(begin: 0.0, end: 1.0).animate(CurvedAnimation(
-                    parent: animation,
-                    curve: const Interval(0.3, 1.0, curve: Curves.easeIn),
-                  )),
+                  opacity: Tween(begin: 0.0, end: 1.0).animate(
+                    CurvedAnimation(
+                      parent: animation,
+                      curve: const Interval(0.3, 1.0, curve: Curves.easeIn),
+                    ),
+                  ),
                   child: Center(
-                      child: Text(title,
-                          style: context.theme.textTheme.displaySmall!
-                              .copyWith(color: context.theme.colorScheme.onSurface),
-                          textAlign: TextAlign.center)),
+                    child: Text(
+                      title,
+                      style: context.theme.textTheme.displaySmall!.copyWith(color: context.theme.colorScheme.onSurface),
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
                 ),
                 FadeTransition(
-                  opacity: Tween(begin: 1.0, end: 0.0).animate(CurvedAnimation(
-                    parent: animation,
-                    curve: const Interval(0.0, 0.7, curve: Curves.easeOut),
-                  )),
+                  opacity: Tween(begin: 1.0, end: 0.0).animate(
+                    CurvedAnimation(
+                      parent: animation,
+                      curve: const Interval(0.0, 0.7, curve: Curves.easeOut),
+                    ),
+                  ),
                   child: Align(
                     alignment: Alignment.bottomLeft,
                     child: Container(
@@ -491,10 +483,7 @@ class _FindMyPageState extends State<FindMyPage> with SingleTickerProviderStateM
                       height: 50,
                       child: Align(
                         alignment: Alignment.centerLeft,
-                        child: Text(
-                          title,
-                          style: context.theme.textTheme.titleLarge,
-                        ),
+                        child: Text(title, style: context.theme.textTheme.titleLarge),
                       ),
                     ),
                   ),
@@ -505,10 +494,7 @@ class _FindMyPageState extends State<FindMyPage> with SingleTickerProviderStateM
                     alignment: Alignment.bottomLeft,
                     child: SizedBox(
                       height: 50,
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: buildBackButton(context),
-                      ),
+                      child: Align(alignment: Alignment.centerLeft, child: buildBackButton(context)),
                     ),
                   ),
                 ),
@@ -532,8 +518,11 @@ class _FindMyPageState extends State<FindMyPage> with SingleTickerProviderStateM
                                     ? buildProgressIndicator(context)
                                     : IconButton(
                                         iconSize: 22,
-                                        icon: Icon(context.iOS ? CupertinoIcons.arrow_counterclockwise : Icons.refresh,
-                                            color: context.theme.colorScheme.onSurface, size: 22),
+                                        icon: Icon(
+                                          context.iOS ? CupertinoIcons.arrow_counterclockwise : Icons.refresh,
+                                          color: context.theme.colorScheme.onSurface,
+                                          size: 22,
+                                        ),
                                         onPressed: () {
                                           controller.refreshing.value = true;
                                           controller.refreshing2.value = true;

@@ -4,7 +4,6 @@ import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:permission_handler/permission_handler.dart';
-import 'package:universal_io/io.dart';
 
 class RequestPermissions extends StatefulWidget {
   const RequestPermissions({super.key});
@@ -38,10 +37,7 @@ class _RequestPermissionsState extends State<RequestPermissions> with WidgetsBin
   }
 
   Future<void> _refreshAll() async {
-    final results = await Future.wait([
-      Permission.contacts.status,
-      Permission.notification.status,
-    ]);
+    final results = await Future.wait([Permission.contacts.status, Permission.notification.status]);
     if (!mounted) return;
     setState(() {
       _contactsStatus = results[0];
@@ -50,7 +46,7 @@ class _RequestPermissionsState extends State<RequestPermissions> with WidgetsBin
   }
 
   Future<void> _requestContacts() async {
-    if (Platform.isAndroid) {
+    if (Capabilities.isAndroid) {
       await ContactsSvcV2.requestContactPermission();
     } else {
       await Permission.contacts.request();
@@ -78,7 +74,7 @@ class _RequestPermissionsState extends State<RequestPermissions> with WidgetsBin
     // Default to 33 when androidInfo hasn't loaded yet so we never falsely
     // treat the notification permission as not-required on the first build.
     final sdkInt = FilesystemSvc.androidInfo?.version.sdkInt ?? 33;
-    return Platform.isIOS || (Platform.isAndroid && sdkInt >= 33);
+    return Capabilities.isMobileOs && (!Capabilities.isAndroid || sdkInt >= 33);
   }
 
   bool get _allGranted => _contactsStatus.isGranted && (_notifStatus.isGranted || !_notifRequired);
@@ -127,10 +123,7 @@ class _RequestPermissionsState extends State<RequestPermissions> with WidgetsBin
               body:
                   "${missing.join(' and ')} ${missing.length == 1 ? 'permission has' : 'permissions have'} not been granted.\n\nAre you sure you want to proceed?",
               actions: [
-                BBDialogAction(
-                  text: "No",
-                  onPressed: () => Navigator.of(context, rootNavigator: true).pop(false),
-                ),
+                BBDialogAction(text: "No", onPressed: () => Navigator.of(context, rootNavigator: true).pop(false)),
                 BBDialogAction(
                   text: "Yes",
                   isDefault: true,
@@ -267,11 +260,7 @@ class _PermissionCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 10),
-                  const _ActionButton(
-                    label: "Open Settings",
-                    icon: Icons.settings_rounded,
-                    onPressed: openAppSettings,
-                  ),
+                  const _ActionButton(label: "Open Settings", icon: Icons.settings_rounded, onPressed: openAppSettings),
                 ] else
                   _ActionButton(
                     label: "Grant Permission",

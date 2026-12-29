@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bluebubbles/app/components/custom_text_editing_controllers.dart';
 import 'package:bluebubbles/app/layouts/chat_creator/chat_creator.dart' show SelectedContact;
+import 'package:bluebubbles/app/layouts/chat_creator/chat_creator_utils.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/pages/conversation_view.dart';
 import 'package:bluebubbles/app/wrappers/stateful_boilerplate.dart';
 import 'package:bluebubbles/database/models.dart';
@@ -12,7 +13,6 @@ import 'package:bluebubbles/services/ui/chat/send_data.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:bluebubbles/utils/string_utils.dart';
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
 import 'package:dlibphonenumber/dlibphonenumber.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -20,11 +20,7 @@ import 'package:get/get.dart' hide Response;
 import 'package:slugify/slugify.dart';
 
 class ChatCreatorController extends StatefulController {
-  ChatCreatorController({
-    this.initialText = "",
-    this.initialAttachments = const [],
-    this.initialSelected = const [],
-  });
+  ChatCreatorController({this.initialText = "", this.initialAttachments = const [], this.initialSelected = const []});
 
   final String? initialText;
   final List<PlatformFile> initialAttachments;
@@ -110,18 +106,16 @@ class ChatCreatorController extends StatefulController {
   }
 
   _SearchResult _computeSearchResults(String query) {
-    final selectedAddresses = selectedContacts.map((c) => c.address.toLowerCase()).toSet();
-
     bool contactNotFullySelected(ContactV2 e) {
       // "Fully selected" means every address valid for the current service is
       // already in selectedContacts. Keep the contact visible if at least one
       // valid address remains un-selected.
       final validAddresses = [
-        if (selectedService.value == ChatServiceType.iMessage) ...e.emailAddresses.map((a) => a.address.toLowerCase()),
-        ...e.phoneNumbers.map((p) => p.number.toLowerCase()),
+        if (selectedService.value == ChatServiceType.iMessage) ...e.emailAddresses.map((a) => a.address),
+        ...e.phoneNumbers.map((p) => p.number),
       ];
       if (validAddresses.isEmpty) return false;
-      return validAddresses.any((a) => !selectedAddresses.contains(a));
+      return validAddresses.any((a) => !selectedContacts.any((s) => ChatCreatorUtils.addressesMatch(s.address, a)));
     }
 
     if (query.isEmpty && selectedContacts.isNotEmpty) {
@@ -140,20 +134,25 @@ class ChatCreatorController extends StatefulController {
 
     final q = query.toLowerCase();
     final contacts = _allContacts
-        .where((e) =>
-            _contactHasAddressForService(e) &&
-            contactNotFullySelected(e) &&
-            (e.computedDisplayName.toLowerCase().contains(q) ||
-                (e.nickname?.toLowerCase().contains(q) ?? false) ||
-                e.phoneNumbers.firstWhereOrNull((p) => cleansePhoneNumber(p.number.toLowerCase()).contains(q)) !=
-                    null ||
-                e.emailAddresses.firstWhereOrNull((e) => e.address.toLowerCase().contains(q)) != null))
+        .where(
+          (e) =>
+              _contactHasAddressForService(e) &&
+              contactNotFullySelected(e) &&
+              (e.computedDisplayName.toLowerCase().contains(q) ||
+                  (e.nickname?.toLowerCase().contains(q) ?? false) ||
+                  e.phoneNumbers.firstWhereOrNull((p) => cleansePhoneNumber(p.number.toLowerCase()).contains(q)) !=
+                      null ||
+                  e.emailAddresses.firstWhereOrNull((e) => e.address.toLowerCase().contains(q)) != null),
+        )
         .toList();
 
     final chats = _allChats.where((e) {
       if (!_chatMatchesService(e)) return false;
       return e.getTitle().toLowerCase().contains(q) ||
-          e.handles.firstWhereOrNull((h) => h.address.contains(q) || h.displayName.toLowerCase().contains(q)) != null;
+          e.handles.firstWhereOrNull(
+                (h) => h.address.toLowerCase().contains(q) || h.displayName.toLowerCase().contains(q),
+              ) !=
+              null;
     }).toList();
 
     return _SearchResult(chats: chats, contacts: contacts);
@@ -211,8 +210,15 @@ class ChatCreatorController extends StatefulController {
   // ---------------------------------------------------------------------------
 
   Future<void> addSelected(SelectedContact contact) async {
-    // Guard: server doesn't support group chats
-    if (selectedContacts.length > 1 && !canCreateGroupChats) {
+    // Deduplicate against already-selected recipients (handles differing phone formats & email casing).
+    if (selectedContacts.any((s) => ChatCreatorUtils.addressesMatch(s.address, contact.address))) {
+      addressController.text = '';
+      currentQuery.value = '';
+      return;
+    }
+
+    // Guard: server doesn't support group chats (adding a 2nd recipient creates a group chat)
+    if (selectedContacts.isNotEmpty && !canCreateGroupChats) {
       showSnackbar('Not Supported', 'Your server does not support creating group chats', type: SnackbarType.error);
       return;
     }
@@ -242,13 +248,17 @@ class ChatCreatorController extends StatefulController {
       contact.serviceType.value = available == true
           ? ChatServiceType.iMessage
           : available == false
-              ? ChatServiceType.sms
-              : null;
+          ? ChatServiceType.sms
+          : null;
       // The lookup usually lands after findExistingChat ran, so re-resolve against the now-known service
       if (selectedContacts.contains(contact) && _syncServiceToContacts()) await findExistingChat();
     } catch (e, s) {
-      Logger.warn("Failed to check iMessage availability for contact",
-          error: e, trace: s, tag: 'ChatCreatorController');
+      Logger.warn(
+        "Failed to check iMessage availability for contact",
+        error: e,
+        trace: s,
+        tag: 'ChatCreatorController',
+      );
     }
   }
 
@@ -264,7 +274,7 @@ class ChatCreatorController extends StatefulController {
 
   Future<void> addSelectedFromChat(List<SelectedContact> contacts) async {
     for (final c in contacts) {
-      if (selectedContacts.firstWhereOrNull((s) => s.address == c.address) == null) {
+      if (!selectedContacts.any((s) => ChatCreatorUtils.addressesMatch(s.address, c.address))) {
         selectedContacts.add(c);
         unawaited(_fetchIMessageState(c));
       }
@@ -335,11 +345,7 @@ class ChatCreatorController extends StatefulController {
     if (selectedContacts.length == 1) {
       final address = selectedContacts.first.address;
       try {
-        if (kIsWeb) {
-          existingChat = await Chat.findOneWeb(chatIdentifier: slugify(address, delimiter: ''));
-        } else {
-          existingChat = Chat.findOne(chatIdentifier: slugify(address, delimiter: ''));
-        }
+        existingChat = await ChatRepo.findByChatIdentifier(slugify(address, delimiter: ''));
       } catch (_) {}
     }
 
@@ -348,26 +354,9 @@ class ChatCreatorController extends StatefulController {
     // narrowed by the current search query and would miss valid chats.
     if (existingChat == null) {
       final searchList = checkDeleted ? ChatsSvc.allChats : _allChats.where(_chatMatchesService).toList();
+      final selectedAddresses = selectedContacts.map((c) => c.address).toList();
       for (final c in searchList) {
-        final people = c.people;
-        if (people.length != selectedContacts.length) continue;
-        int matches = 0;
-        for (final contact in selectedContacts) {
-          for (final participant in people) {
-            if (contact.address.isEmail && !participant.address.isEmail) continue;
-            if (contact.address == participant.address) {
-              matches++;
-              break;
-            }
-            final matchLengths = [15, 14, 13, 12, 11, 10, 9, 8, 7];
-            final numeric = contact.address.numericOnly();
-            if (matchLengths.contains(numeric.length) && cleansePhoneNumber(participant.address).endsWith(numeric)) {
-              matches++;
-              break;
-            }
-          }
-        }
-        if (matches == selectedContacts.length) {
+        if (ChatCreatorUtils.chatMatchesSelectedContacts(c, selectedAddresses)) {
           existingChat = c;
           break;
         }
@@ -447,7 +436,7 @@ class ChatCreatorController extends StatefulController {
     final cc = Get.deviceLocale?.countryCode ?? 'US';
     try {
       final parsed = PhoneNumberUtil.instance.parse(phone, cc);
-      if (PhoneNumberUtil.instance.isValidNumber(parsed)) {
+      if (PhoneNumberUtil.instance.isPossibleNumber(parsed)) {
         return PhoneNumberUtil.instance.format(parsed, PhoneNumberFormat.e164);
       }
     } catch (_) {}
@@ -462,13 +451,12 @@ class ChatCreatorController extends StatefulController {
     } else if (filteredContacts.length == 1) {
       final possibleAddresses = [
         ...filteredContacts.first.phoneNumbers.map((p) => p.number),
-        ...filteredContacts.first.emailAddresses.map((e) => e.address),
+        if (selectedService.value.isIMessageService) ...filteredContacts.first.emailAddresses.map((e) => e.address),
       ];
       if (possibleAddresses.length == 1) {
-        addSelected(SelectedContact(
-          displayName: filteredContacts.first.computedDisplayName,
-          address: possibleAddresses.first,
-        ));
+        addSelected(
+          SelectedContact(displayName: filteredContacts.first.computedDisplayName, address: possibleAddresses.first),
+        );
       }
     }
   }
@@ -519,28 +507,23 @@ class ChatCreatorController extends StatefulController {
       }
 
       if (!(_createCompleter?.isCompleted ?? true)) return;
+      if (!context.mounted) return;
       _createCompleter = Completer();
       isSending.value = true;
 
-      final participants =
-          selectedContacts.map((c) => c.address.isEmail ? c.address : cleansePhoneNumber(c.address)).toList();
+      final participants = selectedContacts
+          .map((c) => c.address.isEmail ? c.address : cleansePhoneNumber(c.address))
+          .toList();
       final method = selectedService.value.method;
+      final rootNavigator = Navigator.of(context, rootNavigator: true);
 
       showDialog(
         context: context,
         barrierDismissible: false,
         builder: (ctx) => AlertDialog(
           backgroundColor: ctx.theme.colorScheme.surfaceContainerHighest,
-          title: Text(
-            'Finding or creating chat...',
-            style: ctx.theme.textTheme.titleLarge,
-          ),
-          content: const SizedBox(
-            height: 70,
-            child: Center(
-              child: CircularProgressIndicator(),
-            ),
-          ),
+          title: Text('Finding or creating chat...', style: ctx.theme.textTheme.titleLarge),
+          content: const SizedBox(height: 70, child: Center(child: CircularProgressIndicator())),
         ),
       );
 
@@ -564,8 +547,10 @@ class ChatCreatorController extends StatefulController {
         }
 
         // Sync the chat + its participants into the local DB.
-        final synced = await Chat.bulkSyncChats([serverChat]);
-        resolvedChat = synced.isNotEmpty ? synced.first : serverChat;
+        for (final handle in serverChat.handles) {
+          await handle.updateFormattedAddress();
+        }
+        resolvedChat = await ChatRepo.upsertChat(serverChat, syncHandles: true);
 
         // Add to ChatsService so the rest of the app knows about it.
         final updated = ChatsSvc.updateChat(resolvedChat);
@@ -584,8 +569,7 @@ class ChatCreatorController extends StatefulController {
               syncedMessages = (await SyncInterface.bulkSyncData(
                 chatData: resolvedChat.toMap(),
                 messagesData: rawMessages,
-              ))
-                  .messages;
+              )).messages;
             }
           } catch (_) {
             // Non-fatal: the socket echo will still arrive and display the message
@@ -594,13 +578,14 @@ class ChatCreatorController extends StatefulController {
 
         _createCompleter?.complete();
         isSending.value = false;
-        Navigator.of(context, rootNavigator: true).pop(); // dismiss loading dialog
+        rootNavigator.pop(); // dismiss loading dialog
       } catch (error) {
-        Navigator.of(context, rootNavigator: true).pop(); // dismiss loading dialog
+        rootNavigator.pop(); // dismiss loading dialog
 
         _createCompleter?.completeError(error);
         isSending.value = false;
 
+        if (!context.mounted) return;
         showBBDialog(
           barrierDismissible: false,
           context: context,

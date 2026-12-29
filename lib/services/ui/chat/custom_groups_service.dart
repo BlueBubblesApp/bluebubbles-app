@@ -17,6 +17,7 @@ class CustomGroupsService {
   StreamSubscription? _eventSub;
 
   Future<void> init() async {
+    await _eventSub?.cancel();
     await refresh();
     _eventSub = EventDispatcherSvc.stream.listen((event) {
       if (event.type == 'custom-groups-updated') refresh();
@@ -24,7 +25,8 @@ class CustomGroupsService {
   }
 
   Future<void> refresh() async {
-    groups.value = await CustomGroupInterface.getAll();
+    final fetched = await CustomGroupInterface.getAll();
+    groups.value = fetched;
     // Drop any filter selection pointing at a group that no longer exists
     // (e.g. just got deleted). ChatsSvc is guaranteed to be registered by the
     // time this runs — it initializes earlier in the startup sequence.
@@ -35,5 +37,6 @@ class CustomGroupsService {
 
   void dispose() {
     _eventSub?.cancel();
+    _eventSub = null;
   }
 }

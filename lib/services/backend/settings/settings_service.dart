@@ -7,7 +7,6 @@ import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/backend/interfaces/server_interface.dart';
 import 'package:bluebubbles/services/services.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_displaymode/flutter_displaymode.dart';
@@ -20,7 +19,6 @@ import 'package:store_checker/store_checker.dart';
 import 'package:bluebubbles/models/models.dart' show ServerDetails, AppUpdateInfo, ServerUpdateInfo;
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:dio/dio.dart';
-import 'package:universal_io/io.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:version/version.dart';
 import 'package:get_it/get_it.dart';
@@ -30,7 +28,7 @@ SettingsService get SettingsSvc => GetIt.I<SettingsService>();
 
 class SettingsService {
   late Settings settings;
-  late FCMData fcmData;
+  FCMData fcmData = FCMData();
   bool _canAuthenticate = false;
   bool _showingPapiPopup = false;
   Completer<void> initCompleted = Completer<void>();
@@ -41,7 +39,7 @@ class SettingsService {
   final Rx<ServerDetails> _serverDetails = const ServerDetails.empty().obs;
 
   bool get canAuthenticate =>
-      _canAuthenticate && (Platform.isWindows || (FilesystemSvc.androidInfo?.version.sdkInt ?? 0) > 28);
+      _canAuthenticate && (Capabilities.isWindows || (FilesystemSvc.androidInfo?.version.sdkInt ?? 0) > 28);
 
   Future<void> init({bool headless = false}) async {
     settings = Settings.getSettings();
@@ -55,7 +53,7 @@ class SettingsService {
       serverBuildVersion: PrefsSvc.server.getServerBuildVersion(),
     );
 
-    if (!headless && !kIsWeb && !kIsDesktop) {
+    if (!headless && Capabilities.isMobileOs) {
       // Parallelize independent operations
       try {
         await Future.wait([
@@ -67,8 +65,12 @@ class SettingsService {
           }),
         ]);
       } catch (e, s) {
-        Logger.warn("Failed to apply display mode or biometric check at startup",
-            error: e, trace: s, tag: 'SettingsService');
+        Logger.warn(
+          "Failed to apply display mode or biometric check at startup",
+          error: e,
+          trace: s,
+          tag: 'SettingsService',
+        );
       }
       // system appearance
       if (settings.immersiveMode.value) {
@@ -83,15 +85,17 @@ class SettingsService {
     }
     // launch at startup - defer this so it doesn't block startup.
     // Main isolate only: the engine aborts if a background isolate exits before Windows Hello replies
-    if (kIsDesktop && !headless) {
+    if (Capabilities.isDesktopOs && !headless) {
       Future.microtask(() async {
-        if (Platform.isWindows) {
+        if (Capabilities.isWindows) {
           try {
             _canAuthenticate = await LocalAuthentication().isDeviceSupported();
           } catch (_) {}
         }
-        settings.launchAtStartup.value =
-            await setupLaunchAtStartup(settings.launchAtStartup.value, settings.launchAtStartupMinimized.value);
+        settings.launchAtStartup.value = await setupLaunchAtStartup(
+          settings.launchAtStartup.value,
+          settings.launchAtStartupMinimized.value,
+        );
       });
     }
 
@@ -113,12 +117,25 @@ class SettingsService {
     return false;
   }
 
-  void loadFcmDataFromDatabase() {
-    fcmData = FCMData.getFCM();
+  Future<void> loadFcmDataFromDatabase() async {
+    final stored = await FcmRepo.getFcmData();
+    if (stored != null && !stored.isNull) {
+      fcmData = stored;
+      return;
+    }
+
+    fcmData = FCMData(
+      projectID: PrefsSvc.firebase.getProjectID(),
+      storageBucket: PrefsSvc.firebase.getStorageBucket(),
+      apiKey: PrefsSvc.firebase.getApiKey(),
+      firebaseURL: PrefsSvc.firebase.getFirebaseURL(),
+      clientID: PrefsSvc.firebase.getClientID(),
+      applicationID: PrefsSvc.firebase.getApplicationID(),
+    );
   }
 
   Future<void> updateDisplayMode() async {
-    if (!kIsWeb && !kIsDesktop) {
+    if (Capabilities.isMobileOs) {
       try {
         final mode = await settings.getDisplayMode();
         FlutterDisplayMode.setPreferredMode(mode);
@@ -128,9 +145,33 @@ class SettingsService {
     }
   }
 
-  Future<void> saveFCMData(FCMData data) async {
-    fcmData = data;
-    await fcmData.save(wait: true);
+  Future<FCMData> saveFcmData(FCMData data, {bool wait = false}) async {
+    final saved = await FcmRepo.saveFcmData(data);
+    fcmData = saved;
+
+    final prefsFuture = PrefsSvc.firebase.saveConfig(
+      projectID: saved.projectID,
+      storageBucket: saved.storageBucket,
+      apiKey: saved.apiKey,
+      firebaseURL: saved.firebaseURL,
+      clientID: saved.clientID,
+      applicationID: saved.applicationID,
+    );
+    if (wait) {
+      await prefsFuture;
+    } else {
+      unawaited(prefsFuture);
+    }
+
+    return saved;
+  }
+
+  Future<FCMData> saveFCMData(FCMData data) => saveFcmData(data, wait: true);
+
+  Future<void> deleteFcmData() async {
+    await FcmRepo.clearFcmData();
+    await PrefsSvc.firebase.clearConfig();
+    fcmData = FCMData();
   }
 
   Future<Map<String, dynamic>> getServerDetailsDict() async {
@@ -283,10 +324,7 @@ class SettingsService {
                   },
                   child: const Padding(
                     padding: EdgeInsets.symmetric(vertical: 8),
-                    child: Text(
-                      "Enable Private API Features",
-                      textScaler: TextScaler.linear(1.2),
-                    ),
+                    child: Text("Enable Private API Features", textScaler: TextScaler.linear(1.2)),
                   ),
                 ),
               ),
@@ -301,7 +339,7 @@ class SettingsService {
                   },
                   child: const Text("Don't ask again"),
                 ),
-              )
+              ),
             ],
           ),
         ],
@@ -341,16 +379,10 @@ class SettingsService {
       bool available = response.data['data']['available'] ?? false;
       Map<String, dynamic> metadata = response.data['data']['metadata'] ?? {};
 
-      return {
-        'available': available,
-        'metadata': metadata,
-      };
+      return {'available': available, 'metadata': metadata};
     }
 
-    return {
-      'available': false,
-      'metadata': <String, dynamic>{},
-    };
+    return {'available': false, 'metadata': <String, dynamic>{}};
   }
 
   Future<ServerUpdateInfo> checkForServerUpdate() async {
@@ -367,7 +399,7 @@ class SettingsService {
 
   Future<void> checkServerUpdate() async {
     late ServerUpdateInfo updateInfo;
-    if (Platform.isAndroid) {
+    if (Capabilities.isAndroid) {
       updateInfo = await ServerInterface.checkForServerUpdate();
     } else {
       updateInfo = await checkForServerUpdate();
@@ -391,7 +423,7 @@ class SettingsService {
           if (updateInfo.version != null)
             Text(
               "Version: ${updateInfo.version ?? "Unknown"}\nRelease Date: ${updateInfo.releaseDate ?? "Unknown"}\nRelease Name: ${updateInfo.releaseName ?? "Unknown"}\n\nWarning: Installing the update will briefly disconnect you.",
-            )
+            ),
         ],
       ),
       actions: [
@@ -426,13 +458,25 @@ class SettingsService {
 
   Future<Map<String, dynamic>> _getDesktopUpdateDict() async {
     // Platform-only tags (v2.1.3+desktop.93, v2.1.5+android.95) are skipped by the other platform.
-    final release = await _findAppRelease((release) =>
-        !(release.isPrerelease ?? false) && !(kIsDesktop && release.tagName!.split('+').last.contains('android')));
+    final release = await _findAppRelease(
+      (release) {
+        if (release.isPrerelease ?? false) return false;
+        final tag = _parseReleaseTag(release.tagName!);
+        if (_parseVersion(tag.version) == null) return false;
+        if (Capabilities.isDesktopOs && release.tagName!.contains('+') && release.tagName!.split('+').last.contains('android')) {
+          return false;
+        }
+        return true;
+      },
+    );
     if (release == null) return _updateDict(available: false);
 
     final tag = _parseReleaseTag(release.tagName!);
     final latest = _parseVersion(tag.version);
-    final available = _parseVersion(FilesystemSvc.packageInfo.version) < latest &&
+    final installed = _parseVersion(FilesystemSvc.packageInfo.version);
+    if (latest == null || installed == null) return _updateDict(available: false);
+    final available =
+        installed < latest &&
         PrefsSvc.server.getClientUpdateCheckCode() != tag.code &&
         await _isReleaseInStore(latest);
     return _updateDict(available: available, release: release, tag: tag);
@@ -440,18 +484,21 @@ class SettingsService {
 
   /// Never available on a Play install, which updates through [_checkPlayUpdate].
   Future<Map<String, dynamic>> _getChannelUpdateDict(AppUpdateChannel channel) async {
-    if (!Platform.isAndroid || await StoreChecker.getSource == Source.IS_INSTALLED_FROM_PLAY_STORE) {
+    if (!Capabilities.isAndroid || await StoreChecker.getSource == Source.IS_INSTALLED_FROM_PLAY_STORE) {
       return _updateDict(available: false);
     }
 
     ReleaseAsset? apk;
     final installed = _parseVersion(FilesystemSvc.packageInfo.version);
+    if (installed == null) return _updateDict(available: false);
     final release = await _findAppRelease((release) {
       final tag = _parseReleaseTag(release.tagName!);
+      final version = _parseVersion(tag.version);
+      if (version == null) return false;
       if (tag.isDesktopRelease) return false;
       if (!channel.matches(release.tagName!, isPrerelease: release.isPrerelease ?? false)) return false;
       // A fix for an older version can have a higher build number than a newer version's beta
-      if (_parseVersion(tag.version) < installed) return false;
+      if (version < installed) return false;
       apk = release.assets?.firstWhereOrNull((asset) => (asset.name ?? '').toLowerCase().endsWith('.apk'));
       return apk != null;
     });
@@ -459,7 +506,8 @@ class SettingsService {
 
     final tag = _parseReleaseTag(release.tagName!);
     // android/app/build.gradle adds 20002000 to the build number for the version code
-    final build = int.parse(FilesystemSvc.packageInfo.buildNumber) % 1000;
+    final rawBuild = int.tryParse(FilesystemSvc.packageInfo.buildNumber) ?? 0;
+    final build = rawBuild >= 20002000 ? rawBuild - 20002000 : rawBuild % 1000;
     return _updateDict(
       available: (int.tryParse(tag.code) ?? 0) > build,
       release: release,
@@ -484,19 +532,26 @@ class SettingsService {
   }
 
   ({String version, String code, bool isDesktopRelease}) _parseReleaseTag(String tagName) {
-    final build = tagName.split("+").last;
+    final plusIdx = tagName.indexOf('+');
+    final versionPart = (plusIdx == -1 ? tagName : tagName.substring(0, plusIdx)).replaceAll("v", "");
+    final build = plusIdx == -1 ? '' : tagName.substring(plusIdx + 1);
     return (
-      version: tagName.split("+").first.replaceAll("v", ""),
+      version: versionPart,
       // The build after the "+", without a platform prefix: v2.1.5+95 and v2.1.5+android.95 are both 95
-      code: build.split('-').first.split('.').last,
+      code: build.isEmpty ? '' : build.split('-').first.split('.').last,
       isDesktopRelease: build.contains('desktop'),
     );
   }
 
   /// The three numbers of [version], leaving out a suffix such as the "-b.6" of the old tag v2.0.0-b.6.
-  Version _parseVersion(String version) {
+  Version? _parseVersion(String version) {
     final parts = version.split("-").first.split(".");
-    return Version(int.parse(parts[0]), int.parse(parts[1]), int.parse(parts[2]));
+    if (parts.length < 3) return null;
+    final major = int.tryParse(parts[0]);
+    final minor = int.tryParse(parts[1]);
+    final patch = int.tryParse(parts[2]);
+    if (major == null || minor == null || patch == null) return null;
+    return Version(major, minor, patch);
   }
 
   Map<String, dynamic> _updateDict({
@@ -528,10 +583,12 @@ class SettingsService {
       final dio = Dio();
       String? storeVersion;
       if (isSnap) {
-        final res = await dio.get("https://api.snapcraft.io/v2/snaps/info/bluebubbles?fields=version",
-            options: Options(headers: {'Snap-Device-Series': '16'}));
-        storeVersion = (res.data['channel-map'] as List)
-            .firstWhere((e) => e['channel']['name'] == 'stable')['version'] as String;
+        final res = await dio.get(
+          "https://api.snapcraft.io/v2/snaps/info/bluebubbles?fields=version",
+          options: Options(headers: {'Snap-Device-Series': '16'}),
+        );
+        storeVersion =
+            (res.data['channel-map'] as List).firstWhere((e) => e['channel']['name'] == 'stable')['version'] as String;
       } else {
         final res = await dio.get("https://flathub.org/api/v2/appstream/app.bluebubbles.BlueBubbles");
         storeVersion = res.data['releases'][0]['version'] as String;
@@ -655,7 +712,7 @@ class SettingsService {
 
   /// On Android this respects the schedule and track from Settings' App Updates page, unless Play handles updates
   Future<void> checkClientUpdate() async {
-    if (Platform.isAndroid) {
+    if (Capabilities.isAndroid) {
       if (await StoreChecker.getSource == Source.IS_INSTALLED_FROM_PLAY_STORE) return _checkPlayUpdate();
       return UpdateSvc.checkForUpdate();
     }

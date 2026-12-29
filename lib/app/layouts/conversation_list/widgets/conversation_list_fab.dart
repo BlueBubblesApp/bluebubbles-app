@@ -1,10 +1,11 @@
+import 'dart:async';
+
 import 'package:bluebubbles/app/layouts/conversation_list/pages/conversation_list.dart';
 import 'package:bluebubbles/app/wrappers/stateful_boilerplate.dart';
 import 'package:bluebubbles/app/wrappers/theme_switcher.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:get/get.dart';
@@ -20,6 +21,7 @@ class _ConversationListFABState extends CustomState<ConversationListFAB, void, C
   // Cache these values to prevent rebuild on every scroll event
   double _lastScrollOffset = 0;
   ScrollDirection _lastScrollDirection = ScrollDirection.idle;
+  StreamSubscription<dynamic>? _navSub;
 
   @override
   void initState() {
@@ -28,7 +30,7 @@ class _ConversationListFABState extends CustomState<ConversationListFAB, void, C
     // Optimize scroll listener to reduce setState calls
     controller.materialScrollController.addListener(_handleScroll);
 
-    NavigationSvc.listener.stream.listen((event) {
+    _navSub = NavigationSvc.listener.stream.listen((event) {
       if (!mounted) return;
       if (NavigationSvc.isAvatarOnly(context) && controller.showMaterialFABText) {
         setState(() {
@@ -67,6 +69,7 @@ class _ConversationListFABState extends CustomState<ConversationListFAB, void, C
 
   @override
   void dispose() {
+    _navSub?.cancel();
     controller.materialScrollController.removeListener(_handleScroll);
     super.dispose();
   }
@@ -74,10 +77,7 @@ class _ConversationListFABState extends CustomState<ConversationListFAB, void, C
   @override
   Widget build(BuildContext context) {
     // Extract iOS/Samsung widget to prevent rebuild on Material changes
-    final iosAndSamsungWidget = _IOSAndSamsungFAB(
-      controller: controller,
-      context: context,
-    );
+    final iosAndSamsungWidget = _IOSAndSamsungFAB(controller: controller, context: context);
 
     return ThemeSwitcher(
       iOSSkin: iosAndSamsungWidget,
@@ -101,10 +101,7 @@ class _ConversationListFABState extends CustomState<ConversationListFAB, void, C
 
 /// Extracted iOS/Samsung FAB to prevent unnecessary rebuilds
 class _IOSAndSamsungFAB extends StatelessWidget {
-  const _IOSAndSamsungFAB({
-    required this.controller,
-    required this.context,
-  });
+  const _IOSAndSamsungFAB({required this.controller, required this.context});
 
   final ConversationListController controller;
   final BuildContext context;
@@ -117,19 +114,16 @@ class _IOSAndSamsungFAB extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.end,
         children: [
           // Camera FAB (iOS only)
-          if (SettingsSvc.settings.cameraFAB.value && isIOS && !kIsWeb && !kIsDesktop)
-            _CameraFAB(
-              controller: controller,
-              context: context,
-              isIOS: isIOS,
-            ),
-          if (SettingsSvc.settings.cameraFAB.value && isIOS && !kIsWeb && !kIsDesktop) const SizedBox(height: 10),
+          if (SettingsSvc.settings.cameraFAB.value && isIOS && Capabilities.hasNativeCameraScanner)
+            _CameraFAB(controller: controller, context: context, isIOS: isIOS),
+          if (SettingsSvc.settings.cameraFAB.value && isIOS && Capabilities.hasNativeCameraScanner)
+            const SizedBox(height: 10),
           // Main compose FAB
           _ComposeFAB(
             controller: controller,
             context: context,
             isIOS: isIOS,
-            showLongPress: isIOS || !SettingsSvc.settings.cameraFAB.value || kIsWeb || kIsDesktop,
+            showLongPress: isIOS || !SettingsSvc.settings.cameraFAB.value || !Capabilities.hasNativeCameraScanner,
           ),
         ],
       );
@@ -139,11 +133,7 @@ class _IOSAndSamsungFAB extends StatelessWidget {
 
 /// Extracted camera FAB to isolate rebuild scope
 class _CameraFAB extends StatelessWidget {
-  const _CameraFAB({
-    required this.controller,
-    required this.context,
-    required this.isIOS,
-  });
+  const _CameraFAB({required this.controller, required this.context, required this.isIOS});
 
   final ConversationListController controller;
   final BuildContext context;
@@ -152,10 +142,7 @@ class _CameraFAB extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ConstrainedBox(
-      constraints: const BoxConstraints(
-        maxWidth: 45,
-        maxHeight: 45,
-      ),
+      constraints: const BoxConstraints(maxWidth: 45, maxHeight: 45),
       child: FloatingActionButton(
         heroTag: null,
         backgroundColor: context.theme.colorScheme.primaryContainer,
@@ -203,10 +190,7 @@ class _ComposeFAB extends StatelessWidget {
 
 /// Extracted Material FAB to prevent iOS/Samsung rebuilds
 class _MaterialFAB extends StatelessWidget {
-  const _MaterialFAB({
-    required this.controller,
-    required this.onScrollToTop,
-  });
+  const _MaterialFAB({required this.controller, required this.onScrollToTop});
 
   final ConversationListController controller;
   final VoidCallback onScrollToTop;
@@ -226,10 +210,7 @@ class _MaterialFAB extends StatelessWidget {
           clipBehavior: Clip.none,
           children: [
             // Scroll to top FAB
-            _ScrollToTopFAB(
-              controller: controller,
-              onPressed: onScrollToTop,
-            ),
+            _ScrollToTopFAB(controller: controller, onPressed: onScrollToTop),
             // Main compose FAB
             Positioned(
               right: SettingsSvc.settings.skin.value == Skins.Material ? 15 : 0,
@@ -244,10 +225,7 @@ class _MaterialFAB extends StatelessWidget {
 
 /// Extracted scroll to top FAB to isolate animation
 class _ScrollToTopFAB extends StatelessWidget {
-  const _ScrollToTopFAB({
-    required this.controller,
-    required this.onPressed,
-  });
+  const _ScrollToTopFAB({required this.controller, required this.onPressed});
 
   final ConversationListController controller;
   final VoidCallback onPressed;
@@ -261,10 +239,7 @@ class _ScrollToTopFAB extends StatelessWidget {
         heroTag: null,
         backgroundColor: context.theme.colorScheme.secondary,
         onPressed: onPressed,
-        child: Icon(
-          Icons.arrow_upward,
-          color: context.theme.colorScheme.onSecondary,
-        ),
+        child: Icon(Icons.arrow_upward, color: context.theme.colorScheme.onSecondary),
       ),
     );
   }
@@ -272,9 +247,7 @@ class _ScrollToTopFAB extends StatelessWidget {
 
 /// Extracted Material compose FAB
 class _MaterialComposeFAB extends StatelessWidget {
-  const _MaterialComposeFAB({
-    required this.controller,
-  });
+  const _MaterialComposeFAB({required this.controller});
 
   final ConversationListController controller;
 
@@ -285,18 +258,16 @@ class _MaterialComposeFAB extends StatelessWidget {
     final fgColor = isMonet ? context.theme.colorScheme.onPrimaryContainer : context.theme.colorScheme.onPrimary;
 
     return InkWell(
-      onLongPress:
-          SettingsSvc.settings.cameraFAB.value && !kIsWeb && !kIsDesktop ? () => controller.openCamera(context) : null,
+      onLongPress: SettingsSvc.settings.cameraFAB.value && Capabilities.hasNativeCameraScanner
+          ? () => controller.openCamera(context)
+          : null,
       child: Padding(
         padding: const EdgeInsets.only(right: 4.5, bottom: 9),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 250),
           curve: Curves.easeInOut,
           height: 56,
-          decoration: BoxDecoration(
-            color: bgColor,
-            borderRadius: BorderRadius.circular(16),
-          ),
+          decoration: BoxDecoration(color: bgColor, borderRadius: BorderRadius.circular(16)),
           child: Material(
             color: Colors.transparent,
             borderRadius: BorderRadius.circular(16),

@@ -179,14 +179,16 @@ class DesktopNotifications {
     final Map<dynamic, dynamic> args = call.arguments as Map;
     final String payload = args['payload'] as String? ?? '';
     Logger.info('Received toast activation forwarded from a second instance', tag: 'DesktopNotifications');
-    handleResponse(NotificationResponse(
-      notificationResponseType: payload.isEmpty
-          ? NotificationResponseType.selectedNotification
-          : NotificationResponseType.selectedNotificationAction,
-      payload: payload,
-      actionId: payload,
-      data: Map<String, dynamic>.from(args['data'] as Map? ?? const {}),
-    ));
+    handleResponse(
+      NotificationResponse(
+        notificationResponseType: payload.isEmpty
+            ? NotificationResponseType.selectedNotification
+            : NotificationResponseType.selectedNotificationAction,
+        payload: payload,
+        actionId: payload,
+        data: Map<String, dynamic>.from(args['data'] as Map? ?? const {}),
+      ),
+    );
   }
 
   static void registerMessageInteractionHandler(
@@ -277,7 +279,7 @@ class DesktopNotifications {
 
   /// Ids of notifications currently in Action Center (per the OS, not our callback map).
   static Future<List<int>> activeIds() async {
-    if (Platform.isLinux) return [];  // No implementation in plugin
+    if (Platform.isLinux) return []; // No implementation in plugin
     try {
       final List<ActiveNotification> active = await _plugin?.getActiveNotifications() ?? [];
       return active.map((n) => n.id).nonNulls.toList();
@@ -489,8 +491,7 @@ class DesktopNotifications {
       windows: (id) => WindowsNotificationDetails(
         scenario: WindowsNotificationScenario.incomingCall,
         images: [
-          if (avatarUri != null)
-            WindowsImage(avatarUri, altText: 'caller avatar', crop: WindowsImageCrop.circle),
+          if (avatarUri != null) WindowsImage(avatarUri, altText: 'caller avatar', crop: WindowsImageCrop.circle),
         ],
         actions: [
           if (answerable) ...[

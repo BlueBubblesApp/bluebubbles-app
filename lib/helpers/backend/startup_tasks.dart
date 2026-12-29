@@ -1,17 +1,14 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:bluebubbles/env.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/database.dart';
-import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/isolates/global_isolate.dart';
 import 'package:bluebubbles/services/isolates/incremental_sync_isolate.dart';
 import 'package:bluebubbles/services/backend/interfaces/prefs_interface.dart';
 import 'package:bluebubbles/services/backend/sync/server_v2_migrations.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:bluebubbles/services/backend/notifications/desktop_notification.dart';
 import 'package:flutter/services.dart';
@@ -22,6 +19,10 @@ import 'package:get_it/get_it.dart';
 
 class StartupTasks {
   static final Completer<void> uiReady = Completer<void>();
+
+  /// True when the user chose "Start Fresh" from [DatabaseMigrationScreen],
+  /// routing directly into `SetupView(resyncOnly: true)` while keeping settings.
+  static bool startFreshResyncOnly = false;
 
   /// User-facing description of the current startup phase, surfaced by the
   /// desktop splash screen while services initialize. Updated by
@@ -38,7 +39,7 @@ class StartupTasks {
 
   static Future<void> setSplashStatus(String value) async {
     status.value = value;
-    if (kIsDesktop) await Future.delayed(Duration.zero);
+    if (Capabilities.isDesktopOs) await Future.delayed(Duration.zero);
   }
 
   /// Drives the splash progress bar. The yield matters as much as the value:
@@ -47,7 +48,7 @@ class StartupTasks {
   /// chunks of work rather than around the whole of it.
   static Future<void> setSplashProgress(double value) async {
     progress.value = value;
-    if (kIsDesktop) await Future.delayed(Duration.zero);
+    if (Capabilities.isDesktopOs) await Future.delayed(Duration.zero);
   }
 
   /// Narrates a startup step to both the log and the desktop splash, which
@@ -106,6 +107,17 @@ class StartupTasks {
     });
     await GetIt.I.isReady<FilesystemService>();
     debugPrint("FilesystemService ready");
+
+    if (!GetIt.I.isRegistered<MediaStore>()) {
+      GetIt.I.registerSingleton<MediaStore>(
+        createPlatformMediaStore(
+          defaultServerApiRoot: () => GetIt.I.isRegistered<HttpService>() ? HttpSvc.apiRoot : null,
+          defaultAuthGuid: () =>
+              GetIt.I.isRegistered<SettingsService>() ? SettingsSvc.settings.guidAuthKey.value : null,
+          defaultHeaders: () => GetIt.I.isRegistered<HttpService>() ? HttpSvc.headers : const {},
+        ),
+      );
+    }
 
     debugPrint("Registering SharedPreferencesService...");
     GetIt.I.registerSingletonAsync<SharedPreferencesService>(() async {
@@ -187,16 +199,25 @@ class StartupTasks {
     debugPrint("Initializing startup services...");
     await _initCoreServices(headless: false);
 
-    final startupInteropReady = _preRegisterInteropServices(
-      headless: false,
-      isBubble: isBubble,
-    );
+    final startupInteropReady = _preRegisterInteropServices(headless: false, isBubble: isBubble);
 
     // The next thing we need to do is initialize the database.
-    // If the database is not initialized, we cannot do anything.
+    // Existing ObjectBox installs stay seamlessly on ObjectBox until the user opts into
+    // upgrading from Settings; Web and fresh native installs automatically use Drift (SQLite).
     await _step("Opening database...");
     await Database.init();
-    Logger.info("Database initialized");
+    if (Database.activeEngine == DatabaseStorageEngine.drift && !PrefsSvc.database.getDriftMigrationComplete()) {
+      await PrefsSvc.database.setDriftMigrationComplete(true);
+    }
+    if (SettingsSvc.settings.finishedSetup.value) {
+      if (PrefsSvc.database.getStartFreshResyncOnly()) {
+        await PrefsSvc.database.setStartFreshResyncOnly(false);
+      }
+      startFreshResyncOnly = false;
+    } else if (PrefsSvc.database.getStartFreshResyncOnly()) {
+      startFreshResyncOnly = true;
+    }
+    Logger.info("Database initialized (engine: ${Database.activeEngine.key})");
     startupInteropReady.complete();
 
     // Register the global isolate
@@ -211,7 +232,7 @@ class StartupTasks {
     // Load FCM data into settings from the database
     // We only need to do this for the main startup
     Logger.info("Loading FCM data...");
-    SettingsSvc.loadFcmDataFromDatabase();
+    await SettingsSvc.loadFcmDataFromDatabase();
 
     Logger.info("Initializing HttpService...");
     await _initHttpService();
@@ -219,10 +240,7 @@ class StartupTasks {
     await _waitForInterop(lifecycle: true);
 
     Logger.info("Registering IncomingMessageHandler...");
-    GetIt.I.registerSingleton<IncomingMessageHandler>(
-      IncomingMessageHandler(),
-      dispose: (svc) => svc.dispose(),
-    );
+    GetIt.I.registerSingleton<IncomingMessageHandler>(IncomingMessageHandler(), dispose: (svc) => svc.dispose());
 
     // We then have to initialize all the services that the app will use.
     // Order matters here as some services may rely on others. For instance,
@@ -257,11 +275,7 @@ class StartupTasks {
 
     // Parallelize independent services for faster startup
     await _step("Loading themes and contacts...", log: "Waiting for parallel services...");
-    await Future.wait([
-      ThemeSvc.init(),
-      IntentsSvc.init(),
-      GetIt.I.isReady<ContactServiceV2>(),
-    ]);
+    await Future.wait([ThemeSvc.init(), IntentsSvc.init(), GetIt.I.isReady<ContactServiceV2>()]);
     Logger.info("All parallel services ready");
 
     Logger.info("Registering NavigatorService...");
@@ -285,25 +299,23 @@ class StartupTasks {
 
     GetIt.I.registerSingleton<EventDispatcher>(EventDispatcher());
     GetIt.I.registerSingleton<SubscriptionService>(SubscriptionService()..init());
-    if (!kIsWeb && !kIsDesktop && !isBubble) unawaited(OpenPigeon.init());
+    if (Capabilities.isMobileOs && !isBubble) unawaited(OpenPigeon.init());
 
     Logger.info("Registering CustomGroupsService...");
     GetIt.I.registerSingleton<CustomGroupsService>(CustomGroupsService());
     await CustomGroupsSvc.init();
 
     Logger.info("Registering OutgoingMessageHandler...");
-    GetIt.I.registerSingleton<OutgoingMessageHandler>(
-      OutgoingMessageHandler(),
-      dispose: (svc) => svc.dispose(),
-    );
+    GetIt.I.registerSingleton<OutgoingMessageHandler>(OutgoingMessageHandler(), dispose: (svc) => svc.dispose());
 
     await setSplashStatus("Finishing up...");
     Logger.info(
-        "Startup services initialization complete! Running localhost detection then starting incremental sync...");
+      "Startup services initialization complete! Running localhost detection then starting incremental sync...",
+    );
 
     // Release any notification click that started the app. Deferred to the first frame
     // because opening the chat needs a widget tree, which doesn't exist yet here.
-    if (kIsDesktop) {
+    if (Capabilities.isDesktopOs) {
       WidgetsBinding.instance.addPostFrameCallback((_) => DesktopNotifications.markReady());
     }
 
@@ -312,23 +324,29 @@ class StartupTasks {
     // if there is no network connection. The cause is not 100% known, but it likely
     // has to do with processing pressure, stale ports, or port binding exhaustion.
     if (SettingsSvc.settings.finishedSetup.value) {
-      unawaited(NetworkTasks.detectLocalhost().then((_) async {
-        // One-time: relink messages that a link preview save left without a chat (Desktop 2.1.4/2.1.5 only)
-        if (kIsDesktop) {
-          await _repairChatlessMessages().catchError((e, s) {
-            Logger.warn("Failed to repair chatless messages!", error: e, trace: s);
+      unawaited(
+        NetworkTasks.detectLocalhost().then((_) async {
+          // One-time: relink messages that a link preview save left without a chat (Desktop 2.1.4/2.1.5 only)
+          if (Capabilities.isDesktopOs) {
+            await _repairChatlessMessages().catchError((e, s) {
+              Logger.warn("Failed to repair chatless messages!", error: e, trace: s);
+            });
+          }
+          await SyncSvc.startIncrementalSync();
+          // After sync, which would otherwise wait out a request per backfilled message
+          await ServerV2Migrations.runOnce().catchError((e, s) {
+            Logger.warn("Failed to run v2 server migrations!", error: e, trace: s);
           });
-        }
-        await SyncSvc.startIncrementalSync();
-        // After sync, which would otherwise wait out a request per backfilled message
-        await ServerV2Migrations.runOnce().catchError((e, s) {
-          Logger.warn("Failed to run v2 server migrations!", error: e, trace: s);
-        });
-      }));
+        }),
+      );
     }
   }
 
-  static Future<void> initGlobalIsolateServices(RootIsolateToken? rootIsolateToken) async {
+  static Future<void> initGlobalIsolateServices(
+    RootIsolateToken? rootIsolateToken, {
+    Object? driftIsolateConnectPort,
+    String? storageEngine,
+  }) async {
     debugPrint("Initializing isolate services...");
 
     BinaryMessenger? messenger;
@@ -340,15 +358,14 @@ class StartupTasks {
 
     await _initCoreServices(headless: true);
 
-    final globalInteropReady = _preRegisterInteropServices(
-      headless: true,
-      isBubble: false,
-      binaryMessenger: messenger,
-    );
+    final globalInteropReady = _preRegisterInteropServices(headless: true, isBubble: false, binaryMessenger: messenger);
 
-    Logger.info("Initializing database...");
-    await Database.init();
-    Logger.info("Database initialized");
+    Logger.info("Initializing database (engine: ${storageEngine ?? 'auto'})...");
+    await Database.init(
+      driftIsolateConnectPort: driftIsolateConnectPort,
+      engineOverride: DatabaseStorageEngine.fromKey(storageEngine),
+    );
+    Logger.info("Database initialized (engine: ${Database.activeEngine.key})");
     globalInteropReady.complete();
 
     await _initContactHandleChats(headless: true);
@@ -359,7 +376,11 @@ class StartupTasks {
   }
 
   /// Initialize only the services required for sync operations (lighter than full global isolate)
-  static Future<void> initSyncIsolateServices(RootIsolateToken? rootIsolateToken) async {
+  static Future<void> initSyncIsolateServices(
+    RootIsolateToken? rootIsolateToken, {
+    Object? driftIsolateConnectPort,
+    String? storageEngine,
+  }) async {
     debugPrint("Initializing sync isolate services...");
 
     BinaryMessenger? messenger;
@@ -371,15 +392,14 @@ class StartupTasks {
 
     await _initCoreServices(headless: true);
 
-    final syncInteropReady = _preRegisterInteropServices(
-      headless: true,
-      isBubble: false,
-      binaryMessenger: messenger,
-    );
+    final syncInteropReady = _preRegisterInteropServices(headless: true, isBubble: false, binaryMessenger: messenger);
 
-    Logger.info("Initializing database...");
-    await Database.init();
-    Logger.info("Database initialized");
+    Logger.info("Initializing database (engine: ${storageEngine ?? 'auto'})...");
+    await Database.init(
+      driftIsolateConnectPort: driftIsolateConnectPort,
+      engineOverride: DatabaseStorageEngine.fromKey(storageEngine),
+    );
+    Logger.info("Database initialized (engine: ${Database.activeEngine.key})");
     syncInteropReady.complete();
 
     await _initContactHandleChats(headless: true);
@@ -401,10 +421,7 @@ class StartupTasks {
 
     await _initCoreServices(headless: true);
 
-    final backgroundInteropReady = _preRegisterInteropServices(
-      headless: true,
-      isBubble: false,
-    );
+    final backgroundInteropReady = _preRegisterInteropServices(headless: true, isBubble: false);
 
     Logger.info("Initializing database...");
     await Database.init();
@@ -417,20 +434,14 @@ class StartupTasks {
     await _waitForInterop(notifications: true);
 
     Logger.info("Registering IncomingMessageHandler...");
-    GetIt.I.registerSingleton<IncomingMessageHandler>(
-      IncomingMessageHandler(),
-      dispose: (svc) => svc.dispose(),
-    );
+    GetIt.I.registerSingleton<IncomingMessageHandler>(IncomingMessageHandler(), dispose: (svc) => svc.dispose());
 
     // Required for any send initiated while the app is killed — notably replying
     // from a notification, which routes through OutgoingMsgHandler.queue(). Without
     // it the send throws "OutgoingMessageHandler is not registered inside GetIt"
     // and the reply is silently lost.
     Logger.info("Registering OutgoingMessageHandler...");
-    GetIt.I.registerSingleton<OutgoingMessageHandler>(
-      OutgoingMessageHandler(),
-      dispose: (svc) => svc.dispose(),
-    );
+    GetIt.I.registerSingleton<OutgoingMessageHandler>(OutgoingMessageHandler(), dispose: (svc) => svc.dispose());
 
     await _waitForInterop(methodChannel: true);
 
@@ -445,7 +456,7 @@ class StartupTasks {
       return;
     }
 
-    if (!kIsDesktop) {
+    if (!Capabilities.isDesktopOs) {
       Logger.info("Initializing ChatsService and SocketService...");
       ChatsSvc.init(headless: false);
       SocketSvc.init();
@@ -488,7 +499,7 @@ class StartupTasks {
     Logger.info("Share targets updated");
 
     // Check if we need to request a review
-    if (Platform.isAndroid) {
+    if (Capabilities.isAndroid) {
       Logger.info("Scheduling review flow check for 1 minute from now...");
       Future.delayed(const Duration(minutes: 1), () async {
         await reviewFlow();
@@ -504,11 +515,8 @@ class StartupTasks {
   static Future<void> _repairChatlessMessages() async {
     if (PrefsSvc.database.getChatlessMessageRepairDone()) return;
 
-    // Every preview save writes a `…FetchedAt` stamp or a `…Md5` image hash, so this matches only previewed links
-    final preview = Message_.dbMetadata.contains('FetchedAt').or(Message_.dbMetadata.contains('Md5'));
-    final query = Database.messages.query(Message_.chat.equals(0).and(preview)).build();
-    final messages = await query.findAsync();
-    query.close();
+    final ids = await MessageRepo.findChatlessMetadataMessageIds();
+    final messages = await MessageRepo.findManyByIds(ids);
 
     var retry = false;
     for (final message in messages) {
@@ -520,9 +528,11 @@ class StartupTasks {
         final response = await HttpSvc.message.fetchOne(guid, withQuery: "chats");
         final chats = (response.data['data']?['chats'] as List?) ?? const [];
         final chatGuid = chats.whereType<Map>().firstOrNull?['guid'] as String?;
-        final chat = chatGuid == null ? null : Chat.findOne(guid: chatGuid);
-        if (chat == null) continue;
-        await message.saveAsync(chat: chat);
+        final chat = chatGuid == null ? null : await ChatRepo.findByGuid(chatGuid);
+        if (chat?.id == null) continue;
+        message.chatId = chat!.id;
+        message.chat = chat;
+        await MessageRepo.upsertMessage(message);
         Logger.info("Relinked message $guid to chat $chatGuid");
       } catch (e, s) {
         Logger.warn("Failed to look up chat for message $guid", error: e, trace: s);
@@ -544,12 +554,12 @@ class StartupTasks {
     if (GetIt.I.isRegistered<SubscriptionService>()) unawaited(SubscriptionSvc.refresh());
     final LifecycleService? lifecycle =
         (GetIt.I.isRegistered<LifecycleService>() && GetIt.I.isReadySync<LifecycleService>())
-            ? GetIt.I<LifecycleService>()
-            : null;
+        ? GetIt.I<LifecycleService>()
+        : null;
 
     if (GetIt.I.isRegistered<ChatsService>()) {
       // Observer is permanently registered in init() and should never be removed
-      if (!kIsDesktop || lifecycle?.wasActiveAliveBefore != false) {
+      if (!Capabilities.isDesktopOs || lifecycle?.wasActiveAliveBefore != false) {
         ChatsSvc.setActiveToAlive();
       }
 
@@ -559,7 +569,7 @@ class StartupTasks {
         // is about to redirect us to a *different* chat.  pendingOpenChatGuid is
         // set synchronously in IntentsService.openChat before the first await, so
         // it is always visible here even though we are inside an async callback.
-        final pendingGuid = (!kIsWeb && !kIsDesktop && GetIt.I.isRegistered<IntentsService>())
+        final pendingGuid = (Capabilities.isMobileOs && GetIt.I.isRegistered<IntentsService>())
             ? GetIt.I<IntentsService>().pendingOpenChatGuid
             : null;
         final redirectingAway = pendingGuid != null && pendingGuid != activeChat.chat.guid;
@@ -571,7 +581,7 @@ class StartupTasks {
 
         // Another Android engine may have saved messages for this chat while this one was away: a collapsed bubble's
         // are all pushed to the main or worker engine. Desktop runs one engine, and its syncs dispatch what they save.
-        if (!kIsDesktop) unawaited(maybeFindMessagesSvc(activeChat.chat.guid)?.refreshFromDb());
+        if (Capabilities.isMobileOs) unawaited(maybeFindMessagesSvc(activeChat.chat.guid)?.refreshFromDb());
 
         // On desktop, always restore focus when the app is resumed (window regains focus).
         // On mobile, only refocus if the user has auto-open keyboard enabled AND the
@@ -583,7 +593,7 @@ class StartupTasks {
             !_cvc.showingSubRoute &&
             _cvc.editing.isEmpty &&
             !_cvc.showAttachmentPicker.value) {
-          if (kIsDesktop || SettingsSvc.settings.autoOpenKeyboard.value) {
+          if (Capabilities.isDesktopOs || SettingsSvc.settings.autoOpenKeyboard.value) {
             _cvc.lastFocusedNode.requestFocus();
           } else if (_cvc.lastFocusedNode.hasFocus) {
             // The field keeps its focus across a background/resume cycle, but
@@ -620,7 +630,7 @@ class StartupTasks {
     // seconds when the server is unreachable — a serverInfo() call that runs to the
     // full apiTimeout, then a 255-address subnet scan — leaving the connection
     // indicator red for that entire window on every resume.
-    if (Platform.isAndroid) {
+    if (Capabilities.isAndroid) {
       // Also restore the alive marker early: until it is back, LifecycleService.isAlive
       // reports false for a foreground app, which makes the method-channel handlers
       // treat incoming pushes as belonging to the headless isolate.
@@ -629,7 +639,7 @@ class StartupTasks {
       }
 
       SocketSvc.restartSocket();
-    } else if (kIsDesktop && GetIt.I.isRegistered<SocketService>()) {
+    } else if ((Capabilities.isDesktopOs || Capabilities.isWeb) && GetIt.I.isRegistered<SocketService>()) {
       SocketSvc.checkConnection();
     }
 
@@ -646,7 +656,7 @@ class StartupTasks {
 
     // On app resume, use the global isolate so it's ready for other tasks.
     if (GetIt.I.isRegistered<SyncService>()) {
-      if (!Platform.isAndroid) {
+      if (!Capabilities.isAndroid) {
         unawaited(SyncSvc.startIncrementalSync(useGlobalIsolate: true));
       } else if (lifecycle == null ||
           !lifecycle.hasResumed ||
@@ -658,13 +668,13 @@ class StartupTasks {
       }
     }
 
-    if (kIsDesktop && lifecycle != null) {
+    if (Capabilities.isDesktopOs && lifecycle != null) {
       lifecycle.windowFocused = true;
     }
 
     // No-ops internally unless the check interval has elapsed and auto-check
     // is enabled — safe to call unconditionally on every resume.
-    if (Platform.isAndroid) {
+    if (Capabilities.isAndroid) {
       unawaited(UpdateSvc.checkForUpdate());
     }
   }

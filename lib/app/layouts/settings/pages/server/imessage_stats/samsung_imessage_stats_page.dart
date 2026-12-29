@@ -2,7 +2,6 @@ import 'package:bluebubbles/app/layouts/settings/pages/server/imessage_stats/ime
 import 'package:bluebubbles/app/layouts/settings/pages/server/server_management_panel.dart';
 import 'package:bluebubbles/app/layouts/settings/widgets/settings_widgets.dart';
 import 'package:bluebubbles/app/wrappers/stateful_boilerplate.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -38,9 +37,7 @@ class _SamsungIMessageStatsPageState
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 60),
       child: Center(
-        child: CircularProgressIndicator(
-          valueColor: AlwaysStoppedAnimation<Color>(context.theme.colorScheme.primary),
-        ),
+        child: CircularProgressIndicator(valueColor: AlwaysStoppedAnimation<Color>(context.theme.colorScheme.primary)),
       ),
     );
   }
@@ -71,12 +68,7 @@ class _SamsungIMessageStatsPageState
               child: Icon(item.materialIcon, color: item.containerColor, size: 24),
             ),
             const SizedBox(height: 14),
-            Text(
-              count,
-              style: context.theme.textTheme.headlineSmall!.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
-            ),
+            Text(count, style: context.theme.textTheme.headlineSmall!.copyWith(fontWeight: FontWeight.bold)),
             const SizedBox(height: 2),
             Text(
               item.label,
@@ -149,25 +141,13 @@ class _SamsungIMessageStatsPageState
               ),
               segments: [
                 const ButtonSegment(value: IMessageStatsSource.server, label: Text("Server")),
-                const ButtonSegment(
-                  value: IMessageStatsSource.local,
-                  label: Text("Local DB"),
-                  enabled: !kIsWeb,
-                ),
+                const ButtonSegment(value: IMessageStatsSource.local, label: Text("Local DB")),
               ],
               selected: {controller.selectedStatsSource.value},
               onSelectionChanged: (value) => controller.setStatsSource(value.first),
             ),
           ),
         ),
-        if (kIsWeb)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 6),
-            child: Text(
-              "Local DB stats are unavailable on web builds.",
-              style: context.theme.textTheme.bodySmall,
-            ),
-          ),
         if (error != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 6),
@@ -194,10 +174,7 @@ class _SamsungIMessageStatsPageState
                 spacing: 0,
                 runSpacing: 0,
                 children: gridItems.map((item) {
-                  return SizedBox(
-                    width: itemWidth,
-                    child: _buildStatCard(item, activeStats[item.key]),
-                  );
+                  return SizedBox(width: itemWidth, child: _buildStatCard(item, activeStats[item.key]));
                 }).toList(),
               );
             },
@@ -253,26 +230,14 @@ class _SamsungIMessageStatsPageState
                       ),
                     )
                   : _showRefreshSuccess
-                      ? Icon(
-                          Icons.check_rounded,
-                          key: const ValueKey('success'),
-                          color: context.theme.colorScheme.primary,
-                        )
-                      : Icon(
-                          Icons.refresh,
-                          key: const ValueKey('refresh'),
-                          color: context.theme.colorScheme.onSurface,
-                        ),
+                  ? Icon(Icons.check_rounded, key: const ValueKey('success'), color: context.theme.colorScheme.primary)
+                  : Icon(Icons.refresh, key: const ValueKey('refresh'), color: context.theme.colorScheme.onSurface),
             ),
             onPressed: isLoading ? null : _handleRefresh,
           );
         }),
       ],
-      bodySlivers: [
-        SliverToBoxAdapter(
-          child: Obx(() => _buildBody()),
-        ),
-      ],
+      bodySlivers: [SliverToBoxAdapter(child: Obx(() => _buildBody()))],
     );
   }
 }

@@ -1,0 +1,89 @@
+{
+  "400": {
+    "status": 400,
+    "headers": {
+      "access-control-allow-origin": "*",
+      "access-control-allow-methods": "GET,HEAD,PUT,POST,DELETE",
+      "content-type": "application/json; charset=utf-8"
+    },
+    "bodyKind": "json",
+    "body": {
+      "status": 400,
+      "message": "You've made a bad request! Please check your request params & body",
+      "error": {
+        "type": "Validation Error",
+        "message": "The limit must be a number."
+      }
+    },
+    "recordedFrom": "node"
+  },
+  "402": {
+    "status": 402,
+    "headers": {
+      "content-type": "application/json; charset=utf-8"
+    },
+    "bodyKind": "json",
+    "body": {
+      "status": 402,
+      "message": "This feature requires a BlueBubbles subscription",
+      "error": {
+        "type": "Payment Required",
+        "message": "This feature requires a BlueBubbles Pro subscription."
+      },
+      "data": {
+        "reason": "no_license",
+        "required_tier": "pro",
+        "current_tier": null,
+        "purchase_url": "https://bluebubbles.app/pricing"
+      }
+    },
+    "recordedFrom": "swift-v2"
+  },
+  "404": {
+    "status": 404,
+    "headers": {
+      "access-control-allow-origin": "*",
+      "access-control-allow-methods": "GET,HEAD,PUT,POST,DELETE",
+      "content-type": "text/plain; charset=utf-8"
+    },
+    "bodyKind": "text",
+    "body": "Not Found",
+    "recordedFrom": "node"
+  },
+  "404_json": {
+    "status": 404,
+    "headers": {
+      "access-control-allow-origin": "*",
+      "access-control-allow-methods": "GET,HEAD,PUT,POST,DELETE",
+      "content-type": "application/json; charset=utf-8"
+    },
+    "bodyKind": "json",
+    "body": {
+      "status": 404,
+      "message": "The requested resource was not found",
+      "error": {
+        "type": "Database Error",
+        "message": "Chat does not exist!"
+      }
+    },
+    "recordedFrom": "node"
+  },
+  "500": {
+    "status": 500,
+    "headers": {
+      "access-control-allow-origin": "*",
+      "access-control-allow-methods": "GET,HEAD,PUT,POST,DELETE",
+      "content-type": "application/json; charset=utf-8"
+    },
+    "bodyKind": "json",
+    "body": {
+      "status": 500,
+      "message": "An unhandled error has occurred!",
+      "error": {
+        "type": "Server Error",
+        "message": "Selector not found!"
+      }
+    },
+    "recordedFrom": "node"
+  }
+}

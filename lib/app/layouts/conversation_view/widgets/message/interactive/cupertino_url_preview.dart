@@ -433,7 +433,7 @@ class CupertinoUrlPreview extends StatelessWidget {
   Widget _sizeTransition(Widget child) {
     return SizeTransition(
       sizeFactor: CurvedAnimation(parent: controller.imageAnimation, curve: Curves.easeIn),
-      axisAlignment: -1.0,
+      alignment: AlignmentDirectional.topStart,
       child: child,
     );
   }

@@ -18,11 +18,7 @@ import 'package:get/get.dart';
 /// MessagePart.collapseMediaCollections) and a tapback is only ever
 /// associated with one of them.
 class ReactionObserver extends StatelessWidget {
-  const ReactionObserver({
-    super.key,
-    required this.part,
-    required this.chatGuid,
-  });
+  const ReactionObserver({super.key, required this.part, required this.chatGuid});
 
   final MessagePart part;
   final String chatGuid;
@@ -39,9 +35,7 @@ class ReactionObserver extends StatelessWidget {
         top: ReactionHolder.bubbleOverhangTop,
         left: isFromMe ? ReactionHolder.bubbleOverhangSide : null,
         right: isFromMe ? null : ReactionHolder.bubbleOverhangSide,
-        child: ReactionHolder(
-          reactions: reactionList,
-        ),
+        child: ReactionHolder(reactions: reactionList),
       );
     });
   }
@@ -51,12 +45,7 @@ class ReactionObserver extends StatelessWidget {
 /// Uses its own [Obx] so sticker rebuilds are decoupled from the outer
 /// message-holder [Obx] (which tracks isSending, isFromMe, parts, etc.).
 class StickerObserver extends StatelessWidget {
-  const StickerObserver({
-    super.key,
-    required this.part,
-    required this.cvController,
-    this.placed = false,
-  });
+  const StickerObserver({super.key, required this.part, required this.cvController, this.placed = false});
 
   final MessagePart part;
   final ConversationViewController cvController;
@@ -70,7 +59,7 @@ class StickerObserver extends StatelessWidget {
     return Obx(() {
       final stickersForPart = state
           .stickersForBubble(part)
-          .where((e) => e.dbAttachments.any((a) => StickerPlacement.tryParse(a.stickerPlacement) != null) == placed)
+          .where((e) => e.attachments.any((a) => StickerPlacement.tryParse(a.stickerPlacement) != null) == placed)
           .toList();
 
       if (stickersForPart.isEmpty) return const SizedBox.shrink();
@@ -91,11 +80,7 @@ class StickerObserver extends StatelessWidget {
 /// Isolated widget for reaction spacing calculation
 /// Only rebuilds when reactions change, not the entire message part
 class ReactionSpacing extends StatelessWidget {
-  const ReactionSpacing({
-    super.key,
-    required this.part,
-    this.minHeightWhenNoReactions = 0,
-  });
+  const ReactionSpacing({super.key, required this.part, this.minHeightWhenNoReactions = 0});
 
   final MessagePart part;
   final double minHeightWhenNoReactions;
@@ -133,18 +118,20 @@ class StickerSpace extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = MessageStateScope.of(context);
-    return Obx(() => _StickerOverhang(
-          stickers: state
-              .stickersForBubble(part)
-              .expand((e) => e.dbAttachments)
-              .map((a) => PlacedSticker.of(a, a.guid == null ? null : state.stickerSizes[a.guid]))
-              .nonNulls
-              .toList(),
-          isFromMe: state.message.isFromMe ?? false,
-          tailGutter: !part.isMediaCollection,
-          columnWidth: columnWidth,
-          child: child,
-        ));
+    return Obx(
+      () => _StickerOverhang(
+        stickers: state
+            .stickersForBubble(part)
+            .expand((e) => e.attachments)
+            .map((a) => PlacedSticker.of(a, a.guid == null ? null : state.stickerSizes[a.guid]))
+            .nonNulls
+            .toList(),
+        isFromMe: state.message.isFromMe ?? false,
+        tailGutter: !part.isMediaCollection,
+        columnWidth: columnWidth,
+        child: child,
+      ),
+    );
   }
 }
 

@@ -20,11 +20,7 @@ import 'package:flutter/widgets.dart';
 /// final message = MessageStateScope.messageOf(context);
 /// ```
 class MessageStateScope extends InheritedWidget {
-  const MessageStateScope({
-    super.key,
-    required this.messageState,
-    required super.child,
-  });
+  const MessageStateScope({super.key, required this.messageState, required super.child});
 
   final MessageState messageState;
 

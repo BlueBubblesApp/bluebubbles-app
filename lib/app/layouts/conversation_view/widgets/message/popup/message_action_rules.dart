@@ -38,14 +38,19 @@ extension MessageActionRules on MessageState {
       _isSent && !part.hasInlineAttachments && part.attachments.any((e) => AttachmentsSvc.hasLocalFile(e));
 
   /// Whether [part] is one of your texts that can be edited, though it may be too old by now ([isRecentEnoughToEdit]).
-  bool isEditable(MessagePart part) => isUnsendable && (part.text?.isNotEmpty ?? false) && part.canEditAsPlainText;
+  bool isEditable(Chat chat, MessagePart part) =>
+      isUnsendable(chat, part) && (part.text?.isNotEmpty ?? false) && part.canEditAsPlainText;
 
   bool get isRecentEnoughToEdit => _isWithin(minutes: 15);
 
-  /// Whether this is a message of yours that can be unsent, though it may be too old by now
+  /// Whether this is a sent iMessage of yours that can be unsent, though it may be too old by now
   /// ([isRecentEnoughToUnsend]).
-  bool get isUnsendable =>
-      canEverDo(DetailsMenuAction.UndoSend) && message.isFromMe! && !isSending.value && !_isSendLater;
+  bool isUnsendable(Chat chat, [MessagePart? part]) =>
+      canEverDo(DetailsMenuAction.UndoSend) &&
+      chat.isIMessage &&
+      (message.isFromMe ?? false) &&
+      _isSent &&
+      !(part?.isUnsent ?? false);
 
   bool get isRecentEnoughToUnsend => _isWithin(minutes: 2);
 

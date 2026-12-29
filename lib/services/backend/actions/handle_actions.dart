@@ -1,6 +1,5 @@
-import 'package:bluebubbles/database/database.dart';
 import 'package:bluebubbles/database/models.dart';
-import 'package:bluebubbles/models/models.dart' show HandleLookupKey;
+import 'package:bluebubbles/services/services.dart';
 
 class HandleActions {
   static Future<int> saveHandleAsync(dynamic data) async {
@@ -9,34 +8,29 @@ class HandleActions {
     final matchOnOriginalROWID = data['matchOnOriginalROWID'] as bool;
 
     final handle = Handle.fromMap(handleData);
-
-    // Format the address before entering the transaction (async not allowed inside)
     await handle.updateFormattedAddress();
 
-    return Database.runInTransaction(TxMode.write, () {
-      Handle? existing;
-      if (matchOnOriginalROWID) {
-        existing = Handle.findOne(originalROWID: handle.originalROWID);
-      } else {
-        existing = Handle.findOne(addressAndService: HandleLookupKey(handle.address, handle.service));
-      }
+    Handle? existing;
+    if (matchOnOriginalROWID && handle.originalROWID != null) {
+      existing = await HandleRepo.findByOriginalRowId(handle.originalROWID!, hydrateContacts: false);
+    } else {
+      existing = await HandleRepo.findByUniqueKey(handle.uniqueAddressAndService, hydrateContacts: false);
+    }
 
-      if (existing != null) {
-        handle.id = existing.id;
-        handle.originalROWID ??= existing.originalROWID;
-      }
-      // Contact matching is now handled automatically by ContactServiceV2
-      if (!updateColor) {
-        handle.color = existing?.color ?? handle.color;
-      }
+    if (existing != null) {
+      handle.id = existing.id;
+      handle.originalROWID ??= existing.originalROWID;
+    }
 
-      try {
-        handle.id = Database.handles.put(handle);
-      } on UniqueViolationException catch (_) {}
+    if (!updateColor) {
+      handle.color = existing?.color ?? handle.color;
+    }
 
-      // Return just the ID for efficient transfer across isolates
-      return handle.id!;
-    });
+    final saved = await HandleRepo.upsertHandle(handle);
+    if (updateColor && handle.color == null && saved.id != null) {
+      await HandleRepo.updateColor(saved.id!, null);
+    }
+    return saved.id!;
   }
 
   static Future<List<int>> bulkSaveHandlesAsync(dynamic data) async {
@@ -45,36 +39,31 @@ class HandleActions {
 
     final handles = handlesData.map((e) => Handle.fromMap(e)).toList();
 
-    // Format addresses before entering the transaction (async not allowed inside)
-    for (Handle h in handles) {
+    for (final h in handles) {
       await h.updateFormattedAddress();
     }
 
-    return Database.runInTransaction(TxMode.write, () {
-      /// Match existing to the handles to save, where possible
-      for (Handle h in handles) {
-        Handle? existing;
-        if (matchOnOriginalROWID) {
-          existing = Handle.findOne(originalROWID: h.originalROWID);
-        } else {
-          existing = Handle.findOne(addressAndService: HandleLookupKey(h.address, h.service));
+    if (matchOnOriginalROWID) {
+      final rowIds = [for (final h in handles) ?h.originalROWID];
+      if (rowIds.isNotEmpty) {
+        final existingHandles = await HandleRepo.findManyByOriginalRowIds(rowIds, hydrateContacts: false);
+        final byRowId = <int, Handle>{};
+        for (final existing in existingHandles) {
+          if (existing.originalROWID != null) {
+            byRowId.putIfAbsent(existing.originalROWID!, () => existing);
+          }
         }
-
-        if (existing != null) {
-          h.id = existing.id;
-          h.originalROWID ??= existing.originalROWID;
+        for (final h in handles) {
+          final existing = h.originalROWID != null ? byRowId[h.originalROWID!] : null;
+          if (existing != null) {
+            h.id = existing.id;
+          }
         }
-        // Contact matching is now handled automatically by ContactServiceV2
       }
+    }
 
-      List<int> insertedIds = Database.handles.putMany(handles);
-      for (int i = 0; i < insertedIds.length; i++) {
-        handles[i].id = insertedIds[i];
-      }
-
-      // Return just the IDs for efficient transfer across isolates
-      return handles.map((e) => e.id!).toList();
-    });
+    final saved = await HandleRepo.bulkUpsertHandles(handles);
+    return [for (final h in saved) ?h.id];
   }
 
   static Future<int?> findOneHandleAsync(dynamic data) async {
@@ -83,47 +72,22 @@ class HandleActions {
     final address = data['address'] as String?;
     final service = data['service'] as String?;
 
-    return Database.runInTransaction(TxMode.read, () {
-      final handleBox = Database.handles;
+    Handle? result;
+    if (id != null && id != 0) {
+      result =
+          await HandleRepo.findById(id, hydrateContacts: false) ??
+          await HandleRepo.findByOriginalRowId(id, hydrateContacts: false);
+    } else if (originalROWID != null) {
+      result = await HandleRepo.findByOriginalRowId(originalROWID, hydrateContacts: false);
+    } else if (address != null && service != null) {
+      result = await HandleRepo.findByUniqueKey('$address/$service', hydrateContacts: false);
+    }
 
-      Handle? result;
-
-      if (id != null && id != 0) {
-        result = handleBox.get(id);
-        if (result == null) {
-          // Try finding by originalROWID if direct ID lookup fails
-          final query = handleBox.query(Handle_.originalROWID.equals(id)).build();
-          query.limit = 1;
-          result = query.findFirst();
-          query.close();
-        }
-      } else if (originalROWID != null) {
-        final query = handleBox.query(Handle_.originalROWID.equals(originalROWID)).build();
-        query.limit = 1;
-        result = query.findFirst();
-        query.close();
-      } else if (address != null && service != null) {
-        final query = handleBox.query(Handle_.address.equals(address) & Handle_.service.equals(service)).build();
-        query.limit = 1;
-        result = query.findFirst();
-        query.close();
-      }
-
-      // Return just the ID for efficient transfer across isolates
-      return result?.id;
-    });
+    return result?.id;
   }
 
   static Future<List<int>> findHandlesAsync(dynamic data) async {
-    return Database.runInTransaction(TxMode.read, () {
-      final handleBox = Database.handles;
-
-      final query = handleBox.query().build();
-      final results = query.find();
-      query.close();
-
-      // Return just the IDs for efficient transfer across isolates
-      return results.map((e) => e.id!).toList();
-    });
+    final results = await HandleRepo.getAll(hydrateContacts: false);
+    return [for (final h in results) ?h.id];
   }
 }

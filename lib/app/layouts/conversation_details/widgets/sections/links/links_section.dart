@@ -7,11 +7,9 @@ import 'package:bluebubbles/app/layouts/conversation_details/widgets/attachment_
 import 'package:bluebubbles/app/layouts/conversation_details/widgets/sections/links/links_search_helper.dart';
 import 'package:bluebubbles/app/layouts/conversation_list/pages/search/conversation_search_field.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/interactive/url_preview.dart';
-import 'package:bluebubbles/database/database.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:get/get.dart';
@@ -46,11 +44,7 @@ class _LinksSectionState extends State<LinksSection> with ThemeHelpers {
 
   List<Message> get _filteredLinks {
     if (!widget.fullPage) return links;
-    return applyMessageFilters(
-      links,
-      senderFilter: widget.senderFilter,
-      sinceDate: widget.sinceDate,
-    );
+    return applyMessageFilters(links, senderFilter: widget.senderFilter, sinceDate: widget.sinceDate);
   }
 
   List<Message> get _displayedLinks {
@@ -71,11 +65,7 @@ class _LinksSectionState extends State<LinksSection> with ThemeHelpers {
   @override
   void initState() {
     super.initState();
-    if (!kIsWeb) {
-      _fetchLinks();
-    } else {
-      _isLoading = false;
-    }
+    _fetchLinks();
   }
 
   @override
@@ -89,20 +79,16 @@ class _LinksSectionState extends State<LinksSection> with ThemeHelpers {
   }
 
   Future<void> _fetchLinks() async {
-    if (kIsWeb || widget.chat.id == null) {
+    if (widget.chat.id == null) {
       setState(() => _isLoading = false);
       return;
     }
 
     try {
-      final query = (Database.messages.query(Message_.dateDeleted.isNull() &
-              Message_.dbPayloadData.notNull() &
-              Message_.balloonBundleId.contains("URLBalloonProvider"))
-            ..link(Message_.chat, Chat_.id.equals(widget.chat.id!))
-            ..order(Message_.dateCreated, flags: Order.descending))
-          .build();
-      final fetchedLinks = await query.findAsync();
-      query.close();
+      final fetchedLinks = (await MessageRepo.findMessagesWithLinks(
+        widget.chat.id!,
+        limit: 1000,
+      )).where((m) => m.payloadData != null && (m.balloonBundleId?.contains("URLBalloonProvider") ?? false)).toList();
 
       if (mounted) {
         setState(() {
@@ -141,26 +127,15 @@ class _LinksSectionState extends State<LinksSection> with ThemeHelpers {
         onTap: () async {
           final data = _displayedLinks[index].payloadData!.urlData!.first;
           if ((data.url ?? data.originalUrl) == null) return;
-          await launchUrl(
-            Uri.parse((data.url ?? data.originalUrl)!),
-            mode: LaunchMode.externalApplication,
-          );
+          await launchUrl(Uri.parse((data.url ?? data.originalUrl)!), mode: LaunchMode.externalApplication);
         },
-        child: Center(
-          child: UrlPreview(
-            data: _displayedLinks[index].payloadData!.urlData!.first,
-          ),
-        ),
+        child: Center(child: UrlPreview(data: _displayedLinks[index].payloadData!.urlData!.first)),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    if (kIsWeb) {
-      return const SliverToBoxAdapter(child: SizedBox.shrink());
-    }
-
     final hideWhenEmpty = !widget.fullPage && !_isLoading && _displayedLinks.isEmpty;
 
     return SliverMainAxisGroup(
@@ -169,11 +144,8 @@ class _LinksSectionState extends State<LinksSection> with ThemeHelpers {
           SliverToBoxAdapter(
             child: AttachmentSectionHeader(
               title: AttachmentSectionType.links.expressiveSectionLabel,
-              onShowMore: () => ConversationAttachments.open(
-                context,
-                chat: widget.chat,
-                section: AttachmentSectionType.links,
-              ),
+              onShowMore: () =>
+                  ConversationAttachments.open(context, chat: widget.chat, section: AttachmentSectionType.links),
             ),
           ),
         if (widget.fullPage)
@@ -208,18 +180,14 @@ class _LinksSectionState extends State<LinksSection> with ThemeHelpers {
               child: Center(
                 child: Text(
                   links.isEmpty ? "No links" : "No matching links",
-                  style: context.theme.textTheme.bodyMedium!.copyWith(
-                    color: context.theme.colorScheme.outline,
-                  ),
+                  style: context.theme.textTheme.bodyMedium!.copyWith(color: context.theme.colorScheme.outline),
                 ),
               ),
             ),
           )
         else ...[
           SliverPadding(
-            padding: attachmentSectionListPadding(
-              top: widget.fullPage ? 10 : 0,
-            ),
+            padding: attachmentSectionListPadding(top: widget.fullPage ? 10 : 0),
             sliver: SliverToBoxAdapter(
               child: MasonryGridView.count(
                 crossAxisCount: max(2, NavigationSvc.width(context) ~/ 200),

@@ -1,21 +1,10 @@
 import 'dart:typed_data';
 
 class PlatformFile {
-  PlatformFile({
-    this.path,
-    required this.name,
-    required this.size,
-    this.bytes,
-    this.balloonBundleId,
-  });
+  PlatformFile({this.path, required this.name, required this.size, this.bytes, this.balloonBundleId});
 
   factory PlatformFile.fromMap(Map data, {Stream<List<int>>? readStream}) {
-    return PlatformFile(
-      name: data['name'],
-      path: data['path'],
-      bytes: data['bytes'],
-      size: data['size'],
-    );
+    return PlatformFile(name: data['name'], path: data['path'], bytes: data['bytes'], size: data['size']);
   }
 
   /// The absolute path for a cached copy of this file. It can be used to create a

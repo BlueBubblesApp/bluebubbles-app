@@ -4,7 +4,6 @@ import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/reply/
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/message_clone_scope.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/models/models.dart' show MessageReplyContext;
-import 'package:bluebubbles/services/ui/chat/conversation_view_controller.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -62,7 +61,7 @@ class _SwipeToReplyWrapperState extends State<SwipeToReplyWrapper> {
       return widget.child;
     }
 
-    if (!kIsDesktop || !widget.hasHoverBar) return _detector(context, null);
+    if (!Capabilities.prefersDesktopInteractions || !widget.hasHoverBar) return _detector(context, null);
     // Everything but the mouse, which has the hover bar, or the message menu where the window is too narrow for the bar
     return Obx(() => _detector(context, SettingsSvc.settings.hoverBar.value ? _notMouse : null));
   }

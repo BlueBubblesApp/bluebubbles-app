@@ -7,7 +7,6 @@ import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
@@ -107,48 +106,43 @@ class _MaterialCreateScheduledMessageState extends State<MaterialCreateScheduled
                       );
                     },
                   ),
-                  Padding(
-                    padding: const EdgeInsets.all(15.0),
-                    child: buildMessageTextField(context, borderRadius: 10),
-                  ),
+                  Padding(padding: const EdgeInsets.all(15.0), child: buildMessageTextField(context, borderRadius: 10)),
                 ],
               ),
 
               // Schedule section
-              SettingsHeader(
-                iosSubtitle: iosSubtitle,
-                materialSubtitle: materialSubtitle,
-                text: "Schedule",
-              ),
+              SettingsHeader(iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Schedule"),
               SettingsSection(
                 backgroundColor: tileColor,
                 children: [
                   // Schedule type — Material 3 SegmentedButton
                   Padding(
                     padding: const EdgeInsets.all(15),
-                    child: Obx(() => SegmentedButton<String>(
-                          segments: const [
-                            ButtonSegment(
-                              value: "once",
-                              icon: Icon(Icons.calendar_today_outlined, size: 16),
-                              label: Text("Once"),
-                            ),
-                            ButtonSegment(
-                              value: "recurring",
-                              icon: Icon(Icons.repeat, size: 16),
-                              label: Text("Recurring"),
-                            ),
-                          ],
-                          selected: {schedule.value},
-                          onSelectionChanged: (val) {
-                            schedule.value = val.first;
-                          },
-                          style: ButtonStyle(
-                            side: WidgetStatePropertyAll(
-                              BorderSide(color: context.theme.colorScheme.outline.withValues(alpha: 0.5)),
-                            ),
+                    child: Obx(
+                      () => SegmentedButton<String>(
+                        segments: const [
+                          ButtonSegment(
+                            value: "once",
+                            icon: Icon(Icons.calendar_today_outlined, size: 16),
+                            label: Text("Once"),
                           ),
-                        )),
+                          ButtonSegment(
+                            value: "recurring",
+                            icon: Icon(Icons.repeat, size: 16),
+                            label: Text("Recurring"),
+                          ),
+                        ],
+                        selected: {schedule.value},
+                        onSelectionChanged: (val) {
+                          schedule.value = val.first;
+                        },
+                        style: ButtonStyle(
+                          side: WidgetStatePropertyAll(
+                            BorderSide(color: context.theme.colorScheme.outline.withValues(alpha: 0.5)),
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
 
                   // Recurring options
@@ -163,11 +157,11 @@ class _MaterialCreateScheduledMessageState extends State<MaterialCreateScheduled
                           child: Row(
                             children: [
                               Text("Repeat every:", style: context.theme.textTheme.bodyLarge),
-                              if (kIsWeb || kIsDesktop) const Spacer(),
+                              if (Capabilities.prefersDesktopInteractions) const Spacer(),
                               Expanded(
                                 child: Padding(
                                   padding: const EdgeInsets.only(left: 8),
-                                  child: kIsWeb || kIsDesktop
+                                  child: Capabilities.prefersDesktopInteractions
                                       ? Padding(
                                           padding: const EdgeInsets.symmetric(vertical: 5),
                                           child: TextField(
@@ -193,8 +187,9 @@ class _MaterialCreateScheduledMessageState extends State<MaterialCreateScheduled
                                           haptics: true,
                                           axis: Axis.horizontal,
                                           textStyle: context.theme.textTheme.bodyLarge!,
-                                          selectedTextStyle: context.theme.textTheme.headlineMedium!
-                                              .copyWith(color: context.theme.colorScheme.primary),
+                                          selectedTextStyle: context.theme.textTheme.headlineMedium!.copyWith(
+                                            color: context.theme.colorScheme.primary,
+                                          ),
                                           onChanged: (value) => repeatInterval.value = value,
                                         ),
                                 ),
@@ -236,30 +231,28 @@ class _MaterialCreateScheduledMessageState extends State<MaterialCreateScheduled
               ),
 
               // Summary section
-              SettingsHeader(
-                iosSubtitle: iosSubtitle,
-                materialSubtitle: materialSubtitle,
-                text: "Summary",
-              ),
+              SettingsHeader(iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Summary"),
               SettingsSection(
                 backgroundColor: tileColor,
                 children: [
-                  Obx(() => Padding(
-                        padding: const EdgeInsets.all(15),
-                        child: ValueListenableBuilder(
-                          valueListenable: messageController,
-                          builder: (context, _, _) {
-                            if (error != null) return Text(error, style: const TextStyle(color: Colors.red));
-                            final chat = ChatsSvc.findChatByGuid(selectedChat.value);
-                            return Text(
-                              "Scheduling \"${messageController.text}\" to ${chat?.getTitle() ?? selectedChat.value}.\n"
-                              "Sending ${schedule.value == "recurring" ? "every ${repeatInterval.value} ${frequencyToText[frequency.value]}(s) starting" : "once"} on "
-                              "${buildSeparatorDateSamsung(date.value)} at ${buildTime(date.value)}.",
-                              style: context.theme.textTheme.bodyMedium,
-                            );
-                          },
-                        ),
-                      )),
+                  Obx(
+                    () => Padding(
+                      padding: const EdgeInsets.all(15),
+                      child: ValueListenableBuilder(
+                        valueListenable: messageController,
+                        builder: (context, _, _) {
+                          if (error != null) return Text(error, style: const TextStyle(color: Colors.red));
+                          final chat = ChatsSvc.findChatByGuid(selectedChat.value);
+                          return Text(
+                            "Scheduling \"${messageController.text}\" to ${chat?.getTitle() ?? selectedChat.value}.\n"
+                            "Sending ${schedule.value == "recurring" ? "every ${repeatInterval.value} ${frequencyToText[frequency.value]}(s) starting" : "once"} on "
+                            "${buildSeparatorDateSamsung(date.value)} at ${buildTime(date.value)}.",
+                            style: context.theme.textTheme.bodyMedium,
+                          );
+                        },
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ]),

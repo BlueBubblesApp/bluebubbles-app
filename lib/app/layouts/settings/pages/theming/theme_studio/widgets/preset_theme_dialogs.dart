@@ -1,6 +1,7 @@
 import 'package:bluebubbles/app/layouts/settings/pages/theming/theme_studio/theme_studio_panel.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
+import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/material.dart';
 
 import 'preset_theme_actions.dart';
@@ -10,20 +11,14 @@ class PresetThemeDialogs {
   final bool isForDark;
   final void Function(BuildContext context) showImportDialog;
 
-  PresetThemeDialogs({
-    required this.controller,
-    required this.isForDark,
-    required this.showImportDialog,
-  });
+  PresetThemeDialogs({required this.controller, required this.isForDark, required this.showImportDialog});
 
   void showContextMenu(BuildContext context, ThemeStruct theme) {
-    final isCustom = !theme.isPreset;
+    final isCustom = !ThemesService.isPresetThemeName(theme.name);
     showModalBottomSheet(
       context: context,
       backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
       builder: (ctx) {
         return SafeArea(
           child: Column(
@@ -63,8 +58,10 @@ class PresetThemeDialogs {
                 ),
                 ListTile(
                   leading: Icon(Icons.delete_outline, color: Theme.of(context).colorScheme.error),
-                  title: Text(PresetThemeActions.deleteLabel,
-                      style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                  title: Text(
+                    PresetThemeActions.deleteLabel,
+                    style: TextStyle(color: Theme.of(context).colorScheme.error),
+                  ),
                   onTap: () {
                     Navigator.of(ctx).pop();
                     confirmDelete(context, theme);
@@ -95,15 +92,8 @@ class PresetThemeDialogs {
         onSubmitted: (_) => _doClone(context, source, textController.text),
       ),
       actions: [
-        BBDialogAction(
-          text: "Cancel",
-          onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
-        ),
-        BBDialogAction(
-          text: "Clone",
-          isDefault: true,
-          onPressed: () => _doClone(context, source, textController.text),
-        ),
+        BBDialogAction(text: "Cancel", onPressed: () => Navigator.of(context, rootNavigator: true).pop()),
+        BBDialogAction(text: "Clone", isDefault: true, onPressed: () => _doClone(context, source, textController.text)),
       ],
     );
   }
@@ -125,10 +115,7 @@ class PresetThemeDialogs {
         onSubmitted: (_) => _doRename(context, context, textController.text),
       ),
       actions: [
-        BBDialogAction(
-          text: "Cancel",
-          onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
-        ),
+        BBDialogAction(text: "Cancel", onPressed: () => Navigator.of(context, rootNavigator: true).pop()),
         BBDialogAction(
           text: "Rename",
           isDefault: true,
@@ -144,10 +131,7 @@ class PresetThemeDialogs {
       title: "Delete Theme",
       body: "Delete \"${theme.name}\"? This cannot be undone.",
       actions: [
-        BBDialogAction(
-          text: "Cancel",
-          onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
-        ),
+        BBDialogAction(text: "Cancel", onPressed: () => Navigator.of(context, rootNavigator: true).pop()),
         BBDialogAction(
           text: "Delete",
           isDestructive: true,
@@ -179,10 +163,7 @@ class PresetThemeDialogs {
         onSubmitted: (_) => _doCreate(context, context, textController.text),
       ),
       actions: [
-        BBDialogAction(
-          text: "Cancel",
-          onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
-        ),
+        BBDialogAction(text: "Cancel", onPressed: () => Navigator.of(context, rootNavigator: true).pop()),
         BBDialogAction(
           text: "Create",
           isDefault: true,
@@ -192,14 +173,14 @@ class PresetThemeDialogs {
     );
   }
 
-  void _doClone(BuildContext context, ThemeStruct source, String name) {
+  Future<void> _doClone(BuildContext context, ThemeStruct source, String name) async {
     final err = PresetThemeActions.validateThemeName(name);
     if (err != null) {
       showSnackbar("Error", err, type: SnackbarType.error);
       return;
     }
     Navigator.of(context, rootNavigator: true).pop();
-    controller.cloneTheme(name.trim(), source);
+    await controller.cloneTheme(name.trim(), source);
   }
 
   Future<void> _doRename(BuildContext context, BuildContext pageCtx, String newName) async {
@@ -208,13 +189,13 @@ class PresetThemeDialogs {
     if (!ok) showSnackbar("Error", "Could not rename — name is empty or already taken", type: SnackbarType.error);
   }
 
-  void _doCreate(BuildContext context, BuildContext pageCtx, String name) {
+  Future<void> _doCreate(BuildContext context, BuildContext pageCtx, String name) async {
     final err = PresetThemeActions.validateThemeName(name);
     if (err != null) {
       showSnackbar("Error", err, type: SnackbarType.error);
       return;
     }
     Navigator.of(context, rootNavigator: true).pop();
-    controller.createTheme(pageCtx, name.trim(), forDark: isForDark);
+    await controller.createTheme(pageCtx, name.trim(), forDark: isForDark);
   }
 }

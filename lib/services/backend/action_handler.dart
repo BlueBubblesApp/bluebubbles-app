@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bluebubbles/helpers/ui/facetime_helpers.dart';
 import 'package:bluebubbles/database/models.dart';
+import 'package:bluebubbles/services/backend/interfaces/chat_interface.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
@@ -9,8 +10,9 @@ import 'package:flutter/foundation.dart';
 import 'package:get/get.dart' hide Response;
 
 // ignore: non_constant_identifier_names
-ActionHandler MessageHandlerSvc =
-    Get.isRegistered<ActionHandler>() ? Get.find<ActionHandler>() : Get.put(ActionHandler());
+ActionHandler MessageHandlerSvc = Get.isRegistered<ActionHandler>()
+    ? Get.find<ActionHandler>()
+    : Get.put(ActionHandler());
 
 class ActionHandler extends GetxService {
   /// Tracks in-flight real GUIDs (from our own `new-message` events) that
@@ -55,7 +57,7 @@ class ActionHandler extends GetxService {
     }
 
     if (!LifecycleSvc.isAlive) {
-      if (kIsDesktop) {
+      if (Capabilities.isDesktopOs) {
         await showFaceTimeOverlay(callUuid, caller, chatIcon, isAudio);
       }
       await NotificationsSvc.createIncomingFaceTimeNotification(callUuid, caller, chatIcon, isAudio);
@@ -96,25 +98,26 @@ class ActionHandler extends GetxService {
               // If nothing arrives, process the new-message normally.
               MessageHandlerSvc.outOfOrderTempGuids.add(message.guid!);
               await Future.delayed(const Duration(milliseconds: 500));
-              if (!MessageHandlerSvc.outOfOrderTempGuids.contains(message.guid!)) return;
+              if (!MessageHandlerSvc.outOfOrderTempGuids.remove(message.guid!)) return;
             } else {
               MessageHandlerSvc.outOfOrderTempGuids.remove(message.guid!);
             }
           }
 
           await IncomingMsgHandler.handle(
-              IncomingPayload(
-                type: MessageEventType.newMessage,
-                source: MessageSource.socket,
-                chat: Chat.fromMap(payload.data['chats'].first.cast<String, dynamic>()),
-                message: message,
-                attachments: ((payload.data['attachments'] as List?) ?? const [])
-                    .whereType<Map>()
-                    .map((e) => Attachment.fromMap(e.cast<String, dynamic>()))
-                    .toList(),
-                tempGuid: payload.data['tempGuid'],
-              ),
-              front: !useQueue);
+            IncomingPayload(
+              type: MessageEventType.newMessage,
+              source: MessageSource.socket,
+              chat: Chat.fromMap(payload.data['chats'].first.cast<String, dynamic>()),
+              message: message,
+              attachments: ((payload.data['attachments'] as List?) ?? const [])
+                  .whereType<Map>()
+                  .map((e) => Attachment.fromMap(e.cast<String, dynamic>()))
+                  .toList(),
+              tempGuid: payload.data['tempGuid'],
+            ),
+            front: !useQueue,
+          );
         }
         return;
       // A failed row. Only a refused Send Later message is taken from it: a failed send is already marked by the
@@ -125,20 +128,24 @@ class ActionHandler extends GetxService {
           final payload = ServerPayload.fromJson(data);
           final updatedMessage = Message.fromMap(payload.data);
           if (event == "message-send-error" && !updatedMessage.isSendLater) return;
+          if (event == "updated-message" && updatedMessage.guid != null) {
+            MessageHandlerSvc.outOfOrderTempGuids.remove(updatedMessage.guid!);
+          }
           if (updatedMessage.error > 0) updatedMessage.errorMessage = serverErrorMessage(updatedMessage.error);
           await IncomingMsgHandler.handle(
-              IncomingPayload(
-                type: MessageEventType.updatedMessage,
-                source: MessageSource.socket,
-                chat: Chat.fromMap(payload.data['chats'].first.cast<String, dynamic>()),
-                message: updatedMessage,
-                attachments: ((payload.data['attachments'] as List?) ?? const [])
-                    .whereType<Map>()
-                    .map((e) => Attachment.fromMap(e.cast<String, dynamic>()))
-                    .toList(),
-                tempGuid: payload.data['tempGuid'],
-              ),
-              front: !useQueue);
+            IncomingPayload(
+              type: MessageEventType.updatedMessage,
+              source: MessageSource.socket,
+              chat: Chat.fromMap(payload.data['chats'].first.cast<String, dynamic>()),
+              message: updatedMessage,
+              attachments: ((payload.data['attachments'] as List?) ?? const [])
+                  .whereType<Map>()
+                  .map((e) => Attachment.fromMap(e.cast<String, dynamic>()))
+                  .toList(),
+              tempGuid: payload.data['tempGuid'],
+            ),
+            front: !useQueue,
+          );
         }
         return;
       case "group-name-change":
@@ -152,27 +159,41 @@ class ActionHandler extends GetxService {
         }
         return;
       case "chat-read-status-changed":
-        Chat? chat = Chat.findOne(guid: data["chatGuid"]);
+        final chatGuid = data["chatGuid"] as String?;
+        Chat? chat = chatGuid != null ? await ChatRepo.findByGuid(chatGuid) : null;
         final int? readBefore = (data["lastReadMessageTimestamp"] as num?)?.toInt();
-        if (chat != null && data["read"] == true && await chat.clearNotificationsForPartialRead(readBefore)) return;
+        if (chat != null &&
+            data["read"] == true &&
+            await ChatInterface.clearNotificationsForPartialRead(chat, readBefore)) {
+          return;
+        }
         if (chat != null && (data["read"] == true || data["read"] == false)) {
           // Route through ChatsService so the ChatState the conversation list
           // renders from is updated too. Writing only to the DB row leaves the
           // unread dot stale until the state is rebuilt (open chat / restart).
           // Forced so a chat already marked read locally (e.g. by a reply from another device) still clears.
-          await ChatsSvc.setChatHasUnread(chat, !data["read"]!,
-              force: data["read"] == true, privateMark: false, readBefore: readBefore);
+          await ChatsSvc.setChatHasUnread(
+            chat,
+            !data["read"]!,
+            force: data["read"] == true,
+            privateMark: false,
+            readBefore: readBefore,
+          );
         }
         return;
       case "typing-indicator":
-        final chat = ChatsSvc.findChatByGuid(data["guid"]);
-        if (chat != null) {
-          final controller = cvc(chat);
-          // Gated: the typing indicator row sits between the message list and
-          // the text field, so toggling it mid-send moves the target
-          // SendAnimation is flying toward. Runs inline when no send is in
-          // flight, which is the overwhelmingly common case.
-          controller.messageListGate.run(() => controller.showTypingIndicator.value = data["display"]);
+        final guid = data["guid"] as String?;
+        final display = data["display"] == true;
+        if (guid != null) {
+          ChatsSvc.getChatState(guid)?.updateShowTypingIndicatorInternal(display);
+          if (Get.isRegistered<ConversationViewController>(tag: guid)) {
+            final controller = Get.find<ConversationViewController>(tag: guid);
+            // Gated: the typing indicator row sits between the message list and
+            // the text field, so toggling it mid-send moves the target
+            // SendAnimation is flying toward. Runs inline when no send is in
+            // flight, which is the overwhelmingly common case.
+            controller.messageListGate.run(() => controller.showTypingIndicator.value = display);
+          }
         }
         return;
       case "incoming-facetime":

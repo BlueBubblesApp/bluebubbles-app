@@ -1,11 +1,9 @@
-import 'package:bluebubbles/helpers/ui/theme_helpers.dart';
-import 'package:bluebubbles/generated/objectbox.g.dart';
-import 'package:bluebubbles/database/io/theme_object.dart';
-import 'package:flutter/material.dart';
-// (needed when generating objectbox model code)
-// ignore: unnecessary_import
 import 'package:objectbox/objectbox.dart';
 
+import 'theme_object.dart';
+
+/// Legacy ObjectBox entity struct used solely by `lib/generated/objectbox.g.dart`
+/// for native ObjectBox → Drift migration and baseline benchmarks.
 @Entity()
 class ThemeEntry {
   int? id;
@@ -14,10 +12,7 @@ class ThemeEntry {
   bool? isFont;
   int? fontSize;
   int? fontWeight;
-
-  Color? color;
-  String? get dbColor => color?.value.toRadixString(16);
-  set dbColor(String? s) => s == null ? color = null : color = HexColor(s);
+  String? dbColor;
 
   // ignore: deprecated_member_use_from_same_package
   final themeObject = ToOne<ThemeObject>();
@@ -26,27 +21,9 @@ class ThemeEntry {
     this.id,
     this.themeId,
     this.name,
-    this.color,
+    this.dbColor,
     this.isFont,
     this.fontSize,
     this.fontWeight,
   });
-
-  factory ThemeEntry.fromStyle(String title, TextStyle style) {
-    return ThemeEntry(
-      color: style.color,
-      name: title,
-      isFont: true,
-      fontSize: style.fontSize != null ? style.fontSize!.toInt() : 14,
-      fontWeight: FontWeight.values.indexOf(style.fontWeight ?? FontWeight.w400) + 1,
-    );
-  }
-
-  dynamic get style => isFont!
-      ? TextStyle(
-          color: color,
-          fontWeight: fontWeight != null ? FontWeight.values[fontWeight! - 1] : FontWeight.normal,
-          fontSize: fontSize?.toDouble(),
-        )
-      : color;
 }

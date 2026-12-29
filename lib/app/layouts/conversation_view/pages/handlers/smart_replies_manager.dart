@@ -1,6 +1,5 @@
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
-import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'package:google_mlkit_smart_reply/google_mlkit_smart_reply.dart' hide Message;
 
@@ -45,15 +44,12 @@ class SmartRepliesManager {
     for (final message in _context) {
       final text = sanitizeForMlKit(message.fullText);
       if (message.isFromMe ?? false) {
-        smartReply.addMessageToConversationFromLocalUser(
-          text,
-          message.dateCreated!.millisecondsSinceEpoch,
-        );
+        smartReply.addMessageToConversationFromLocalUser(text, message.dateCreated!.millisecondsSinceEpoch);
       } else {
         smartReply.addMessageToConversationFromRemoteUser(
           text,
           message.dateCreated!.millisecondsSinceEpoch,
-          message.handleRelation.target?.address ?? "participant",
+          message.handle?.address ?? "participant",
         );
       }
     }
@@ -77,7 +73,7 @@ class SmartRepliesManager {
 
   /// Clean up resources (close ML Kit processor).
   void dispose() {
-    if (!kIsWeb && !kIsDesktop) {
+    if (Capabilities.isMobileOs) {
       smartReply.close();
     }
   }

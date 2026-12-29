@@ -1,4 +1,3 @@
-import 'dart:io' as io;
 import 'package:bluebubbles/helpers/backend/settings_helpers.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
@@ -19,28 +18,22 @@ class FirebaseDatabaseService extends GetxService {
   @override
   void onInit() {
     super.onInit();
-    if (kIsDesktop || kIsWeb) {
-      FirebaseDart.setup(
-        platform: Platform.web(
-          currentUrl: Uri.base.toString(),
-          isMobile: false,
-          isOnline: true,
-        ),
-      );
+    if (Capabilities.isDesktopOs || Capabilities.isWeb) {
+      FirebaseDart.setup(platform: Platform.web(currentUrl: Uri.base.toString(), isMobile: false, isOnline: true));
     }
   }
 
   String? getClientId() {
-    if (kIsWeb && (kDebugMode || Uri.base.toString().contains("tneotia.github.io"))) {
+    if (Capabilities.isWeb && (kDebugMode || Uri.base.toString().contains("tneotia.github.io"))) {
       return '500464701389-5u2eogcqls1eljhu3hq825oed6iue1f0.apps.googleusercontent.com';
     }
-    if (kIsWeb) return '500464701389-8trcdkcj7ni5l4dn6n7l795rhb1asnh3.apps.googleusercontent.com';
-    if (kIsDesktop) return '500464701389-18rfq995s6dqo3e5d3n2e7i3ljr0uc9i.apps.googleusercontent.com';
+    if (Capabilities.isWeb) return '500464701389-8trcdkcj7ni5l4dn6n7l795rhb1asnh3.apps.googleusercontent.com';
+    if (Capabilities.isDesktopOs) return '500464701389-18rfq995s6dqo3e5d3n2e7i3ljr0uc9i.apps.googleusercontent.com';
     return null;
   }
 
   String? getServerClientId() {
-    if (!kIsWeb && io.Platform.isAndroid) {
+    if (Capabilities.isAndroid) {
       return '500464701389-8trcdkcj7ni5l4dn6n7l795rhb1asnh3.apps.googleusercontent.com';
     }
     return null;
@@ -52,12 +45,12 @@ class FirebaseDatabaseService extends GetxService {
       Map<String, dynamic>? data = response.data["data"];
       if (!isNullOrEmpty(data)) {
         FCMData newData = FCMData.fromMap(data!);
-        await SettingsSvc.saveFCMData(newData);
+        await SettingsSvc.saveFcmData(newData, wait: true);
       }
     } catch (e, s) {
       Logger.error("Failed to fetch Firebase Config!", error: e, trace: s);
       if (e is Response && e.statusCode == 404) {
-        await FCMData.deleteFcmData();
+        await SettingsSvc.deleteFcmData();
       }
 
       return false;
@@ -83,7 +76,7 @@ class FirebaseDatabaseService extends GetxService {
       String? url;
       Logger.info("Fetching new server URL from Firebase");
       // Use firebase_dart on web and desktop
-      if (kIsWeb || kIsDesktop) {
+      if (Capabilities.isWeb || Capabilities.isDesktopOs) {
         // Instantiate the FirebaseDatabase, and try to access the serverUrl field
         final defaultOptions = FirebaseOptions(
           apiKey: SettingsSvc.fcmData.apiKey ?? '',
@@ -97,7 +90,19 @@ class FirebaseDatabaseService extends GetxService {
         if (Firebase.apps.isEmpty) {
           app = await Firebase.initializeApp(options: defaultOptions);
         } else {
-          app = Firebase.apps.first;
+          final existing = Firebase.apps.first;
+          final opts = existing.options;
+          final matches =
+              opts.apiKey == defaultOptions.apiKey &&
+              opts.appId == defaultOptions.appId &&
+              opts.projectId == defaultOptions.projectId &&
+              opts.databaseURL == defaultOptions.databaseURL;
+          if (matches) {
+            app = existing;
+          } else {
+            await existing.delete();
+            app = await Firebase.initializeApp(options: defaultOptions);
+          }
         }
 
         if (!isNullOrEmpty(SettingsSvc.fcmData.firebaseURL)) {
@@ -120,8 +125,11 @@ class FirebaseDatabaseService extends GetxService {
         url = sanitizeServerAddress(address: await MethodChannelSvc.actions.getServerUrl());
       }
 
-      await saveNewServerUrl(url ?? SettingsSvc.settings.serverAddress.value,
-          force: true, restartSocket: restartSocket);
+      await saveNewServerUrl(
+        url ?? SettingsSvc.settings.serverAddress.value,
+        force: true,
+        restartSocket: restartSocket,
+      );
       return url;
     } catch (e, s) {
       Logger.error("Failed to fetch URL!", error: e, trace: s);

@@ -47,6 +47,9 @@ pubspeck.lock
 
 #objectbox
 .dart_tool/*
+/lib/libobjectbox.dylib
+/lib/libobjectbox.so
+/lib/objectbox.dll
 
 #private keys
 *.env

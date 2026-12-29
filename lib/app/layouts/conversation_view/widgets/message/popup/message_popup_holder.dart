@@ -4,14 +4,13 @@ import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/
 import 'package:bluebubbles/app/state/chat_state_scope.dart';
 import 'package:bluebubbles/app/state/message_state.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
+import 'package:bluebubbles/helpers/platform/web_browser_helpers.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
-import 'package:universal_html/html.dart' as html;
 
 class MessagePopupHolder extends StatefulWidget {
   const MessagePopupHolder({
@@ -49,16 +48,17 @@ class MessagePopupHolderState extends State<MessagePopupHolder> with ThemeHelper
     widget.cvController.subjectFocusNode.unfocus();
     if (size == null || childPos == null) return;
     childPos = Offset(
-        childPos.dx -
-            MediaQueryData.fromView(View.of(context)).padding.left -
-            (iOS ? 0 : NavigationSvc.widthChatListLeft(context)),
-        childPos.dy);
+      childPos.dx -
+          MediaQueryData.fromView(View.of(context)).padding.left -
+          (iOS ? 0 : NavigationSvc.widthChatListLeft(context)),
+      childPos.dy,
+    );
     final serverDetails = SettingsSvc.serverDetails;
     if (!iOS) {
       widget.cvController.selected.add(message);
     }
 
-    if (kIsDesktop || kIsWeb) {
+    if (Capabilities.prefersDesktopInteractions) {
       widget.cvController.showingOverlays = true;
     }
     final chatState = ChatStateScope.of(context);
@@ -117,15 +117,17 @@ class MessagePopupHolderState extends State<MessagePopupHolder> with ThemeHelper
     if (result != false) {
       widget.cvController.selected.clear();
     }
-    if (kIsDesktop || kIsWeb) {
+    if (Capabilities.prefersDesktopInteractions) {
       widget.cvController.showingOverlays = false;
       if (widget.cvController.editing.isEmpty) {
         widget.cvController.lastFocusedNode.requestFocus();
       } else {
         // This delay is necessary because there is a second instance of the focus node in the popup which gets focused otherwise
         // The autofocus doesn't seem to work on desktop
-        Future.delayed(const Duration(milliseconds: 500),
-            () => widget.cvController.editing.last.controller.focusNode?.requestFocus());
+        Future.delayed(
+          const Duration(milliseconds: 500),
+          () => widget.cvController.editing.last.controller.focusNode?.requestFocus(),
+        );
       }
     }
   }
@@ -153,12 +155,14 @@ class MessagePopupHolderState extends State<MessagePopupHolder> with ThemeHelper
       handleId: 0,
     );
 
-    Logger.debug("[sendTapback] Creating temp reaction: type=$reaction, parent=${message.guid}",
-        tag: "MessageReactivity");
+    Logger.debug(
+      "[sendTapback] Creating temp reaction: type=$reaction, parent=${message.guid}",
+      tag: "MessageReactivity",
+    );
 
     OutgoingMsgHandler.queue(
       OutgoingReaction(
-        chat: message.chat.target ?? ChatStateScope.chatOf(context),
+        chat: message.chat ?? ChatStateScope.chatOf(context),
         message: tempMessage,
         selectedMessage: message,
         reaction: reaction,
@@ -181,24 +185,31 @@ class MessagePopupHolderState extends State<MessagePopupHolder> with ThemeHelper
         onDoubleTap: disabled
             ? null
             : SettingsSvc.settings.doubleTapForDetails.value || isTempMessage
-                ? () => openPopup()
-                : SettingsSvc.settings.enableQuickTapback.value && widget.cvController.chat.isIMessage
-                    ? () => sendTapback(null, widget.part.part)
-                    : null,
+            ? () => openPopup()
+            : SettingsSvc.settings.enableQuickTapback.value && widget.cvController.chat.isIMessage
+            ? () => sendTapback(null, widget.part.part)
+            : null,
         onLongPress: disabled
             ? null
             : SettingsSvc.settings.doubleTapForDetails.value &&
-                    SettingsSvc.settings.enableQuickTapback.value &&
-                    widget.cvController.chat.isIMessage &&
-                    !isTempMessage
-                ? () => sendTapback(null, widget.part.part)
-                : () => openPopup(),
+                  SettingsSvc.settings.enableQuickTapback.value &&
+                  widget.cvController.chat.isIMessage &&
+                  !isTempMessage
+            ? () => sendTapback(null, widget.part.part)
+            : () => openPopup(),
+        onSecondaryTapDown: disabled
+            ? null
+            : (_) {
+                if (Capabilities.isWeb) {
+                  suppressNextContextMenu();
+                }
+              },
         onSecondaryTapUp: disabled
             ? null
-            : (details) async {
-                if (!kIsWeb && !kIsDesktop) return;
-                if (kIsWeb) {
-                  (await html.document.onContextMenu.first).preventDefault();
+            : (details) {
+                if (!Capabilities.prefersDesktopInteractions) return;
+                if (Capabilities.isWeb) {
+                  suppressNextContextMenu();
                 }
                 openPopup();
               },
@@ -209,10 +220,7 @@ class MessagePopupHolderState extends State<MessagePopupHolder> with ThemeHelper
 }
 
 class PopupScope extends InheritedWidget {
-  const PopupScope({
-    super.key,
-    required super.child,
-  });
+  const PopupScope({super.key, required super.child});
 
   static PopupScope? maybeOf(BuildContext context) {
     return context.dependOnInheritedWidgetOfExactType<PopupScope>();

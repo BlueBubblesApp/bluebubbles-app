@@ -1,5 +1,6 @@
 import 'package:bluebubbles/app/state/handle_state.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
+import 'package:bluebubbles/helpers/ui/entity_ui_helpers.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
@@ -10,17 +11,18 @@ import 'package:get/get.dart';
 import 'package:universal_io/io.dart';
 
 class ContactAvatarWidget extends StatefulWidget {
-  const ContactAvatarWidget(
-      {super.key,
-      this.size,
-      this.fontSize,
-      this.borderThickness = 2.0,
-      this.editable = true,
-      this.handle,
-      this.contact,
-      this.scaleSize = true,
-      this.preferHighResAvatar = false,
-      this.padding = EdgeInsets.zero});
+  const ContactAvatarWidget({
+    super.key,
+    this.size,
+    this.fontSize,
+    this.borderThickness = 2.0,
+    this.editable = true,
+    this.handle,
+    this.contact,
+    this.scaleSize = true,
+    this.preferHighResAvatar = false,
+    this.padding = EdgeInsets.zero,
+  });
 
   /// Canonical decode size for avatar images. Every avatar usage shares one
   /// ImageCache entry per file regardless of on-screen size — one decode per
@@ -31,12 +33,13 @@ class ContactAvatarWidget extends StatefulWidget {
   /// The one image provider every avatar file is drawn and precached with. `fit` keeps the
   /// photo's aspect ratio (fits it inside avatarDecodeSize²); callers crop with BoxFit.cover.
   /// Decoding to an exact square squashed portrait/landscape contact photos.
-  static ImageProvider avatarImage(String path) => ResizeImage(
-        FileImage(File(path)),
-        width: avatarDecodeSize,
-        height: avatarDecodeSize,
-        policy: ResizeImagePolicy.fit,
-      );
+  static ImageProvider avatarImage(String path) {
+    final cached = CachedAssetImageProvider.parseUri(path);
+    final ImageProvider base = cached != null
+        ? CachedAssetImageProvider(cached.namespace, cached.key)
+        : FileImage(File(path));
+    return ResizeImage(base, width: avatarDecodeSize, height: avatarDecodeSize, policy: ResizeImagePolicy.fit);
+  }
 
   final Handle? handle;
   final ContactV2? contact;
@@ -53,7 +56,7 @@ class ContactAvatarWidget extends StatefulWidget {
 }
 
 class _ContactAvatarWidgetState extends State<ContactAvatarWidget> with ThemeHelpers {
-  ContactV2? get contactV2 => widget.contact ?? widget.handle?.contactsV2.firstOrNull;
+  ContactV2? get contactV2 => widget.contact ?? widget.handle?.contacts.firstOrNull;
   late final String keyPrefix = widget.handle?.address ?? randomString(8);
 
   HandleState? _handleState;
@@ -75,6 +78,7 @@ class _ContactAvatarWidgetState extends State<ContactAvatarWidget> with ThemeHel
   }
 
   void onAvatarTap() async {
+    if (widget.handle == null) return;
     final isIOS = SettingsSvc.settings.skin.value == Skins.iOS;
     if (isIOS && !SettingsSvc.settings.colorfulAvatars.value && !SettingsSvc.settings.colorfulBubbles.value) return;
 
@@ -83,21 +87,29 @@ class _ContactAvatarWidgetState extends State<ContactAvatarWidget> with ThemeHel
       context,
       widget.handle?.color != null ? HexColor(widget.handle!.color!) : toColorGradient(widget.handle!.address)[0],
       title: SizedBox(
-          width: NavigationSvc.width(context) - 112,
-          child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        width: NavigationSvc.width(context) - 112,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
             Text('Choose a Color', style: context.theme.textTheme.titleLarge),
             TextButton(
               onPressed: () async {
                 didReset = true;
                 Navigator.of(context, rootNavigator: true).pop();
                 widget.handle!.color = null;
-                await widget.handle!.saveAsync(updateColor: true);
+                if (widget.handle!.id != null) {
+                  await HandleRepo.updateColor(widget.handle!.id!, null);
+                } else {
+                  await HandleRepo.upsertHandle(widget.handle!);
+                }
                 // Notify ContactServiceV2 that this handle was updated
                 ContactsSvcV2.notifyHandlesUpdated([widget.handle!.id!]);
               },
               child: const Text("RESET"),
-            )
-          ])),
+            ),
+          ],
+        ),
+      ),
       width: 40,
       height: 40,
       spacing: 0,
@@ -109,17 +121,14 @@ class _ContactAvatarWidgetState extends State<ContactAvatarWidget> with ThemeHel
       colorCodeHasColor: true,
       backgroundColor: context.theme.dialogTheme.backgroundColor ?? context.theme.colorScheme.surfaceContainerHighest,
       barrierColor: context.theme.dialogTheme.barrierColor ?? context.theme.colorScheme.shadow.withValues(alpha: 0.6),
-      pickersEnabled: <ColorPickerType, bool>{
-        ColorPickerType.wheel: true,
-      },
-      copyPasteBehavior: const ColorPickerCopyPasteBehavior(
-        parseShortHexCode: true,
-      ),
-      actionButtons: const ColorPickerActionButtons(
-        dialogActionButtons: true,
-      ),
+      pickersEnabled: <ColorPickerType, bool>{ColorPickerType.wheel: true},
+      copyPasteBehavior: const ColorPickerCopyPasteBehavior(parseShortHexCode: true),
+      actionButtons: const ColorPickerActionButtons(dialogActionButtons: true),
       constraints: BoxConstraints(
-          minHeight: 480, minWidth: NavigationSvc.width(context) - 70, maxWidth: NavigationSvc.width(context) - 70),
+        minHeight: 480,
+        minWidth: NavigationSvc.width(context) - 70,
+        maxWidth: NavigationSvc.width(context) - 70,
+      ),
     );
 
     if (didReset) return;
@@ -130,10 +139,14 @@ class _ContactAvatarWidgetState extends State<ContactAvatarWidget> with ThemeHel
     if (!isNullOrEmpty(gradient) && gradient[0] == color) {
       widget.handle!.color = null;
     } else {
-      widget.handle!.color = color.value.toRadixString(16);
+      widget.handle!.color = color.toARGB32().toRadixString(16);
     }
 
-    await widget.handle!.saveAsync(updateColor: true);
+    if (widget.handle!.id != null) {
+      await HandleRepo.updateColor(widget.handle!.id!, widget.handle!.color);
+    } else {
+      await HandleRepo.upsertHandle(widget.handle!);
+    }
     // Notify ContactServiceV2 that this handle was updated
     ContactsSvcV2.notifyHandlesUpdated([widget.handle!.id!]);
   }
@@ -181,8 +194,8 @@ class _ContactAvatarWidgetState extends State<ContactAvatarWidget> with ThemeHel
 
     // Build once with all reactive values in outer Obx
     return Obx(() {
-      final size =
-          ((widget.size ?? 40) * (widget.scaleSize ? SettingsSvc.settings.avatarScale.value : 1)).roundToDouble();
+      final size = ((widget.size ?? 40) * (widget.scaleSize ? SettingsSvc.settings.avatarScale.value : 1))
+          .roundToDouble();
       // Read from HandleState reactively so Obx rebuilds on contact sync.
       final colorStr = _handleState?.color.value;
       final colors = colorStr != null
@@ -190,12 +203,14 @@ class _ContactAvatarWidgetState extends State<ContactAvatarWidget> with ThemeHel
           : toColorGradient(widget.handle?.address);
       // HandleState is refreshed from the DB on contact sync; widget.handle can still hold a removed contact.
       final cachedAvatarPath = _handleState != null ? _handleState!.avatarPath.value : contactV2?.avatarPath;
-      final cachedInitials =
-          _handleState != null ? _handleState!.initials.value : contactV2?.initials ?? widget.handle?.initials;
+      final cachedInitials = _handleState != null
+          ? _handleState!.initials.value
+          : contactV2?.initials ?? widget.handle?.initials;
       final hideContactInfo = SettingsSvc.settings.redactedMode.value && SettingsSvc.settings.hideContactInfo.value;
       final genAvatars = SettingsSvc.settings.redactedMode.value && SettingsSvc.settings.generateFakeAvatars.value;
       final iOS = SettingsSvc.settings.skin.value == Skins.iOS;
-      final colorfulAvatars = !iOS ||
+      final colorfulAvatars =
+          !iOS ||
           SettingsSvc.settings.colorfulAvatars.value ||
           (SettingsSvc.settings.skin.value == Skins.Material && ThemeSvc.isAnyMaterialYouSelected);
       final userAvatarPath = SettingsSvc.settings.userAvatarPath.value;
@@ -206,10 +221,13 @@ class _ContactAvatarWidgetState extends State<ContactAvatarWidget> with ThemeHel
         child: InkWell(
           customBorder: const CircleBorder(),
           splashColor: Colors.black,
-          onTap: (!widget.editable || (!kIsDesktop && widget.handle == null && contactV2 == null))
+          onTap: (!widget.editable ||
+                  (Capabilities.hasNativeContacts
+                      ? (widget.handle == null && contactV2 == null)
+                      : widget.handle == null))
               ? null
               : () async {
-                  if (kIsDesktop) {
+                  if (!Capabilities.hasNativeContacts) {
                     onAvatarTap();
                   } else if (contactV2 != null && contactV2!.isNative) {
                     try {
@@ -225,7 +243,9 @@ class _ContactAvatarWidgetState extends State<ContactAvatarWidget> with ThemeHel
                     );
                   }
                 },
-          onLongPress: kIsDesktop || !widget.editable || widget.handle == null ? null : onAvatarTap,
+          onLongPress: !Capabilities.hasNativeContacts || !widget.editable || widget.handle == null
+              ? null
+              : onAvatarTap,
           child: Container(
             key: Key("$keyPrefix-avatar-container"),
             width: size,
@@ -246,11 +266,12 @@ class _ContactAvatarWidgetState extends State<ContactAvatarWidget> with ThemeHel
                 stops: [0.3, 0.9],
               ),
               border: Border.all(
-                  color: iOS || SettingsSvc.settings.skin.value == Skins.Samsung
-                      ? tileColor
-                      : context.theme.colorScheme.surface,
-                  width: widget.borderThickness,
-                  strokeAlign: BorderSide.strokeAlignOutside),
+                color: iOS || SettingsSvc.settings.skin.value == Skins.Samsung
+                    ? tileColor
+                    : context.theme.colorScheme.surface,
+                width: widget.borderThickness,
+                strokeAlign: BorderSide.strokeAlignOutside,
+              ),
               shape: BoxShape.circle,
             ),
             clipBehavior: Clip.antiAlias,
@@ -267,7 +288,9 @@ class _ContactAvatarWidgetState extends State<ContactAvatarWidget> with ThemeHel
                   backgroundColor: Colors.transparent,
                 );
               } else if (!hideContactInfo && !genAvatars && contactV2Avatar != null) {
-                final initials = cachedInitials?.substring(0, iOS ? null : 1);
+                final initials = (cachedInitials != null && cachedInitials.isNotEmpty)
+                    ? (iOS ? cachedInitials : cachedInitials.substring(0, 1))
+                    : null;
                 // Use ContactV2 avatar (from file path)
                 return SizedBox.expand(
                   child: Image(
@@ -291,13 +314,15 @@ class _ContactAvatarWidgetState extends State<ContactAvatarWidget> with ThemeHel
                 );
               } else if (isNullOrEmpty(contactV2Avatar) || hideContactInfo || genAvatars) {
                 // Use reactive initials from HandleState
-                String? initials = cachedInitials?.substring(0, iOS ? null : 1);
+                final String? initials = (cachedInitials != null && cachedInitials.isNotEmpty)
+                    ? (iOS ? cachedInitials : cachedInitials.substring(0, 1))
+                    : null;
                 if (!isNullOrEmpty(initials) && !hideContactInfo && !genAvatars) {
                   return _buildInitialsOrIcon(size, iOS, initials);
-                } else if (genAvatars && widget.handle?.fakeAvatar != null) {
-                  return widget.handle!.fakeAvatar;
-                } else if (genAvatars && contactV2?.fakeAvatar != null) {
-                  return contactV2!.fakeAvatar;
+                } else if (genAvatars && widget.handle != null) {
+                  return buildFakeHandleAvatar(widget.handle!.address);
+                } else if (genAvatars && contactV2 != null) {
+                  return buildFakeContactAvatar(contactV2!.displayName);
                 } else {
                   return _buildInitialsOrIcon(size, iOS, null);
                 }

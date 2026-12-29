@@ -1,4 +1,3 @@
-import 'package:bluebubbles/database/database.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/network/server_refusal.dart';
@@ -20,11 +19,12 @@ class SendLaterReconciler {
 
   /// Looks up every pending message and applies what the server has, through the same path as a live update.
   static Future<void> run() async {
-    if (kIsWeb || _running || !GetIt.I.isRegistered<IncomingMessageHandler>()) return;
+    if (_running || !GetIt.I.isRegistered<IncomingMessageHandler>()) return;
     _running = true;
     try {
-      for (final stored in _pendingMessages()) {
-        final chat = stored.chat.target;
+      final pending = await _pendingMessages();
+      for (final stored in pending) {
+        final chat = stored.chat ?? (stored.chatId != null ? await ChatRepo.findById(stored.chatId!) : null);
         if (chat == null) continue;
         final update = await lookUp(
           stored,
@@ -40,12 +40,8 @@ class SendLaterReconciler {
     }
   }
 
-  static List<Message> _pendingMessages() {
-    final query = Database.messages
-        .query(Message_.scheduleType.equals(Message.sendLaterType) & Message_.dateDeleted.isNull())
-        .build();
-    final messages = query.find();
-    query.close();
+  static Future<List<Message>> _pendingMessages() async {
+    final messages = await MessageRepo.findSendLaterMessages(includeDeleted: false);
     return messages.where((m) => m.isPendingSendLater).toList();
   }
 

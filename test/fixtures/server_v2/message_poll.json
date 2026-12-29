@@ -1,0 +1,37 @@
+{
+  "status": 200,
+  "headers": {
+    "content-type": "application/json",
+    "access-control-allow-origin": "*",
+    "access-control-allow-headers": "*",
+    "server": "BlueBubbles"
+  },
+  "bodyKind": "json",
+  "body": {
+    "status": 200,
+    "data": {
+      "latest_state_guid": "10C9DBB0-61B4-41E1-82D9-35139FE060AD",
+      "votes": [],
+      "guid": "10C9DBB0-61B4-41E1-82D9-35139FE060AD",
+      "title": "",
+      "creator_handle": "tester",
+      "session_id": "0AEEC8D0-FB9F-4954-8E91-C5A058DE6B9D",
+      "options": [
+        {
+          "id": "OPT-1",
+          "text": "REDACTED",
+          "can_be_edited": false,
+          "creator_handle": "tester"
+        },
+        {
+          "creator_handle": "tester",
+          "id": "OPT-2",
+          "text": "REDACTED",
+          "can_be_edited": false
+        }
+      ]
+    },
+    "message": "Successfully fetched poll!"
+  },
+  "recordedFrom": "swift"
+}

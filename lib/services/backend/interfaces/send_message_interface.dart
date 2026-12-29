@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:bluebubbles/env.dart';
 import 'package:bluebubbles/services/backend/actions/send_message_actions.dart';
 import 'package:bluebubbles/services/isolates/global_isolate.dart';
@@ -86,8 +88,10 @@ class SendMessageInterface {
     if (isIsolate) {
       return await SendMessageActions.sendMultipartMessage(data);
     }
-    return await GetIt.I<GlobalIsolate>()
-        .send<Map<String, dynamic>>(IsolateRequestType.sendMultipartMessage, input: data);
+    return await GetIt.I<GlobalIsolate>().send<Map<String, dynamic>>(
+      IsolateRequestType.sendMultipartMessage,
+      input: data,
+    );
   }
 
   /// Sends [files] (`{guid, path, name}`, in order) as one message and returns the server's response body.
@@ -112,12 +116,14 @@ class SendMessageInterface {
     if (isIsolate) {
       return await SendMessageActions.sendMultiAttachmentMessage(data);
     }
-    return await GetIt.I<GlobalIsolate>()
-        .send<Map<String, dynamic>>(IsolateRequestType.sendMultiAttachmentMessage, input: data);
+    return await GetIt.I<GlobalIsolate>().send<Map<String, dynamic>>(
+      IsolateRequestType.sendMultiAttachmentMessage,
+      input: data,
+    );
   }
 
   /// Sends an iMessage app balloon and returns the decoded server response body. The isolate reads the picture at
-  /// [imagePath], if there is one.
+  /// [imagePath] (native) or uses [imageBytes] (web), if there is one.
   static Future<Map<String, dynamic>> sendAppMessage({
     required String chatGuid,
     required String tempGuid,
@@ -129,6 +135,7 @@ class SendMessageInterface {
     String? summary,
     String? caption,
     String? imagePath,
+    Uint8List? imageBytes,
     bool liveLayout = false,
   }) async {
     final data = {
@@ -142,6 +149,7 @@ class SendMessageInterface {
       'summary': summary,
       'caption': caption,
       'imagePath': imagePath,
+      'imageBytes': imageBytes,
       'liveLayout': liveLayout,
     };
     if (isIsolate) {
@@ -152,12 +160,13 @@ class SendMessageInterface {
 
   /// Sends an attachment and returns the decoded server response body.
   ///
-  /// The isolate reads [filePath] from disk and constructs the multipart form
-  /// locally. Upload progress is not reported in v1.
+  /// On native platforms the isolate reads [filePath] from disk and constructs
+  /// the multipart form locally; on Web [fileBytes] is uploaded directly from memory.
   static Future<Map<String, dynamic>> sendAttachmentMessage({
     required String chatGuid,
     required String tempGuid,
-    required String filePath,
+    String? filePath,
+    Uint8List? fileBytes,
     required String fileName,
     required int fileSize,
     String? method,
@@ -172,6 +181,7 @@ class SendMessageInterface {
       'chatGuid': chatGuid,
       'tempGuid': tempGuid,
       'filePath': filePath,
+      'fileBytes': fileBytes,
       'fileName': fileName,
       'fileSize': fileSize,
       'method': method,
@@ -185,7 +195,9 @@ class SendMessageInterface {
     if (isIsolate) {
       return await SendMessageActions.sendAttachmentMessage(data);
     }
-    return await GetIt.I<GlobalIsolate>()
-        .send<Map<String, dynamic>>(IsolateRequestType.sendAttachmentMessage, input: data);
+    return await GetIt.I<GlobalIsolate>().send<Map<String, dynamic>>(
+      IsolateRequestType.sendAttachmentMessage,
+      input: data,
+    );
   }
 }

@@ -8,24 +8,32 @@ class ChatCreatorUtils {
   static const List<int> _phoneMatchLengths = <int>[15, 14, 13, 12, 11, 10, 9, 8, 7];
 
   static List<ContactV2> filterContacts(List<ContactV2> contacts, String query) {
+    final q = query.toLowerCase();
+    final numericQ = cleansePhoneNumber(q);
     return contacts
         .where((e) =>
-            e.computedDisplayName.toLowerCase().contains(query) ||
-            (e.nickname?.toLowerCase().contains(query) ?? false) ||
-            e.phoneNumbers.firstWhereOrNull((p) => cleansePhoneNumber(p.number.toLowerCase()).contains(query)) !=
+            e.computedDisplayName.toLowerCase().contains(q) ||
+            (e.nickname?.toLowerCase().contains(q) ?? false) ||
+            e.phoneNumbers.firstWhereOrNull((p) {
+                  final cleaned = cleansePhoneNumber(p.number.toLowerCase());
+                  return cleaned.contains(q) || (numericQ.isNotEmpty && cleaned.contains(numericQ));
+                }) !=
                 null ||
-            e.emailAddresses.firstWhereOrNull((email) => email.address.toLowerCase().contains(query)) != null)
+            e.emailAddresses.firstWhereOrNull((email) => email.address.toLowerCase().contains(q)) != null)
         .toList();
   }
 
   static List<Chat> filterChats(List<Chat> chats, String query, ChatServiceType selectedService) {
+    if (selectedService == ChatServiceType.rcs) return const [];
+    final q = query.toLowerCase();
     return chats
         .where(
           (chat) =>
               (selectedService.isIMessageService == chat.isIMessage) &&
-              (chat.getTitle().toLowerCase().contains(query) ||
+              (chat.getTitle().toLowerCase().contains(q) ||
                   chat.handles.firstWhereOrNull((handle) =>
-                          handle.address.contains(query) || handle.displayName.toLowerCase().contains(query)) !=
+                          handle.address.toLowerCase().contains(q) ||
+                          handle.displayName.toLowerCase().contains(q)) !=
                       null),
         )
         .toList();
@@ -35,26 +43,45 @@ class ChatCreatorUtils {
     final people = chat.people;
     if (people.length != selectedAddresses.length) return false;
 
-    int matches = 0;
+    final matchedIndices = <int>{};
     for (final address in selectedAddresses) {
-      for (final participant in people) {
-        if (addressesMatch(address, participant.address)) {
-          matches += 1;
+      int? matchedIndex;
+      for (int i = 0; i < people.length; i++) {
+        if (matchedIndices.contains(i)) continue;
+        if (addressesMatch(address, people[i].address)) {
+          matchedIndex = i;
           break;
         }
       }
+      if (matchedIndex == null) return false;
+      matchedIndices.add(matchedIndex);
     }
 
-    return matches == selectedAddresses.length;
+    return matchedIndices.length == selectedAddresses.length;
   }
 
   /// Compares two handle addresses (phone numbers or emails), tolerating
   /// differing phone number formats (country code, punctuation, etc).
   static bool addressesMatch(String a, String b) {
-    if (a.isEmail && !b.isEmail) return false;
-    if (a == b) return true;
+    final trimmedA = a.trim();
+    final trimmedB = b.trim();
+    if (trimmedA.isEmpty || trimmedB.isEmpty) return false;
 
-    final numeric = a.numericOnly();
-    return _phoneMatchLengths.contains(numeric.length) && cleansePhoneNumber(b).endsWith(numeric);
+    final aIsEmail = trimmedA.isEmail;
+    final bIsEmail = trimmedB.isEmail;
+    if (aIsEmail || bIsEmail) {
+      return aIsEmail && bIsEmail && trimmedA.toLowerCase() == trimmedB.toLowerCase();
+    }
+
+    if (trimmedA == trimmedB) return true;
+
+    final numA = trimmedA.numericOnly();
+    final numB = trimmedB.numericOnly();
+    if (numA.isEmpty || numB.isEmpty) return false;
+    if (numA == numB) return true;
+
+    final shorter = numA.length <= numB.length ? numA : numB;
+    final longer = numA.length <= numB.length ? numB : numA;
+    return _phoneMatchLengths.contains(shorter.length) && longer.endsWith(shorter);
   }
 }

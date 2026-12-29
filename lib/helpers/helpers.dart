@@ -1,3 +1,5 @@
+export 'platform/app_layout.dart';
+export 'platform/platform_capabilities.dart';
 export 'backend/sync/sync_helpers.dart';
 export 'network/metadata_helper.dart';
 export 'network/network_error_handler.dart';
@@ -5,6 +7,7 @@ export 'network/network_helpers.dart';
 export 'network/url_utils.dart';
 export 'network/network_tasks.dart';
 export 'types/classes/chat_service_type.dart';
+export 'types/extensions/collection_extensions.dart';
 export 'types/extensions/extensions.dart';
 export 'types/helpers/contact_helpers.dart';
 export 'types/helpers/date_helpers.dart';

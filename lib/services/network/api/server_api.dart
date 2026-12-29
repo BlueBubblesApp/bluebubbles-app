@@ -20,7 +20,7 @@ class ServerApi {
         cancelToken: cancelToken,
       );
       return _svc.returnSuccessOrError(response);
-    });
+    }, checkOrigin: customUrl == null);
   }
 
   /// The server's subscription tier (`tier` is null without a license). v2 servers only.

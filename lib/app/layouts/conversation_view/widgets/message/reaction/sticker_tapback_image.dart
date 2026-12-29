@@ -1,4 +1,5 @@
 import 'package:bluebubbles/database/models.dart';
+import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -22,6 +23,7 @@ class StickerTapbackImage extends StatefulWidget {
 
 class _StickerTapbackImageState extends State<StickerTapbackImage> {
   String? _path;
+  ImageProvider? _webProvider;
   String? _loadedGuid;
   bool _failed = false;
   // Not on disk, and auto-download is off (or waiting for wifi): a tap downloads it
@@ -56,6 +58,16 @@ class _StickerTapbackImageState extends State<StickerTapbackImage> {
     _awaitingTap = false;
     _downloadWatch?.dispose();
     _downloadWatch = null;
+    if (!Capabilities.hasLocalFileSystem) {
+      final provider = MediaStoreSvc.resolveImageProvider(attachment);
+      if (mounted) {
+        setState(() {
+          _webProvider = provider;
+          _failed = provider == null;
+        });
+      }
+      return;
+    }
     if (await FileSystemEntity.type(attachment.path) == FileSystemEntityType.notFound) {
       if (await AttachmentsSvc.canAutoDownload(requestStoragePermission: false)) {
         _download(attachment);
@@ -93,12 +105,15 @@ class _StickerTapbackImageState extends State<StickerTapbackImage> {
   @override
   Widget build(BuildContext context) {
     final placeholder = widget.placeholder;
+    final ImageProvider? provider = Capabilities.hasLocalFileSystem
+        ? (_path != null ? FileImage(File(_path!)) : null)
+        : _webProvider;
     if (placeholder != null) {
-      if (_path == null || _failed) return placeholder;
+      if (provider == null || _failed) return placeholder;
       return SizedBox.square(
         dimension: widget.size,
-        child: Image.file(
-          File(_path!),
+        child: Image(
+          image: provider,
           gaplessPlayback: true,
           fit: BoxFit.contain,
           errorBuilder: (_, _, _) => placeholder,
@@ -116,9 +131,9 @@ class _StickerTapbackImageState extends State<StickerTapbackImage> {
         child: FittedBox(child: Icon(Icons.download_outlined, color: context.theme.colorScheme.outline)),
       );
     }
-    if (_path == null) return const SizedBox.shrink();
-    return Image.file(
-      File(_path!),
+    if (provider == null) return const SizedBox.shrink();
+    return Image(
+      image: provider,
       gaplessPlayback: true,
       fit: BoxFit.contain,
       errorBuilder: (_, _, _) => fallback,

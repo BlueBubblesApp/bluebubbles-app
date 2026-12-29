@@ -107,7 +107,7 @@ class ConversationViewState extends State<ConversationView> with ThemeHelpers<Co
     return PreferredSize(
       preferredSize: Size(
         double.infinity, // width is ignored by Scaffold
-        (kIsDesktop ? (!iOS ? 25 : 5) : 0) +
+        (Capabilities.hasWindowControls ? (!iOS ? 25 : 5) : 0) +
             90 * (iOS ? SettingsSvc.settings.avatarScale.value : 0) +
             (!iOS ? kToolbarHeight : 0),
       ),
@@ -132,9 +132,7 @@ class ConversationViewState extends State<ConversationView> with ThemeHelpers<Co
     );
     final composer = GestureDetector(
       onPanUpdate: _onPanUpdate,
-      child: ConversationTextField(
-        parentController: controller,
-      ),
+      child: ConversationTextField(parentController: controller),
     );
     return GradientBackground(
       controller: controller,
@@ -146,35 +144,36 @@ class ConversationViewState extends State<ConversationView> with ThemeHelpers<Co
             builder: (context) {
               final bottomInset = MediaQuery.paddingOf(context).bottom;
               if (bottomInset <= 0) return const SizedBox.shrink();
-              return Obx(() => Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    height: bottomInset,
-                    child: IgnorePointer(
-                      child: ColoredBox(
-                        color: controller.showAttachmentPicker.value || controller.showGamePicker.value
-                            ? context.theme.colorScheme.surface
-                            : Colors.transparent,
-                      ),
+              return Obx(
+                () => Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  height: bottomInset,
+                  child: IgnorePointer(
+                    child: ColoredBox(
+                      color: controller.showAttachmentPicker.value || controller.showGamePicker.value
+                          ? context.theme.colorScheme.surface
+                          : Colors.transparent,
                     ),
-                  ));
+                  ),
+                ),
+              );
             },
           ),
           Builder(
             builder: (context) {
               // padding.bottom reads 0 while the keyboard covers the nav bar
               final bottomInset = MediaQuery.paddingOf(context).bottom + MediaQuery.viewInsetsOf(context).bottom;
-              final column = Column(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [messages, composer],
-              );
+              final column = Column(mainAxisAlignment: MainAxisAlignment.end, children: [messages, composer]);
               // The formatting panel takes the keyboard's whole height (nav bar included) and pads its own content
               // above the nav bar, as it must in the chat creator, so here it reaches the screen's bottom edge too
-              return Obx(() => Padding(
-                    padding: EdgeInsets.only(bottom: controller.showTextFormattingPanel.value ? 0 : bottomInset),
-                    child: column,
-                  ));
+              return Obx(
+                () => Padding(
+                  padding: EdgeInsets.only(bottom: controller.showTextFormattingPanel.value ? 0 : bottomInset),
+                  child: column,
+                ),
+              );
             },
           ),
           // The body extends behind the header, whose height is in the top padding
@@ -251,29 +250,26 @@ class ConversationViewState extends State<ConversationView> with ThemeHelpers<Co
         final isDark = ThemeSvc.inDarkMode(context);
         chatState.themeVersion.value;
         final themeName = isDark ? chatState.customThemeDark.value : chatState.customThemeLight.value;
-        final baseTheme = ThemeStruct.resolveByName(themeName, isDark ? Brightness.dark : Brightness.light).data;
+        final baseTheme = ThemeSvc.resolveByName(themeName, isDark ? Brightness.dark : Brightness.light).data;
 
         final colorScheme = baseTheme.colorScheme;
         final bubbleColors = baseTheme.extensions[BubbleColors] as BubbleColors?;
         final bubbleColor = bubbleColors != null
             ? (chat.isIMessage
-                ? bubbleColors.iMessageBubbleColor ?? colorScheme.iMessageBubble
-                : bubbleColors.smsBubbleColor ?? colorScheme.smsBubble)
+                  ? bubbleColors.iMessageBubbleColor ?? colorScheme.iMessageBubble
+                  : bubbleColors.smsBubbleColor ?? colorScheme.smsBubble)
             : colorScheme.bubble(context, chat.isIMessage);
         final onBubbleColor = bubbleColors != null
             ? (chat.isIMessage
-                ? bubbleColors.oniMessageBubbleColor ?? colorScheme.oniMessageBubble
-                : bubbleColors.onSmsBubbleColor ?? colorScheme.onSmsBubble)
+                  ? bubbleColors.oniMessageBubbleColor ?? colorScheme.oniMessageBubble
+                  : bubbleColors.onSmsBubbleColor ?? colorScheme.onSmsBubble)
             : colorScheme.onBubble(context, chat.isIMessage);
 
         return Theme(
           data: baseTheme.withEmojiFallback.copyWith(
             // Override primary color with our custom bubble color.
             primaryColor: bubbleColor,
-            colorScheme: colorScheme.copyWith(
-              primary: bubbleColor,
-              onPrimary: onBubbleColor,
-            ),
+            colorScheme: colorScheme.copyWith(primary: bubbleColor, onPrimary: onBubbleColor),
           ),
           child: PopScope(
             canPop: false,
@@ -318,10 +314,7 @@ class ConversationViewState extends State<ConversationView> with ThemeHelpers<Co
               extendBodyBehindAppBar: true,
               resizeToAvoidBottomInset: false,
               appBar: _appBar,
-              body: Actions(
-                actions: _actionsMap,
-                child: _bodyContent,
-              ),
+              body: Actions(actions: _actionsMap, child: _bodyContent),
             ),
           ),
         );

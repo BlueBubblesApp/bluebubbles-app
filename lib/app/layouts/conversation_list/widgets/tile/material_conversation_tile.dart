@@ -2,6 +2,7 @@ import 'package:bluebubbles/app/layouts/conversation_list/widgets/tile/conversat
 import 'package:bluebubbles/app/layouts/conversation_list/widgets/tile/trailing_state_mixin.dart';
 import 'package:bluebubbles/app/state/chat_state_scope.dart';
 import 'package:bluebubbles/app/wrappers/stateful_boilerplate.dart';
+import 'package:bluebubbles/database/entities/chat_entity.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/material.dart';
@@ -40,6 +41,7 @@ class _MaterialConversationTileState extends CustomState<MaterialConversationTil
       child: InkWell(
         mouseCursor: MouseCursor.defer,
         onTap: () => controller.onTap(context),
+        onSecondaryTapDown: controller.onSecondaryTapDown,
         onSecondaryTapUp: (details) => controller.onSecondaryTap(Get.context!, details),
         onLongPress: controller.onLongPress,
         borderRadius: const BorderRadius.only(
@@ -96,8 +98,9 @@ class _MaterialConversationTileState extends CustomState<MaterialConversationTil
       chatState: controller.chatState,
       child: Obx(() {
         NavigationSvc.listener.value;
+        final avatarOnly = NavigationSvc.isAvatarOnly(context);
         return AnimatedContainer(
-          padding: const EdgeInsets.only(left: 10),
+          padding: avatarOnly ? EdgeInsets.zero : const EdgeInsets.only(left: 10),
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
             borderRadius: const BorderRadius.only(
@@ -115,10 +118,11 @@ class _MaterialConversationTileState extends CustomState<MaterialConversationTil
                             : null,
           ),
           duration: const Duration(milliseconds: 100),
-          child: NavigationSvc.isAvatarOnly(context)
+          child: avatarOnly
               ? InkWell(
                   mouseCursor: MouseCursor.defer,
                   onTap: () => controller.onTap(context),
+                  onSecondaryTapDown: controller.onSecondaryTapDown,
                   onSecondaryTapUp: (details) => controller.onSecondaryTap(Get.context!, details),
                   onLongPress: controller.onLongPress,
                   borderRadius: const BorderRadius.only(
@@ -126,8 +130,10 @@ class _MaterialConversationTileState extends CustomState<MaterialConversationTil
                     bottomLeft: Radius.circular(20),
                   ),
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 10.0, horizontal: 15.0),
-                    child: Center(child: leading),
+                    padding: const EdgeInsets.symmetric(vertical: 10.0, horizontal: 6.0),
+                    child: Center(
+                      child: FittedBox(fit: BoxFit.scaleDown, child: leading),
+                    ),
                   ),
                 )
               : child,
@@ -197,7 +203,7 @@ class _MaterialTrailingState extends CustomState<MaterialTrailing, void, Convers
               children: [
                 if (chatState.isPinned.value)
                   Icon(Icons.push_pin_outlined, size: 18, color: context.theme.colorScheme.outline),
-                if (muteType != "mute" && unread) ...[
+                if (ChatMuteType.fromKey(muteType) != ChatMuteType.mute && unread) ...[
                   if (chatState.isPinned.value) const SizedBox(width: 5),
                   Container(
                     width: 13,
@@ -208,8 +214,8 @@ class _MaterialTrailingState extends CustomState<MaterialTrailing, void, Convers
                     ),
                   ),
                 ],
-                if (muteType == "mute") const SizedBox(width: 5),
-                if (muteType == "mute")
+                if (ChatMuteType.fromKey(muteType) == ChatMuteType.mute) const SizedBox(width: 5),
+                if (ChatMuteType.fromKey(muteType) == ChatMuteType.mute)
                   Icon(
                     Icons.notifications_off_outlined,
                     color: controller.shouldHighlight.value || unread

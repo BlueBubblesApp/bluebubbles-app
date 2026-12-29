@@ -12,7 +12,6 @@ import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/messages_view_components.dart';
 import 'package:bluebubbles/app/wrappers/scrollbar_wrapper.dart';
 import 'package:bluebubbles/app/wrappers/theme_switcher.dart';
-import 'package:bluebubbles/database/database.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
@@ -23,9 +22,7 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:get/get.dart';
-import 'package:universal_io/io.dart';
 import 'package:scroll_to_index/scroll_to_index.dart';
 
 import 'handlers/drop_zone_manager.dart';
@@ -112,7 +109,7 @@ class MessagesViewState extends State<MessagesView>
 
   Chat get chat => controller.chat;
 
-  bool get smartRepliesEnabled => !kIsWeb && !kIsDesktop && SettingsSvc.settings.smartReply.value;
+  bool get smartRepliesEnabled => Capabilities.isMobileOs && SettingsSvc.settings.smartReply.value;
 
   bool get showSmartReplies => smartRepliesEnabled && smartRepliesManager.shouldShowSmartReplies(_messages.isEmpty);
 
@@ -300,7 +297,7 @@ class MessagesViewState extends State<MessagesView>
     final newest = _newestMessage;
     if (newest != null) {
       chat.lastReadMessageGuid = newest.guid;
-      chat.saveAsync(updateLastReadMessageGuid: true);
+      unawaited(ChatRepo.upsertChat(chat, updateFields: const {ChatUpdateField.lastReadMessageGuid}));
     }
 
     // Reset the ready-signal so a future pendingSend on the same CVC starts fresh.
@@ -374,13 +371,12 @@ class MessagesViewState extends State<MessagesView>
       return;
     }
     // otherwise fetch until it is loaded
-    final message = Message.findOne(guid: guid);
-    final query = (Database.messages.query(Message_.dateDeleted.isNull().and(Message_.dateCreated.notNull()))
-          ..link(Message_.chat, Chat_.id.equals(chat.id!))
-          ..order(Message_.dateCreated, flags: Order.descending))
-        .build();
-    final ids = await query.findIdsAsync();
-    final pos = ids.indexOf(message!.id!);
+    final message = await MessageRepo.findByGuid(guid);
+    if (message == null || chat.id == null || message.dateCreated == null) {
+      showSnackbar("Error", "Failed to find message!", type: SnackbarType.error);
+      return;
+    }
+    final pos = await MessageRepo.countNewerInChat(chat.id!, message.dateCreated!);
     await _loadMoreMessages(limit: pos + 10);
     index = _messages.indexWhere((element) => element.guid == guid);
     if (index != -1) {
@@ -464,7 +460,7 @@ class MessagesViewState extends State<MessagesView>
 
   /// Off for reduced motion (the app's setting or the system's), high performance mode, and where native Messages
   /// doesn't have it: other skins, desktop.
-  bool get _dynamicsAllowed => iOS && !kIsDesktop && !kIsWeb && !_reducesMotion;
+  bool get _dynamicsAllowed => iOS && !Capabilities.prefersDesktopInteractions && !_reducesMotion;
 
   bool get _reducesMotion =>
       SettingsSvc.settings.reduceMotion.value ||
@@ -633,14 +629,14 @@ class MessagesViewState extends State<MessagesView>
     if (isNewest && !message.isFromMe! && SettingsSvc.settings.receiveSoundPath.value != null) {
       // Desktop plays it while the window is unfocused (the chat is then active but not alive), never while covered
       final chatState = ChatsSvc.getChatState(chat.guid);
-      if (kIsDesktop && chatState != null && chatState.isActive.value && !chatState.isCovered.value) {
+      if (Capabilities.isDesktopOs && chatState != null && chatState.isActive.value && !chatState.isCovered.value) {
         Player player = Player();
         player.stream.completed
             .firstWhere((completed) => completed)
             .then((_) async => Future.delayed(const Duration(milliseconds: 500), () async => await player.dispose()));
         await player.setVolume(SettingsSvc.settings.soundVolume.value.toDouble());
         await player.open(Media(SettingsSvc.settings.receiveSoundPath.value!));
-      } else if (ChatsSvc.isChatActive(chat.guid)) {
+      } else if (Capabilities.hasLocalFileSystem && ChatsSvc.isChatActive(chat.guid)) {
         PlayerController controller = PlayerController();
         await controller
             .preparePlayer(
@@ -999,7 +995,7 @@ class MessagesViewState extends State<MessagesView>
     return DropTarget(
       // desktop_drop 0.7 releases Android's URI permission before Dart can read a drop, so nothing would attach.
       // Upstream 0.9 fixes it but needs cross_file 0.4, which the pickers and share_plus don't support yet.
-      enable: !Platform.isAndroid,
+      enable: !Capabilities.isAndroid,
       onDragEntered: (DropEventDetails details) => dropZoneManager.onDropOver(details),
       onDragUpdated: (DropEventDetails details) => dropZoneManager.onDropOver(details),
       onDragExited: (DropEventDetails details) => dropZoneManager.onDropLeave(details),
@@ -1008,7 +1004,7 @@ class MessagesViewState extends State<MessagesView>
           behavior: HitTestBehavior.deferToChild,
           onHorizontalDragUpdate: (details) {
             if (controller.isCollectionDragging) return;
-            if (iOS && !kIsWeb && !kIsDesktop) {
+            if (iOS && !Capabilities.prefersDesktopInteractions) {
               // Setting the value stops a snap-back still running
               _timestampDrawer.value = (_timestampDrawer.value - details.delta.dx * 0.3)
                   .clamp(0.0, TranscriptMetrics.current.timestampDrawerWidth);
@@ -1172,7 +1168,7 @@ class MessagesViewState extends State<MessagesView>
                                                 animation: animation,
                                               );
                                       }
-                                      if (iOS && !kIsDesktop && !kIsWeb) {
+                                      if (iOS && !Capabilities.prefersDesktopInteractions) {
                                         item = TranscriptDynamicsItem(
                                           dynamics: _dynamics,
                                           // A sender's run of bubbles moves together: a message's parts, and the
@@ -1216,7 +1212,8 @@ class MessagesViewState extends State<MessagesView>
               ),
               // Hidden from screen readers, which have the popup for this, here rather than in the bar: its tooltips are
               // drawn in this overlay, outside the bar, and would point at buttons the accessibility tree doesn't have
-              if (kIsDesktop) Positioned.fill(child: ExcludeSemantics(child: Overlay(key: hoverBarOverlay))),
+              if (Capabilities.prefersDesktopInteractions)
+                Positioned.fill(child: ExcludeSemantics(child: Overlay(key: hoverBarOverlay))),
             ],
           )),
     );

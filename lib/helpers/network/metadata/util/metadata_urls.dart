@@ -129,7 +129,16 @@ abstract final class MetadataUrls {
 
     if (kept.length == uri.queryParametersAll.length && !hasFragment) return uri;
 
-    return uri.replace(queryParameters: kept.isEmpty ? null : kept).removeFragment();
+    if (kept.isEmpty) {
+      // `Uri.replace(queryParameters: null)` preserves the existing query; drop
+      // it explicitly while keeping scheme, authority, port, and raw path intact.
+      final withoutFragment = uri.removeFragment();
+      final raw = withoutFragment.toString();
+      final queryIndex = raw.indexOf('?');
+      return queryIndex == -1 ? withoutFragment : Uri.parse(raw.substring(0, queryIndex));
+    }
+
+    return uri.replace(queryParameters: kept).removeFragment();
   }
 
   /// A stable key identifying the document a URL points at.

@@ -1,4 +1,3 @@
-
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/media_picker/attachment_actions.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/attachment/sticker_holder.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
@@ -92,8 +91,10 @@ class _StickerLibraryTileState extends State<StickerLibraryTile> {
   }
 
   // No larger than placed stickers draw, so it lands as it looked, on every device
-  void _setTransform(double scale, double rotation) => _drag.transform.value =
-      (scale: scale.clamp(0.4, StickerHolder.maxPoints / StickerLibraryTile.dragSize), rotation: rotation);
+  void _setTransform(double scale, double rotation) => _drag.transform.value = (
+    scale: scale.clamp(0.4, StickerHolder.maxPoints / StickerLibraryTile.dragSize),
+    rotation: rotation,
+  );
 
   // Sees every pointer on screen while dragging, so a second finger anywhere can pinch the sticker
   void _onPointer(PointerEvent event) {
@@ -154,7 +155,7 @@ class _StickerLibraryTileState extends State<StickerLibraryTile> {
       widget.onDragUpdate?.call(details);
     }
 
-    if (kIsDesktop) {
+    if (Capabilities.prefersDesktopInteractions) {
       return Draggable<StickerDrag>(
         data: _drag,
         dragAnchorStrategy: pointerDragAnchorStrategy,
@@ -212,7 +213,8 @@ class _StickerLibraryTileState extends State<StickerLibraryTile> {
         child: InkWell(
           onTap: widget.onTap,
           // A draggable tile's long press starts the drag, and offers removal when released in place
-          onLongPress: AttachmentActions.canRemoveFromLibrary && !kIsDesktop && !widget.draggable
+          onLongPress:
+              AttachmentActions.canRemoveFromLibrary && !Capabilities.prefersDesktopInteractions && !widget.draggable
               ? () => AttachmentActions.confirmRemoveSticker(context, sticker)
               : null,
           onSecondaryTap: AttachmentActions.canRemoveFromLibrary

@@ -11,7 +11,6 @@ import 'package:bluebubbles/app/components/avatars/contact_avatar_widget.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:bluebubbles/models/models.dart' show AttachmentUploadProgress;
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -123,7 +122,7 @@ class _MediaGalleryCardState extends State<MediaGalleryCard> with AutomaticKeepA
       if (!mounted) return;
       if (videoPreviewPath == null) videoPreviewFailed = true;
       // video_player has no desktop support, and its dispose never finishes after a failed initialize
-      if (!kIsDesktop) {
+      if (Capabilities.isMobileOs) {
         dynamic _file = File(file.path!);
         tempController = VideoPlayerController.file(_file);
         await tempController.initialize();
@@ -151,10 +150,7 @@ class _MediaGalleryCardState extends State<MediaGalleryCard> with AutomaticKeepA
       bool addPadding = true;
 
       if (hideAttachments) {
-        child = Text(
-          attachment.mimeType ?? "Unknown",
-          textAlign: TextAlign.center,
-        );
+        child = Text(attachment.mimeType ?? "Unknown", textAlign: TextAlign.center);
       } else if (content is AttachmentWithProgress) {
         // Attachment being sent - show image with progress overlay
         final attachmentWithProgress = content as AttachmentWithProgress;
@@ -170,20 +166,20 @@ class _MediaGalleryCardState extends State<MediaGalleryCard> with AutomaticKeepA
               opacity: 0.3,
               child: file.path != null
                   ? (attachment.mimeType?.startsWith("image") ?? false)
-                      ? ImageDisplay(
-                          attachment: attachment,
-                          file: file,
-                          chat: widget.chat,
-                          galleryAttachments: widget.galleryAttachments,
-                        )
-                      : (attachment.mimeType?.startsWith("video") ?? false) && videoPreviewPath != null
-                          ? ImageDisplay(
-                              attachment: attachment,
-                              imagePath: videoPreviewPath,
-                              chat: widget.chat,
-                              galleryAttachments: widget.galleryAttachments,
-                            )
-                          : const SizedBox.shrink()
+                        ? ImageDisplay(
+                            attachment: attachment,
+                            file: file,
+                            chat: widget.chat,
+                            galleryAttachments: widget.galleryAttachments,
+                          )
+                        : (attachment.mimeType?.startsWith("video") ?? false) && videoPreviewPath != null
+                        ? ImageDisplay(
+                            attachment: attachment,
+                            imagePath: videoPreviewPath,
+                            chat: widget.chat,
+                            galleryAttachments: widget.galleryAttachments,
+                          )
+                        : const SizedBox.shrink()
                   : const SizedBox.shrink(),
             ),
             // Progress overlay
@@ -209,9 +205,9 @@ class _MediaGalleryCardState extends State<MediaGalleryCard> with AutomaticKeepA
                             ? "${(progress.progress.value * 100).toStringAsFixed(0)}%"
                             : "Waiting for iMessage...",
                         style: Theme.of(context).textTheme.bodyMedium!.copyWith(
-                              color: context.theme.colorScheme.onSurfaceVariant,
-                              fontWeight: FontWeight.bold,
-                            ),
+                          color: context.theme.colorScheme.onSurfaceVariant,
+                          fontWeight: FontWeight.bold,
+                        ),
                         textAlign: TextAlign.center,
                       ),
                     ],
@@ -272,21 +268,13 @@ class _MediaGalleryCardState extends State<MediaGalleryCard> with AutomaticKeepA
         final friendlySize = totalBytes > 0 ? (totalBytes.toDouble()).getFriendlySize(decimals: 0) : null;
 
         Widget _badge(String label) => Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.6),
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: Text(
-                label,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 10,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 0.5,
-                ),
-              ),
-            );
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+          decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(4)),
+          child: Text(
+            label,
+            style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w600, letterSpacing: 0.5),
+          ),
+        );
 
         child = InkWell(
           onTap: downloadAttachment,
@@ -299,11 +287,7 @@ class _MediaGalleryCardState extends State<MediaGalleryCard> with AutomaticKeepA
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  Icon(
-                    getAttachmentIcon(mimeType),
-                    size: 52,
-                    color: context.theme.colorScheme.onSurfaceVariant,
-                  ),
+                  Icon(getAttachmentIcon(mimeType), size: 52, color: context.theme.colorScheme.onSurfaceVariant),
                   const SizedBox(height: 6),
                   if (friendlySize != null)
                     Text(
@@ -335,11 +319,7 @@ class _MediaGalleryCardState extends State<MediaGalleryCard> with AutomaticKeepA
                 ],
               ),
               // Mime-type badge — top-left
-              Positioned(
-                top: 8,
-                left: 8,
-                child: _badge(friendlyType),
-              ),
+              Positioned(top: 8, left: 8, child: _badge(friendlyType)),
             ],
           ),
         );
@@ -356,8 +336,8 @@ class _MediaGalleryCardState extends State<MediaGalleryCard> with AutomaticKeepA
           );
           addPadding = false;
         } else if ((attachment.mimeType?.startsWith("video") ?? false) &&
-            !kIsWeb &&
-            !(kIsDesktop && videoPreviewFailed)) {
+            Capabilities.hasLocalFileSystem &&
+            !(Capabilities.isDesktopOs && videoPreviewFailed)) {
           if (videoPreviewPath != null) {
             child = ImageDisplay(
               attachment: attachment,
@@ -376,17 +356,11 @@ class _MediaGalleryCardState extends State<MediaGalleryCard> with AutomaticKeepA
               textAlign: TextAlign.center,
             );
           } else {
-            child = const Text(
-              "Loading video preview...",
-              textAlign: TextAlign.center,
-            );
+            child = const Text("Loading video preview...", textAlign: TextAlign.center);
           }
         } else {
           addPadding = false;
-          child = OtherFile(
-            file: file,
-            attachment: attachment,
-          );
+          child = OtherFile(file: file, attachment: attachment);
         }
       } else {
         child = const SizedBox.shrink();
@@ -460,54 +434,60 @@ class _ImageDisplayState extends State<ImageDisplay> {
       },
       closedBuilder: (_, openContainer) {
         return MouseRegion(
-            onEnter: (_) => setState(() => _hovered = true),
-            onExit: (_) => setState(() => _hovered = false),
-            child: InkWell(
-              onTap: () {
-                openContainer();
-              },
-              onHighlightChanged: widget.onPressChanged,
-              child: SizedBox.expand(
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    // Blurred canvas: filled background + centered foreground.
-                    ImageBlurCanvas(
-                      filePath: file?.path ?? imagePath,
-                      bytes: file?.bytes,
-                    ),
-                    if ((attachment.mimeType?.contains("video") ?? false) && duration != null)
-                      Positioned(
-                        bottom: 10,
-                        right: 10,
-                        child: Text(
-                          duration
-                              .toString()
-                              .split('.')
-                              .first
-                              .padLeft(8, "0")
-                              .padLeft(9, "a")
-                              .replaceFirst("a00:", "")
-                              .replaceFirst("a", ""),
-                          style: context.theme.textTheme.bodyMedium!.copyWith(fontWeight: FontWeight.bold),
-                        ),
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
+          child: InkWell(
+            onTap: () {
+              openContainer();
+            },
+            onHighlightChanged: widget.onPressChanged,
+            child: SizedBox.expand(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  // Blurred canvas: filled background + centered foreground.
+                  ImageBlurCanvas(filePath: file?.path ?? imagePath, bytes: file?.bytes),
+                  if ((attachment.mimeType?.contains("video") ?? false) && duration != null)
+                    Positioned(
+                      bottom: 10,
+                      right: 10,
+                      child: Text(
+                        duration
+                            .toString()
+                            .split('.')
+                            .first
+                            .padLeft(8, "0")
+                            .padLeft(9, "a")
+                            .replaceFirst("a00:", "")
+                            .replaceFirst("a", ""),
+                        style: context.theme.textTheme.bodyMedium!.copyWith(fontWeight: FontWeight.bold),
                       ),
-                    if (widget.showSenderAvatar &&
-                        !(attachment.message.target?.isFromMe ?? true) &&
-                        attachment.message.target?.handleRelation.hasValue == true)
-                      Positioned(
-                        top: 10,
-                        right: 10,
-                        child: ContactAvatarWidget(handle: attachment.message.target?.handleRelation.target),
-                      ),
-                    AnimatedContainer(
-                      duration: const Duration(milliseconds: 150),
-                      color: _hovered ? context.theme.colorScheme.scrim.withValues(alpha: 0.3) : Colors.transparent,
                     ),
-                  ],
-                ),
+                  if (widget.showSenderAvatar &&
+                      !(attachment.message?.isFromMe ?? true) &&
+                      (attachment.message?.handle != null ||
+                          (attachment.message?.handleFk != null &&
+                              HandleSvc.getHandleState(attachment.message!.handleFk!) != null)))
+                    Positioned(
+                      top: 10,
+                      right: 10,
+                      child: ContactAvatarWidget(
+                        handle:
+                            attachment.message?.handle ??
+                            (attachment.message?.handleFk != null
+                                ? HandleSvc.getHandleState(attachment.message!.handleFk!)?.handle
+                                : null),
+                      ),
+                    ),
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 150),
+                    color: _hovered ? context.theme.colorScheme.scrim.withValues(alpha: 0.3) : Colors.transparent,
+                  ),
+                ],
               ),
-            ));
+            ),
+          ),
+        );
       },
     );
   }

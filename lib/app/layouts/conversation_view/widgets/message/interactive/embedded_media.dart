@@ -19,9 +19,7 @@ class _DownloadProgress {
 }
 
 class EmbeddedMedia extends StatefulWidget {
-  const EmbeddedMedia({
-    super.key,
-  });
+  const EmbeddedMedia({super.key});
 
   @override
   State<EmbeddedMedia> createState() => _EmbeddedMediaState();
@@ -60,34 +58,35 @@ class _EmbeddedMediaState extends State<EmbeddedMedia> with AutomaticKeepAliveCl
     final path = message.interactiveMediaPath!;
     if (await File(path).exists()) {
       final bytes = await File(path).readAsBytes();
-      content = PlatformFile(
-        name: p.basename(path),
-        path: path,
-        size: bytes.length,
-        bytes: bytes,
-      );
+      content = PlatformFile(name: p.basename(path), path: path, size: bytes.length, bytes: bytes);
       setState(() {});
     } else {
       content = Rx<_DownloadProgress>(const _DownloadProgress(0, 0));
       setState(() {});
-      HttpSvc.message.downloadEmbeddedMedia(message.guid!, onReceiveProgress: (current, total) {
-        if (content is Rx) {
-          (content as Rx<_DownloadProgress>).value = _DownloadProgress(current, total);
-        }
-      }).then((response) async {
-        await File(path).create(recursive: true);
-        await File(path).writeAsBytes(response.data);
-        content = PlatformFile(
-          name: p.basename(path),
-          path: path,
-          size: response.data.length,
-          bytes: response.data,
-        );
-        setState(() {});
-      }).catchError((err) {
-        content = "failed";
-        setState(() {});
-      });
+      HttpSvc.message
+          .downloadEmbeddedMedia(
+            message.guid!,
+            onReceiveProgress: (current, total) {
+              if (content is Rx) {
+                (content as Rx<_DownloadProgress>).value = _DownloadProgress(current, total);
+              }
+            },
+          )
+          .then((response) async {
+            await File(path).create(recursive: true);
+            await File(path).writeAsBytes(response.data);
+            content = PlatformFile(
+              name: p.basename(path),
+              path: path,
+              size: response.data.length,
+              bytes: response.data,
+            );
+            setState(() {});
+          })
+          .catchError((err) {
+            content = "failed";
+            setState(() {});
+          });
     }
   }
 
@@ -125,23 +124,19 @@ class _EmbeddedMediaState extends State<EmbeddedMedia> with AutomaticKeepAliveCl
         if (content is PlatformFile &&
             content.bytes != null &&
             content.name.toLowerCase().endsWith(".mov") &&
-            !kIsDesktop)
+            !Capabilities.isDesktopOs)
           VideoPlayer(
             file: content,
-            attachment: Attachment(
-              guid: message.guid,
-            ),
+            attachment: Attachment(guid: message.guid),
             controller: controller.cvController,
             isFromMe: message.isFromMe!,
           ),
         if (content is PlatformFile &&
             content.bytes != null &&
             content.name.toLowerCase().endsWith(".mov") &&
-            kIsDesktop)
+            Capabilities.isDesktopOs)
           OtherFile(
-            attachment: Attachment(
-              guid: message.guid,
-            ),
+            attachment: Attachment(guid: message.guid),
             file: content,
           ),
         if (content is! PlatformFile)
@@ -157,43 +152,48 @@ class _EmbeddedMediaState extends State<EmbeddedMedia> with AutomaticKeepAliveCl
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Flexible(
-                    child:
-                        Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(
-                        getAppName(),
-                        style: context.theme.textTheme.bodyLarge!.apply(fontWeightDelta: 2),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 5),
-                      Text(
-                        content is Rx ? "Downloading media..." : "Failed to load media!",
-                        style: context.theme.textTheme.labelMedium!
-                            .copyWith(fontWeight: FontWeight.normal, color: context.theme.colorScheme.outline),
-                        overflow: TextOverflow.clip,
-                        maxLines: 2,
-                      ),
-                    ]),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          getAppName(),
+                          style: context.theme.textTheme.bodyLarge!.apply(fontWeightDelta: 2),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: 5),
+                        Text(
+                          content is Rx ? "Downloading media..." : "Failed to load media!",
+                          style: context.theme.textTheme.labelMedium!.copyWith(
+                            fontWeight: FontWeight.normal,
+                            color: context.theme.colorScheme.outline,
+                          ),
+                          overflow: TextOverflow.clip,
+                          maxLines: 2,
+                        ),
+                      ],
+                    ),
                   ),
                   if (content is Rx<_DownloadProgress>)
                     SizedBox(
                       height: 40,
                       width: 40,
                       child: Center(
-                        child: Obx(() => CircleProgressBar(
-                              value: content.value.total > 0 ? content.value.current / content.value.total : 0,
-                              backgroundColor: context.theme.colorScheme.outline,
-                              foregroundColor: context.theme.colorScheme.onSurfaceVariant,
-                            )),
+                        child: Obx(
+                          () => CircleProgressBar(
+                            value: content.value.total > 0 ? content.value.current / content.value.total : 0,
+                            backgroundColor: context.theme.colorScheme.outline,
+                            foregroundColor: context.theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
                       ),
                     ),
                   if (content is String)
                     SizedBox(
                       height: 40,
                       width: 40,
-                      child: Center(
-                        child: Icon(iOS ? CupertinoIcons.arrow_clockwise : Icons.refresh, size: 30),
-                      ),
+                      child: Center(child: Icon(iOS ? CupertinoIcons.arrow_clockwise : Icons.refresh, size: 30)),
                     ),
                 ],
               ),

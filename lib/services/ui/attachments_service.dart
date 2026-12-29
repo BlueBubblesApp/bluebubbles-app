@@ -1,15 +1,13 @@
 import 'dart:async';
 import 'dart:collection';
-import 'dart:convert';
 
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/backend/interfaces/image_interface.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
+import 'package:bluebubbles/utils/ffmpeg_helper.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:ffmpeg_kit_flutter_new_min/ffmpeg_kit.dart';
-import 'package:ffmpeg_kit_flutter_new_min/return_code.dart';
 import 'package:file_picker/file_picker.dart' hide PlatformFile;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -22,7 +20,6 @@ import 'package:bluebubbles/models/models.dart' show AttachmentUploadProgress;
 import 'package:bluebubbles/utils/file_utils.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:saver_gallery/saver_gallery.dart';
-import 'package:universal_html/html.dart' as html;
 import 'package:universal_io/io.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:vcf_dart/vcf_dart.dart';
@@ -56,7 +53,7 @@ class AttachmentsService extends GetxService {
   /// (defaults to `attachment.path`). Read-only -- unlike [getContent], this never
   /// starts a download, so it's safe to call from a `build()`-time visibility check.
   bool hasLocalFile(Attachment attachment, {String? path}) {
-    if (kIsWeb) return attachment.bytes != null;
+    if (!Capabilities.hasLocalFileSystem) return attachment.bytes != null;
     final pathName = path ?? attachment.path;
     return File(pathName).existsSync() || _existingConvertedPath(attachment, pathName) != null;
   }
@@ -66,7 +63,7 @@ class AttachmentsService extends GetxService {
       final sendProgress = OutgoingMsgHandler.attachmentProgress.firstWhereOrNull((e) => e.guid == attachment.guid);
       if (sendProgress != null) {
         // Check if we can also get the file to display behind the progress
-        if (!kIsWeb) {
+        if (Capabilities.hasLocalFileSystem) {
           final pathName = path ?? attachment.path;
           if (File(pathName).existsSync()) {
             final file = PlatformFile(name: attachment.transferName!, path: pathName, size: attachment.totalBytes ?? 0);
@@ -79,7 +76,7 @@ class AttachmentsService extends GetxService {
       } else {
         // Check if the temp attachment file was saved locally before send
         // This handles the case where an attachment is being prepared for send
-        if (!kIsWeb) {
+        if (Capabilities.hasLocalFileSystem) {
           final pathName = path ?? attachment.path;
           if (File(pathName).existsSync()) {
             // File exists at the temp path, return it
@@ -89,10 +86,10 @@ class AttachmentsService extends GetxService {
           // If file doesn't exist at temp path, it may have been replaced with a real GUID
           // Try to find the updated attachment from the message
           // This is a fallback for when the UI still references the old temp attachment object
-          if (attachment.message.target != null) {
+          if (attachment.message != null) {
             try {
-              final message = attachment.message.target!;
-              final messageAttachments = message.dbAttachments;
+              final message = attachment.message!;
+              final messageAttachments = message.attachments;
               final match = messageAttachments.firstWhereOrNull(
                 (a) =>
                     !a.guid!.startsWith("temp") &&
@@ -145,7 +142,7 @@ class AttachmentsService extends GetxService {
       );
     }
 
-    if (kIsWeb || attachment.guid == null) {
+    if (!Capabilities.hasLocalFileSystem || attachment.guid == null) {
       if (attachment.bytes == null && (autoDownload ?? SettingsSvc.settings.autoDownload.value)) {
         // Only start a download when there is actually a GUID to request from the server.
         // Pre-picked / ephemeral attachments (guid == null) cannot be downloaded; returning
@@ -213,33 +210,126 @@ class AttachmentsService extends GetxService {
 
   String? parseAppleLocationUrl(String appleLocation) {
     final lines = appleLocation.split("\n");
-    final line = lines.firstWhereOrNull((e) => e.contains("URL"));
+    final urlLinePattern = RegExp(r'^(?:item\d+\.)?URL[;:]', caseSensitive: false);
+    final line = lines.firstWhereOrNull((e) => urlLinePattern.hasMatch(e.trimLeft()));
     if (line != null) {
-      return line.split("pref:").last;
+      return line.split("pref:").last.trim();
     } else {
       return null;
     }
   }
 
   ContactV2 parseAppleContact(String appleContact) {
-    final contact = VCardStack.fromData(appleContact).items.first;
+    final trimmed = appleContact.trim();
+    if (trimmed.isEmpty || !trimmed.toUpperCase().contains('BEGIN:VCARD')) {
+      throw const FormatException('Invalid vCard data');
+    }
+
+    final stack = VCardStack.fromData(trimmed);
+    if (stack.items.isEmpty) {
+      throw const FormatException('Invalid vCard data');
+    }
+    final contact = stack.items.first;
+
+    String? cleanText(String? raw) {
+      if (raw == null) return null;
+      final unescaped = raw
+          .replaceAll(r'\,', ',')
+          .replaceAll(r'\;', ';')
+          .replaceAll(r'\n', '\n')
+          .replaceAll(r'\N', '\n')
+          .replaceAll(r'\\', r'\')
+          .trim();
+      return unescaped.isEmpty ? null : unescaped;
+    }
+
+    // Collect Apple grouped custom labels (e.g. item1.X-ABLabel:_$!<Mobile>!$_ or item1.X-ABLabel:UK Mobile)
+    final itemLabels = <String, String>{};
+    for (final prop in contact.lines) {
+      if (prop.name.toUpperCase() == 'X-ABLABEL') {
+        final itemName = prop.nameParameters.getNameParameterValue(VConstants.nameParamItemName);
+        final rawLabel = cleanText(prop.values.firstOrNull);
+        if (itemName != null && rawLabel != null) {
+          final appleMatch = RegExp(r'^_\$!<(.+)>!\$_$').firstMatch(rawLabel);
+          itemLabels[itemName] = (appleMatch?.group(1) ?? rawLabel).trim();
+        }
+      }
+    }
+
+    String extractLabel(VCardProperty prop) {
+      final itemName = prop.nameParameters.getNameParameterValue(VConstants.nameParamItemName);
+      if (itemName != null && itemLabels.containsKey(itemName)) {
+        return itemLabels[itemName]!;
+      }
+      const ignored = {'voice', 'pref', 'internet', 'text', 'uri'};
+      for (final rawType in prop.type ?? const <String>[]) {
+        for (final token in rawType.replaceAll('"', '').split(',')) {
+          final normalized = token.trim().toLowerCase();
+          if (normalized.isNotEmpty && !ignored.contains(normalized)) {
+            return normalized;
+          }
+        }
+      }
+      return '';
+    }
+
     final nameVals = contact.findFirstProperty(VConstants.name)?.values;
-    final c = ContactV2(
+    final lastName = cleanText(nameVals?.elementAtOrNull(0));
+    final firstName = cleanText(nameVals?.elementAtOrNull(1));
+    final middleName = cleanText(nameVals?.elementAtOrNull(2));
+    final namePrefix = cleanText(nameVals?.elementAtOrNull(3));
+    final nameSuffix = cleanText(nameVals?.elementAtOrNull(4));
+
+    final fn = cleanText(contact.findFirstProperty(VConstants.formattedName)?.values.firstOrNull);
+    final nickname = cleanText(contact.findFirstProperty(VConstants.nickname)?.values.firstOrNull);
+    final company = cleanText(contact.findFirstProperty(VConstants.organization)?.values.firstOrNull);
+
+    final structuredFull = [firstName, lastName].whereType<String>().join(' ');
+    final displayName = fn ?? (structuredFull.isNotEmpty ? structuredFull : null) ?? nickname ?? company ?? "Unknown";
+
+    final phones = <ContactPhone>[];
+    for (final prop in contact.findProperties(VConstants.phone)) {
+      final label = extractLabel(prop);
+      for (final raw in prop.values) {
+        final cleaned = raw.trim().replaceFirst(RegExp(r'^tel:', caseSensitive: false), '').trim();
+        if (cleaned.isNotEmpty) {
+          phones.add(ContactPhone(number: cleaned, label: label));
+        }
+      }
+    }
+
+    final emails = <ContactEmail>[];
+    for (final prop in contact.findProperties(VConstants.email)) {
+      final label = extractLabel(prop);
+      for (final raw in prop.values) {
+        final cleaned = raw.trim().replaceFirst(RegExp(r'^mailto:', caseSensitive: false), '').trim();
+        if (cleaned.isNotEmpty) {
+          emails.add(ContactEmail(address: cleaned, label: label));
+        }
+      }
+    }
+
+    final addresses = <String>{
+      for (final p in phones)
+        if (ContactV2.normalizePhoneNumber(p.number).isNotEmpty) ContactV2.normalizePhoneNumber(p.number),
+      for (final e in emails)
+        if (ContactV2.normalizeEmail(e.address).isNotEmpty) ContactV2.normalizeEmail(e.address),
+    }.toList();
+
+    return ContactV2(
       nativeContactId: randomString(8),
-      displayName: contact.findFirstProperty(VConstants.formattedName)?.values.firstOrNull ?? "Unknown",
-      firstName: nameVals?.elementAtOrNull(1),
-      lastName: nameVals?.elementAtOrNull(0),
-      middleName: nameVals?.elementAtOrNull(2),
-      namePrefix: nameVals?.elementAtOrNull(3),
-      nameSuffix: nameVals?.elementAtOrNull(4),
+      displayName: displayName,
+      firstName: firstName,
+      lastName: lastName,
+      middleName: middleName,
+      namePrefix: namePrefix,
+      nameSuffix: nameSuffix,
+      nickname: nickname,
+      company: company,
+      addresses: addresses,
+      phoneNumbers: phones,
+      emailAddresses: emails,
     );
-    c.phoneNumbers = (contact.findFirstProperty(VConstants.phone)?.values ?? [])
-        .map((v) => ContactPhone(number: v.toString(), label: ''))
-        .toList();
-    c.emailAddresses = (contact.findFirstProperty(VConstants.email)?.values ?? [])
-        .map((v) => ContactEmail(address: v.toString(), label: ''))
-        .toList();
-    return c;
   }
 
   /// Saves [attachments] to the device as one batch (a "download all" / "save selected" action).
@@ -272,8 +362,8 @@ class AttachmentsService extends GetxService {
   bool isSavePending(Iterable<Attachment> attachments) => attachments.any((a) => _pendingSaves.contains(a.guid));
 
   Future<void> _saveAll(List<Attachment> list, {VoidCallback? onSaved}) async {
-    if (list.length == 1 || kIsWeb) {
-      // Web (deprecated) can only hand the browser one download per file.
+    if (list.length == 1 || !Capabilities.hasDownloadFolder) {
+      // Platforms without a local Downloads folder (e.g. Web) trigger one browser download per file.
       for (final attachment in list) {
         _showDownloadingBeforeSave([attachment]);
         final file = await _resolveForSave(attachment);
@@ -282,7 +372,14 @@ class AttachmentsService extends GetxService {
           continue;
         }
         try {
-          await saveToDisk(file, isDocument: _isDocument(attachment), onSaved: onSaved);
+          Uri? remoteUrl;
+          if (!Capabilities.hasLocalFileSystem && (file.bytes == null || file.bytes!.isEmpty)) {
+            final source = MediaStoreSvc.resolveAttachmentSource(attachment);
+            if (source is RemoteStreamAttachmentSource) {
+              remoteUrl = source.url;
+            }
+          }
+          await saveToDisk(file, isDocument: _isDocument(attachment), onSaved: onSaved, remoteUrl: remoteUrl);
         } catch (e, s) {
           Logger.error('Failed to save attachment ${attachment.guid}', error: e, trace: s, tag: 'AttachmentsService');
           showSnackbar('Error', 'Failed to save attachment!', type: SnackbarType.error);
@@ -292,7 +389,7 @@ class AttachmentsService extends GetxService {
     }
 
     String? directory;
-    if (kIsDesktop) {
+    if (Capabilities.isDesktopOs) {
       directory = await _pickSaveDirectory(initialDirectory: await FilesystemSvc.downloadsDirectory);
       if (directory == null) return;
     } else if (batchSaveAsksForFolder) {
@@ -310,7 +407,7 @@ class AttachmentsService extends GetxService {
       final file = files[i];
       if (file == null) continue;
       try {
-        if (kIsDesktop) {
+        if (Capabilities.isDesktopOs) {
           await _copyIntoDirectory(file, directory!);
           savedToFolder = directory;
         } else {
@@ -335,23 +432,24 @@ class AttachmentsService extends GetxService {
     final where = savedToGallery && savedToFolder != null
         ? ''
         : savedToGallery
-            ? ' to gallery'
-            : ' to ${FilesystemSvc.toDisplayPath(savedToFolder!)}';
+        ? ' to gallery'
+        : ' to ${FilesystemSvc.toDisplayPath(savedToFolder!)}';
     final failedNote = failed > 0 ? ' ($failed failed)' : '';
     final folder = savedToFolder;
     showSnackbar(
       'Success',
       'Saved ${_attachmentCount(saved)}$where!$failedNote',
       durationMs: 3000,
-      actionLabel: kIsDesktop && folder != null ? 'OPEN FOLDER' : null,
-      onAction: kIsDesktop && folder != null ? () => launchUrl(Uri.directory(folder)) : null,
+      actionLabel: Capabilities.isDesktopOs && folder != null ? 'OPEN FOLDER' : null,
+      onAction: Capabilities.isDesktopOs && folder != null ? () => launchUrl(Uri.directory(folder)) : null,
     );
   }
 
   /// Whether [saveAllToDisk] (for more than one attachment) starts by asking for a destination folder: always on
   /// desktop, and on Android with "Ask where to save". Callers that would otherwise confirm a multi-file save can
   /// skip their own prompt then.
-  bool get batchSaveAsksForFolder => !kIsWeb && (kIsDesktop || SettingsSvc.settings.askWhereToSave.value);
+  bool get batchSaveAsksForFolder =>
+      Capabilities.hasDownloadFolder && (Capabilities.isDesktopOs || SettingsSvc.settings.askWhereToSave.value);
 
   void _showDownloadingBeforeSave(List<Attachment> attachments) {
     final pending = attachments.where((a) => getContent(a, autoDownload: false) is! PlatformFile).length;
@@ -374,7 +472,9 @@ class AttachmentsService extends GetxService {
   /// the download fails, or it stalls for [_stalledDownloadTimeout].
   Future<PlatformFile?> _resolveForSave(Attachment attachment) {
     final content = getContent(attachment, autoDownload: false);
-    if (content is PlatformFile) return Future.value(content);
+    if (content is PlatformFile && (content.path != null || (content.bytes != null && content.bytes!.isNotEmpty))) {
+      return Future.value(content);
+    }
     if (attachment.guid == null || attachment.guid!.startsWith("temp")) return Future.value(null);
 
     final completer = Completer<PlatformFile?>();
@@ -389,9 +489,11 @@ class AttachmentsService extends GetxService {
     );
 
     // Otherwise its bubble doesn't know about the download, and stays on the placeholder
-    final message = attachment.message.target;
+    final message = attachment.message;
     final messageGuid = message?.guid;
-    final chatGuid = message?.chat.target?.guid;
+    final chatGuid =
+        message?.chat?.guid ??
+        (message?.chatId != null ? ChatsSvc.allChats.firstWhereOrNull((c) => c.id == message!.chatId)?.guid : null);
     if (messageGuid != null && chatGuid != null) {
       maybeFindMessagesSvc(chatGuid)?.notifyAttachmentDownloadStarted(messageGuid, attachment.guid!, controller);
     }
@@ -402,8 +504,10 @@ class AttachmentsService extends GetxService {
       stallTimer?.cancel();
       if (controller.state.value != AttachmentDownloadState.downloading) return;
       stallTimer = Timer(_stalledDownloadTimeout, () {
-        Logger.warn('Download of ${attachment.guid} stalled; leaving it out of the batch save',
-            tag: 'AttachmentsService');
+        Logger.warn(
+          'Download of ${attachment.guid} stalled; leaving it out of the batch save',
+          tag: 'AttachmentsService',
+        );
         finish(null);
       });
     }
@@ -422,11 +526,11 @@ class AttachmentsService extends GetxService {
   }
 
   Future<String?> _pickSaveDirectory({String? initialDirectory}) => FilePicker.getDirectoryPath(
-        initialDirectory: initialDirectory,
-        dialogTitle: 'Choose a location to save these files',
-        windowsOptions: const WindowsOptions(lockParentWindow: true),
-        linuxOptions: const LinuxOptions(lockParentWindow: true),
-      );
+    initialDirectory: initialDirectory,
+    dialogTitle: 'Choose a location to save these files',
+    windowsOptions: const WindowsOptions(lockParentWindow: true),
+    linuxOptions: const LinuxOptions(lockParentWindow: true),
+  );
 
   /// Copies [file] into [directory] without overwriting: a name already taken gets " (1)", " (2)", ...
   Future<void> _copyIntoDirectory(PlatformFile file, String directory) async {
@@ -485,14 +589,15 @@ class AttachmentsService extends GetxService {
   }
 
   Future<void> saveToDisk(PlatformFile file,
-      {bool isAutoDownload = false, bool isDocument = false, VoidCallback? onSaved}) async {
-    if (kIsWeb) {
-      final content = base64.encode(file.bytes!);
-      // create a fake download element and "click" it
-      html.AnchorElement(href: "data:application/octet-stream;charset=utf-16le;base64,$content")
-        ..setAttribute("download", file.name)
-        ..click();
-    } else if (kIsDesktop) {
+      {bool isAutoDownload = false, bool isDocument = false, VoidCallback? onSaved, Uri? remoteUrl}) async {
+    if (!Capabilities.hasDownloadFolder) {
+      final saved = await MediaStoreSvc.saveOrDownloadFile(
+        fileName: file.name,
+        bytes: file.bytes,
+        remoteUrl: remoteUrl,
+      );
+      if (saved == null) return;
+    } else if (Capabilities.isDesktopOs) {
       if (file.path == null && file.bytes == null) {
         return showSnackbar('Error', 'That attachment has no data to save!', type: SnackbarType.error);
       }
@@ -541,8 +646,11 @@ class AttachmentsService extends GetxService {
       if (folder == null) {
         showSnackbar('Success', 'Saved attachment to gallery!', type: SnackbarType.success);
       } else {
-        showSnackbar('Success', 'Saved attachment to ${FilesystemSvc.toDisplayPath(folder)} folder!',
-            type: SnackbarType.success);
+        showSnackbar(
+          'Success',
+          'Saved attachment to ${FilesystemSvc.toDisplayPath(folder)} folder!',
+          type: SnackbarType.success,
+        );
       }
     }
     onSaved?.call();
@@ -553,7 +661,7 @@ class AttachmentsService extends GetxService {
   /// [requestStoragePermission] is for in-conversation downloads. The pin-grid
   /// preview path passes false so a list tile never pops a permission dialog.
   Future<bool> canAutoDownload({bool requestStoragePermission = true}) async {
-    if (requestStoragePermission) {
+    if (requestStoragePermission && Capabilities.hasLocalFileSystem) {
       final canSave = (await Permission.storage.request()).isGranted;
       if (!canSave) return false;
     }
@@ -584,12 +692,12 @@ class AttachmentsService extends GetxService {
 
     // Drop the cached VideoController -- its decode/aspect ratio is from the file we're
     // about to replace.
-    final chatGuid = attachment.message.target?.chat.target?.guid;
+    final chatGuid = attachment.message?.chat?.guid;
     if (chatGuid != null && Get.isRegistered<ConversationViewController>(tag: chatGuid)) {
       Get.find<ConversationViewController>(tag: chatGuid).invalidateVideoPlayer(attachment.guid!);
     }
 
-    if (!kIsWeb) {
+    if (Capabilities.hasLocalFileSystem) {
       // Both conversion paths, since a file converted by an older build still
       // sits at the legacy `.png` location.
       final derived = {
@@ -641,7 +749,7 @@ class AttachmentsService extends GetxService {
     }
 
     if (updateAttachment) {
-      await attachment.saveAsync(null);
+      await AttachmentRepo.upsertAttachment(attachment);
     }
 
     // Clearing a download that hasn't started never notifies a save waiting on it
@@ -669,6 +777,7 @@ class AttachmentsService extends GetxService {
   /// A plain existence check -- disk is the only source of truth, so there's no cache to
   /// invalidate when a video gets redownloaded/replaced.
   String? getCachedVideoThumbnailSync(String filePath) {
+    if (!Capabilities.hasLocalFileSystem) return null;
     final cachedPath = "$filePath.thumbnail";
     return File(cachedPath).existsSync() ? cachedPath : null;
   }
@@ -687,7 +796,7 @@ class AttachmentsService extends GetxService {
   static const _thumbnailFilter =
       'thumbnail,scale=iw*sar:ih,setsar=1,scale=512:512:force_original_aspect_ratio=decrease';
 
-  static final _useSystemFfmpeg = Platform.isLinux && Platform.version.contains('linux_arm64');
+  static final _useSystemFfmpeg = Capabilities.isLinux && Platform.version.contains('linux_arm64');
 
   // FFmpegKit keeps only the last 10 sessions it created, running or not, and getReturnCode on an
   // evicted one throws SESSION_NOT_FOUND. A run waits while starting would evict an in-flight one.
@@ -725,6 +834,7 @@ class AttachmentsService extends GetxService {
   /// instead, since the source file may live in a location that isn't safe/writable to cache
   /// alongside (e.g. the photo library).
   Future<String?> getVideoThumbnail(String filePath, {bool useCachedFile = true}) async {
+    if (!Capabilities.hasFfmpeg || !Capabilities.hasLocalFileSystem) return null;
     final cachedPath = "$filePath.thumbnail";
     if (useCachedFile) {
       final cachedExists = await File(cachedPath).exists();
@@ -736,15 +846,22 @@ class AttachmentsService extends GetxService {
 
     final destPath = useCachedFile
         ? cachedPath
-        : join(FilesystemSvc.sysTempPath,
-            "${basenameWithoutExtension(filePath)}_${DateTime.now().microsecondsSinceEpoch}.thumbnail.jpg");
+        : join(
+            FilesystemSvc.sysTempPath,
+            "${basenameWithoutExtension(filePath)}_${DateTime.now().microsecondsSinceEpoch}.thumbnail.jpg",
+          );
 
     final bool success;
 
     try {
       success = await _withinFfmpegHistory(() => _runThumbnailFfmpeg(filePath, destPath));
     } catch (ex, stacktrace) {
-      Logger.error('ffmpeg thumbnail threw for $filePath -> $destPath', error: ex, trace: stacktrace, tag: 'VideoThumbnail');
+      Logger.error(
+        'ffmpeg thumbnail threw for $filePath -> $destPath',
+        error: ex,
+        trace: stacktrace,
+        tag: 'VideoThumbnail',
+      );
       rethrow;
     }
 
@@ -775,22 +892,25 @@ class AttachmentsService extends GetxService {
       ]);
       success = result.exitCode == 0;
       if (!success) {
-        Logger.warn('ffmpeg thumbnail failed for $filePath (rc=${result.exitCode}) stderr=${result.stderr}',
-            tag: 'VideoThumbnail');
+        Logger.warn(
+          'ffmpeg thumbnail failed for $filePath (rc=${result.exitCode}) stderr=${result.stderr}',
+          tag: 'VideoThumbnail',
+        );
       }
     } else {
-      final command = '-y '
+      final command =
+          '-y '
           '-i "${_ffmpegEscapePath(filePath)}" '
           '-vf "$_thumbnailFilter" '
           '-frames:v 1 -q:v 2 -f mjpeg '
           '"${_ffmpegEscapePath(destPath)}"';
-      final session = await FFmpegKit.execute(command);
-      final returnCode = await session.getReturnCode();
-      success = ReturnCode.isSuccess(returnCode);
+      final result = await executeFfmpegCommand(command);
+      success = result.success;
       if (!success) {
-        final logs = await session.getAllLogsAsString();
-        Logger.warn('ffmpeg thumbnail failed for $filePath (rc=$returnCode) command="$command" logs=$logs',
-            tag: 'VideoThumbnail');
+        Logger.warn(
+          'ffmpeg thumbnail failed for $filePath (rc=${result.returnCode}) command="$command" logs=${result.logs}',
+          tag: 'VideoThumbnail',
+        );
       }
     }
     return success;
@@ -816,7 +936,10 @@ class AttachmentsService extends GetxService {
   /// Also extracts image dimensions and metadata lazily.
   /// Returns the path to use (converted or original), or null if conversion failed.
   Future<String?> ensureImageCompatibility(Attachment attachment, {String? actualPath}) async {
-    if (kIsWeb || attachment.mimeType == null || attachment.mimeStart != "image") {
+    if (!Capabilities.hasLocalFileSystem) {
+      return actualPath;
+    }
+    if (attachment.mimeType == null || attachment.mimeStart != "image") {
       return actualPath ?? attachment.path;
     }
 
@@ -824,7 +947,7 @@ class AttachmentsService extends GetxService {
     File originalFile = File(filePath);
 
     // Create parent directory if needed (desktop)
-    if (kIsDesktop && !await originalFile.parent.exists()) {
+    if (Capabilities.isDesktopOs && !await originalFile.parent.exists()) {
       await originalFile.parent.create(recursive: true);
     }
 
@@ -866,7 +989,7 @@ class AttachmentsService extends GetxService {
       final convertedPath = "$filePath.${attachment.convertedExtension}";
 
       // iOS/macOS: Native HEIC support, use original
-      if (!kIsWeb && (Platform.isIOS || Platform.isMacOS)) {
+      if (Capabilities.isMacOS || (Capabilities.isMobileOs && !Capabilities.isAndroid)) {
         return filePath;
       }
 
@@ -913,16 +1036,15 @@ class AttachmentsService extends GetxService {
     attachment.width = width;
     attachment.height = height;
 
-    final message = attachment.message.target;
-    final chatGuid = message?.chat.target?.guid;
+    final message = attachment.message;
+    final chatGuid = message?.chat?.guid;
     final messageGuid = message?.guid;
     final attachmentGuid = attachment.guid;
     if (chatGuid == null || messageGuid == null || attachmentGuid == null) return;
 
-    maybeFindMessagesSvc(chatGuid)?.getAttachmentState(messageGuid, attachmentGuid)?.updateDimensionsInternal(
-      width,
-      height,
-    );
+    maybeFindMessagesSvc(
+      chatGuid,
+    )?.getAttachmentState(messageGuid, attachmentGuid)?.updateDimensionsInternal(width, height);
   }
 
   /// Property extractions currently running, keyed by file path. Fast scrolling
@@ -931,7 +1053,7 @@ class AttachmentsService extends GetxService {
   final Map<String, Future<String?>> _propertyJobs = {};
 
   Future<String?> loadImageProperties(Attachment attachment, {String? actualPath}) async {
-    if (kIsWeb || attachment.mimeType == null || attachment.mimeStart != "image") {
+    if (!Capabilities.hasLocalFileSystem || attachment.mimeType == null || attachment.mimeStart != "image") {
       return null;
     }
 
@@ -1052,7 +1174,7 @@ class AttachmentsService extends GetxService {
       attachment.metadata!['_orientation_processed'] = true;
     }
 
-    await attachment.saveAsync(null);
+    await AttachmentRepo.upsertAttachment(attachment);
 
     return filePath;
   }
@@ -1072,6 +1194,7 @@ class AttachmentsService extends GetxService {
   /// if it is already known to exist. Null means "render the placeholder and
   /// call [getOrCreateImagePreview]".
   String? knownPreviewPath(Attachment attachment) {
+    if (!Capabilities.hasLocalFileSystem) return null;
     final path = attachment.previewPathForQuality(_imagePreviewQuality);
     return _generatedPreviews.contains(path) ? path : null;
   }
@@ -1101,6 +1224,7 @@ class AttachmentsService extends GetxService {
   /// Deletes every generated preview for [attachment], across all quality
   /// buckets, and forgets them. Used when the source file is being replaced.
   Future<void> deleteImagePreviews(Attachment attachment) async {
+    if (!Capabilities.hasLocalFileSystem) return;
     final prefix = "${attachment.path}.preview.";
     _generatedPreviews.removeWhere((p) => p.startsWith(prefix));
     try {
@@ -1119,7 +1243,7 @@ class AttachmentsService extends GetxService {
   /// generation fails or isn't applicable (e.g. GIFs, which play natively
   /// and don't get a static preview).
   Future<String?> getOrCreateImagePreview(Attachment attachment, {String? actualPath}) async {
-    if (kIsWeb || attachment.mimeType == null || attachment.mimeStart != "image") return null;
+    if (!Capabilities.hasLocalFileSystem || attachment.mimeType == null || attachment.mimeStart != "image") return null;
     if (attachment.mimeType == "image/gif") return null;
 
     final filePath = actualPath ?? attachment.path;

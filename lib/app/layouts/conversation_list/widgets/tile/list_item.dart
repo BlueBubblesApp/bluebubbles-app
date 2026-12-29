@@ -3,7 +3,6 @@ import 'package:bluebubbles/app/layouts/conversation_list/widgets/tile/conversat
 import 'package:bluebubbles/app/layouts/conversation_list/pages/conversation_list.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -28,51 +27,44 @@ class ListItem extends StatelessWidget {
       color: action == MaterialSwipeAction.pin
           ? Colors.yellow[800]
           : action == MaterialSwipeAction.alerts
-              ? Colors.purple
-              : action == MaterialSwipeAction.delete
-                  ? Colors.red
-                  : action == MaterialSwipeAction.mark_read
-                      ? Colors.blue
-                      : Colors.red,
+          ? Colors.purple
+          : action == MaterialSwipeAction.delete
+          ? Colors.red
+          : action == MaterialSwipeAction.mark_read
+          ? Colors.blue
+          : Colors.red,
       child: Align(
         alignment: left ? Alignment.centerRight : Alignment.centerLeft,
         child: Row(
           mainAxisAlignment: left ? MainAxisAlignment.end : MainAxisAlignment.start,
           children: <Widget>[
-            const SizedBox(
-              width: 20,
-            ),
+            const SizedBox(width: 20),
             Icon(
               action == MaterialSwipeAction.pin
                   ? (chat.isPinned! ? Icons.star_outline : Icons.star)
                   : action == MaterialSwipeAction.alerts
-                      ? (chat.muteType == "mute" ? Icons.notifications_active : Icons.notifications_off)
-                      : action == MaterialSwipeAction.delete
-                          ? Icons.delete_forever_outlined
-                          : action == MaterialSwipeAction.mark_read
-                              ? (chat.hasUnreadMessage! ? Icons.mark_chat_read : Icons.mark_chat_unread)
-                              : (chat.isArchived! ? Icons.unarchive : Icons.archive),
+                  ? (chat.isMuted ? Icons.notifications_active : Icons.notifications_off)
+                  : action == MaterialSwipeAction.delete
+                  ? Icons.delete_forever_outlined
+                  : action == MaterialSwipeAction.mark_read
+                  ? (chat.hasUnreadMessage! ? Icons.mark_chat_read : Icons.mark_chat_unread)
+                  : (chat.isArchived! ? Icons.unarchive : Icons.archive),
               color: Colors.white,
             ),
             Text(
               action == MaterialSwipeAction.pin
                   ? (chat.isPinned! ? " Unpin" : " Pin")
                   : action == MaterialSwipeAction.alerts
-                      ? (chat.muteType == "mute" ? ' Show Alerts' : ' Hide Alerts')
-                      : action == MaterialSwipeAction.delete
-                          ? " Delete"
-                          : action == MaterialSwipeAction.mark_read
-                              ? (chat.hasUnreadMessage! ? ' Mark Read' : ' Mark Unread')
-                              : (chat.isArchived! ? ' Unarchive' : ' Archive'),
-              style: const TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.w700,
-              ),
+                  ? (chat.isMuted ? ' Show Alerts' : ' Hide Alerts')
+                  : action == MaterialSwipeAction.delete
+                  ? " Delete"
+                  : action == MaterialSwipeAction.mark_read
+                  ? (chat.hasUnreadMessage! ? ' Mark Read' : ' Mark Unread')
+                  : (chat.isArchived! ? ' Unarchive' : ' Archive'),
+              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
               textAlign: left ? TextAlign.right : TextAlign.left,
             ),
-            const SizedBox(
-              width: 20,
-            ),
+            const SizedBox(width: 20),
           ],
         ),
       ),
@@ -99,8 +91,8 @@ class ListItem extends StatelessWidget {
 
     if (SettingsSvc.settings.swipableConversationTiles.value) {
       return Dismissible(
-        background: (kIsDesktop || kIsWeb) ? null : Obx(() => slideBackground(chat, false)),
-        secondaryBackground: (kIsDesktop || kIsWeb) ? null : Obx(() => slideBackground(chat, true)),
+        background: AppLayout.usesDesktopUi(context) ? null : Obx(() => slideBackground(chat, false)),
+        secondaryBackground: AppLayout.usesDesktopUi(context) ? null : Obx(() => slideBackground(chat, true)),
         key: UniqueKey(),
         onDismissed: (direction) {
           MaterialSwipeAction action;
@@ -115,21 +107,13 @@ class ListItem extends StatelessWidget {
             ChatsSvc.setChatPinned(chatState?.chat ?? chat, !chat.isPinned!);
           } else if (action == MaterialSwipeAction.alerts) {
             final chatState = ChatsSvc.getChatState(chat.guid);
-            if (chatState != null) {
-              ChatsSvc.setChatMuted(chatState.chat, chat.muteType != "mute");
-            } else {
-              chat.toggleMuteAsync(chat.muteType != "mute");
-            }
+            ChatsSvc.setChatMuted(chatState?.chat ?? chat, !chat.isMuted);
           } else if (action == MaterialSwipeAction.delete) {
             ChatsSvc.removeChat(chat);
             ChatsSvc.softDeleteChat(chat);
           } else if (action == MaterialSwipeAction.mark_read) {
             final chatState = ChatsSvc.getChatState(chat.guid);
-            if (chatState != null) {
-              ChatsSvc.setChatHasUnread(chatState.chat, !chat.hasUnreadMessage!);
-            } else {
-              chat.toggleHasUnreadAsync(!chat.hasUnreadMessage!);
-            }
+            ChatsSvc.setChatHasUnread(chatState?.chat ?? chat, !chat.hasUnreadMessage!);
           } else if (action == MaterialSwipeAction.archive) {
             final chatState = ChatsSvc.getChatState(chat.guid);
             ChatsSvc.setChatArchived(chatState?.chat ?? chat, !chat.isArchived!);

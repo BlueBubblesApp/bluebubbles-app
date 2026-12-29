@@ -1,9 +1,9 @@
 import 'dart:convert';
-import 'dart:io';
 import 'dart:math';
 
 import 'package:logger/logger.dart';
 import 'package:path/path.dart';
+import 'package:universal_io/io.dart';
 
 /// A [LogOutput] that writes to `<filePrefix>-latest.log` and rotates it to
 /// `<filePrefix>-<date>-<epoch>.log` once it exceeds [maxFileSizeKB].
@@ -131,12 +131,9 @@ class RotatingFileOutput extends LogOutput {
       final dir = Directory(dirPath);
       if (!dir.existsSync()) return;
 
-      final rotated = dir
-          .listSync()
-          .whereType<File>()
-          .where((f) => _rotatedFilePattern.hasMatch(basename(f.path)))
-          .toList()
-        ..sort((a, b) => a.statSync().modified.compareTo(b.statSync().modified));
+      final rotated =
+          dir.listSync().whereType<File>().where((f) => _rotatedFilePattern.hasMatch(basename(f.path))).toList()
+            ..sort((a, b) => a.statSync().modified.compareTo(b.statSync().modified));
 
       while (rotated.length > maxRotatedFilesCount) {
         try {

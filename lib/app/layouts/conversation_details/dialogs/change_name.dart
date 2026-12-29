@@ -26,6 +26,7 @@ void showChangeName(Chat chat, String method, BuildContext context) {
         onPressed: () async {
           node.unfocus();
           if (method == "private-api") {
+            final rootNavigator = Navigator.of(context, rootNavigator: true);
             showDialog(
                 context: context,
                 builder: (BuildContext context) {
@@ -48,11 +49,11 @@ void showChangeName(Chat chat, String method, BuildContext context) {
                 });
             final response = await HttpSvc.chat.setDisplayName(chat.guid, controller.text);
             if (response.statusCode == 200) {
-              Navigator.of(context, rootNavigator: true).pop();
-              Navigator.of(context, rootNavigator: true).pop();
+              rootNavigator.pop();
+              rootNavigator.pop();
               unawaited(ChatsSvc.setChatDisplayName(chat, controller.text));
             } else {
-              Navigator.of(context, rootNavigator: true).pop();
+              rootNavigator.pop();
               showSnackbar("Error", "Failed to update name!", type: SnackbarType.error);
             }
           } else {

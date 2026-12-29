@@ -1,13 +1,14 @@
 import 'dart:async';
+import 'dart:typed_data';
 import 'dart:ui' show ImageByteFormat, PictureRecorder;
 
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/message_popup_action_context.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
+import 'package:bluebubbles/helpers/platform/windows_clipboard_helper.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:bluebubbles/utils/share.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:open_filex/open_filex.dart';
@@ -15,7 +16,6 @@ import 'package:pasteboard/pasteboard.dart';
 import 'package:path/path.dart' hide context;
 import 'package:universal_io/io.dart';
 import 'package:url_launcher/url_launcher_string.dart';
-import 'package:win32/win32.dart' show CloseClipboard, EmptyClipboard, OpenClipboard;
 
 Future<void> downloadAttachment(MessagePopupActionContext ctx) async {
   try {
@@ -67,10 +67,7 @@ Future<void> openInImageViewer(MessagePopupActionContext ctx) async {
       return;
     }
 
-    Logger.warn(
-      "Failed to open image in viewer (${response.type}): ${response.message}",
-      tag: "MessagePopup",
-    );
+    Logger.warn("Failed to open image in viewer (${response.type}): ${response.message}", tag: "MessagePopup");
     ctx.showSnack("Open Error", "Failed to open image: ${response.message}", type: SnackbarType.error);
   } catch (ex, trace) {
     Logger.error("Failed to open image in viewer!", error: ex, trace: trace);
@@ -83,11 +80,11 @@ Future<void> copyAttachment(MessagePopupActionContext ctx) async {
   final plural = attachments.length > 1;
   ctx.popDetails();
   try {
-    if (Platform.isWindows) {
+    if (Capabilities.isWindows) {
       // Prepared before emptying the clipboard, which a large picture would otherwise leave empty for a while
       final picture = plural ? null : await _pictureForClipboard(attachments.first);
       // Pasteboard's writeFiles adds to what's on the clipboard, so an older picture would stay next to the new files
-      await _emptyWindowsClipboard();
+      await emptyWindowsClipboard();
       if (picture != null) {
         try {
           await Pasteboard.writeImage(picture);
@@ -104,19 +101,6 @@ Future<void> copyAttachment(MessagePopupActionContext ctx) async {
     Logger.error("Failed to copy attachment(s)!", error: e, trace: s);
     showSnackbar("Copy Error", "Failed to copy attachment(s)!", type: SnackbarType.error);
   }
-}
-
-/// Another app can have the clipboard open for a moment, so this tries a few times, as Pasteboard does.
-Future<void> _emptyWindowsClipboard() async {
-  for (int attempt = 0; attempt < 5; attempt++) {
-    if (OpenClipboard(null).value) {
-      EmptyClipboard();
-      CloseClipboard();
-      return;
-    }
-    await Future.delayed(const Duration(milliseconds: 5));
-  }
-  Logger.warn("Couldn't empty the clipboard, what was on it may stay next to the new files");
 }
 
 /// [attachment] as a PNG to put on the Windows clipboard, for apps that can't paste a file. Null if it isn't a picture
@@ -151,12 +135,14 @@ Future<void> downloadOriginalAttachments(MessagePopupActionContext ctx) async {
   final RxBool downloadingAttachments = true.obs;
   final RxnDouble progress = RxnDouble();
   final Rxn<Attachment> attachmentObs = Rxn<Attachment>();
-  final toDownload = ctx.part.attachments.where((element) =>
-      (element.uti?.contains("heic") ?? false) ||
-      (element.uti?.contains("heif") ?? false) ||
-      (element.uti?.contains("quicktime") ?? false) ||
-      (element.uti?.contains("coreaudio") ?? false) ||
-      (element.uti?.contains("tiff") ?? false));
+  final toDownload = ctx.part.attachments.where(
+    (element) =>
+        (element.uti?.contains("heic") ?? false) ||
+        (element.uti?.contains("heif") ?? false) ||
+        (element.uti?.contains("quicktime") ?? false) ||
+        (element.uti?.contains("coreaudio") ?? false) ||
+        (element.uti?.contains("tiff") ?? false),
+  );
   final length = toDownload.length;
 
   showBBDialog(
@@ -185,14 +171,16 @@ Future<void> downloadOriginalAttachments(MessagePopupActionContext ctx) async {
           ),
         ),
         const SizedBox(height: 15.0),
-        Obx(() => Text(
-              progress.value == 1
-                  ? "Download Complete!"
-                  : "You can close this dialog. The attachment(s) will continue to download in the background.",
-              maxLines: 2,
-              textAlign: TextAlign.center,
-              style: Theme.of(ctx.context).textTheme.bodyLarge,
-            )),
+        Obx(
+          () => Text(
+            progress.value == 1
+                ? "Download Complete!"
+                : "You can close this dialog. The attachment(s) will continue to download in the background.",
+            maxLines: 2,
+            textAlign: TextAlign.center,
+            style: Theme.of(ctx.context).textTheme.bodyLarge,
+          ),
+        ),
       ],
     ),
     actions: [
@@ -214,14 +202,10 @@ Future<void> downloadOriginalAttachments(MessagePopupActionContext ctx) async {
         element!.guid!,
         original: true,
         onReceiveProgress: (count, total) {
-          progress.value = kIsWeb ? (count / total) : (count / element.totalBytes!);
+          progress.value = Capabilities.isWeb ? (count / total) : (count / element.totalBytes!);
         },
       );
-      final file = PlatformFile(
-        name: element.transferName!,
-        size: response.data.length,
-        bytes: response.data,
-      );
+      final file = PlatformFile(name: element.transferName!, size: response.data.length, bytes: response.data);
 
       await AttachmentsSvc.saveToDisk(file, isDocument: element.mimeStart != "image" && element.mimeStart != "video");
     }
@@ -247,8 +231,12 @@ Future<void> downloadLivePhoto(MessagePopupActionContext ctx) async {
       mainAxisAlignment: MainAxisAlignment.center,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        Obx(() =>
-            Text(progress.value?.toDouble().getFriendlySize() ?? "", style: Theme.of(ctx.context).textTheme.bodyLarge)),
+        Obx(
+          () => Text(
+            progress.value?.toDouble().getFriendlySize() ?? "",
+            style: Theme.of(ctx.context).textTheme.bodyLarge,
+          ),
+        ),
         const SizedBox(height: 10.0),
         Obx(
           () => ClipRRect(
@@ -262,14 +250,16 @@ Future<void> downloadLivePhoto(MessagePopupActionContext ctx) async {
           ),
         ),
         const SizedBox(height: 15.0),
-        Obx(() => Text(
-              !downloadingAttachments.value
-                  ? "Download Complete!"
-                  : "You can close this dialog. The live photo(s) will continue to download in the background.",
-              maxLines: 2,
-              textAlign: TextAlign.center,
-              style: Theme.of(ctx.context).textTheme.bodyLarge,
-            )),
+        Obx(
+          () => Text(
+            !downloadingAttachments.value
+                ? "Download Complete!"
+                : "You can close this dialog. The live photo(s) will continue to download in the background.",
+            maxLines: 2,
+            textAlign: TextAlign.center,
+            style: Theme.of(ctx.context).textTheme.bodyLarge,
+          ),
+        ),
       ],
     ),
     actions: [
@@ -287,8 +277,10 @@ Future<void> downloadLivePhoto(MessagePopupActionContext ctx) async {
   try {
     for (final Attachment? element in toDownload) {
       attachmentObs.value = element;
-      final response = await HttpSvc.attachment
-          .downloadLivePhoto(element!.guid!, onReceiveProgress: (count, total) => progress.value = count);
+      final response = await HttpSvc.attachment.downloadLivePhoto(
+        element!.guid!,
+        onReceiveProgress: (count, total) => progress.value = count,
+      );
       final nameSplit = element.transferName!.split(".");
       final file = PlatformFile(
         name: "${nameSplit.take(nameSplit.length - 1).join(".")}.mov",

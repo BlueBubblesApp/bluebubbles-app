@@ -86,8 +86,9 @@ class _RecipientChipsRowState extends State<RecipientChipsRow> {
                           onKeyEvent: (node, event) {
                             if (event is KeyDownEvent) {
                               if (event.logicalKey == LogicalKeyboardKey.backspace &&
-                                  (controller.addressController.selection.start == 0 ||
-                                      controller.addressController.text.isEmpty)) {
+                                  (controller.addressController.text.isEmpty ||
+                                      (controller.addressController.selection.isCollapsed &&
+                                          controller.addressController.selection.start == 0))) {
                                 if (controller.selectedContacts.isNotEmpty) {
                                   controller.removeSelected(controller.selectedContacts.last);
                                 }

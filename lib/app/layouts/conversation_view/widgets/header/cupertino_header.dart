@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:ui';
 
 import 'package:bluebubbles/app/layouts/conversation_details/conversation_details.dart';
@@ -7,10 +6,8 @@ import 'package:bluebubbles/app/components/avatars/contact_avatar_group_widget.d
 import 'package:bluebubbles/app/state/chat_state_scope.dart';
 import 'package:bluebubbles/app/wrappers/stateful_boilerplate.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
-import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' hide BackButton;
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
@@ -26,79 +23,86 @@ class CupertinoHeader extends StatelessWidget implements PreferredSizeWidget {
     1.385, -0.56, -0.112, 0.0, 0.3, //
     -0.315, 1.14, -0.112, 0.0, 0.3, //
     -0.315, -0.56, 1.588, 0.0, 0.3, //
-    0.0, 0.0, 0.0, 1.0, 0.0
+    0.0, 0.0, 0.0, 1.0, 0.0,
   ];
 
   static const List<double> lightMatrix = <double>[
     1.74, -0.4, -0.17, 0.0, 0.0, //
     -0.26, 1.6, -0.17, 0.0, 0.0, //
     -0.26, -0.4, 1.83, 0.0, 0.0, //
-    0.0, 0.0, 0.0, 1.0, 0.0
+    0.0, 0.0, 0.0, 1.0, 0.0,
   ];
 
   @override
   Widget build(BuildContext context) {
     return ClipRect(
       child: BackdropFilter(
-          filter: ImageFilter.compose(
-              outer: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
-              inner: ColorFilter.matrix(
-                CupertinoTheme.maybeBrightnessOf(context) == Brightness.dark ? darkMatrix : lightMatrix,
-              )),
-          child: Stack(
-            children: [
-              Container(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    tileMode: TileMode.clamp,
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      context.theme.colorScheme.surfaceContainerHighest.withValues(alpha: 1.0),
-                      context.theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
-                    ],
-                  ),
-                  border: Border(
-                    bottom:
-                        BorderSide(color: context.theme.colorScheme.outlineVariant.withValues(alpha: 0.25), width: 0.5),
+        filter: ImageFilter.compose(
+          outer: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
+          inner: ColorFilter.matrix(
+            CupertinoTheme.maybeBrightnessOf(context) == Brightness.dark ? darkMatrix : lightMatrix,
+          ),
+        ),
+        child: Stack(
+          children: [
+            Container(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  tileMode: TileMode.clamp,
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    context.theme.colorScheme.surfaceContainerHighest.withValues(alpha: 1.0),
+                    context.theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                  ],
+                ),
+                border: Border(
+                  bottom: BorderSide(
+                    color: context.theme.colorScheme.outlineVariant.withValues(alpha: 0.25),
+                    width: 0.5,
                   ),
                 ),
-                child: Material(
-                  color: Colors.transparent,
-                  child: Padding(
-                    padding: EdgeInsets.only(
-                        left: 20.0,
-                        right: 20,
-                        top: (MediaQuery.of(context).viewPadding.top - 2).clamp(0, double.infinity)),
-                    child: Stack(alignment: Alignment.center, children: [
+              ),
+              child: Material(
+                color: Colors.transparent,
+                child: Padding(
+                  padding: EdgeInsets.only(
+                    left: 20.0,
+                    right: 20,
+                    top: (MediaQuery.of(context).viewPadding.top - 2).clamp(0, double.infinity),
+                  ),
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
                       Padding(
-                          padding: const EdgeInsets.only(top: 5),
-                          child: Align(
-                            alignment: Alignment.topLeft,
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(10),
-                              onTap: () {
-                                if (controller.inSelectMode.value) {
-                                  controller.inSelectMode.value = false;
-                                  controller.selected.clear();
-                                  return;
-                                }
-                                if (LifecycleSvc.isBubble) {
-                                  SystemNavigator.pop();
-                                  return;
-                                }
-                                controller.close();
-                                if (Get.isSnackbarOpen) {
-                                  Get.closeAllSnackbars();
-                                }
-                                Navigator.of(context).pop();
-                              },
-                              child: Padding(
-                                padding: const EdgeInsets.all(3.0),
-                                child: _UnreadIcon(controller: controller),
-                              ),
+                        padding: const EdgeInsets.only(top: 5),
+                        child: Align(
+                          alignment: Alignment.topLeft,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(10),
+                            onTap: () {
+                              if (controller.inSelectMode.value) {
+                                controller.inSelectMode.value = false;
+                                controller.selected.clear();
+                                return;
+                              }
+                              if (LifecycleSvc.isBubble) {
+                                SystemNavigator.pop();
+                                return;
+                              }
+                              controller.close();
+                              if (Get.isSnackbarOpen) {
+                                Get.closeAllSnackbars();
+                              }
+                              Navigator.of(context).pop();
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.all(3.0),
+                              child: _UnreadIcon(controller: controller),
                             ),
-                          )),
+                          ),
+                        ),
+                      ),
                       Align(
                         alignment: Alignment.center,
                         child: InkWell(
@@ -113,27 +117,29 @@ class CupertinoHeader extends StatelessWidget implements PreferredSizeWidget {
                         ),
                       ),
                       Padding(
-                          padding: const EdgeInsets.only(top: 5),
-                          child: Align(alignment: Alignment.topRight, child: ManualMark(controller: controller))),
-                    ]),
+                        padding: const EdgeInsets.only(top: 5),
+                        child: Align(
+                          alignment: Alignment.topRight,
+                          child: ManualMark(controller: controller),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
-              const Positioned(
-                bottom: 0,
-                left: 0,
-                right: 0,
-                child: HeaderProgressIndicator(),
-              ),
-            ],
-          )),
+            ),
+            const Positioned(bottom: 0, left: 0, right: 0, child: HeaderProgressIndicator()),
+          ],
+        ),
+      ),
     );
   }
 
   @override
-  Size get preferredSize =>
-      Size.fromHeight((Get.context!.orientation == Orientation.landscape && Platform.isAndroid ? 55 : 75) *
-          SettingsSvc.settings.avatarScale.value);
+  Size get preferredSize => Size.fromHeight(
+    (Get.context!.orientation == Orientation.landscape && Platform.isAndroid ? 55 : 75) *
+        SettingsSvc.settings.avatarScale.value,
+  );
 }
 
 class _UnreadIcon extends StatefulWidget {
@@ -146,15 +152,6 @@ class _UnreadIcon extends StatefulWidget {
 }
 
 class _UnreadIconState extends State<_UnreadIcon> {
-  late final StreamSubscription<Query<Chat>> sub;
-  bool hasStream = false;
-
-  @override
-  void dispose() {
-    if (!kIsWeb && hasStream) sub.cancel();
-    super.dispose();
-  }
-
   @override
   Widget build(BuildContext context) {
     return Row(
@@ -177,31 +174,35 @@ class _UnreadIconState extends State<_UnreadIcon> {
         ),
         const SizedBox(width: 2),
         Obx(() {
-          final _count =
-              widget.controller.inSelectMode.value ? widget.controller.selected.length : ChatsSvc.unreadCount.value;
+          final _count = widget.controller.inSelectMode.value
+              ? widget.controller.selected.length
+              : ChatsSvc.unreadCount.value;
           if (_count == 0) return const SizedBox.shrink();
           return Padding(
-              padding: const EdgeInsets.only(top: 3),
-              child: Container(
-                  height: 25.0,
-                  width: 25.0,
-                  constraints: const BoxConstraints(minWidth: 20),
-                  decoration: BoxDecoration(
-                    color: context.theme.colorScheme.primary,
-                    borderRadius: BorderRadius.circular(15),
+            padding: const EdgeInsets.only(top: 3),
+            child: Container(
+              height: 25.0,
+              width: 25.0,
+              constraints: const BoxConstraints(minWidth: 20),
+              decoration: BoxDecoration(
+                color: context.theme.colorScheme.primary,
+                borderRadius: BorderRadius.circular(15),
+              ),
+              alignment: Alignment.center,
+              child: Padding(
+                padding: _count > 99 ? const EdgeInsets.symmetric(horizontal: 2.5) : EdgeInsets.zero,
+                child: Text(
+                  _count.toString(),
+                  style: context.textTheme.bodyMedium!.copyWith(
+                    color: context.theme.colorScheme.onPrimary,
+                    fontSize: _count > 99
+                        ? context.textTheme.bodyMedium!.fontSize! - 1.0
+                        : context.textTheme.bodyMedium!.fontSize,
                   ),
-                  alignment: Alignment.center,
-                  child: Padding(
-                    padding: _count > 99 ? const EdgeInsets.symmetric(horizontal: 2.5) : EdgeInsets.zero,
-                    child: Text(
-                      _count.toString(),
-                      style: context.textTheme.bodyMedium!.copyWith(
-                          color: context.theme.colorScheme.onPrimary,
-                          fontSize: _count > 99
-                              ? context.textTheme.bodyMedium!.fontSize! - 1.0
-                              : context.textTheme.bodyMedium!.fontSize),
-                    ),
-                  )));
+                ),
+              ),
+            ),
+          );
         }),
       ],
     );
@@ -233,49 +234,36 @@ class _ChatIconAndTitleState extends CustomState<_ChatIconAndTitle, void, Conver
       final _title = chatState.title.value ?? controller.chat.getTitle();
 
       final children = [
-        const IgnorePointer(
-          ignoring: true,
-          child: ContactAvatarGroupWidget(
-            size: 54,
-          ),
-        ),
+        const IgnorePointer(ignoring: true, child: ContactAvatarGroupWidget(size: 54)),
         const SizedBox(height: 5, width: 5),
         Row(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: NavigationSvc.width(context) / 2.5,
-                ),
-                child: RichText(
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  text: TextSpan(
-                    style: context.theme.textTheme.bodyMedium,
-                    children: MessageHelper.buildEmojiText(
-                      _title,
-                      context.theme.textTheme.bodyMedium!,
-                    ),
-                  ),
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: NavigationSvc.width(context) / 2.5),
+              child: RichText(
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                text: TextSpan(
+                  style: context.theme.textTheme.bodyMedium,
+                  children: MessageHelper.buildEmojiText(_title, context.theme.textTheme.bodyMedium!),
                 ),
               ),
-              Icon(
-                CupertinoIcons.chevron_right,
-                size: context.theme.textTheme.bodyMedium!.fontSize!,
-                color: context.theme.colorScheme.outline.withValues(alpha: 0.5),
-              ),
-            ]),
+            ),
+            Icon(
+              CupertinoIcons.chevron_right,
+              size: context.theme.textTheme.bodyMedium!.fontSize!,
+              color: context.theme.colorScheme.outline.withValues(alpha: 0.5),
+            ),
+          ],
+        ),
       ];
 
       if (context.orientation == Orientation.landscape && Platform.isAndroid) {
-        return Row(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: children,
-        );
+        return Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.center, children: children);
       } else {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.center,

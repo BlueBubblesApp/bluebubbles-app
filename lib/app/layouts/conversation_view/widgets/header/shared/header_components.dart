@@ -21,21 +21,24 @@ class HeaderProgressIndicator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final chatState = ChatsSvc.getChatState(chat.guid);
+    if (chatState == null) return const SizedBox.shrink();
     return Positioned(
       bottom: 0,
       left: 0,
       right: 0,
-      child: Obx(
-        () => TweenAnimationBuilder<double>(
-          duration: chat.sendProgress.value == 0
+      child: Obx(() {
+        final progress = chatState.sendProgress.value;
+        return TweenAnimationBuilder<double>(
+          duration: progress == 0
               ? Duration.zero
-              : chat.sendProgress.value == 1
+              : progress == 1
                   ? const Duration(milliseconds: 250)
                   : const Duration(seconds: 10),
-          curve: chat.sendProgress.value == 1 ? Curves.easeInOut : Curves.easeOutExpo,
+          curve: progress == 1 ? Curves.easeInOut : Curves.easeOutExpo,
           tween: Tween<double>(
             begin: 0,
-            end: chat.sendProgress.value,
+            end: progress,
           ),
           builder: (context, value, _) => AnimatedOpacity(
             opacity: value == 1 ? 0 : 1,
@@ -46,8 +49,8 @@ class HeaderProgressIndicator extends StatelessWidget {
               minHeight: 3,
             ),
           ),
-        ),
-      ),
+        );
+      }),
     );
   }
 }

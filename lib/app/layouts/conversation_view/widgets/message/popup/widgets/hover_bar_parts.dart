@@ -201,9 +201,7 @@ class HoverBarTapback extends StatelessWidget {
         // Sized and centered as in the popup's row, where an emoji is a bit larger than an icon to look the same
         child: SizedBox.square(
           dimension: named ? 18 : 21,
-          child: sticker != null
-              ? sticker
-              : named
+          child: sticker ?? (named
               ? TapbackIcon(tapback)
               : FittedBox(
                   child: Text(
@@ -214,7 +212,7 @@ class HoverBarTapback extends StatelessWidget {
                       fontFamily: 'Apple Color Emoji',
                     ),
                   ),
-                ),
+                )),
         ),
       ),
     );

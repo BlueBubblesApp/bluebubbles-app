@@ -1,7 +1,6 @@
 import 'package:bluebubbles/database/global/attributed_body.dart';
-import 'package:bluebubbles/helpers/helpers.dart' show kIsDesktop;
+import 'package:bluebubbles/helpers/helpers.dart' show Capabilities;
 import 'package:bluebubbles/models/text_entity_match.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
@@ -58,8 +57,8 @@ List<InlineSpan> buildMessageRunSpans({
       decoration: decorations.isEmpty ? null : TextDecoration.combine(decorations),
     );
     final match = entity;
-    // Only Android opens a mention
-    final deadMention = match?.type == 'mention' && (kIsDesktop || kIsWeb);
+    // Only mobile opens a mention
+    final deadMention = match?.type == 'mention' && !Capabilities.isMobileOs;
     final recognizer = match == null || onTap == null || deadMention
         ? null
         : recognizers.putIfAbsent(

@@ -1,0 +1,370 @@
+{
+  "status": 200,
+  "headers": {
+    "content-type": "application/json",
+    "vary": "Accept-Encoding",
+    "access-control-allow-origin": "*",
+    "server": "BlueBubbles"
+  },
+  "bodyKind": "json",
+  "body": {
+    "data": {
+      "macos_major": 27,
+      "macos_name": "macOS 27",
+      "capabilities": [
+        {
+          "id": "rich-sending",
+          "category_title": "Messages",
+          "available": true,
+          "answered_by": "version_table",
+          "category": "messages",
+          "helper": "messages",
+          "title": "Improved message sending",
+          "reasons": [],
+          "minimum_macos": 14,
+          "minimum_tier": null,
+          "summary": "Send with a subject line, and more reliably than the scripting interface manages.",
+          "subscription_refusal": null
+        },
+        {
+          "available": true,
+          "helper": "messages",
+          "category": "messages",
+          "minimum_macos": 14,
+          "minimum_tier": null,
+          "title": "Bubble and screen effects",
+          "subscription_refusal": null,
+          "id": "message-effects",
+          "category_title": "Messages",
+          "reasons": [],
+          "answered_by": "version_table",
+          "summary": "Send with slam, loud, gentle, invisible ink, confetti, fireworks and the rest."
+        },
+        {
+          "minimum_macos": 14,
+          "id": "replies",
+          "category_title": "Messages",
+          "title": "Threaded replies",
+          "reasons": [],
+          "answered_by": "version_table",
+          "available": true,
+          "subscription_refusal": null,
+          "minimum_tier": null,
+          "summary": "Reply to one specific message, so the conversation keeps the thread.",
+          "category": "messages",
+          "helper": "messages"
+        },
+        {
+          "reasons": [],
+          "category": "messages",
+          "id": "mentions",
+          "category_title": "Messages",
+          "title": "Mentions",
+          "summary": "Mention someone by name in a group so they are notified even on Do Not Disturb.",
+          "available": true,
+          "helper": "messages",
+          "minimum_tier": null,
+          "subscription_refusal": null,
+          "minimum_macos": 14,
+          "answered_by": "version_table"
+        },
+        {
+          "reasons": [],
+          "summary": "Change the wording of a message you already sent, as Messages does.",
+          "category": "messages",
+          "category_title": "Messages",
+          "helper": "messages",
+          "minimum_tier": null,
+          "subscription_refusal": null,
+          "available": true,
+          "answered_by": "helper_report",
+          "title": "Edit a sent message",
+          "id": "edit-message",
+          "minimum_macos": 14
+        },
+        {
+          "helper": "messages",
+          "summary": "Take back a message so it disappears for everyone in the conversation.",
+          "subscription_refusal": null,
+          "id": "unsend-message",
+          "title": "Unsend a message",
+          "category": "messages",
+          "minimum_macos": 14,
+          "minimum_tier": null,
+          "category_title": "Messages",
+          "available": true,
+          "reasons": [],
+          "answered_by": "version_table"
+        },
+        {
+          "category_title": "Messages",
+          "available": true,
+          "answered_by": "version_table",
+          "summary": "See when someone is typing to you, and show them when you are.",
+          "minimum_macos": 14,
+          "id": "typing-indicators",
+          "helper": "messages",
+          "subscription_refusal": null,
+          "minimum_tier": null,
+          "title": "Typing indicators",
+          "category": "messages",
+          "reasons": []
+        },
+        {
+          "answered_by": "version_table",
+          "summary": "Clear a conversation's badge, or put it back, from a client.",
+          "category_title": "Messages",
+          "available": true,
+          "subscription_refusal": null,
+          "minimum_tier": null,
+          "id": "read-state",
+          "category": "messages",
+          "helper": "messages",
+          "title": "Mark as read or unread",
+          "reasons": [],
+          "minimum_macos": 14
+        },
+        {
+          "available": true,
+          "summary": "Love, like, dislike, laugh, emphasize and question, on any message.",
+          "subscription_refusal": null,
+          "reasons": [],
+          "title": "Reactions",
+          "id": "tapbacks",
+          "category": "reactions",
+          "category_title": "Reactions & stickers",
+          "answered_by": "version_table",
+          "minimum_macos": 14,
+          "helper": "messages",
+          "minimum_tier": null
+        },
+        {
+          "category": "reactions",
+          "reasons": [
+            "needs_subscription"
+          ],
+          "subscription_refusal": "no_license",
+          "title": "Stickers",
+          "answered_by": "version_table",
+          "category_title": "Reactions & stickers",
+          "summary": "Send a sticker, and place it on a message the way Messages does.",
+          "helper": "messages",
+          "available": false,
+          "minimum_tier": "pro",
+          "id": "stickers",
+          "minimum_macos": 14
+        },
+        {
+          "reasons": [],
+          "category": "organizing",
+          "answered_by": "version_table",
+          "available": true,
+          "title": "Managing groups",
+          "minimum_macos": 14,
+          "helper": "messages",
+          "minimum_tier": null,
+          "summary": "Rename a group, add or remove people, change its photo, and leave it.",
+          "subscription_refusal": null,
+          "id": "group-management",
+          "category_title": "Managing conversations"
+        },
+        {
+          "id": "pinning",
+          "summary": "Pin a conversation to the top, in the same order as your other devices.",
+          "available": false,
+          "helper": "messages",
+          "minimum_tier": "pro",
+          "subscription_refusal": "no_license",
+          "reasons": [
+            "needs_subscription"
+          ],
+          "answered_by": "version_table",
+          "minimum_macos": 14,
+          "title": "Pinning conversations",
+          "category_title": "Managing conversations",
+          "category": "organizing"
+        },
+        {
+          "answered_by": "version_table",
+          "category": "organizing",
+          "title": "Muting conversations",
+          "subscription_refusal": "no_license",
+          "category_title": "Managing conversations",
+          "available": false,
+          "reasons": [
+            "needs_subscription"
+          ],
+          "id": "muting",
+          "helper": "messages",
+          "minimum_macos": 14,
+          "summary": "Silence a conversation, permanently or until a time you choose.",
+          "minimum_tier": "pro"
+        },
+        {
+          "title": "Spam and junk",
+          "category": "organizing",
+          "helper": "messages",
+          "minimum_macos": 14,
+          "minimum_tier": "pro",
+          "answered_by": "version_table",
+          "subscription_refusal": "no_license",
+          "summary": "Report a conversation as junk, mark it as spam, and move it out of Unknown Senders.",
+          "id": "junk-reporting",
+          "available": false,
+          "category_title": "Managing conversations",
+          "reasons": [
+            "needs_subscription"
+          ]
+        },
+        {
+          "subscription_refusal": "no_license",
+          "answered_by": "version_table",
+          "minimum_macos": 14,
+          "id": "facetime",
+          "title": "FaceTime from a client",
+          "category": "facetime",
+          "available": false,
+          "helper": "facetime",
+          "summary": "Answer or end a call, and create a link someone can join from anywhere.",
+          "category_title": "FaceTime",
+          "minimum_tier": "pro",
+          "reasons": [
+            "needs_private_api",
+            "needs_subscription"
+          ]
+        },
+        {
+          "title": "Find My",
+          "minimum_macos": 14,
+          "minimum_tier": null,
+          "category": "find-my",
+          "category_title": "Find My",
+          "subscription_refusal": null,
+          "id": "find-my",
+          "reasons": [],
+          "answered_by": "version_table",
+          "helper": "messages",
+          "summary": "See where your friends and devices are.",
+          "available": true
+        },
+        {
+          "helper": "messages",
+          "minimum_tier": null,
+          "subscription_refusal": null,
+          "category": "reactions",
+          "category_title": "Reactions & stickers",
+          "available": true,
+          "id": "emoji-reactions",
+          "title": "Emoji reactions",
+          "answered_by": "helper_report",
+          "minimum_macos": 15,
+          "reasons": [],
+          "summary": "React with any emoji, not just the six built-in tapbacks."
+        },
+        {
+          "helper": "messages",
+          "summary": "Send a sticker as a reaction to a message, the way a tapback attaches to it.",
+          "category": "reactions",
+          "category_title": "Reactions & stickers",
+          "reasons": [
+            "needs_subscription"
+          ],
+          "subscription_refusal": "no_license",
+          "title": "Sticker reactions",
+          "answered_by": "helper_report",
+          "available": false,
+          "minimum_tier": "pro",
+          "id": "sticker-reactions",
+          "minimum_macos": 15
+        },
+        {
+          "helper": "messages",
+          "minimum_tier": "pro",
+          "category_title": "Messages",
+          "minimum_macos": 15,
+          "title": "Send Later",
+          "category": "messages",
+          "summary": "Hand a message to iMessage to deliver later. Apple sends it whether or not this Mac is running, unlike the server's own scheduled messages.",
+          "available": false,
+          "reasons": [
+            "needs_subscription"
+          ],
+          "id": "send-later",
+          "answered_by": "helper_report",
+          "subscription_refusal": "no_license"
+        },
+        {
+          "subscription_refusal": null,
+          "summary": "Bold, italics, underline and strikethrough inside a message.",
+          "category_title": "Messages",
+          "category": "messages",
+          "id": "text-formatting",
+          "answered_by": "helper_report",
+          "title": "Text formatting",
+          "available": true,
+          "reasons": [],
+          "minimum_macos": 15,
+          "minimum_tier": null,
+          "helper": "messages"
+        },
+        {
+          "id": "polls",
+          "available": false,
+          "reasons": [
+            "needs_subscription"
+          ],
+          "category_title": "Messages",
+          "answered_by": "helper_report",
+          "helper": "messages",
+          "minimum_macos": 26,
+          "category": "messages",
+          "minimum_tier": "pro",
+          "title": "Polls",
+          "summary": "Create a poll in a group and collect votes from everyone in it.",
+          "subscription_refusal": "no_license"
+        },
+        {
+          "category": "organizing",
+          "category_title": "Managing conversations",
+          "summary": "Set a background image for a conversation, shared with everyone in it.",
+          "available": false,
+          "answered_by": "helper_report",
+          "minimum_macos": 26,
+          "minimum_tier": "pro",
+          "helper": "messages",
+          "title": "Conversation backgrounds",
+          "id": "chat-backgrounds",
+          "reasons": [
+            "needs_subscription"
+          ],
+          "subscription_refusal": "no_license"
+        },
+        {
+          "minimum_macos": 26,
+          "title": "Screen unknown senders",
+          "minimum_tier": "pro",
+          "id": "screen-unknown-senders",
+          "category_title": "Managing conversations",
+          "answered_by": "helper_report",
+          "category": "organizing",
+          "subscription_refusal": "no_license",
+          "summary": "See whether a sender is known, and accept one into your contacts.",
+          "reasons": [
+            "needs_subscription"
+          ],
+          "available": false,
+          "helper": "messages"
+        }
+      ],
+      "server": {
+        "messages_helper_connected": true,
+        "facetime_helper_connected": false,
+        "helper_reported_capabilities": true,
+        "message_database_readable": true
+      }
+    },
+    "message": "Success",
+    "status": 200
+  },
+  "recordedFrom": "swift"
+}

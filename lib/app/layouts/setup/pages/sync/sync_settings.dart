@@ -1,11 +1,10 @@
 import 'package:bluebubbles/app/components/bb_slider.dart';
-import 'package:bluebubbles/helpers/ui/theme_helpers.dart';
+import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/app/layouts/setup/pages/page_template.dart';
 import 'package:bluebubbles/app/layouts/setup/setup_view.dart';
 import 'package:bluebubbles/app/wrappers/stateful_boilerplate.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -93,11 +92,11 @@ class SyncSettings extends StatelessWidget {
                     style: context.theme.textTheme.bodySmall!.copyWith(
                       color: context.theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
                     ),
-                  )
+                  ),
                 ],
               ),
             ),
-            if (!kIsWeb)
+            if (Capabilities.hasDownloadFolder)
               Padding(
                 padding: const EdgeInsets.only(left: 40.0, right: 40.0, bottom: 10),
                 child: Row(
@@ -125,10 +124,7 @@ class SyncSettings extends StatelessWidget {
         ),
       ),
       buttonWrapper: (btn) {
-        return Padding(
-          padding: const EdgeInsets.only(top: 15),
-          child: btn,
-        );
+        return Padding(padding: const EdgeInsets.only(top: 15), child: btn);
       },
       customButton: Container(
         decoration: BoxDecoration(
@@ -142,9 +138,7 @@ class SyncSettings extends StatelessWidget {
         child: ElevatedButton(
           style: ButtonStyle(
             shape: WidgetStateProperty.all<RoundedRectangleBorder>(
-              RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(20.0),
-              ),
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20.0)),
             ),
             backgroundColor: WidgetStateProperty.all(Colors.transparent),
             shadowColor: WidgetStateProperty.all(Colors.transparent),
@@ -162,23 +156,24 @@ class SyncSettings extends StatelessWidget {
             // the manager is already created.
             // Don't await or else the page won't change.
             setup.startSetup(
-                numberOfMessagesPerPage, skipEmptyChats, saveToDownloads, syncGroupChatIcons, syncTimeFilter);
-
-            controller.pageController.nextPage(
-              duration: const Duration(milliseconds: 300),
-              curve: Curves.easeInOut,
+              numberOfMessagesPerPage,
+              skipEmptyChats,
+              saveToDownloads,
+              syncGroupChatIcons,
+              syncTimeFilter,
             );
+
+            controller.pageController.nextPage(duration: const Duration(milliseconds: 300), curve: Curves.easeInOut);
           },
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(
-                CupertinoIcons.cloud_download,
-                color: Colors.white,
-              ),
+              const Icon(CupertinoIcons.cloud_download, color: Colors.white),
               const SizedBox(width: 10),
-              Text("Start Sync",
-                  style: context.theme.textTheme.bodyLarge!.apply(fontSizeFactor: 1.1, color: Colors.white)),
+              Text(
+                "Start Sync",
+                style: context.theme.textTheme.bodyLarge!.apply(fontSizeFactor: 1.1, color: Colors.white),
+              ),
             ],
           ),
         ),
@@ -213,14 +208,11 @@ class _NumberOfMessagesTextState extends CustomState<NumberOfMessagesText, int, 
             child: Text(
               "We will now download the first ${controller.numberToDownload == 0 ? "message" : "${controller.numberToDownload.toString().split(".").first} messages"} for each of your chats.\nYou can see more messages by simply scrolling up in the chat.",
               style: context.theme.textTheme.bodyLarge!
-                  .apply(
-                    fontSizeDelta: 1.5,
-                    color: context.theme.colorScheme.outline,
-                  )
+                  .apply(fontSizeDelta: 1.5, color: context.theme.colorScheme.outline)
                   .copyWith(height: 1),
             ),
           ),
-        )
+        ),
       ],
     );
   }

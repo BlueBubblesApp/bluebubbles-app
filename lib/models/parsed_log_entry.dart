@@ -19,21 +19,13 @@ class ParsedLogEntry {
   /// lines (stack traces, etc.), already stripped of the leading date token.
   final String body;
 
-  const ParsedLogEntry({
-    required this.timestamp,
-    required this.level,
-    required this.body,
-  });
+  const ParsedLogEntry({required this.timestamp, required this.level, required this.body});
 
-  Map<String, dynamic> toMap() => {
-        'ts': timestamp,
-        'lv': level,
-        'b': body,
-      };
+  Map<String, dynamic> toMap() => {'ts': timestamp, 'lv': level, 'b': body};
 
   factory ParsedLogEntry.fromMap(Map<String, dynamic> map) => ParsedLogEntry(
-        timestamp: map['ts'] as String? ?? '',
-        level: map['lv'] as int? ?? ParsedLogEntry.unknown,
-        body: map['b'] as String? ?? '',
-      );
+    timestamp: map['ts'] as String? ?? '',
+    level: map['lv'] as int? ?? ParsedLogEntry.unknown,
+    body: map['b'] as String? ?? '',
+  );
 }

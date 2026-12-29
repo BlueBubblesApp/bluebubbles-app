@@ -16,6 +16,12 @@ subprojects {
 }
 subprojects {
     project.evaluationDependsOn(':app')
+    plugins.withId('com.android.library') {
+        def androidExt = project.extensions.findByName('android')
+        if (androidExt != null && (androidExt.compileSdk == null || androidExt.compileSdk < 35)) {
+            androidExt.compileSdk = 35
+        }
+    }
 }
 
 tasks.register("clean", Delete) {

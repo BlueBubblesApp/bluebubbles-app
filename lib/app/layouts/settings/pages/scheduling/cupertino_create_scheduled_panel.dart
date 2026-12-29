@@ -7,7 +7,6 @@ import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:numberpicker/numberpicker.dart';
@@ -114,47 +113,45 @@ class _CupertinoCreateScheduledMessageState extends State<CupertinoCreateSchedul
               ),
 
               // Schedule section
-              SettingsHeader(
-                iosSubtitle: iosSubtitle,
-                materialSubtitle: materialSubtitle,
-                text: "Schedule",
-              ),
+              SettingsHeader(iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Schedule"),
               SettingsSection(
                 backgroundColor: tileColor,
                 children: [
                   // Schedule type segmented control
                   Padding(
                     padding: const EdgeInsets.all(15),
-                    child: Obx(() => CupertinoSlidingSegmentedControl<String>(
-                          groupValue: schedule.value,
-                          children: {
-                            "once": Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 8),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(CupertinoIcons.calendar, size: 16),
-                                  const SizedBox(width: 4),
-                                  Text("Once", style: context.theme.textTheme.bodySmall),
-                                ],
-                              ),
+                    child: Obx(
+                      () => CupertinoSlidingSegmentedControl<String>(
+                        groupValue: schedule.value,
+                        children: {
+                          "once": Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(CupertinoIcons.calendar, size: 16),
+                                const SizedBox(width: 4),
+                                Text("Once", style: context.theme.textTheme.bodySmall),
+                              ],
                             ),
-                            "recurring": Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 8),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(CupertinoIcons.arrow_clockwise, size: 16),
-                                  const SizedBox(width: 4),
-                                  Text("Recurring", style: context.theme.textTheme.bodySmall),
-                                ],
-                              ),
+                          ),
+                          "recurring": Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(CupertinoIcons.arrow_clockwise, size: 16),
+                                const SizedBox(width: 4),
+                                Text("Recurring", style: context.theme.textTheme.bodySmall),
+                              ],
                             ),
-                          },
-                          onValueChanged: (val) {
-                            if (val != null) schedule.value = val;
-                          },
-                        )),
+                          ),
+                        },
+                        onValueChanged: (val) {
+                          if (val != null) schedule.value = val;
+                        },
+                      ),
+                    ),
                   ),
 
                   // Recurring options
@@ -169,11 +166,11 @@ class _CupertinoCreateScheduledMessageState extends State<CupertinoCreateSchedul
                           child: Row(
                             children: [
                               Text("Repeat every:", style: context.theme.textTheme.bodyLarge),
-                              if (kIsWeb || kIsDesktop) const Spacer(),
+                              if (Capabilities.prefersDesktopInteractions) const Spacer(),
                               Expanded(
                                 child: Padding(
                                   padding: const EdgeInsets.only(left: 8),
-                                  child: kIsWeb || kIsDesktop
+                                  child: Capabilities.prefersDesktopInteractions
                                       ? TextField(
                                           controller: numberController,
                                           decoration: const InputDecoration(
@@ -190,8 +187,9 @@ class _CupertinoCreateScheduledMessageState extends State<CupertinoCreateSchedul
                                           haptics: true,
                                           axis: Axis.horizontal,
                                           textStyle: context.theme.textTheme.bodyLarge!,
-                                          selectedTextStyle: context.theme.textTheme.headlineMedium!
-                                              .copyWith(color: context.theme.colorScheme.primary),
+                                          selectedTextStyle: context.theme.textTheme.headlineMedium!.copyWith(
+                                            color: context.theme.colorScheme.primary,
+                                          ),
                                           onChanged: (value) => repeatInterval.value = value,
                                         ),
                                 ),
@@ -233,11 +231,7 @@ class _CupertinoCreateScheduledMessageState extends State<CupertinoCreateSchedul
               ),
 
               // Summary section
-              SettingsHeader(
-                iosSubtitle: iosSubtitle,
-                materialSubtitle: materialSubtitle,
-                text: "Summary",
-              ),
+              SettingsHeader(iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Summary"),
               SettingsSection(
                 backgroundColor: tileColor,
                 children: [

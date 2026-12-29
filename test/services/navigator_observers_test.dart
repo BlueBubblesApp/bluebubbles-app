@@ -88,6 +88,51 @@ void main() {
       expect(observer.routes, isEmpty);
       expect(open.value, isFalse);
     });
+
+    testWidgets('covered stays false during push animation and becomes true once settled', (tester) async {
+      final open = false.obs;
+      final covered = false.obs;
+      final observer = PaneObserver(open, covered: covered);
+      final navKey = GlobalKey<NavigatorState>();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Navigator(
+            key: navKey,
+            observers: [observer],
+            onGenerateRoute: (_) => MaterialPageRoute<void>(
+              settings: const MaterialPage<void>(child: SizedBox()),
+              builder: (_) => const SizedBox(),
+            ),
+          ),
+        ),
+      );
+
+      navKey.currentState!.push(
+        PageRouteBuilder<void>(
+          transitionDuration: const Duration(milliseconds: 300),
+          pageBuilder: (_, _, _) => const SizedBox(),
+        ),
+      );
+      // Mid-transition: right pane is open for pointer events, but left pane stays painted underneath.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(open.value, isTrue);
+      expect(covered.value, isFalse);
+
+      // Once push transition completes, covered becomes true so left pane can go offstage.
+      await tester.pumpAndSettle();
+      expect(open.value, isTrue);
+      expect(covered.value, isTrue);
+
+      // Popping immediately clears covered so left pane shows through while popping.
+      navKey.currentState!.pop();
+      await tester.pump();
+      expect(covered.value, isFalse);
+      await tester.pumpAndSettle();
+      expect(open.value, isFalse);
+      expect(covered.value, isFalse);
+    });
   });
 
   group('SectionObserver', () {

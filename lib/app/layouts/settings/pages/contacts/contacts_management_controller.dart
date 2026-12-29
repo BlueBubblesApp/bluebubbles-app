@@ -1,7 +1,6 @@
 import 'package:bluebubbles/app/layouts/settings/widgets/search/settings_items_actions.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:get/get.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -42,7 +41,7 @@ class ContactsManagementController extends GetxController {
   /// Re-checks the OS permission status directly (never shows the OS prompt)
   /// — always live, unlike the resume-time throttled check.
   Future<void> refreshPermissionStatus() async {
-    if (kIsWeb || kIsDesktop) return;
+    if (!Capabilities.hasNativeContacts) return;
 
     checkingPermission.value = true;
     try {
@@ -65,7 +64,7 @@ class ContactsManagementController extends GetxController {
   }
 
   Future<void> refreshAccounts() async {
-    if (kIsWeb || kIsDesktop) return;
+    if (!Capabilities.hasNativeContacts) return;
 
     loadingAccounts.value = true;
     try {

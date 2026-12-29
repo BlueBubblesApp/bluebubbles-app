@@ -1,0 +1,15 @@
+{
+  "status": 200,
+  "headers": {
+    "access-control-allow-origin": "*",
+    "access-control-allow-methods": "GET,HEAD,PUT,POST,DELETE",
+    "content-type": "application/json; charset=utf-8"
+  },
+  "bodyKind": "json",
+  "body": {
+    "status": 200,
+    "message": "Ping received!",
+    "data": "pong"
+  },
+  "recordedFrom": "node"
+}

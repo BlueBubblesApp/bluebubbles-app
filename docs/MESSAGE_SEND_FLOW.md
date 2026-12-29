@@ -16,7 +16,7 @@ UI (send button tap)
       → _ensureTempGuid(item) — belt-and-suspenders GUID assignment
       → _prepItemWithRetry(item):
           text/multipart → _buildOutgoingMessages() (may split into 2 msgs on
-              old macOS) → _persistOutgoingMessages() → chat.addMessage()
+              old macOS) → _persistOutgoingMessages() → ChatInterface.addMessageToChat()
               (saved to DB with tempGuid — appears in UI as "sending")
           attachment     → prepAttachments() (copy file, save to DB)
           retried up to 3x on transient failure; a terminal failure is
@@ -96,7 +96,7 @@ Immediately before the text/multipart item is queued, `send()` also closes `Conv
 
 **`_buildOutgoingMessages()`** — on macOS versions older than Big Sur, a long text message containing a URL is split into two separate `Message`s (each with its own tempGuid) to prevent server-side matching glitches. This is the only case that produces more than one message per send.
 
-**`_persistOutgoingMessages()`** saves each message to ObjectBox **with its tempGuid** via `chat.addMessage(message, clearNotificationsIfFromMe: ...)` — skipping the DB write if a retry finds the GUID already saved. This is intentional — the message appears in the UI immediately in a "sending" state before the server has confirmed anything. It also pushes the message into `MessagesSvc.addNewMessage()` (or, for a reaction, directly into the parent's `associatedMessages` via `addAssociatedMessageInternal`) and calls `ChatsSvc.updateChatLatestMessage()` so the chat tile subtitle updates immediately.
+**`_persistOutgoingMessages()`** saves each message to the active database (Drift or legacy ObjectBox) **with its tempGuid** via `ChatInterface.addMessageToChat(...)` — skipping the DB write if a retry finds the GUID already saved via `MessageRepo.findByGuid(...)`. This is intentional — the message appears in the UI immediately in a "sending" state before the server has confirmed anything. It also pushes the message into `MessagesSvc.addNewMessage()` (or, for a reaction, directly into the parent's `associatedMessages` via `addAssociatedMessageInternal`) and calls `ChatsSvc.updateChatLatestMessage()` so the chat tile subtitle updates immediately.
 
 `prepAttachments()` copies the file from its source path (or writes staged bytes) to the app's attachment directory, optimizes GIFs, loads image metadata, stages interactive-message media if applicable, then saves the message to the DB and pushes it into `MessagesSvc` the same way.
 
@@ -193,10 +193,10 @@ If the socket event has not yet arrived with the real GUID, the temp message is 
 This private method on `OutgoingMessageHandler` handles both paths. It is safe to call from either (or both).
 
 **Logic:**
-1. Look up a message with the **real GUID** in the DB.
-   - **If found (socket won the race):** if the HTTP response's message is newer than what's stored, replace it via `Message.replaceMessage(replacement.guid, replacement)`. Then if a distinct tempGuid record still exists, delete it and call `MessagesSvc.updateMessage(replacement, oldGuid: tempGuid)` to re-key the state map.
-   - **If not found (normal path):** call `Message.replaceMessage(existingGuid, replacement)` → `MessageInterface.replaceMessage()` → the GlobalIsolate → ObjectBox atomically renames the record's GUID. Then call `MessagesSvc.updateMessage(saved, oldGuid: existingGuid)`.
-   - **If that rename throws** (the temp record isn't found in the isolate's store at all — e.g. `prepMessage` failed silently): falls back to just `replacement.save()` (a fresh insert) and updates the UI treating it as a temp→real transition anyway, so the message is never permanently stuck.
+1. Look up a message with the **real GUID** in the DB via `MessageRepo.findByGuid(...)`.
+   - **If found (socket won the race):** if the HTTP response's message is newer than what's stored, replace it via `MessageInterface.replaceMessage(oldGuid: replacement.guid, newMessage: replacement)`. Then if a distinct tempGuid record still exists, delete it via `MessageRepo.deleteByGuid(...)` and call `MessagesSvc.updateMessage(replacement, oldGuid: tempGuid)` to re-key the state map.
+   - **If not found (normal path):** call `MessageInterface.replaceMessage(oldGuid: existingGuid, newMessage: replacement)` → `MessageRepo.replaceMessage()` atomically renames the record's GUID while preserving its local `id`. Then call `MessagesSvc.updateMessage(saved, oldGuid: existingGuid)`.
+   - **If that rename throws** (the temp record isn't found in storage at all — e.g. `prepMessage` failed silently): falls back to `MessageRepo.upsertMessage(replacement)` and updates the UI treating it as a temp→real transition anyway, so the message is never permanently stuck.
 2. If the chat's currently-tracked `latestMessage` still points at the old tempGuid, calls `ChatsSvc.updateChatLatestMessage()` with the confirmed message.
 3. If the temp GUID had a staged interactive-media directory (handwritten/digital-touch messages), renames it from the temp path to the real-GUID path on disk so `EmbeddedMedia` finds the pre-staged local file instead of falling back to a server download.
 
@@ -232,7 +232,7 @@ If the HTTP call fails, `_sendWithRace()`'s `onError` branch fires, which every 
 1. `completeSendProgressIfExists(tempGuid, Origin.outgoingMessageHandler, error: ..., stack: ...)` runs first (clears the tracker; completes the race with an error).
 2. `handleSendError(error, m)` classifies the `DioException`/HTTP response and sets `m.error` / `m.errorMessage`. **The GUID is deliberately never mutated here** — it stays as the original `temp-XXXXXXXX` so it remains a stable reference through the retry lifecycle. (`isSending` still flips to `false` because `MessageState.updateErrorInternal()` gates on `error == 0`, not on the GUID prefix.)
 3. If the app is backgrounded or the conversation isn't the active view, a "Failed to send" local notification is created via `NotificationsSvc.createFailedToSend()`.
-4. `Message.replaceMessage(tempGuid, m)` persists the error state — since `m.guid` is still the tempGuid, this is an in-place field update, not a rename. If this throws (the socket already replaced the record), the error is logged and the original message is returned unchanged rather than propagating the exception.
+4. `MessageInterface.replaceMessage(oldGuid: tempGuid, newMessage: m)` persists the error state — since `m.guid` is still the tempGuid, this is an in-place field update, not a rename. If this throws (the socket already replaced the record), the error is logged and the original message is returned unchanged rather than propagating the exception.
 5. `MessagesSvc.updateMessage(errorMsg, oldGuid: tempGuid)` propagates the failure to the UI (for a reaction, to its parent's `associatedMessages` too); `ChatsSvc.updateChatLatestMessage()` is refreshed if this message was the chat's latest.
 6. Type-specific `onExtra` callbacks run afterward — e.g. clearing attachment upload progress and calling `notifyAttachmentTransferError()`.
 7. Back in `_settleItem()`'s `catchError`, if `SettingsSvc.settings.cancelQueuedMessages` is enabled, every other still-queued item for the same chat is pulled off the queue, marked `MessageError.BAD_REQUEST` with `"Canceled due to previous failure"`, and finalized the same way.
@@ -247,10 +247,10 @@ If the HTTP call fails, `_sendWithRace()`'s `onError` branch fires, which every 
 |------|------|-----------|
 | Send button | `lib/app/layouts/conversation_view/widgets/text_field/send_button.dart` | `onPressed` callback |
 | Build message | `lib/app/layouts/conversation_view/widgets/message/send_animation.dart` | `send()` |
-| tempGuid generation | `lib/database/io/message.dart` | `generateTempGuid()` → `"temp-XXXXXXXX"` |
+| tempGuid generation | `lib/database/entities/message_entity.dart` | `generateTempGuid()` → `"temp-XXXXXXXX"` |
 | Queue + prep + send | `lib/services/backend/outgoing_message_handler.dart` | `queue()`, `_ensureTempGuid()`, `_prepItemWithRetry()`, `_processChat()`, `_settleItem()`, `_dispatchItem()` |
 | Build/split messages | `lib/services/backend/outgoing_message_handler.dart` | `_buildOutgoingMessages()` |
-| Save to DB (temp) | `lib/services/backend/outgoing_message_handler.dart` | `_persistOutgoingMessages()` / `prepAttachments()` → `chat.addMessage()` |
+| Save to DB (temp) | `lib/services/backend/outgoing_message_handler.dart` | `_persistOutgoingMessages()` / `prepAttachments()` → `ChatInterface.addMessageToChat()` |
 | HTTP dispatch | `lib/services/backend/outgoing_message_handler.dart` | `sendMessage()`, `sendMultipart()`, `sendAttachment()` |
 | HTTP interface (isolate routing) | `lib/services/backend/interfaces/send_message_interface.dart` | `sendTextMessage()`, `sendTapback()`, `sendMultipartMessage()`, `sendAttachmentMessage()` |
 | HTTP isolate actions | `lib/services/backend/actions/send_message_actions.dart` | same names, run inside isolate |
@@ -260,7 +260,7 @@ If the HTTP call fails, `_sendWithRace()`'s `onError` branch fires, which every 
 | Attachment upload progress | `lib/services/backend/outgoing_message_handler.dart` | `_handleAttachmentUploadProgressEvent()`, `attachmentProgress` |
 | Out-of-order handling | `lib/services/backend/action_handler.dart` | `outOfOrderTempGuids`, 500ms grace period |
 | tempGuid → realGuid swap | `lib/services/backend/outgoing_message_handler.dart` | `_matchMessageWithExisting()`, `_matchAttachmentWithExisting()` |
-| DB swap | `lib/database/io/message.dart` + interfaces | `replaceMessage()` → `MessageInterface.replaceMessage()` |
+| DB swap | `lib/services/backend/interfaces/message_interface.dart` + `MessageRepo` | `MessageInterface.replaceMessage()` → `MessageRepo.replaceMessage()` |
 | Error classification | `lib/helpers/network/network_error_handler.dart` | `handleSendError()` (never mutates the GUID) |
 | Finalization | `lib/services/backend/outgoing_message_handler.dart` | `_finalizeOutgoingSuccess()`, `_finalizeOutgoingFailure()` |
 | Cancellation | `lib/services/backend/outgoing_message_handler.dart` | `cancelMessage()`, `cancelPendingForChat()`, `hasPendingMessage()` |

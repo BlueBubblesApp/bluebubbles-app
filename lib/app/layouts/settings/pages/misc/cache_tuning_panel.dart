@@ -2,10 +2,8 @@ import 'package:bluebubbles/app/layouts/settings/widgets/settings_widgets.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:universal_io/io.dart';
 
 /// Developer Tools page for the `CacheService`.
 ///
@@ -31,7 +29,7 @@ class _CacheTuningPanelState extends State<CacheTuningPanel> with ThemeHelpers, 
   Map<String, int>? _memory;
   bool _busy = false;
 
-  bool get _canReadMemory => !kIsWeb && !kIsDesktop && Platform.isAndroid;
+  bool get _canReadMemory => Capabilities.isAndroid;
 
   @override
   void initState() {
@@ -153,18 +151,20 @@ class _CacheTuningPanelState extends State<CacheTuningPanel> with ThemeHelpers, 
     String subtitle() => "$trigger Currently: ${_levelHelp(level.value)}.";
     return [
       if (iOS) Obx(() => SettingsTile(title: title, subtitle: subtitle(), leading: leading)),
-      Obx(() => SettingsOptions<String>(
-            initial: level.value,
-            onChanged: (val) async {
-              if (val == null) return;
-              await _saveLevel(settingKey, val);
-            },
-            options: _levelNames,
-            title: title,
-            subtitle: subtitle(),
-            secondaryColor: headerColor,
-            leading: leading,
-          )),
+      Obx(
+        () => SettingsOptions<String>(
+          initial: level.value,
+          onChanged: (val) async {
+            if (val == null) return;
+            await _saveLevel(settingKey, val);
+          },
+          options: _levelNames,
+          title: title,
+          subtitle: subtitle(),
+          secondaryColor: headerColor,
+          leading: leading,
+        ),
+      ),
     ];
   }
 
@@ -173,18 +173,19 @@ class _CacheTuningPanelState extends State<CacheTuningPanel> with ThemeHelpers, 
     final settings = SettingsSvc.settings;
     return SettingsScaffold(
       title: "Cache Tuning",
-      initialHeader: kIsDesktop ? "Caches" : "Automatic Purging",
+      initialHeader: Capabilities.isMobileOs ? "Automatic Purging" : "Caches",
       iosSubtitle: iosSubtitle,
       materialSubtitle: materialSubtitle,
       tileColor: tileColor,
       headerColor: headerColor,
       bodySlivers: [
         SliverList(
-          delegate: SliverChildListDelegate(
-            <Widget>[
-              // Desktop never backgrounds the app or gets the OS low-memory signal, so these never fire there.
-              if (!kIsDesktop)
-                SettingsSection(backgroundColor: tileColor, children: [
+          delegate: SliverChildListDelegate(<Widget>[
+            // Desktop and Web never background the app like mobile or get the OS low-memory signal.
+            if (Capabilities.isMobileOs)
+              SettingsSection(
+                backgroundColor: tileColor,
+                children: [
                   ..._levelPicker(
                     level: settings.cachePurgeBackgroundLevel,
                     settingKey: kCachePurgeBackgroundLevelKey,
@@ -207,9 +208,13 @@ class _CacheTuningPanelState extends State<CacheTuningPanel> with ThemeHelpers, 
                       containerColor: Colors.orange,
                     ),
                   ),
-                ]),
-              if (!kIsDesktop) SettingsHeader(iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Caches"),
-              SettingsSection(backgroundColor: tileColor, children: [
+                ],
+              ),
+            if (Capabilities.isMobileOs)
+              SettingsHeader(iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Caches"),
+            SettingsSection(
+              backgroundColor: tileColor,
+              children: [
                 for (final cache in CacheSvc.caches)
                   Obx(() {
                     final excluded = parseExcludedCacheIds(settings.cachePurgeExcludedCaches.value);
@@ -217,15 +222,19 @@ class _CacheTuningPanelState extends State<CacheTuningPanel> with ThemeHelpers, 
                       initialVal: !excluded.contains(cache.id),
                       onChanged: (val) => _setExcluded(cache.id, !val),
                       title: cache.id,
-                      subtitle: "${cache.description}. ${_sizeLabel(cache.id)}. "
-                          "Off leaves it alone during ${kIsDesktop ? "purges" : "automatic purges"}.",
+                      subtitle:
+                          "${cache.description}. ${_sizeLabel(cache.id)}. "
+                          "Off leaves it alone during ${Capabilities.isMobileOs ? "automatic purges" : "purges"}.",
                       isThreeLine: true,
                       backgroundColor: tileColor,
                     );
                   }),
-              ]),
-              SettingsHeader(iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Purge Now"),
-              SettingsSection(backgroundColor: tileColor, children: [
+              ],
+            ),
+            SettingsHeader(iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Purge Now"),
+            SettingsSection(
+              backgroundColor: tileColor,
+              children: [
                 for (final level in CachePurgeLevel.values)
                   SettingsTile(
                     onTap: _busy ? null : () => _run(() => CacheSvc.purge(level, reason: 'developer tools')),
@@ -244,17 +253,21 @@ class _CacheTuningPanelState extends State<CacheTuningPanel> with ThemeHelpers, 
                 SettingsTile(
                   onTap: _busy
                       ? null
-                      : () => _run(() => CacheSvc.apply(
-                            {'images': const CachePurgeAction.trimToFraction(0.25)},
-                            reason: 'developer tools',
-                          )),
+                      : () => _run(
+                          () => CacheSvc.apply({
+                            'images': const CachePurgeAction.trimToFraction(0.25),
+                          }, reason: 'developer tools'),
+                        ),
                   title: "Trim images to 25%",
                   subtitle: "What the light level does to the image cache, on its own.",
                   backgroundColor: tileColor,
                 ),
-              ]),
-              SettingsHeader(iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Measurements"),
-              SettingsSection(backgroundColor: tileColor, children: [
+              ],
+            ),
+            SettingsHeader(iosSubtitle: iosSubtitle, materialSubtitle: materialSubtitle, text: "Measurements"),
+            SettingsSection(
+              backgroundColor: tileColor,
+              children: [
                 if (_canReadMemory)
                   SettingsTile(
                     onTap: _refresh,
@@ -274,9 +287,9 @@ class _CacheTuningPanelState extends State<CacheTuningPanel> with ThemeHelpers, 
                     onTap: _refresh,
                     title: "Last purge",
                     subtitle: report == null
-                        ? kIsDesktop
-                            ? "No purge has run since launch. Use Purge Now."
-                            : "No purge has run since launch. Background the app and come back, or use Purge Now."
+                        ? !Capabilities.isMobileOs
+                              ? "No purge has run since launch. Use Purge Now."
+                              : "No purge has run since launch. Background the app and come back, or use Purge Now."
                         : report.summarize(),
                     isThreeLine: true,
                     backgroundColor: tileColor,
@@ -287,10 +300,10 @@ class _CacheTuningPanelState extends State<CacheTuningPanel> with ThemeHelpers, 
                     ),
                   );
                 }),
-              ]),
-              if (kIsDesktop) const SizedBox(height: 100),
-            ],
-          ),
+              ],
+            ),
+            if (Capabilities.isDesktopOs) const SizedBox(height: 100),
+          ]),
         ),
       ],
     );
