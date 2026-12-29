@@ -749,11 +749,49 @@ def main() -> int:
             web_d25,
         )
 
-    # Compute executive win counts on standard_25k
+    # Compute executive win counts on standard_25k and dynamic summary metrics for verdict prose
     dw25, ow25 = workload_map(d25), workload_map(o25)
     drift_wins = sum(1 for k in dw25 if k in ow25 and dw25[k]["p50Ms"] < ow25[k]["p50Ms"])
     obx_wins = sum(1 for k in dw25 if k in ow25 and ow25[k]["p50Ms"] < dw25[k]["p50Ms"])
     rel_charts = os.path.relpath(args.charts_dir, args.out_doc.parent).replace(os.sep, "/")
+
+    top_d = d1m if (d1m and o1m) else d25
+    top_o = o1m if (d1m and o1m) else o25
+    top_lbl = "1M" if (d1m and o1m) else "25k"
+    top_dw, top_ow = workload_map(top_d), workload_map(top_o)
+    top_d_resp = {r["id"]: r for r in top_d.get("responsiveness", [])}
+    top_o_resp = {r["id"]: r for r in top_o.get("responsiveness", [])}
+    adw = workload_map(android_d25) if android_d25 else dw25
+    aow = workload_map(android_o25) if android_o25 else ow25
+    a_d_resp = {r["id"]: r for r in (android_d25 or d25).get("responsiveness", [])}
+    a_o_resp = {r["id"]: r for r in (android_o25 or o25).get("responsiveness", [])}
+
+    boot_d = top_dw["chat_list_boot"]["p50Ms"]
+    boot_o = top_ow["chat_list_boot"]["p50Ms"]
+    boot_delta = boot_o - boot_d
+    boot_impact = (
+        f"**Clearly noticeable** — snappy launch vs. sluggish boot (saves `{boot_delta:.0f} ms`)"
+        if boot_o > 110 and boot_delta > 40
+        else "**Both snappy (< 100 ms)** — post-tuning OBX catches up to within "
+        f"`{abs(boot_delta):.1f} ms` of Drift"
+    )
+    fts_d, fts_o = top_dw["search_fts_ui_page"]["p50Ms"], top_ow["search_fts_ui_page"]["p50Ms"]
+    sub_d, sub_o = top_dw["search_substring_fallback"]["p50Ms"], top_ow["search_substring_fallback"]["p50Ms"]
+    stats_d, stats_o = top_dw["chat_stats_screen"]["p50Ms"], top_ow["chat_stats_screen"]["p50Ms"]
+    live_ad, live_ao = adw["live_incoming_burst"]["p50Ms"], aow["live_incoming_burst"]["p50Ms"]
+    sync_ad, sync_ao = adw["incremental_sync_batch"]["p50Ms"], aow["incremental_sync_batch"]["p50Ms"]
+    hand_ad, hand_ao = adw["contacts_and_handles"]["p50Ms"], aow["contacts_and_handles"]["p50Ms"]
+    burst_d_host = top_d_resp.get("ui_jitter_live_burst_20", {"maxStallMs": 0.0, "dropped60HzFrames": 0})
+    burst_o_host = top_o_resp.get("ui_jitter_live_burst_20", {"maxStallMs": 0.0, "dropped60HzFrames": 0})
+    burst_d_and = a_d_resp.get("ui_jitter_live_burst_20", {"maxStallMs": 0.0, "dropped60HzFrames": 0})
+    burst_o_and = a_o_resp.get("ui_jitter_live_burst_20", {"maxStallMs": 0.0, "dropped60HzFrames": 0})
+    seed_d_s = top_d["seed"]["elapsedMs"] / 1000.0
+    seed_o_s = top_o["seed"]["elapsedMs"] / 1000.0
+    disk_d_mb = top_d["disk"]["totalBytes"] / 1048576.0
+    disk_o_mb = top_o["disk"]["totalBytes"] / 1048576.0
+    rss_d_mb = (top_d["memory"].get("rssPeakBytes") or 0) / 1048576.0
+    rss_o_mb = (top_o["memory"].get("rssPeakBytes") or 0) / 1048576.0
+    rss_ratio = (rss_o_mb / rss_d_mb) if rss_d_mb > 0 else 1.0
 
     generated_ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     sha = git_short_sha()
@@ -786,12 +824,12 @@ def main() -> int:
         "",
         "| App Screen & UX Budget | Where ObjectBox Leads on Paper | Real-World Impact | Where Drift Leads | Real-World Impact |",
         "|---|---|---|---|---|",
-        "| **Chat List Launch** *(High sensitivity, ~100 ms budget)* | None | — | 1M Chat List Boot (`95.9 ms` vs `314.1 ms`, saves `218 ms`) | **Clearly noticeable** — snappy launch vs. sluggish boot |",
-        "| **Search Keystroke** *(High sensitivity, ~80–100 ms budget)* | None | — | 1M Search (`1.4–44.7 ms` vs `99.5–118.9 ms`) | **Clearly noticeable** — responsive search-as-you-type |",
-        "| **Chat Metrics / Stats** *(Very low sensitivity, ~600 ms+ budget)* | None | — | 1M Stats (`18.8 ms` vs `125.6 ms`, 6.7× faster) | **Nice bonus, negligible feel** — both are well under a ~1 s analytics expectation |",
-        "| **Live Incoming Message** *(Network-masked 50–300 ms hop)* | Android single live write (`1.16 ms` vs `3.69 ms`, Δ `2.5 ms`) | **Imperceptible** (< 1/6th of one 60Hz frame behind network latency) | 20-msg live socket burst (`9.6 ms` / 0 dropped frames vs `204.3 ms` / 12 dropped on host; `8.7 ms` vs `30.1 ms` on Android) | **Noticeable during bursts** — Drift's `DriftIsolate` offloads even direct main-isolate writes automatically |",
-        "| **Background Sync & Contacts** *(Off-UI / one-off, ~150–250 ms budget)* | Android 200-msg sync (`4.44 ms` vs `15.39 ms`, Δ `11 ms`); batched 50× handles (`0.99 ms` vs `2.95 ms`, Δ `2 ms`) | **Imperceptible** (runs off-UI, well inside 1 frame; batched `IN (...)` lookups cut Android handle resolution 10× from 29.4 ms → 2.95 ms) | Unified Web WASM runtime (`opfsLocks`) + multi-engine Android WAL safety | **Enabling** — ObjectBox cannot run on Web at all |",
-        "| **One-Time Seed & Footprint** *(One-time setup vs. permanent device footprint)* | 1M seed (`5.4 s` vs `15.5 s`, Δ `10 s`, no FTS index) | **Negligible** — one-time setup masked by network sync; Drift builds FTS5 upfront | Disk (`350.6 MB` vs `860.6 MB`, **2.45× smaller**) & Peak RSS (`756 MB` vs `2,196 MB`, **2.90× lower**) | **Clearly noticeable on mobile** — less storage pressure & fewer Android LMK kills |",
+        f"| **Chat List Launch** *(High sensitivity, ~100 ms budget)* | None | — | {top_lbl} Chat List Boot (`{boot_d:.1f} ms` vs `{boot_o:.1f} ms`, `{boot_o / max(boot_d, 0.01):.2f}×` faster) | {boot_impact} |",
+        f"| **Search Keystroke** *(High sensitivity, ~80–100 ms budget)* | None | — | {top_lbl} Search (`{sub_d:.1f}–{fts_d:.1f} ms` vs `{fts_o:.1f}–{sub_o:.1f} ms`) | **Clearly noticeable** — responsive search-as-you-type under 80 ms |",
+        f"| **Chat Metrics / Stats** *(Very low sensitivity, ~600 ms+ budget)* | None | — | {top_lbl} Stats (`{stats_d:.1f} ms` vs `{stats_o:.1f} ms`, `{stats_o / max(stats_d, 0.01):.1f}×` faster) | **Nice bonus, negligible feel** — both are well under a ~1 s analytics expectation |",
+        f"| **Live Incoming Message** *(Network-masked 50–300 ms hop)* | Android single live write (`{live_ao:.2f} ms` vs `{live_ad:.2f} ms`, Δ `{abs(live_ad - live_ao):.1f} ms`) | **Imperceptible** (< 1/6th of one 60Hz frame behind network latency) | 20-msg live socket burst (`{burst_d_host['maxStallMs']:.1f} ms` / {burst_d_host['dropped60HzFrames']} dropped vs `{burst_o_host['maxStallMs']:.1f} ms` / {burst_o_host['dropped60HzFrames']} dropped on host; `{burst_d_and['maxStallMs']:.1f} ms` vs `{burst_o_and['maxStallMs']:.1f} ms` on Android) | **Noticeable during bursts** — Drift's `DriftIsolate` offloads even direct main-isolate writes automatically |",
+        f"| **Background Sync & Contacts** *(Off-UI / one-off, ~150–250 ms budget)* | Android 200-msg sync (`{sync_ao:.2f} ms` vs `{sync_ad:.2f} ms`, Δ `{abs(sync_ad - sync_ao):.1f} ms`); batched 50× handles (`{hand_ao:.2f} ms` vs `{hand_ad:.2f} ms`, Δ `{abs(hand_ad - hand_ao):.1f} ms`) | **Imperceptible** (runs off-UI, well inside 1 frame; batched `IN (...)` lookups cut Android handle resolution 10× from 29.4 ms → {hand_ad:.2f} ms) | Unified Web WASM runtime (`opfsLocks`) + multi-engine Android WAL safety | **Enabling** — ObjectBox cannot run on Web at all |",
+        f"| **One-Time Seed & Footprint** *(One-time setup vs. permanent device footprint)* | {top_lbl} seed (`{seed_o_s:.1f} s` vs `{seed_d_s:.1f} s`, Δ `{abs(seed_d_s - seed_o_s):.1f} s`, no FTS index) | **Negligible** — one-time setup masked by network sync; Drift builds FTS5 upfront | Disk (`{disk_d_mb:.1f} MB` vs `{disk_o_mb:.1f} MB`, **{disk_o_mb / max(disk_d_mb, 0.1):.2f}× smaller**) & Peak RSS (`{rss_d_mb:.0f} MB` vs `{rss_o_mb:,.0f} MB`, **{rss_ratio:.2f}× lower**) | **Clearly noticeable on mobile** — less storage pressure & fewer Android LMK kills |",
         "",
         "> **Interactive Report (Walkthrough + Detailed Modes):** Open [`drift_vs_objectbox_report.html`](drift_vs_objectbox_report.html) in any browser for a non-technical 7-slide **Walkthrough Mode** plus a full **Detailed Explorer** with context-aware UX budgets and an interactive 3D scaling landscape.",
         "",
@@ -886,7 +924,7 @@ def main() -> int:
             "",
             "**Important Nuance — How BlueBubbles' Isolates Actually Work:**",
             "- **Already offloaded even on ObjectBox:** BlueBubbles routes bulk/incremental sync (`SyncInterface` → `GlobalIsolate` / `IncrementalSyncIsolate`), contacts sync, and outgoing sends through background isolates, and offloads heavy ObjectBox reads/stats (`ObjectBoxStatsRepository`, `getActiveChats`, `getMessagesForChat`, `searchMessages`) via `runObxReadOffMain` (`Store.runInTransactionAsync`). That is why bulk sync and Android search/stats show **0 dropped frames** on both engines.",
-            "- **Where ObjectBox still touches the main isolate:** Direct live-write repository calls (`IncomingMessageHandler` → `ChatInterface.addMessageToChat` → `MessageRepo.upsertMessage` / `ChatRepo.upsertChat`) invoke ObjectBox's synchronous `Store.runInTransaction(TxMode.write)` on the calling (UI) isolate. A single incoming message (`1.16 ms` on Android) is completely invisible — the `30 ms` Android / `204 ms` host stall occurs specifically when **20 back-to-back live messages** arrive in a burst on the main isolate.",
+            f"- **Where ObjectBox still touches the main isolate:** Direct live-write repository calls (`IncomingMessageHandler` → `ChatInterface.addMessageToChat` → `MessageRepo.upsertMessage` / `ChatRepo.upsertChat`) invoke ObjectBox's synchronous `Store.runInTransaction(TxMode.write)` on the calling (UI) isolate. A single incoming message (`{live_ao:.2f} ms` on Android) is completely invisible — the `{burst_o_and['maxStallMs']:.1f} ms` Android / `{burst_o_host['maxStallMs']:.1f} ms` host stall occurs specifically when **20 back-to-back live messages** arrive in a burst on the main isolate.",
             "- **Why Drift simplifies the architecture:** Drift's persistent `DriftIsolate` executes *every* SQLite read and write off the main isolate automatically — even direct main-isolate repository calls — eliminating both burst stalls and manual `runObxReadOffMain` / isolate-marshaling boilerplate.",
             "",
             "---",
@@ -905,8 +943,8 @@ def main() -> int:
             "> *Note: All tiers run sequentially inside one Dart VM process; negative seed RSS deltas indicate Dart GC reclaiming heap from the preceding engine run. **Peak Process RSS** and **On-Disk Total** are the apples-to-apples footprint metrics.*",
             "",
             "**Memory & Storage Notes:**",
-            "- Drift's on-disk footprint includes the **full `messages_fts` FTS5 inverted index** (enabling sub-5ms instant search at 100k+ messages) and is still **~2.5× smaller on disk** than ObjectBox (`350.6 MB` vs `860.6 MB` at 1M messages).",
-            "- Drift bounds its SQLite page cache cleanly via `PRAGMA cache_size = -16000` (~16 MB cap), preventing unbounded page-cache growth on low-RAM Android devices. ObjectBox relies on OS `mmap` of `data.mdb`, which pushes Peak Process RSS to **2.2 GB** at 1M messages (~2.9× Drift's `756 MB`).",
+            f"- Drift's on-disk footprint includes the **full `messages_fts` FTS5 inverted index** (enabling sub-5ms instant search at 100k+ messages) and is still **~{disk_o_mb / max(disk_d_mb, 0.1):.1f}× smaller on disk** than ObjectBox (`{disk_d_mb:.1f} MB` vs `{disk_o_mb:.1f} MB` at {top_lbl} messages).",
+            f"- Drift bounds its SQLite page cache cleanly via `PRAGMA cache_size = -16000` (~16 MB cap), preventing unbounded page-cache growth on low-RAM Android devices. ObjectBox relies on OS `mmap` of `data.mdb`, which pushes Peak Process RSS to **{rss_o_mb / 1024.0:.2f} GB** at {top_lbl} messages (~{rss_ratio:.1f}× Drift's `{rss_d_mb:.0f} MB`).",
             "",
             "### Actionable Engineering Takeaways",
             "- **Batched handle lookups (`W9` — implemented!):** Adding `HandleRepository.findManyByUniqueKeys` and `findManyByOriginalRowIds` (and replacing N+1 loops in `HandleActions.bulkSaveHandlesAsync` & `ChatActions.bulkSyncChats`) cut Drift's `Contacts + 50× Handle Lookups` from `29.4 ms → 2.95 ms` (**10× faster on Android**), `14.7 ms → 2.69 ms` (**5.5× faster on Host**), and `82.3 ms` down to single-digit ms on Web WASM.",

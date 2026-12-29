@@ -379,7 +379,8 @@ List<Handle> hydrateObxHandles(List<obx.Handle> rows, {bool hydrateContacts = tr
   return [for (final row in rows) hydrateObxHandle(row, hydrateContacts: hydrateContacts)];
 }
 
-/// Returns attachments for an ObjectBox [obx.Message] sorted by `id ASC`.
+/// Returns attachments for an ObjectBox [obx.Message] sorted by `id ASC` using the
+/// indexed `@Backlink('message')` B-tree lookup (O(log N + k), avoiding full-table `link()` scans).
 List<Attachment> attachmentsForObxMessage(obx.Message row) {
   final raw = row.dbAttachments.toList()..sort((a, b) => (a.id ?? 0).compareTo(b.id ?? 0));
   return [for (final a in raw) attachmentFromObx(a)];
@@ -393,51 +394,57 @@ List<Message> hydrateObxMessages(Store store, List<obx.Message> rows, {bool incl
   final handleBox = store.box<obx.Handle>();
   final chatBox = store.box<obx.Chat>();
 
+  // Batch-load all referenced handles and chats in 1 getMany() each instead of N+1 per row.
+  final neededHandleIds = <int>{
+    for (final r in rows)
+      if (r.handleRelation.targetId > 0) r.handleRelation.targetId,
+  }.toList();
   final handleCache = <int, Handle>{};
-  Handle? resolveHandle(int handleId) {
-    if (handleId <= 0) return null;
-    final cached = handleCache[handleId];
-    if (cached != null) return cached.copyWith();
-    final obxHandle = handleBox.get(handleId);
-    if (obxHandle == null) return null;
-    final hydrated = hydrateObxHandle(obxHandle);
-    handleCache[handleId] = hydrated;
-    return hydrated.copyWith();
+  if (neededHandleIds.isNotEmpty) {
+    for (final obxHandle in handleBox.getMany(neededHandleIds).whereType<obx.Handle>()) {
+      if (obxHandle.id != null) {
+        handleCache[obxHandle.id!] = hydrateObxHandle(obxHandle);
+      }
+    }
   }
 
   final chatCache = <int, Chat>{};
-  Chat? resolveChat(int chatId) {
-    if (!includeChat || chatId <= 0) return null;
-    final cached = chatCache[chatId];
-    if (cached != null) return cached.copyWith();
-    final obxChat = chatBox.get(chatId);
-    if (obxChat == null) return null;
-    final handles = <Handle>[];
-    for (final h in obxChat.handles) {
-      final hid = h.id;
-      if (hid != null && hid > 0) {
-        final existing = handleCache[hid];
-        if (existing != null) {
-          handles.add(existing.copyWith());
-        } else {
-          final hydrated = hydrateObxHandle(h);
-          handleCache[hid] = hydrated;
-          handles.add(hydrated.copyWith());
+  if (includeChat) {
+    final neededChatIds = <int>{
+      for (final r in rows)
+        if (r.chat.targetId > 0) r.chat.targetId,
+    }.toList();
+    if (neededChatIds.isNotEmpty) {
+      for (final obxChat in chatBox.getMany(neededChatIds).whereType<obx.Chat>()) {
+        if (obxChat.id == null) continue;
+        final handles = <Handle>[];
+        for (final h in obxChat.handles) {
+          final hid = h.id;
+          if (hid != null && hid > 0) {
+            final existing = handleCache[hid];
+            if (existing != null) {
+              handles.add(existing.copyWith());
+            } else {
+              final hydrated = hydrateObxHandle(h);
+              handleCache[hid] = hydrated;
+              handles.add(hydrated.copyWith());
+            }
+          }
         }
+        chatCache[obxChat.id!] = chatFromObx(obxChat, handles: handles);
       }
     }
-    final hydratedChat = chatFromObx(obxChat, handles: handles);
-    chatCache[chatId] = hydratedChat;
-    return hydratedChat.copyWith();
   }
 
   return [
     for (final row in rows)
       () {
+        final hid = row.handleRelation.targetId;
+        final cid = row.chat.targetId;
         final msg = messageFromObx(
           row,
-          chat: resolveChat(row.chat.targetId),
-          handle: resolveHandle(row.handleRelation.targetId),
+          chat: (includeChat && cid > 0) ? chatCache[cid]?.copyWith() : null,
+          handle: hid > 0 ? handleCache[hid]?.copyWith() : null,
           attachments: attachmentsForObxMessage(row),
         );
         for (final att in msg.attachments) {
@@ -481,6 +488,19 @@ List<Chat> hydrateObxChats(Store store, List<obx.Chat> rows) {
       handleCache[hid] = hydrated;
     }
     return hydrated.copyWith();
+  }
+
+  // Batch-load sender handles for all latest messages in 1 getMany() call.
+  final latestHandleIds = <int>{
+    for (final m in latestMsgById.values)
+      if (m.handleRelation.targetId > 0) m.handleRelation.targetId,
+  }.toList();
+  if (latestHandleIds.isNotEmpty) {
+    for (final h in handleBox.getMany(latestHandleIds).whereType<obx.Handle>()) {
+      if (h.id != null && !handleCache.containsKey(h.id!)) {
+        handleCache[h.id!] = hydrateObxHandle(h);
+      }
+    }
   }
 
   Handle? resolveHandleById(int handleId) {

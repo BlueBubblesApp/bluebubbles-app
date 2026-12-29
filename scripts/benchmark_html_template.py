@@ -1201,7 +1201,7 @@ def build_interactive_html(
                 BlueBubbles does <em>not</em> run all ObjectBox work on the UI thread!
                 <ul style="margin:6px 0 0;padding-left:18px;">
                   <li><strong>Already off the UI thread on ObjectBox:</strong> Bulk/incremental sync (<code>SyncInterface</code> &rarr; <code>GlobalIsolate</code> / <code>IncrementalSyncIsolate</code>), contacts sync, outgoing sends, plus heavy reads &amp; stats (<code>runObxReadOffMain</code> via <code>Store.runInTransactionAsync</code>). That&rsquo;s why Android search/stats &amp; bulk sync show <strong>0 dropped frames</strong> on both engines!</li>
-                  <li><strong>Where ObjectBox DOES still hit the UI thread:</strong> Direct repository writes from <code>IncomingMessageHandler</code> &rarr; <code>ChatInterface.addMessageToChat</code> &rarr; <code>MessageRepo.upsertMessage</code> / <code>ChatRepo.upsertChat</code> run on the calling (main) isolate using synchronous <code>_store.runInTransaction(TxMode.write)</code>. For a single incoming message (1.2 ms on Android), you won&rsquo;t feel it &mdash; <strong>only a rapid back-to-back burst</strong> (like 20 live socket messages at once) causes the 30 ms Android / 204 ms host stall shown below.</li>
+                  <li><strong>Where ObjectBox DOES still hit the UI thread:</strong> Direct repository writes from <code>IncomingMessageHandler</code> &rarr; <code>ChatInterface.addMessageToChat</code> &rarr; <code>MessageRepo.upsertMessage</code> / <code>ChatRepo.upsertChat</code> run on the calling (main) isolate using synchronous <code>_store.runInTransaction(TxMode.write)</code>. For a single incoming message (~1 ms on Android), you won&rsquo;t feel it &mdash; <strong>only a rapid back-to-back burst</strong> (like 20 live socket messages at once) causes the UI stall shown below.</li>
                   <li><strong>Why Drift is simpler &amp; safer:</strong> Drift&rsquo;s <code>DriftIsolate</code> offloads <em>every</em> read and write automatically &mdash; even direct main-isolate calls &mdash; without needing manual <code>GlobalIsolate</code> marshaling or <code>runObxReadOffMain</code> wrappers.</li>
                 </ul>
               </div>
@@ -1867,6 +1867,12 @@ def build_interactive_html(
     const daw = wlMap(ad25), oaw = wlMap(ao25);
     const wd25 = findRun(DATA.web, "drift", "standard_25k");
     const dww = wlMap(wd25);
+    const d1mDiskMb = d1m.disk.totalBytes / 1048576;
+    const o1mDiskMb = o1m.disk.totalBytes / 1048576;
+    const d1mRssMb = (d1m.memory.rssPeakBytes || 0) / 1048576;
+    const o1mRssMb = (o1m.memory.rssPeakBytes || 0) / 1048576;
+    const hostBurstO = respMap(o1m)["ui_jitter_live_burst_20"];
+    const andBurstO = respMap(ao25)["ui_jitter_live_burst_20"];
 
     let wtStage3D = null;
 
@@ -1874,8 +1880,11 @@ def build_interactive_html(
       {{
         kicker: "Slide 1 of 7 · The Big Question",
         title: "If we unify BlueBubbles on Drift, will users feel a slowdown?",
-        lead: "Short answer: <strong>No.</strong> Switching from ObjectBox to Drift is not a compromise where we trade speed for cleaner code. Everywhere a user actually feels speed, <strong>Drift is equal or noticeably faster</strong> — while cutting storage and memory more than in half and unlocking Web.",
+        lead: "Short answer: <strong>No.</strong> Switching from ObjectBox to Drift is not a compromise where we trade speed for cleaner code. Even after optimizing ObjectBox&rsquo;s legacy wrappers (cutting its 1M boot time 4&times;), everywhere a user actually feels speed <strong>Drift is equal or noticeably faster</strong> &mdash; while cutting storage and memory more than in half and unlocking Web.",
         render(el) {{
+          const ftsRatio = (ow1m.search_fts_ui_page.p50Ms / dw1m.search_fts_ui_page.p50Ms).toFixed(1);
+          const diskRatio = (o1mDiskMb / d1mDiskMb).toFixed(1);
+          const rssRatio = (o1mRssMb / d1mRssMb).toFixed(1);
           el.innerHTML = `
             <div class="story-grid">
               <div class="story-card">
@@ -1884,14 +1893,14 @@ def build_interactive_html(
                 <div class="story-desc">Every place ObjectBox wins on paper is either <strong>&lt; 15 ms</strong> (humanly invisible) or a one-time background setup step.</div>
               </div>
               <div class="story-card">
-                <div style="display:flex;justify-content:space-between;align-items:center;"><span class="story-lbl">1M-Msg Chat List Launch</span><span class="dir-badge dir-lower">&darr; Faster is better</span></div>
-                <div class="story-big" style="color:var(--drift)">96 ms <span style="font-size:1rem;color:var(--muted);font-weight:600">vs 314 ms</span></div>
-                <div class="story-desc">Drift opens a 1,000,000-message inbox <strong>3.3&times; faster</strong> — saving 218 ms on launch.</div>
+                <div style="display:flex;justify-content:space-between;align-items:center;"><span class="story-lbl">1M-Msg Search Speed</span><span class="dir-badge dir-lower">&darr; Faster is better</span></div>
+                <div class="story-big" style="color:var(--drift)">${{dw1m.search_fts_ui_page.p50Ms.toFixed(0)}} ms <span style="font-size:1rem;color:var(--muted);font-weight:600">vs ${{ow1m.search_fts_ui_page.p50Ms.toFixed(0)}} ms</span></div>
+                <div class="story-desc">Drift FTS5 searches 1,000,000 messages <strong>${{ftsRatio}}&times; faster</strong> (and mid-word substring <strong>${{(ow1m.search_substring_fallback.p50Ms / dw1m.search_substring_fallback.p50Ms).toFixed(0)}}&times; faster</strong>).</div>
               </div>
               <div class="story-card">
                 <div style="display:flex;justify-content:space-between;align-items:center;"><span class="story-lbl">1M-Msg Storage &amp; RAM</span><span class="dir-badge dir-lower">&darr; Smaller is better</span></div>
-                <div class="story-big" style="color:var(--drift)">2.5&times;&ndash;2.9&times; leaner</div>
-                <div class="story-desc"><strong>351 MB</strong> on disk (vs 861 MB) and <strong>756 MB</strong> peak RAM (vs 2.2 GB), even with full-text search included.</div>
+                <div class="story-big" style="color:var(--drift)">${{diskRatio}}&times;&ndash;${{rssRatio}}&times; leaner</div>
+                <div class="story-desc"><strong>${{d1mDiskMb.toFixed(0)}} MB</strong> on disk (vs ${{o1mDiskMb.toFixed(0)}} MB) and <strong>${{d1mRssMb.toFixed(0)}} MB</strong> peak RAM (vs ${{(o1mRssMb / 1024).toFixed(2)}} GB), with FTS5 search included.</div>
               </div>
               <div class="story-card">
                 <div style="display:flex;justify-content:space-between;align-items:center;"><span class="story-lbl">Platforms Covered</span><span class="dir-badge dir-higher">&uarr; More is better</span></div>
@@ -1907,13 +1916,17 @@ def build_interactive_html(
       {{
         kicker: "Slide 2 of 7 · Context Matters",
         title: "Not every millisecond matters equally — where you are in the app changes everything",
-        lead: "A 100 ms difference loading a <strong>Chat Analytics</strong> screen is completely meaningless (users happily wait 1&ndash;2 seconds for stats). A 200 ms delay opening your <strong>Chat List</strong> or <strong>typing in Search</strong> is immediately felt.",
+        lead: "A 100 ms difference loading a <strong>Chat Analytics</strong> screen is completely meaningless (users happily wait 1&ndash;2 seconds for stats). A delay opening your <strong>Chat List</strong> or <strong>typing in Search</strong> is immediately felt.",
         render(el) {{
+          const bootD = dw1m.chat_list_boot.p50Ms, bootO = ow1m.chat_list_boot.p50Ms;
+          const ftsD = dw1m.search_fts_ui_page.p50Ms, ftsO = ow1m.search_fts_ui_page.p50Ms;
+          const statsD = dw1m.chat_stats_screen.p50Ms, statsO = ow1m.chat_stats_screen.p50Ms;
+          const liveD = daw.live_incoming_burst.p50Ms, liveO = oaw.live_incoming_burst.p50Ms;
           const items = [
-            {{ name: "Opening Chat List (1M msgs)", where: "High-Sensitivity Launch Screen · Budget ~100 ms", d: dw1m.chat_list_boot.p50Ms, o: ow1m.chat_list_boot.p50Ms, budget: 100, verdict: "Drift feels instant; OBX crosses 314 ms", cls: "notice-drift" }},
-            {{ name: "Typing in Search (1M msgs)", where: "High-Sensitivity Keystroke Feedback · Budget ~80 ms", d: dw1m.search_fts_ui_page.p50Ms, o: ow1m.search_fts_ui_page.p50Ms, budget: 80, verdict: "Drift stays snappy (45 ms vs 99 ms)", cls: "notice-drift" }},
-            {{ name: "Loading Chat Metrics Screen (1M)", where: "Low-Sensitivity Analytics Screen · Budget ~600 ms", d: dw1m.chat_stats_screen.p50Ms, o: ow1m.chat_stats_screen.p50Ms, budget: 600, verdict: "Drift is 6.7× faster, though both feel fine here", cls: "notice-imperceptible" }},
-            {{ name: "Receiving a Live Message (Android)", where: "Network-Masked (50–300 ms socket hop)", d: daw.live_incoming_burst.p50Ms, o: oaw.live_incoming_burst.p50Ms, budget: 120, verdict: "OBX is 2.5 ms faster — completely invisible", cls: "notice-imperceptible" }},
+            {{ name: "Typing in Search (1M msgs)", where: "High-Sensitivity Keystroke Feedback · Budget ~80 ms", d: ftsD, o: ftsO, budget: 80, verdict: `Drift stays crisp (${{ftsD.toFixed(0)}} ms vs ${{ftsO.toFixed(0)}} ms)`, cls: "notice-drift" }},
+            {{ name: "Opening Chat List (1M msgs)", where: "High-Sensitivity Launch Screen · Budget ~100 ms", d: bootD, o: bootO, budget: 100, verdict: bootO > 105 ? `Drift faster (${{bootD.toFixed(0)}} ms vs ${{bootO.toFixed(0)}} ms)` : `Both snappy after OBX tuning (${{bootD.toFixed(0)}} vs ${{bootO.toFixed(0)}} ms)`, cls: bootO > 105 ? "notice-drift" : "notice-imperceptible" }},
+            {{ name: "Loading Chat Metrics Screen (1M)", where: "Low-Sensitivity Analytics Screen · Budget ~600 ms", d: statsD, o: statsO, budget: 600, verdict: `Drift is ${{(statsO / statsD).toFixed(1)}}× faster, though both feel fine here`, cls: "notice-imperceptible" }},
+            {{ name: "Receiving a Live Message (Android)", where: "Network-Masked (50–300 ms socket hop)", d: liveD, o: liveO, budget: 120, verdict: `OBX is ${{Math.abs(liveD - liveO).toFixed(1)}} ms faster — completely invisible`, cls: "notice-imperceptible" }},
           ];
           el.innerHTML = `
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
@@ -1955,10 +1968,10 @@ def build_interactive_html(
         lead: "At 25k messages both databases feel fast. But for power users with years of iMessage history (<strong>1,000,000 messages</strong>), SQLite&rsquo;s indexes and full-text search (FTS5) keep everyday actions instant while ObjectBox slows down.",
         render(el) {{
           const cards = [
-            {{ name: "Chat List Launch", d: dw1m.chat_list_boot.p50Ms, o: ow1m.chat_list_boot.p50Ms, note: "Saves 218 ms every time you open the app" }},
-            {{ name: "Open a Chat (50 msgs)", d: dw1m.conversation_open_head.p50Ms, o: ow1m.conversation_open_head.p50Ms, note: "Sub-millisecond on Drift (4.1× faster)" }},
-            {{ name: "Mid-Word Search ('eetin')", d: dw1m.search_substring_fallback.p50Ms, o: ow1m.search_substring_fallback.p50Ms, note: "1.4 ms vs 119 ms (85.6× faster)" }},
-            {{ name: "Full-Word Search ('meeting')", d: dw1m.search_fts_ui_page.p50Ms, o: ow1m.search_fts_ui_page.p50Ms, note: "44.7 ms vs 99.5 ms (2.2× faster)" }},
+            {{ name: "Chat List Launch", d: dw1m.chat_list_boot.p50Ms, o: ow1m.chat_list_boot.p50Ms, note: `Drift leads by ${{(ow1m.chat_list_boot.p50Ms - dw1m.chat_list_boot.p50Ms).toFixed(1)}} ms (both under 100 ms after OBX tuning)` }},
+            {{ name: "Open a Chat (50 msgs)", d: dw1m.conversation_open_head.p50Ms, o: ow1m.conversation_open_head.p50Ms, note: `Sub-millisecond on Drift (${{(ow1m.conversation_open_head.p50Ms / dw1m.conversation_open_head.p50Ms).toFixed(1)}}× faster)` }},
+            {{ name: "Mid-Word Search ('eetin')", d: dw1m.search_substring_fallback.p50Ms, o: ow1m.search_substring_fallback.p50Ms, note: `${{dw1m.search_substring_fallback.p50Ms.toFixed(1)}} ms vs ${{ow1m.search_substring_fallback.p50Ms.toFixed(0)}} ms (${{(ow1m.search_substring_fallback.p50Ms / dw1m.search_substring_fallback.p50Ms).toFixed(1)}}× faster)` }},
+            {{ name: "Full-Word Search ('meeting')", d: dw1m.search_fts_ui_page.p50Ms, o: ow1m.search_fts_ui_page.p50Ms, note: `${{dw1m.search_fts_ui_page.p50Ms.toFixed(1)}} ms vs ${{ow1m.search_fts_ui_page.p50Ms.toFixed(1)}} ms (${{(ow1m.search_fts_ui_page.p50Ms / dw1m.search_fts_ui_page.p50Ms).toFixed(1)}}× faster)` }},
           ];
           el.innerHTML = `
             <div style="display:flex;justify-content:flex-end;"><span class="dir-badge dir-lower">&darr; LOWER LATENCY (ms) IS BETTER</span></div>
@@ -1984,23 +1997,23 @@ def build_interactive_html(
             <div class="story-grid">
               <div class="story-card">
                 <div style="display:flex;justify-content:space-between;gap:6px;"><span class="story-lbl">Android Single Msg Write</span><span class="notice-pill notice-imperceptible">Invisible</span></div>
-                <div class="story-big" style="font-size:1.45rem;">1.2 ms <span style="font-size:0.9rem;color:var(--muted)">OBX vs</span> 3.7 ms <span style="font-size:0.9rem;color:var(--muted)">Drift</span></div>
-                <div class="story-desc">That&rsquo;s a <strong>2.5 ms</strong> difference — 1/6th of a single screen frame — on a message that already took 50&ndash;300 ms to cross the internet.</div>
+                <div class="story-big" style="font-size:1.45rem;">${{fmtNum(oaw.live_incoming_burst.p50Ms)}} <span style="font-size:0.9rem;color:var(--muted)">OBX vs</span> ${{fmtNum(daw.live_incoming_burst.p50Ms)}} <span style="font-size:0.9rem;color:var(--muted)">Drift</span></div>
+                <div class="story-desc">That&rsquo;s a <strong>${{Math.abs(daw.live_incoming_burst.p50Ms - oaw.live_incoming_burst.p50Ms).toFixed(1)}} ms</strong> difference — ~1/7th of a single screen frame — on a message that already took 50&ndash;300 ms to cross the internet.</div>
               </div>
               <div class="story-card">
                 <div style="display:flex;justify-content:space-between;gap:6px;"><span class="story-lbl">Android 200-Msg Sync Page</span><span class="notice-pill notice-imperceptible">Background</span></div>
-                <div class="story-big" style="font-size:1.45rem;">4.4 ms <span style="font-size:0.9rem;color:var(--muted)">OBX vs</span> 15.4 ms <span style="font-size:0.9rem;color:var(--muted)">Drift</span></div>
-                <div class="story-desc">Runs silently in the background isolate (Δ 11 ms) — and can be made even faster later with chunked SQL upserts.</div>
+                <div class="story-big" style="font-size:1.45rem;">${{fmtNum(oaw.incremental_sync_batch.p50Ms)}} <span style="font-size:0.9rem;color:var(--muted)">OBX vs</span> ${{fmtNum(daw.incremental_sync_batch.p50Ms)}} <span style="font-size:0.9rem;color:var(--muted)">Drift</span></div>
+                <div class="story-desc">Runs silently in the background isolate (Δ ${{Math.abs(daw.incremental_sync_batch.p50Ms - oaw.incremental_sync_batch.p50Ms).toFixed(1)}} ms) — completely invisible to the UI thread.</div>
               </div>
               <div class="story-card">
                 <div style="display:flex;justify-content:space-between;gap:6px;"><span class="story-lbl">50&times; Batched Contact Handles</span><span class="notice-pill notice-imperceptible">Fixed (10&times; Faster!)</span></div>
                 <div class="story-big" style="font-size:1.45rem;">${{fmtNum(oaw.contacts_and_handles.p50Ms)}} <span style="font-size:0.9rem;color:var(--muted)">OBX vs</span> ${{fmtNum(daw.contacts_and_handles.p50Ms)}} <span style="font-size:0.9rem;color:var(--muted)">Drift</span></div>
-                <div class="story-desc">After batching into one SQL <code>IN (...)</code> query (<code>findManyByUniqueKeys</code>), Android dropped from 29.4 ms &rarr; <strong>${{fmtNum(daw.contacts_and_handles.p50Ms)}}</strong> — a 2 ms gap completely invisible to users!</div>
+                <div class="story-desc">After batching into one SQL <code>IN (...)</code> query (<code>findManyByUniqueKeys</code>), Android dropped from 29.4 ms &rarr; <strong>${{fmtNum(daw.contacts_and_handles.p50Ms)}}</strong> — a ${{Math.abs(daw.contacts_and_handles.p50Ms - oaw.contacts_and_handles.p50Ms).toFixed(1)}} ms gap completely invisible to users!</div>
               </div>
               <div class="story-card">
                 <div style="display:flex;justify-content:space-between;gap:6px;"><span class="story-lbl">One-Time 1M Initial Seed</span><span class="notice-pill notice-imperceptible">One-Time</span></div>
-                <div class="story-big" style="font-size:1.45rem;">5.4 s <span style="font-size:0.9rem;color:var(--muted)">OBX vs</span> 15.5 s <span style="font-size:0.9rem;color:var(--muted)">Drift</span></div>
-                <div class="story-desc">Happens <strong>once</strong> during initial setup behind a progress bar (and Drift&rsquo;s 15.5 s builds the full-text search index upfront).</div>
+                <div class="story-big" style="font-size:1.45rem;">${{(o1m.seed.elapsedMs / 1000).toFixed(1)}} s <span style="font-size:0.9rem;color:var(--muted)">OBX vs</span> ${{(d1m.seed.elapsedMs / 1000).toFixed(1)}} s <span style="font-size:0.9rem;color:var(--muted)">Drift</span></div>
+                <div class="story-desc">Happens <strong>once</strong> during initial setup behind a progress bar (and Drift&rsquo;s ${{(d1m.seed.elapsedMs / 1000).toFixed(1)}} s builds the full-text search index upfront).</div>
               </div>
             </div>`;
         }},
@@ -2019,8 +2032,8 @@ def build_interactive_html(
               </div>
               <div class="story-card" style="border-left:4px solid var(--warn);">
                 <span class="story-lbl">Where ObjectBox Still Touches UI</span>
-                <div class="story-big" style="font-size:1.35rem;color:var(--obx);">30 ms Android / 204 ms Host</div>
-                <div class="story-desc"><code>IncomingMessageHandler</code> calls <code>upsertMessage</code> directly on the main isolate. A single message is fine (1.2 ms), but a <strong>20-message live burst</strong> stacks synchronous commits on the UI thread (1&ndash;12 dropped frames).</div>
+                <div class="story-big" style="font-size:1.35rem;color:var(--obx);">${{andBurstO.maxStallMs.toFixed(0)}} ms Android / ${{hostBurstO.maxStallMs.toFixed(0)}} ms Host</div>
+                <div class="story-desc"><code>IncomingMessageHandler</code> calls <code>upsertMessage</code> directly on the main isolate. A single message is fine (${{oaw.live_incoming_burst.p50Ms.toFixed(1)}} ms), but a <strong>20-message live burst</strong> stacks synchronous commits on the UI thread (${{andBurstO.dropped60HzFrames}}&ndash;${{hostBurstO.dropped60HzFrames}} dropped frames).</div>
               </div>
               <div class="story-card" style="border-left:4px solid var(--drift);">
                 <span class="story-lbl">How Drift Simplifies This</span>
@@ -2070,17 +2083,19 @@ def build_interactive_html(
         title: "One unified database, lower RAM & storage, full Web support — with better real-world UX",
         lead: "You do <strong>not</strong> have to trade performance to unify on Drift. Adopting Drift removes an entire second database layer, shrinks disk &amp; RAM usage by 2.5&times;&ndash;2.9&times; on large archives, and powers Android, Windows, Linux, and Web from one codebase.",
         render(el) {{
+          const diskSaveMb = o1mDiskMb - d1mDiskMb;
+          const rssSaveGb = (o1mRssMb - d1mRssMb) / 1024;
           el.innerHTML = `
             <div class="story-grid">
               <div class="story-card">
                 <span class="story-lbl">Disk Savings (1M Msgs)</span>
-                <div class="story-big" style="color:var(--good)">&minus;510 MB</div>
-                <div class="story-desc">350.6 MB Drift (incl. full FTS5 index) vs 860.6 MB ObjectBox.</div>
+                <div class="story-big" style="color:var(--good)">&minus;${{diskSaveMb.toFixed(0)}} MB</div>
+                <div class="story-desc">${{d1mDiskMb.toFixed(1)}} MB Drift (incl. full FTS5 index) vs ${{o1mDiskMb.toFixed(1)}} MB ObjectBox.</div>
               </div>
               <div class="story-card">
                 <span class="story-lbl">Peak RAM Savings (1M Msgs)</span>
-                <div class="story-big" style="color:var(--good)">&minus;1.44 GB</div>
-                <div class="story-desc">756 MB Drift vs 2,196 MB ObjectBox mmap — huge for preventing Android background kills.</div>
+                <div class="story-big" style="color:var(--good)">&minus;${{rssSaveGb.toFixed(2)}} GB</div>
+                <div class="story-desc">${{d1mRssMb.toFixed(0)}} MB Drift vs ${{o1mRssMb.toFixed(0)}} MB ObjectBox mmap — huge for preventing Android background kills.</div>
               </div>
               <div class="story-card">
                 <span class="story-lbl">Real Browser Web (25k)</span>

@@ -33,11 +33,44 @@ class Attachment {
 
   final message = ToOne<Message>();
 
-  Map<String, dynamic>? metadata;
+  @Transient()
+  Map<String, dynamic>? _metadata;
+  @Transient()
+  String? _rawMetadata;
+  @Transient()
+  bool _metadataDecoded = true;
+
+  Map<String, dynamic>? get metadata {
+    if (!_metadataDecoded) {
+      _metadata = _rawMetadata == null ? null : jsonDecode(_rawMetadata!) as Map<String, dynamic>;
+      _metadataDecoded = true;
+    }
+    return _metadata;
+  }
+
+  set metadata(Map<String, dynamic>? value) {
+    _metadata = value;
+    _rawMetadata = null;
+    _metadataDecoded = true;
+  }
+
   Map<String, dynamic>? exif;
 
-  String? get dbMetadata => metadata == null ? null : jsonEncode(metadata);
-  set dbMetadata(String? json) => metadata = json == null ? null : jsonDecode(json) as Map<String, dynamic>;
+  String? get dbMetadata {
+    if (!_metadataDecoded) return _rawMetadata;
+    return _metadata == null ? null : jsonEncode(_metadata);
+  }
+
+  set dbMetadata(String? json) {
+    if (json == null) {
+      _rawMetadata = null;
+      _metadata = null;
+      _metadataDecoded = true;
+    } else {
+      _rawMetadata = json;
+      _metadataDecoded = false;
+    }
+  }
 
   @Transient()
   String? originalGuid;
@@ -56,7 +89,7 @@ class Attachment {
     this.totalBytes,
     this.height,
     this.width,
-    this.metadata,
+    Map<String, dynamic>? metadata,
     this.stickerPlacement,
     this.originalGuid,
     this.exif,
@@ -64,5 +97,5 @@ class Attachment {
     this.webUrl,
     this.hasLivePhoto = false,
     this.isDownloaded = false,
-  });
+  }) : _metadata = metadata;
 }

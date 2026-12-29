@@ -60,27 +60,75 @@ class ObjectBoxStatsRepository implements StatsRepository {
   }
 
   static GlobalDbCounts _getGlobalCountsTx(obx.Store store, void _) {
-    final messages = _countQuery(store.box<obx.Message>().query(obx.Message_.dateDeleted.isNull()));
+    // Single scan for deleted message IDs gives the live message count via
+    // O(1) box.count() - deleted.length, and lets us count attachments in C++
+    // (zero Dart Attachment deserialization) subtracting only deleted-message
+    // attachments via the indexed @Backlink('message') B-tree.
+    final deletedMsgQuery = store.box<obx.Message>().query(obx.Message_.dateDeleted.notNull()).build();
+    final List<int> deletedMsgIdList;
+    try {
+      deletedMsgIdList = deletedMsgQuery.findIds();
+    } finally {
+      deletedMsgQuery.close();
+    }
+
+    final totalMessages = store.box<obx.Message>().count();
+    final messages = totalMessages - deletedMsgIdList.length;
     final chats = _countQuery(store.box<obx.Chat>().query(obx.Chat_.dateDeleted.isNull()));
     final handles = store.box<obx.Handle>().count();
     final contacts = store.box<obx.ContactV2>().count();
 
-    var attachments = 0;
+    final attBox = store.box<obx.Attachment>();
+    var attachments = attBox.count();
     var images = 0;
     var videos = 0;
     var locations = 0;
-    for (final a in store.box<obx.Attachment>().getAll()) {
-      final parentMsg = a.message.target;
-      if (parentMsg != null && parentMsg.dateDeleted != null) continue;
-      attachments++;
-      final mime = a.mimeType;
-      if (_isImageMime(mime)) {
-        images++;
-      } else if (_isVideoMime(mime)) {
-        videos++;
-      }
-      if (mime == 'text/x-vlocation' || a.uti == 'public.vlocation') {
-        locations++;
+
+    if (attachments > 0) {
+      if (deletedMsgIdList.length <= 2000) {
+        images = _countQuery(attBox.query(obx.Attachment_.mimeType.startsWith('image/', caseSensitive: false)));
+        videos = _countQuery(attBox.query(obx.Attachment_.mimeType.startsWith('video/', caseSensitive: false)));
+        locations = _countQuery(
+          attBox.query(
+            obx.Attachment_.mimeType
+                .equals('text/x-vlocation', caseSensitive: true)
+                .or(obx.Attachment_.uti.equals('public.vlocation', caseSensitive: true)),
+          ),
+        );
+        if (deletedMsgIdList.isNotEmpty) {
+          for (final m in store.box<obx.Message>().getMany(deletedMsgIdList).whereType<obx.Message>()) {
+            for (final a in m.dbAttachments) {
+              attachments--;
+              final mime = a.mimeType;
+              if (_isImageMime(mime)) {
+                images--;
+              } else if (_isVideoMime(mime)) {
+                videos--;
+              }
+              if (mime == 'text/x-vlocation' || a.uti == 'public.vlocation') {
+                locations--;
+              }
+            }
+          }
+        }
+      } else {
+        // Fallback when a huge fraction of messages are soft-deleted.
+        final deletedMsgIds = deletedMsgIdList.toSet();
+        attachments = 0;
+        for (final a in attBox.getAll()) {
+          final parentId = a.message.targetId;
+          if (parentId > 0 && deletedMsgIds.contains(parentId)) continue;
+          attachments++;
+          final mime = a.mimeType;
+          if (_isImageMime(mime)) {
+            images++;
+          } else if (_isVideoMime(mime)) {
+            videos++;
+          }
+          if (mime == 'text/x-vlocation' || a.uti == 'public.vlocation') {
+            locations++;
+          }
+        }
       }
     }
 
@@ -155,7 +203,26 @@ class ObjectBoxStatsRepository implements StatsRepository {
     obx.Store store,
     ({int chatId, int? afterMs, int? beforeMs}) args,
   ) {
-    final messages = _findNonDeletedChatMessages(store, args.chatId, afterMs: args.afterMs, beforeMs: args.beforeMs);
+    // Use the indexed @Backlink('message') per chat message rather than
+    // QueryBuilder.link(), which performs an O(total_attachments) full scan.
+    obx.Condition<obx.Message> cond = obx.Message_.chat.equals(args.chatId).and(obx.Message_.dateDeleted.isNull());
+    if (args.afterMs != null || args.beforeMs != null) {
+      cond = cond.and(obx.Message_.dateCreated.notNull());
+    }
+    if (args.afterMs != null) {
+      cond = cond.and(obx.Message_.dateCreated.greaterOrEqual(args.afterMs!));
+    }
+    if (args.beforeMs != null) {
+      cond = cond.and(obx.Message_.dateCreated.lessThan(args.beforeMs!));
+    }
+    final query = store.box<obx.Message>().query(cond).build();
+    final List<obx.Message> messages;
+    try {
+      messages = query.find();
+    } finally {
+      query.close();
+    }
+
     var images = 0;
     var videos = 0;
     var audio = 0;
@@ -293,10 +360,21 @@ class ObjectBoxStatsRepository implements StatsRepository {
         }
       }
     } else {
-      for (final a in store.box<obx.Attachment>().getAll()) {
+      final allAttachments = store.box<obx.Attachment>().getAll();
+      final msgIds = <int>{
+        for (final a in allAttachments)
+          if (a.message.targetId > 0) a.message.targetId,
+      }.toList();
+      final msgById = <int, obx.Message>{};
+      if (msgIds.isNotEmpty) {
+        for (final m in store.box<obx.Message>().getMany(msgIds).whereType<obx.Message>()) {
+          if (m.id != null) msgById[m.id!] = m;
+        }
+      }
+      for (final a in allAttachments) {
         final attId = a.id;
         if (attId == null || attId <= 0) continue;
-        final msg = a.message.target;
+        final msg = a.message.targetId > 0 ? msgById[a.message.targetId] : null;
         final msgDateMs = msg?.dateCreated?.millisecondsSinceEpoch;
         if (args.beforeDateMs != null && (msgDateMs == null || msgDateMs >= args.beforeDateMs!)) continue;
         final msgChatId = (msg != null && msg.chat.targetId > 0) ? msg.chat.targetId : null;
@@ -735,14 +813,13 @@ class ObjectBoxStatsRepository implements StatsRepository {
       if (!fromMe && m.datePlayed != null) {
         played++;
       }
-      if (m.hasAttachments) {
-        for (final a in m.dbAttachments) {
-          if (_isAudioMimePrefix(a.mimeType)) {
-            if (fromMe) {
-              sent++;
-            } else {
-              received++;
-            }
+      if (!m.hasAttachments) continue;
+      for (final a in m.dbAttachments) {
+        if (_isAudioMimePrefix(a.mimeType)) {
+          if (fromMe) {
+            sent++;
+          } else {
+            received++;
           }
         }
       }
@@ -923,34 +1000,6 @@ class ObjectBoxStatsRepository implements StatsRepository {
     return [
       for (final m in rows)
         if (_isRealMessage(m) && _inDateWindow(m.dateCreated, afterMs: afterMs, beforeMs: beforeMs)) m,
-    ];
-  }
-
-  static List<obx.Message> _findNonDeletedChatMessages(
-    obx.Store store,
-    int chatId, {
-    int? afterMs,
-    int? beforeMs,
-  }) {
-    obx.Condition<obx.Message> cond = obx.Message_.chat.equals(chatId).and(obx.Message_.dateDeleted.isNull());
-    if (afterMs != null) {
-      cond = cond.and(obx.Message_.dateCreated.greaterOrEqual(afterMs));
-    }
-    if (beforeMs != null) {
-      cond = cond.and(obx.Message_.dateCreated.lessThan(beforeMs));
-    }
-    final query = store.box<obx.Message>().query(cond).build();
-    final List<obx.Message> rows;
-    try {
-      rows = query.find();
-    } finally {
-      query.close();
-    }
-
-    if (afterMs == null && beforeMs == null) return rows;
-    return [
-      for (final m in rows)
-        if (_inDateWindow(m.dateCreated, afterMs: afterMs, beforeMs: beforeMs)) m,
     ];
   }
 

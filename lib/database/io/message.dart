@@ -61,15 +61,99 @@ class Message {
 
   final handleRelation = ToOne<Handle>();
   DateTime? dateDeleted;
-  Map<String, dynamic>? metadata;
+  @Transient()
+  Map<String, dynamic>? _metadata;
+  @Transient()
+  String? _rawMetadata;
+  @Transient()
+  bool _metadataDecoded = true;
+
+  Map<String, dynamic>? get metadata {
+    if (!_metadataDecoded) {
+      _metadata = _rawMetadata == null ? null : jsonDecode(_rawMetadata!) as Map<String, dynamic>;
+      _metadataDecoded = true;
+    }
+    return _metadata;
+  }
+
+  set metadata(Map<String, dynamic>? value) {
+    _metadata = value;
+    _rawMetadata = null;
+    _metadataDecoded = true;
+  }
+
   String? threadOriginatorGuid;
   String? threadOriginatorPart;
 
   List<Message> associatedMessages = [];
   bool? bigEmoji;
-  List<AttributedBody> attributedBody;
-  List<MessageSummaryInfo> messageSummaryInfo;
-  PayloadData? payloadData;
+
+  @Transient()
+  List<AttributedBody> _attributedBody = [];
+  @Transient()
+  String? _rawAttributedBody;
+  @Transient()
+  bool _attributedBodyDecoded = true;
+
+  List<AttributedBody> get attributedBody {
+    if (!_attributedBodyDecoded) {
+      _attributedBody = (_rawAttributedBody == null || _rawAttributedBody == '[]')
+          ? <AttributedBody>[]
+          : (jsonDecode(_rawAttributedBody!) as List).map((e) => AttributedBody.fromMap(e)).toList();
+      _attributedBodyDecoded = true;
+    }
+    return _attributedBody;
+  }
+
+  set attributedBody(List<AttributedBody> value) {
+    _attributedBody = value;
+    _rawAttributedBody = null;
+    _attributedBodyDecoded = true;
+  }
+
+  @Transient()
+  List<MessageSummaryInfo> _messageSummaryInfo = [];
+  @Transient()
+  String? _rawMessageSummaryInfo;
+  @Transient()
+  bool _messageSummaryInfoDecoded = true;
+
+  List<MessageSummaryInfo> get messageSummaryInfo {
+    if (!_messageSummaryInfoDecoded) {
+      _messageSummaryInfo = (_rawMessageSummaryInfo == null || _rawMessageSummaryInfo == '[]')
+          ? <MessageSummaryInfo>[]
+          : (jsonDecode(_rawMessageSummaryInfo!) as List).map((e) => MessageSummaryInfo.fromJson(e)).toList();
+      _messageSummaryInfoDecoded = true;
+    }
+    return _messageSummaryInfo;
+  }
+
+  set messageSummaryInfo(List<MessageSummaryInfo> value) {
+    _messageSummaryInfo = value;
+    _rawMessageSummaryInfo = null;
+    _messageSummaryInfoDecoded = true;
+  }
+
+  @Transient()
+  PayloadData? _payloadData;
+  @Transient()
+  String? _rawPayloadData;
+  @Transient()
+  bool _payloadDataDecoded = true;
+
+  PayloadData? get payloadData {
+    if (!_payloadDataDecoded) {
+      _payloadData = _rawPayloadData == null ? null : PayloadData.fromJson(jsonDecode(_rawPayloadData!));
+      _payloadDataDecoded = true;
+    }
+    return _payloadData;
+  }
+
+  set payloadData(PayloadData? value) {
+    _payloadData = value;
+    _rawPayloadData = null;
+    _payloadDataDecoded = true;
+  }
   bool hasApplePayloadData;
   bool wasDeliveredQuietly;
   bool didNotifyRecipient;
@@ -91,20 +175,71 @@ class Message {
 
   final chat = ToOne<Chat>();
 
-  String? get dbAttributedBody => jsonEncode(attributedBody.map((e) => e.toMap()).toList());
-  set dbAttributedBody(String? json) => attributedBody =
-      json == null ? <AttributedBody>[] : (jsonDecode(json) as List).map((e) => AttributedBody.fromMap(e)).toList();
+  String? get dbAttributedBody {
+    if (!_attributedBodyDecoded) return _rawAttributedBody ?? '[]';
+    if (_attributedBody.isEmpty) return '[]';
+    return jsonEncode(_attributedBody.map((e) => e.toMap()).toList());
+  }
 
-  String? get dbMessageSummaryInfo => jsonEncode(messageSummaryInfo.map((e) => e.toJson()).toList());
-  set dbMessageSummaryInfo(String? json) => messageSummaryInfo = json == null
-      ? <MessageSummaryInfo>[]
-      : (jsonDecode(json) as List).map((e) => MessageSummaryInfo.fromJson(e)).toList();
+  set dbAttributedBody(String? json) {
+    if (json == null || json == '[]') {
+      _rawAttributedBody = null;
+      _attributedBody = <AttributedBody>[];
+      _attributedBodyDecoded = true;
+    } else {
+      _rawAttributedBody = json;
+      _attributedBodyDecoded = false;
+    }
+  }
 
-  String? get dbPayloadData => payloadData == null ? null : jsonEncode(payloadData!.toJson());
-  set dbPayloadData(String? json) => payloadData = json == null ? null : PayloadData.fromJson(jsonDecode(json));
+  String? get dbMessageSummaryInfo {
+    if (!_messageSummaryInfoDecoded) return _rawMessageSummaryInfo ?? '[]';
+    if (_messageSummaryInfo.isEmpty) return '[]';
+    return jsonEncode(_messageSummaryInfo.map((e) => e.toJson()).toList());
+  }
 
-  String? get dbMetadata => metadata == null ? null : jsonEncode(metadata);
-  set dbMetadata(String? json) => metadata = json == null ? null : jsonDecode(json) as Map<String, dynamic>;
+  set dbMessageSummaryInfo(String? json) {
+    if (json == null || json == '[]') {
+      _rawMessageSummaryInfo = null;
+      _messageSummaryInfo = <MessageSummaryInfo>[];
+      _messageSummaryInfoDecoded = true;
+    } else {
+      _rawMessageSummaryInfo = json;
+      _messageSummaryInfoDecoded = false;
+    }
+  }
+
+  String? get dbPayloadData {
+    if (!_payloadDataDecoded) return _rawPayloadData;
+    return _payloadData == null ? null : jsonEncode(_payloadData!.toJson());
+  }
+
+  set dbPayloadData(String? json) {
+    if (json == null) {
+      _rawPayloadData = null;
+      _payloadData = null;
+      _payloadDataDecoded = true;
+    } else {
+      _rawPayloadData = json;
+      _payloadDataDecoded = false;
+    }
+  }
+
+  String? get dbMetadata {
+    if (!_metadataDecoded) return _rawMetadata;
+    return _metadata == null ? null : jsonEncode(_metadata);
+  }
+
+  set dbMetadata(String? json) {
+    if (json == null) {
+      _rawMetadata = null;
+      _metadata = null;
+      _metadataDecoded = true;
+    } else {
+      _rawMetadata = json;
+      _metadataDecoded = false;
+    }
+  }
 
   Message({
     this.id,
@@ -141,21 +276,23 @@ class Message {
     this.hasReactions = false,
     this.associatedMessages = const [],
     this.dateDeleted,
-    this.metadata,
+    Map<String, dynamic>? metadata,
     this.threadOriginatorGuid,
     this.threadOriginatorPart,
-    this.attributedBody = const [],
-    this.messageSummaryInfo = const [],
-    this.payloadData,
+    List<AttributedBody> attributedBody = const [],
+    List<MessageSummaryInfo> messageSummaryInfo = const [],
+    PayloadData? payloadData,
     this.hasApplePayloadData = false,
     this.dateEdited,
     this.wasDeliveredQuietly = false,
     this.didNotifyRecipient = false,
     this.isBookmarked = false,
   })  : error = error ?? 0,
-        _isDelivered = isDelievered ?? false {
+        _isDelivered = isDelievered ?? false,
+        _metadata = metadata,
+        _attributedBody = attributedBody.isEmpty ? <AttributedBody>[] : attributedBody,
+        _messageSummaryInfo = messageSummaryInfo.isEmpty ? <MessageSummaryInfo>[] : messageSummaryInfo,
+        _payloadData = payloadData {
     if (associatedMessages.isEmpty) associatedMessages = [];
-    if (attributedBody.isEmpty) attributedBody = [];
-    if (messageSummaryInfo.isEmpty) messageSummaryInfo = [];
   }
 }
