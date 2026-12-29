@@ -1993,9 +1993,9 @@ def build_interactive_html(
                 <div class="story-desc">Runs silently in the background isolate (Δ 11 ms) — and can be made even faster later with chunked SQL upserts.</div>
               </div>
               <div class="story-card">
-                <div style="display:flex;justify-content:space-between;gap:6px;"><span class="story-lbl">50&times; Contact Handle Loop</span><span class="notice-pill notice-subtle">Easy Fix</span></div>
-                <div class="story-big" style="font-size:1.45rem;">1.2 ms <span style="font-size:0.9rem;color:var(--muted)">OBX vs</span> 29.4 ms <span style="font-size:0.9rem;color:var(--muted)">Drift</span></div>
-                <div class="story-desc">Only slower because Drift currently does 50 separate isolate hops. Batching into 1 SQL <code>IN (...)</code> query drops it to ~2 ms.</div>
+                <div style="display:flex;justify-content:space-between;gap:6px;"><span class="story-lbl">50&times; Batched Contact Handles</span><span class="notice-pill notice-imperceptible">Fixed (10&times; Faster!)</span></div>
+                <div class="story-big" style="font-size:1.45rem;">${{fmtNum(oaw.contacts_and_handles.p50Ms)}} <span style="font-size:0.9rem;color:var(--muted)">OBX vs</span> ${{fmtNum(daw.contacts_and_handles.p50Ms)}} <span style="font-size:0.9rem;color:var(--muted)">Drift</span></div>
+                <div class="story-desc">After batching into one SQL <code>IN (...)</code> query (<code>findManyByUniqueKeys</code>), Android dropped from 29.4 ms &rarr; <strong>${{fmtNum(daw.contacts_and_handles.p50Ms)}}</strong> — a 2 ms gap completely invisible to users!</div>
               </div>
               <div class="story-card">
                 <div style="display:flex;justify-content:space-between;gap:6px;"><span class="story-lbl">One-Time 1M Initial Seed</span><span class="notice-pill notice-imperceptible">One-Time</span></div>

@@ -346,6 +346,7 @@ class ChatActions {
 
     // 1. Extract all unique handles from the input chats
     final Map<String, Handle> inputHandlesMap = {};
+    final Set<String> fallbackAddresses = {};
     for (final chat in inputChats) {
       if (chat.participants.isNotEmpty) {
         for (final participant in chat.participants) {
@@ -353,12 +354,19 @@ class ChatActions {
         }
       } else if (chat.guid.contains(';-;')) {
         final address = chat.guid.split(';-;').lastOrNull;
-        if (address != null) {
-          final handle = await HandleRepo.findByAddress(address, hydrateContacts: false);
-          if (handle != null) {
-            inputHandlesMap[handle.uniqueAddressAndService] = handle;
-          }
+        if (address != null && address.isNotEmpty) {
+          fallbackAddresses.add(address);
         }
+      }
+    }
+    if (fallbackAddresses.isNotEmpty) {
+      final matched = await HandleRepo.findByAddresses(fallbackAddresses.toList(), hydrateContacts: false);
+      final firstByAddress = <String, Handle>{};
+      for (final handle in matched) {
+        firstByAddress.putIfAbsent(handle.address, () => handle);
+      }
+      for (final handle in firstByAddress.values) {
+        inputHandlesMap[handle.uniqueAddressAndService] = handle;
       }
     }
 

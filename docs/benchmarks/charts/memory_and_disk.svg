@@ -27,20 +27,20 @@
   <text x="394.0" y="310" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#0F172A">1M</text>
   <rect x="492" y="90" width="444" height="242" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
   <text x="714.0" y="108" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#0F172A">Process RSS Growth During Seed (MB)</text>
-  <rect x="524.0" y="282.1" width="38" height="7.9" rx="4" fill="#2563EB"/>
-  <text x="543.0" y="276.1" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#2563EB">64.6M</text>
-  <rect x="570.0" y="286.0" width="38" height="4.0" rx="4" fill="#EA580C"/>
-  <text x="589.0" y="280.0" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#EA580C">29.6M</text>
+  <rect x="524.0" y="280.4" width="38" height="9.6" rx="4" fill="#2563EB"/>
+  <text x="543.0" y="274.4" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#2563EB">64.0M</text>
+  <rect x="570.0" y="285.3" width="38" height="4.7" rx="4" fill="#EA580C"/>
+  <text x="589.0" y="279.3" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#EA580C">31.5M</text>
   <text x="566.0" y="310" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#0F172A">25k</text>
-  <rect x="672.0" y="285.4" width="38" height="4.6" rx="4" fill="#2563EB"/>
-  <text x="691.0" y="279.4" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#2563EB">37.7M</text>
-  <rect x="718.0" y="276.5" width="38" height="13.5" rx="4" fill="#EA580C"/>
-  <text x="737.0" y="270.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#EA580C">110M</text>
+  <rect x="672.0" y="285.8" width="38" height="4.2" rx="4" fill="#2563EB"/>
+  <text x="691.0" y="279.8" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#2563EB">28.0M</text>
+  <rect x="718.0" y="271.6" width="38" height="18.4" rx="4" fill="#EA580C"/>
+  <text x="737.0" y="265.6" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#EA580C">123M</text>
   <text x="714.0" y="310" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#0F172A">100k</text>
   <rect x="820.0" y="286.0" width="38" height="4.0" rx="4" fill="#2563EB"/>
   <text x="839.0" y="280.0" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#2563EB">0.0M</text>
   <rect x="866.0" y="172.8" width="38" height="117.2" rx="4" fill="#EA580C"/>
-  <text x="885.0" y="166.8" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#EA580C">956M</text>
+  <text x="885.0" y="166.8" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#EA580C">782M</text>
   <text x="862.0" y="310" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#0F172A">1M</text>
   <text x="936" y="340" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10" fill="#475569">Drift disk size includes the full FTS5 inverted text search index; ObjectBox has no full-text index</text>
 </svg>

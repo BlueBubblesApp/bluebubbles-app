@@ -104,6 +104,23 @@ class ObjectBoxHandleRepository implements HandleRepository {
   }
 
   @override
+  Future<List<Handle>> findManyByUniqueKeys(List<String> uniqueKeys, {bool hydrateContacts = true}) async {
+    final deduped = uniqueKeys.toSet().toList();
+    if (deduped.isEmpty) return [];
+    return _store.runInTransaction(TxMode.read, () {
+      final builder = _handleBox.query(Handle_.uniqueAddressAndService.oneOf(deduped))..order(Handle_.id);
+      final query = builder.build();
+      final List<obx.Handle> rows;
+      try {
+        rows = query.find();
+      } finally {
+        query.close();
+      }
+      return hydrateObxHandles(rows, hydrateContacts: hydrateContacts);
+    });
+  }
+
+  @override
   Future<Handle?> findByOriginalRowId(int rowId, {bool hydrateContacts = true}) async {
     return _store.runInTransaction(TxMode.read, () {
       final builder = _handleBox.query(Handle_.originalROWID.equals(rowId))..order(Handle_.id);
@@ -117,6 +134,23 @@ class ObjectBoxHandleRepository implements HandleRepository {
       }
       if (row == null) return null;
       return hydrateObxHandle(row, hydrateContacts: hydrateContacts);
+    });
+  }
+
+  @override
+  Future<List<Handle>> findManyByOriginalRowIds(List<int> rowIds, {bool hydrateContacts = true}) async {
+    final deduped = rowIds.toSet().toList();
+    if (deduped.isEmpty) return [];
+    return _store.runInTransaction(TxMode.read, () {
+      final builder = _handleBox.query(Handle_.originalROWID.oneOf(deduped))..order(Handle_.id);
+      final query = builder.build();
+      final List<obx.Handle> rows;
+      try {
+        rows = query.find();
+      } finally {
+        query.close();
+      }
+      return hydrateObxHandles(rows, hydrateContacts: hydrateContacts);
     });
   }
 

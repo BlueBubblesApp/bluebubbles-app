@@ -44,11 +44,20 @@ class HandleActions {
     }
 
     if (matchOnOriginalROWID) {
-      for (final h in handles) {
-        if (h.originalROWID == null) continue;
-        final existing = await HandleRepo.findByOriginalRowId(h.originalROWID!, hydrateContacts: false);
-        if (existing != null) {
-          h.id = existing.id;
+      final rowIds = [for (final h in handles) ?h.originalROWID];
+      if (rowIds.isNotEmpty) {
+        final existingHandles = await HandleRepo.findManyByOriginalRowIds(rowIds, hydrateContacts: false);
+        final byRowId = <int, Handle>{};
+        for (final existing in existingHandles) {
+          if (existing.originalROWID != null) {
+            byRowId.putIfAbsent(existing.originalROWID!, () => existing);
+          }
+        }
+        for (final h in handles) {
+          final existing = h.originalROWID != null ? byRowId[h.originalROWID!] : null;
+          if (existing != null) {
+            h.id = existing.id;
+          }
         }
       }
     }

@@ -10,7 +10,15 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-FLUTTER_BIN="${FLUTTER_BIN:-$(command -v flutter || echo "/Users/zach.shames/fvm/versions/3.50.0/bin/flutter")}"
+if [[ -z "${FLUTTER_BIN:-}" ]]; then
+  if [[ -x "$ROOT_DIR/.fvm/flutter_sdk/bin/flutter" ]]; then
+    FLUTTER_BIN="$ROOT_DIR/.fvm/flutter_sdk/bin/flutter"
+  elif [[ -x "/Users/zach.shames/fvm/versions/3.50.0/bin/flutter" ]]; then
+    FLUTTER_BIN="/Users/zach.shames/fvm/versions/3.50.0/bin/flutter"
+  else
+    FLUTTER_BIN="$(command -v flutter)"
+  fi
+fi
 OUT_DIR="build/benchmarks"
 mkdir -p "$OUT_DIR"
 

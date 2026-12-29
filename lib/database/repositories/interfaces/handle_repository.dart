@@ -23,8 +23,14 @@ abstract interface class HandleRepository {
   /// Finds a handle by its unique composite key `address/service`.
   Future<Handle?> findByUniqueKey(String uniqueAddressAndService, {bool hydrateContacts = true});
 
+  /// Finds all handles whose `uniqueAddressAndService` is in [uniqueKeys].
+  Future<List<Handle>> findManyByUniqueKeys(List<String> uniqueKeys, {bool hydrateContacts = true});
+
   /// Finds a handle by its macOS server `original_rowid`.
   Future<Handle?> findByOriginalRowId(int rowId, {bool hydrateContacts = true});
+
+  /// Finds all handles whose `original_rowid` is in [rowIds].
+  Future<List<Handle>> findManyByOriginalRowIds(List<int> rowIds, {bool hydrateContacts = true});
 
   /// Returns handles missing a server `original_rowid` (used by the Handle Audit panel).
   Future<List<Handle>> findMissingOriginalRowId({bool hydrateContacts = true});

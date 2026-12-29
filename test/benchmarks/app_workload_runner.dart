@@ -1044,7 +1044,7 @@ Future<Map<String, dynamic>> runAppBenchmarkSuite({
   );
   sampleRss();
 
-  // W9: Contacts & Handle Resolution (ContactServiceV2 / HandleService)
+  // W9: Contacts & Batched Handle Resolution (ContactServiceV2 / HandleService)
   onProgress?.call('[${harness.engineId}/${profile.id}] W9: contacts_and_handles');
   final lookupKeys = seeded.handleUniqueKeys.take(50).toList();
   workloads.add(
@@ -1052,18 +1052,15 @@ Future<Map<String, dynamic>> runAppBenchmarkSuite({
       id: 'contacts_and_handles',
       label: 'Contacts Hydrate + 50× Handle Lookups',
       category: 'Contacts & Handles',
-      appContext: 'ContactServiceV2 + HandleService: ContactRepo.getAll(hydrateHandles: true) + 50× findByUniqueKey',
+      appContext: 'ContactServiceV2 + HandleService: ContactRepo.getAll(hydrateHandles: true) + findManyByUniqueKeys(50)',
       warmup: scaledWarmup(3),
       iterations: scaledIters(20),
       itemsPerIteration: 50,
       unitLabel: 'lookups',
       body: (_) async {
         final allContacts = await harness.contacts.getAll(hydrateHandles: true);
-        var found = 0;
-        for (final k in lookupKeys) {
-          if (await harness.handles.findByUniqueKey(k) != null) found++;
-        }
-        if (allContacts.length < profile.contactCount || found != lookupKeys.length) {
+        final foundHandles = await harness.handles.findManyByUniqueKeys(lookupKeys);
+        if (allContacts.length < profile.contactCount || foundHandles.length != lookupKeys.length) {
           throw StateError('Expected ${profile.contactCount} contacts & ${lookupKeys.length} handles');
         }
       },

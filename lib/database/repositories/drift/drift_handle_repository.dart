@@ -115,6 +115,28 @@ class DriftHandleRepository implements HandleRepository {
   }
 
   @override
+  Future<List<Handle>> findManyByUniqueKeys(List<String> uniqueKeys, {bool hydrateContacts = true}) async {
+    final deduped = uniqueKeys.toSet().toList();
+    if (deduped.isEmpty) return [];
+
+    final handles = <Handle>[];
+    for (final chunk in chunkList(deduped)) {
+      final rows =
+          await (_db.select(_db.handlesTable)
+                ..where((t) => t.uniqueAddressAndService.isIn(chunk))
+                ..orderBy([(t) => OrderingTerm.asc(t.id)]))
+              .get();
+      handles.addAll(rows.map(handleFromRow));
+    }
+
+    handles.sort((a, b) => (a.id ?? 0).compareTo(b.id ?? 0));
+    if (hydrateContacts && handles.isNotEmpty) {
+      await hydrateContactsForHandles(handles);
+    }
+    return handles;
+  }
+
+  @override
   Future<Handle?> findByOriginalRowId(int rowId, {bool hydrateContacts = true}) async {
     final row =
         await (_db.select(_db.handlesTable)
@@ -128,6 +150,28 @@ class DriftHandleRepository implements HandleRepository {
       await hydrateContactsForHandles([handle]);
     }
     return handle;
+  }
+
+  @override
+  Future<List<Handle>> findManyByOriginalRowIds(List<int> rowIds, {bool hydrateContacts = true}) async {
+    final deduped = rowIds.toSet().toList();
+    if (deduped.isEmpty) return [];
+
+    final handles = <Handle>[];
+    for (final chunk in chunkList(deduped)) {
+      final rows =
+          await (_db.select(_db.handlesTable)
+                ..where((t) => t.originalRowid.isIn(chunk))
+                ..orderBy([(t) => OrderingTerm.asc(t.id)]))
+              .get();
+      handles.addAll(rows.map(handleFromRow));
+    }
+
+    handles.sort((a, b) => (a.id ?? 0).compareTo(b.id ?? 0));
+    if (hydrateContacts && handles.isNotEmpty) {
+      await hydrateContactsForHandles(handles);
+    }
+    return handles;
   }
 
   @override
