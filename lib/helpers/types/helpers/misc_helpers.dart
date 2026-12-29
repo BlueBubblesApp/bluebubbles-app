@@ -47,7 +47,8 @@ Future<T?> createAsyncTask<T>(AsyncTask<List<dynamic>, T> task) async {
 
 bool get kIsDesktop => (Platform.isWindows || Platform.isLinux || Platform.isMacOS) && !kIsWeb;
 
-bool get isSnap => !kIsWeb && Platform.isLinux && Platform.environment.containsKey('SNAP');
+/// Checks the name, as anything started from another snap (such as VS Code's terminal) inherits that snap's variables.
+bool get isSnap => !kIsWeb && Platform.isLinux && Platform.environment['SNAP_NAME'] == 'bluebubbles';
 
 bool get isFlatpak => !kIsWeb && Platform.isLinux && Platform.environment.containsKey('FLATPAK_ID');
 
