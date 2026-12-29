@@ -180,7 +180,9 @@ class Attachment {
       if (newAttachment.transferName != null) {
         final expectedPath = newAttachment.path; // uses new guid + new transferName
         if (!File(expectedPath).existsSync()) {
-          final files = Directory(newDirPath).listSync().whereType<File>().toList();
+          // A `.part` is a download still being written, which must not appear under the final name until it's done
+          final files =
+              Directory(newDirPath).listSync().whereType<File>().where((f) => !f.path.endsWith('.part')).toList();
           if (files.isNotEmpty) {
             await files.first.rename(expectedPath);
           }
