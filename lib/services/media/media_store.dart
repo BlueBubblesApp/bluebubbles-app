@@ -105,6 +105,15 @@ abstract class MediaStore {
   /// Clears all cached assets belonging to [namespace].
   Future<void> clearNamespace(MediaCacheNamespace namespace);
 
+  /// Current bytes held in any in-memory fallback cache (primarily on Web), or `null` if none.
+  int? get memoryCacheBytes => null;
+
+  /// Current entry count held in any in-memory fallback cache, or `null` if none.
+  int? get memoryCacheEntryCount => null;
+
+  /// Clears only the in-memory fallback cache without deleting persistent storage.
+  Future<void> clearMemoryCache() async {}
+
   /// Saves or triggers a download of a file named [fileName] from one of
   /// [bytes], [sourceLocalPath], or [remoteUrl].
   ///

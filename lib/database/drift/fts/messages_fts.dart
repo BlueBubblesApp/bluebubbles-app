@@ -16,10 +16,16 @@ const List<String> createMessagingIndexesSql = [
       'ON messages (original_rowid)',
   'CREATE INDEX IF NOT EXISTS idx_messages_handle_fk '
       'ON messages (handle_fk)',
+  'CREATE INDEX IF NOT EXISTS idx_messages_handle_id '
+      'ON messages (handle_id)',
+  'CREATE INDEX IF NOT EXISTS idx_messages_date_created '
+      'ON messages (date_created DESC)',
   'CREATE INDEX IF NOT EXISTS idx_messages_schedule_type '
       'ON messages (schedule_type) WHERE schedule_type IS NOT NULL',
   'CREATE INDEX IF NOT EXISTS idx_chats_active_order '
       'ON chats (date_deleted, is_pinned DESC, pin_index ASC, latest_message_date DESC)',
+  'CREATE INDEX IF NOT EXISTS idx_chats_latest_message_id '
+      'ON chats (latest_message_id)',
   'CREATE INDEX IF NOT EXISTS idx_chats_identifier '
       'ON chats (chat_identifier)',
   'CREATE INDEX IF NOT EXISTS idx_attachments_message '

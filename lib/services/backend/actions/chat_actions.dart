@@ -6,6 +6,7 @@ import 'package:bluebubbles/services/backend/actions/message_actions.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:collection/collection.dart';
+import 'package:get_it/get_it.dart';
 
 class ChatActions {
   static Future<void> clearNotificationForChat(dynamic data) async {
@@ -437,7 +438,11 @@ class ChatActions {
     // 5. For any brand-new handles, attempt to find and link a matching ContactV2.
     final List<int> affectedHandleIds = [];
     if (brandNewHandles.isNotEmpty) {
-      for (final handle in brandNewHandles) {
+      for (int i = 0; i < brandNewHandles.length; i++) {
+        if (i > 0 && i % 25 == 0 && GetIt.I.isRegistered<TaskRunner>()) {
+          await TaskRunnerSvc.yieldIfNeeded();
+        }
+        final handle = brandNewHandles[i];
         if (handle.id == null) continue;
         final contact = await ContactRepo.findByAddress(handle.address, hydrateHandles: false);
         if (contact == null || contact.id <= 0) continue;

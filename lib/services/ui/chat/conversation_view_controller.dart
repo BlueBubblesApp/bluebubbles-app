@@ -165,6 +165,7 @@ class ConversationViewController extends StatefulController with GetSingleTicker
 
   bool keyboardOpen = false;
   double _keyboardOffset = 0;
+  StreamSubscription<bool>? _keyboardSub;
   Timer? _scrollDownDebounce;
   Future<void> Function(SendData)? sendFunc;
 
@@ -213,7 +214,8 @@ class ConversationViewController extends StatefulController with GetSingleTicker
 
     textController.mentionables = mentionables;
     textController.formattingAllowed = () => canFormatText;
-    KeyboardVisibilityController().onChange.listen((bool visible) async {
+    showTypingIndicator.value = ChatsSvc.getChatState(chat.guid)?.showTypingIndicator.value ?? false;
+    _keyboardSub = KeyboardVisibilityController().onChange.listen((bool visible) async {
       keyboardOpen = visible;
       if (scrollController.hasClients && scrollController.positions.length == 1) {
         _keyboardOffset = scrollController.offset;
@@ -258,6 +260,10 @@ class ConversationViewController extends StatefulController with GetSingleTicker
 
   @override
   void onClose() {
+    _keyboardSub?.cancel();
+    _keyboardSub = null;
+    _scrollDownDebounce?.cancel();
+    _scrollDownDebounce = null;
     messageListGate.dispose();
     updatePillRowLayout(visible: false, height: 0);
     for (PlayerController a in audioPlayers.values) {
@@ -278,6 +284,7 @@ class ConversationViewController extends StatefulController with GetSingleTicker
   /// mounted field still holds corrupts the focus tree. So the view calls this once it has unmounted.
   void disposeComposer() {
     scrollController.dispose();
+    emojiScrollController.dispose();
     focusNode.dispose();
     subjectFocusNode.dispose();
     textController.dispose();

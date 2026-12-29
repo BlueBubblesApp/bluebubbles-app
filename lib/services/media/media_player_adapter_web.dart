@@ -30,6 +30,7 @@ class WebMediaPlayerAdapter implements MediaPlayerAdapter {
 
   bool _isInitialized = false;
   bool _isDisposed = false;
+  int _initEpoch = 0;
   bool _lastIsPlaying = false;
   Duration _lastPosition = Duration.zero;
   Duration _lastDuration = Duration.zero;
@@ -81,25 +82,34 @@ class WebMediaPlayerAdapter implements MediaPlayerAdapter {
       throw ArgumentError.value(source, 'source', 'Media source must not be empty.');
     }
 
+    final epoch = ++_initEpoch;
     await _teardownController();
+    if (_isDisposed || epoch != _initEpoch) return;
 
     final controller = _controllerFactory(Uri.parse(source));
-    await controller.initialize();
-    if (_isDisposed) {
-      await controller.dispose();
-      return;
-    }
+    try {
+      await controller.initialize();
+      if (_isDisposed || epoch != _initEpoch) {
+        await controller.dispose();
+        return;
+      }
 
-    await controller.setLooping(looping);
-    if (_isDisposed) {
-      await controller.dispose();
-      return;
-    }
+      await controller.setLooping(looping);
+      if (_isDisposed || epoch != _initEpoch) {
+        await controller.dispose();
+        return;
+      }
 
-    await controller.setVolume(muted ? 0.0 : 1.0);
-    if (_isDisposed) {
-      await controller.dispose();
-      return;
+      await controller.setVolume(muted ? 0.0 : 1.0);
+      if (_isDisposed || epoch != _initEpoch) {
+        await controller.dispose();
+        return;
+      }
+    } catch (_) {
+      try {
+        await controller.dispose();
+      } catch (_) {}
+      rethrow;
     }
 
     _controller = controller;
@@ -209,6 +219,7 @@ class WebMediaPlayerAdapter implements MediaPlayerAdapter {
 
   Future<void> _performDispose() async {
     _isDisposed = true;
+    _initEpoch++;
     _isInitialized = false;
     _lastIsPlaying = false;
 

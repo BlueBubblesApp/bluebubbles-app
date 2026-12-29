@@ -1,4 +1,5 @@
 import 'package:bluebubbles/helpers/network/url_utils.dart';
+import 'package:bluebubbles/helpers/platform/platform_capabilities.dart';
 import 'package:bluebubbles/helpers/ui/ui_helpers.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:bluebubbles/services/services.dart';
@@ -207,9 +208,13 @@ class HttpService implements BaseApi {
     if (response.statusCode == 200) {
       try {
         final Uint8List data = response.data;
-        final file = File(join(FilesystemSvc.fontPath, 'apple.ttf'));
-        await file.create(recursive: true);
-        await file.writeAsBytes(data);
+        if (!Capabilities.hasLocalFileSystem) {
+          await MediaStoreSvc.writeCachedAsset(MediaCacheNamespace.fonts, 'apple.ttf', data);
+        } else {
+          final file = File(join(FilesystemSvc.fontPath, 'apple.ttf'));
+          await file.create(recursive: true);
+          await file.writeAsBytes(data);
+        }
         FilesystemSvc.fontExistsOnDisk.value = true;
         final fontLoader = FontLoader("Apple Color Emoji");
         final cachedFontBytes = ByteData.view(data.buffer);

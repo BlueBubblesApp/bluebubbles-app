@@ -68,6 +68,11 @@ class ChatState {
 
   /// Ephemeral send-progress indicator value (0.0 → 0.9 → 1.0 → 0.0).
   final RxDouble sendProgress = 0.0.obs;
+
+  /// Reactive typing indicator state for this chat (observed by conversation tiles
+  /// without allocating a ConversationViewController for every scrolled chat).
+  final RxBool showTypingIndicator = false.obs;
+
   ConversationViewController? controller;
 
   // If true, attachment widgets should be hidden. There is no "fake" attachment
@@ -175,6 +180,8 @@ class ChatState {
   void updateDateDeletedInternal(DateTime? value) => dateDeleted.setIfChanged(value);
 
   void updateLockChatIconInternal(bool value) => lockChatIcon.setIfChanged(value);
+
+  void updateShowTypingIndicatorInternal(bool value) => showTypingIndicator.setIfChanged(value);
 
   void updateDisplayNameInternal(String? value) => displayName.setIfChanged(value);
 
@@ -366,14 +373,22 @@ class ChatState {
 
   /// Update the state from a chat object (useful when chat is updated from DB)
   void updateFromChat(Chat updatedChat, {String? resolvedBackgroundPath}) {
-    // Update observables using internal methods
+    final redacted = SettingsSvc.settings.redactedMode.value;
+    final hideContactInfo = redacted && SettingsSvc.settings.hideContactInfo.value;
+    final hideAvatar = redacted && SettingsSvc.settings.generateFakeAvatars.value;
+
+    // Update non-redacted observables using internal methods
     updateIsPinnedInternal(updatedChat.isPinned ?? false);
     updatePinIndexInternal(updatedChat.pinIndex);
     updateHasUnreadInternal(updatedChat.hasUnreadMessage ?? false);
     updateMutedInternal(updatedChat.muteType, updatedChat.muteArgs);
     updateArchivedInternal(updatedChat.isArchived ?? false);
-    updateDisplayNameInternal(updatedChat.displayName);
-    updateCustomAvatarPathInternal(updatedChat.customAvatarPath);
+    if (!hideContactInfo) {
+      updateDisplayNameInternal(updatedChat.displayName);
+    }
+    if (!hideAvatar) {
+      updateCustomAvatarPathInternal(updatedChat.customAvatarPath);
+    }
     final effectiveBackgroundPath =
         resolvedBackgroundPath ?? updatedChat.customBackgroundPath ?? customBackgroundPath.value;
     updateCustomBackgroundPathInternal(effectiveBackgroundPath);
@@ -402,8 +417,10 @@ class ChatState {
       chat.latestMessageDate = updatedChat.latestMessageDate ?? incomingLatest.dateCreated;
     }
     // Refresh the title so it reflects any updated handle display names
-    // (e.g. a group-event whose sender handle was just added to the DB).
-    updateTitleInternal(_computeTitle());
+    // (skip unredacted emission when contact-info redaction is active).
+    if (!hideContactInfo) {
+      updateTitleInternal(_computeTitle());
+    }
 
     // NOTE: textFieldText and textFieldAttachments are intentionally NOT synced here.
     // They are purely client-side fields managed exclusively by setChatTextFieldText /

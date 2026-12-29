@@ -1,5 +1,6 @@
 import 'package:bluebubbles/database/drift/app_database.dart';
 import 'package:bluebubbles/database/drift/converters/json_converters.dart';
+import 'package:bluebubbles/database/drift/fts/messages_fts.dart';
 import 'package:bluebubbles/database/entities/attachment_entity.dart';
 import 'package:bluebubbles/database/repositories/interfaces/attachment_repository.dart';
 import 'package:bluebubbles/database/repositories/mappers/messaging_mappers.dart';
@@ -28,7 +29,7 @@ class DriftAttachmentRepository implements AttachmentRepository {
   Future<List<Attachment>> findByGuids(List<String> guids) async {
     if (guids.isEmpty) return const [];
     final results = <Attachment>[];
-    for (final chunk in chunkList(guids)) {
+    for (final chunk in chunkList(guids.toSet().toList())) {
       final rows = await (_db.select(_db.attachmentsTable)..where((t) => t.guid.isIn(chunk))).get();
       for (final row in rows) {
         results.add(attachmentFromRow(row));
@@ -77,7 +78,7 @@ class DriftAttachmentRepository implements AttachmentRepository {
   Future<Map<int, List<Attachment>>> findByMessageIds(List<int> messageIds) async {
     if (messageIds.isEmpty) return const {};
     final grouped = <int, List<Attachment>>{};
-    for (final chunk in chunkList(messageIds)) {
+    for (final chunk in chunkList(messageIds.toSet().toList())) {
       final rows =
           await (_db.select(_db.attachmentsTable)
                 ..where((t) => t.messageId.isIn(chunk))
@@ -102,7 +103,7 @@ class DriftAttachmentRepository implements AttachmentRepository {
     if (mimeTypePrefix != null && mimeTypePrefix.isNotEmpty) {
       joinQuery.where(
         _db.attachmentsTable.mimeType.lower().like(
-          '${_escapeLike(mimeTypePrefix.toLowerCase())}%',
+          '${escapeSqlLike(mimeTypePrefix.toLowerCase())}%',
           escapeChar: r'\',
         ),
       );
@@ -247,6 +248,20 @@ class DriftAttachmentRepository implements AttachmentRepository {
       }
 
       for (final attachment in guidlessInserts) {
+        if (attachment.id != null && attachment.id! > 0) {
+          final existing = await (_db.select(
+            _db.attachmentsTable,
+          )..where((t) => t.id.equals(attachment.id!))).getSingleOrNull();
+          if (existing != null) {
+            final effectiveMessageId = attachment.messageId ?? attachment.message?.id ?? existing.messageId;
+            final companion = attachmentToCompanion(
+              attachment,
+              includeId: false,
+            ).copyWith(messageId: Value(effectiveMessageId));
+            await (_db.update(_db.attachmentsTable)..where((t) => t.id.equals(existing.id))).write(companion);
+            continue;
+          }
+        }
         final newId = await _db
             .into(_db.attachmentsTable)
             .insert(attachmentToCompanion(attachment, includeId: false));
@@ -453,7 +468,7 @@ class DriftAttachmentRepository implements AttachmentRepository {
       case AttachmentQueryOperator.equals:
         return column.equals(value as int);
       case AttachmentQueryOperator.notEquals:
-        return column.isNotValue(value as int);
+        return column.equals(value as int).not();
       case AttachmentQueryOperator.greaterThan:
         return column.isBiggerThanValue(value as int);
       case AttachmentQueryOperator.lessThan:
@@ -466,9 +481,13 @@ class DriftAttachmentRepository implements AttachmentRepository {
         final values = value as List;
         return column.isBetweenValues(values[0] as int, values[1] as int);
       case AttachmentQueryOperator.oneOf:
-        return column.isIn(List<int>.from(value as List));
+        final vals = List<int>.from(value as List).toSet().toList();
+        if (vals.isEmpty) return const Constant(false);
+        return chunkList(vals).map((c) => column.isIn(c)).reduce((a, b) => a | b);
       case AttachmentQueryOperator.notOneOf:
-        return column.isNotIn(List<int>.from(value as List));
+        final vals = List<int>.from(value as List).toSet().toList();
+        if (vals.isEmpty) return const Constant(true);
+        return chunkList(vals).map((c) => column.isNotIn(c)).reduce((a, b) => a & b);
       default:
         throw UnsupportedError('Operator ${operator.name} not supported for int fields');
     }
@@ -486,14 +505,15 @@ class DriftAttachmentRepository implements AttachmentRepository {
       case AttachmentQueryOperator.notEquals:
         return lowered.equals((value as String).toLowerCase()).not();
       case AttachmentQueryOperator.contains:
-        return lowered.like('%${_escapeLike((value as String).toLowerCase())}%', escapeChar: r'\');
+        return lowered.like('%${escapeSqlLike((value as String).toLowerCase())}%', escapeChar: r'\');
       case AttachmentQueryOperator.startsWith:
-        return lowered.like('${_escapeLike((value as String).toLowerCase())}%', escapeChar: r'\');
+        return lowered.like('${escapeSqlLike((value as String).toLowerCase())}%', escapeChar: r'\');
       case AttachmentQueryOperator.endsWith:
-        return lowered.like('%${_escapeLike((value as String).toLowerCase())}', escapeChar: r'\');
+        return lowered.like('%${escapeSqlLike((value as String).toLowerCase())}', escapeChar: r'\');
       case AttachmentQueryOperator.oneOf:
-        final loweredValues = List<String>.from(value as List).map((e) => e.toLowerCase()).toList();
-        return lowered.isIn(loweredValues);
+        final loweredValues = List<String>.from(value as List).map((e) => e.toLowerCase()).toSet().toList();
+        if (loweredValues.isEmpty) return const Constant(false);
+        return chunkList(loweredValues).map((c) => lowered.isIn(c)).reduce((a, b) => a | b);
       default:
         throw UnsupportedError('Operator ${operator.name} not supported for string fields');
     }
@@ -513,7 +533,4 @@ class DriftAttachmentRepository implements AttachmentRepository {
         throw UnsupportedError('Operator ${operator.name} not supported for bool fields');
     }
   }
-
-  static String _escapeLike(String input) =>
-      input.replaceAll(r'\', r'\\').replaceAll('%', r'\%').replaceAll('_', r'\_');
 }

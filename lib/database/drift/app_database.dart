@@ -81,6 +81,12 @@ class AppDatabase extends _$AppDatabase {
         },
         beforeOpen: (details) async {
           await customStatement('PRAGMA foreign_keys = ON;');
+          if (!details.wasCreated) {
+            // Ensure newly added indexes exist on pre-existing Drift databases.
+            for (final sql in createMessagingIndexesSql) {
+              await customStatement(sql);
+            }
+          }
         },
       );
 

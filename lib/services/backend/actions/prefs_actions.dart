@@ -39,6 +39,6 @@ class PrefsActions {
   }
 
   static Future<void> syncSettings(dynamic data) async {
-    Settings.updateFromMap(data);
+    Settings.updateFromMap(data, save: false);
   }
 }

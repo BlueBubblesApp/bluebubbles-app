@@ -341,21 +341,28 @@ class ContactServiceV2 {
   Future<void> _updateChatsForHandles(List<int> handleIds) async {
     try {
       // Check if ChatsService is available yet (it might not be during initial startup)
-      if (!GetIt.I.isRegistered<ChatsService>()) {
+      if (!GetIt.I.isRegistered<ChatsService>() || handleIds.isEmpty) {
         return;
       }
 
-      // Single pass: load active chats once and match participants against the handle ID set.
       final idSet = handleIds.toSet();
-      final allChats = await ChatRepo.getActiveChats();
-
       final ChatsService chats = GetIt.I<ChatsService>();
-      for (final chat in allChats) {
-        if (chat.handles.any((p) => idSet.contains(p.id))) {
-          // Debounced (immediate: false) so a large sync batches into one
-          // chat-list version bump instead of one rebuild per chat.
-          chats.updateChat(chat, override: true, immediate: false);
+
+      // Identify only affected loaded chats instead of reloading every chat in the DB.
+      final affectedChatIds = <int>[];
+      for (final state in chats.chatStates.values) {
+        final chatId = state.chat.id;
+        if (chatId != null && state.chat.handles.any((p) => idSet.contains(p.id))) {
+          affectedChatIds.add(chatId);
         }
+      }
+      if (affectedChatIds.isEmpty) return;
+
+      final affectedChats = await ChatRepo.findByIds(affectedChatIds);
+      for (final chat in affectedChats) {
+        // override: false updates ChatState fields/handles without forcing O(N) list
+        // repositioning when sort order did not change.
+        chats.updateChat(chat, override: false, immediate: false);
       }
     } catch (e, stack) {
       Logger.error('[ContactServiceV2] Error updating chats for handles', error: e, trace: stack);

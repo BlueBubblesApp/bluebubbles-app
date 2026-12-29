@@ -291,7 +291,7 @@ class DriftMessageRepository implements MessageRepository {
   Future<List<Message>> findByGuids(List<String> guids) async {
     if (guids.isEmpty) return const [];
     final rows = <MessageRow>[];
-    for (final chunk in chunkList(guids)) {
+    for (final chunk in chunkList(guids.toSet().toList())) {
       final chunkRows = await (_db.select(_db.messagesTable)..where((t) => t.guid.isIn(chunk))).get();
       rows.addAll(chunkRows);
     }
@@ -302,7 +302,7 @@ class DriftMessageRepository implements MessageRepository {
   Future<Set<String>> findExistingGuids(List<String> guids) async {
     if (guids.isEmpty) return const {};
     final existing = <String>{};
-    for (final chunk in chunkList(guids)) {
+    for (final chunk in chunkList(guids.toSet().toList())) {
       final query = _db.selectOnly(_db.messagesTable)
         ..addColumns([_db.messagesTable.guid])
         ..where(_db.messagesTable.guid.isIn(chunk));
@@ -348,7 +348,7 @@ class DriftMessageRepository implements MessageRepository {
   Future<Map<String, List<Message>>> findAssociatedMessagesForGuids(List<String> guids) async {
     if (guids.isEmpty) return const {};
     final rows = <MessageRow>[];
-    for (final chunk in chunkList(guids)) {
+    for (final chunk in chunkList(guids.toSet().toList())) {
       final chunkRows =
           await (_db.select(_db.messagesTable)
                 ..where((t) => t.associatedMessageGuid.isIn(chunk))
@@ -565,21 +565,27 @@ class DriftMessageRepository implements MessageRepository {
     }
 
     likeSql.write('ORDER BY m.date_created DESC LIMIT ? OFFSET ?');
-    final fetchLimit = filterExcludedInDart ? remaining + excludedIds.length : remaining;
-    likeVars.addAll([Variable.withInt(fetchLimit), Variable.withInt(likeOffset)]);
+    final fetchLimit = filterExcludedInDart ? remaining + likeOffset + excludedIds.length : remaining;
+    final sqlOffset = filterExcludedInDart ? 0 : likeOffset;
+    likeVars.addAll([Variable.withInt(fetchLimit), Variable.withInt(sqlOffset)]);
 
     final likeQueryRows = await _db.customSelect(likeSql.toString(), variables: likeVars).get();
     final excludedSet = filterExcludedInDart ? excludedIds.toSet() : const <int>{};
     final likeRows = <MessageRow>[];
+    var skipped = 0;
     for (final r in likeQueryRows) {
       final row = _db.messagesTable.map(r.data);
       if (filterExcludedInDart && excludedSet.contains(row.id)) continue;
+      if (filterExcludedInDart && skipped < likeOffset) {
+        skipped++;
+        continue;
+      }
       likeRows.add(row);
       if (likeRows.length >= remaining) break;
     }
 
     final combined = <MessageRow>[...ftsRows, ...likeRows];
-    if (offset == 0 && ftsRows.isNotEmpty && likeRows.isNotEmpty) {
+    if (ftsRows.isNotEmpty && likeRows.isNotEmpty) {
       combined.sort((a, b) {
         final aDate = a.dateCreated;
         final bDate = b.dateCreated;
@@ -725,6 +731,21 @@ class DriftMessageRepository implements MessageRepository {
       }
 
       for (final message in guidlessInserts) {
+        if (message.id != null && message.id! > 0) {
+          final existing = await (_db.select(
+            _db.messagesTable,
+          )..where((t) => t.id.equals(message.id!))).getSingleOrNull();
+          if (existing != null) {
+            final effectiveChatId = message.chatId ?? message.chat?.id ?? existing.chatId;
+            final effectiveHandleFk = message.handleFk ?? message.handle?.id ?? existing.handleFk;
+            final companion = messageToCompanion(
+              message,
+              includeId: false,
+            ).copyWith(chatId: Value(effectiveChatId), handleFk: Value(effectiveHandleFk));
+            await (_db.update(_db.messagesTable)..where((t) => t.id.equals(existing.id))).write(companion);
+            continue;
+          }
+        }
         final newId = await _db.into(_db.messagesTable).insert(messageToCompanion(message, includeId: false));
         message.id = newId;
       }
@@ -1021,9 +1042,20 @@ class DriftMessageRepository implements MessageRepository {
           // Directory watching may be unsupported in restricted environments; localUpdates still fires.
         }
       },
+      onPause: () {
+        localSub?.pause();
+        fsSub?.pause();
+      },
+      onResume: () {
+        localSub?.resume();
+        fsSub?.resume();
+      },
       onCancel: () async {
         await localSub?.cancel();
         await fsSub?.cancel();
+        if (!controller.isClosed) {
+          await controller.close();
+        }
       },
     );
     return controller.stream;

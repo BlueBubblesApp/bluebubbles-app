@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:js_interop';
 
 import 'package:drift/drift.dart';
@@ -26,7 +27,9 @@ Future<DriftConnectionResult> openDriftConnection({
   bool logStatements = false,
 }) async {
   try {
-    await web.window.navigator.storage.persist().toDart;
+    // Best-effort and intentionally unawaited: Firefox may display a permission prompt for
+    // storage.persist() that would otherwise block database startup indefinitely.
+    unawaited(web.window.navigator.storage.persist().toDart.catchError((_) => false.toJS));
   } catch (_) {
     // Best-effort: storage.persist() may be unavailable in insecure contexts, private mode, or workers.
   }

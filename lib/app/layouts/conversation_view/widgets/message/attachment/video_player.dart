@@ -399,8 +399,20 @@ class _VideoPlayerState extends State<VideoPlayer> with AutomaticKeepAliveClient
 
       final adapter = createMediaPlayerAdapter();
       _webPlayerAdapter = adapter;
-      await adapter.initialize(source: url, isNetwork: true, autoPlay: false, looping: false, muted: muted.value);
+      try {
+        await adapter.initialize(source: url, isNetwork: true, autoPlay: false, looping: false, muted: muted.value);
+      } catch (e, s) {
+        Logger.warn('Failed to initialize web video player', error: e, trace: s, tag: 'VideoPlayer');
+        if (identical(_webPlayerAdapter, adapter)) {
+          _webPlayerAdapter = null;
+        }
+        await adapter.dispose();
+        return;
+      }
       if (_disposed) {
+        if (identical(_webPlayerAdapter, adapter)) {
+          _webPlayerAdapter = null;
+        }
         await adapter.dispose();
         return;
       }

@@ -150,6 +150,7 @@ class ThemesService {
       }
     }
 
+    _themesByName.clear();
     if (GetIt.I.isRegistered<ThemeRepository>()) {
       final existing = await ThemeRepo.getAll();
       for (final theme in existing) {

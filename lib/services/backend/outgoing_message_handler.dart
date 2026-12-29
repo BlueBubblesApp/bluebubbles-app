@@ -1531,10 +1531,14 @@ class OutgoingMessageHandler {
 
     if (alreadyPresent != null) {
       // Socket event won the race — real GUID is already in the DB.
+      _confirmedMessage = alreadyPresent;
       final isNewer = replacement.isNewerThan(alreadyPresent);
       if (isNewer) {
         try {
-          await MessageInterface.replaceMessage(oldGuid: replacement.guid, newMessage: replacement);
+          _confirmedMessage = await MessageInterface.replaceMessage(
+            oldGuid: replacement.guid,
+            newMessage: replacement,
+          );
         } catch (ex, st) {
           Logger.warn(
             'Unable to replace message with GUID, "${replacement.guid}". The socket likely confirmed the message first.',
@@ -1544,8 +1548,6 @@ class OutgoingMessageHandler {
           );
         }
       }
-      // alreadyPresent was fetched from the DB and has a valid id.
-      _confirmedMessage = alreadyPresent;
 
       // Clean up the stale temp record if it's distinct from the real one.
       if (existingGuid != replacement.guid) {
@@ -1556,10 +1558,10 @@ class OutgoingMessageHandler {
             // The socket's copy is already on screen under the real GUID, so the placeholder is removed rather than
             // renamed into a second bubble
             MessagesSvc(chat.guid).removeMessage(stale);
-            MessagesSvc(chat.guid).updateMessage(replacement);
+            MessagesSvc(chat.guid).updateMessage(_confirmedMessage);
           }
         }
-      } else {}
+      }
     } else {
       // Normal path: rename the temp record to the real GUID.
       try {
@@ -1570,8 +1572,9 @@ class OutgoingMessageHandler {
           MessagesSvc(chat.guid).updateMessage(saved, oldGuid: existingGuid);
         }
       } catch (ex, st) {
-        // If the temp message isn't found in the DB, it was never saved.
-        // Fall back to saving the replacement message and updating the UI.
+        // If the temp message isn't found in the DB, the socket may have raced and
+        // already inserted/replaced it under the real GUID. Re-check before upserting
+        // so we don't clobber newer socket fields (e.g. dateDelivered/dateRead).
         Logger.warn(
           'Unable to replace message with GUID "$existingGuid". Socket likely confirmed the message first.',
           error: ex,
@@ -1579,8 +1582,20 @@ class OutgoingMessageHandler {
           tag: _tag,
         );
 
-        replacement.chatId ??= chat.id;
-        _confirmedMessage = await MessageRepo.upsertMessage(replacement);
+        final raced = replacement.guid != null ? await MessageRepo.findByGuid(replacement.guid!) : null;
+        if (raced != null) {
+          if (raced.shouldTake(replacement)) {
+            _confirmedMessage = await MessageInterface.replaceMessage(
+              oldGuid: replacement.guid,
+              newMessage: replacement,
+            );
+          } else {
+            _confirmedMessage = raced;
+          }
+        } else {
+          replacement.chatId ??= chat.id;
+          _confirmedMessage = await MessageRepo.upsertMessage(replacement);
+        }
         if (Get.isRegistered<MessagesService>(tag: chat.guid)) {
           // Update the UI, treating this as transitioning from temp to real GUID
           MessagesSvc(chat.guid).updateMessage(_confirmedMessage, oldGuid: existingGuid);

@@ -15,12 +15,21 @@ import 'media_store.dart';
 /// small cached assets on disk under `<baseDir>/media_cache/<namespace>/<key>`,
 /// and saves downloaded files to the OS Downloads directory.
 class NativeMediaStore extends MediaStore {
-  NativeMediaStore({this.baseDirOverride, this.downloadsDirOverride, this.defaultServerApiRoot, this.defaultAuthGuid});
+  NativeMediaStore({
+    this.baseDirOverride,
+    this.downloadsDirOverride,
+    this.defaultServerApiRoot,
+    this.defaultAuthGuid,
+    this.defaultHeaders,
+  });
 
   final String? baseDirOverride;
   final String? downloadsDirOverride;
   final String? Function()? defaultServerApiRoot;
   final String? Function()? defaultAuthGuid;
+  final Map<String, String> Function()? defaultHeaders;
+
+  Map<String, String> _resolveHeaders() => defaultHeaders?.call() ?? const {};
 
   String get _baseDir => baseDirOverride ?? FilesystemSvc.appDocDir.path;
 
@@ -108,7 +117,12 @@ class NativeMediaStore extends MediaStore {
       fallbackWebUrl: attachment.webUrl,
     );
     if (uri != null) {
-      return RemoteStreamAttachmentSource(uri, mimeType: attachment.mimeType, fileName: attachment.transferName);
+      return RemoteStreamAttachmentSource(
+        uri,
+        headers: _resolveHeaders(),
+        mimeType: attachment.mimeType,
+        fileName: attachment.transferName,
+      );
     }
 
     return null;
@@ -191,6 +205,7 @@ class NativeMediaStore extends MediaStore {
     final file = _cachedAssetFile(namespace, key);
     await file.parent.create(recursive: true);
     await file.writeAsBytes(bytes, flush: true);
+    CachedAssetImageProvider.evictFromCache(namespace, key);
   }
 
   @override
@@ -204,6 +219,7 @@ class NativeMediaStore extends MediaStore {
     if (await file.exists()) {
       await file.delete();
     }
+    CachedAssetImageProvider.evictFromCache(namespace, key);
   }
 
   @override
@@ -275,6 +291,7 @@ class NativeMediaStore extends MediaStore {
       final client = HttpClient();
       try {
         final request = await client.getUrl(remoteUrl);
+        _resolveHeaders().forEach(request.headers.set);
         final response = await request.close();
         if (response.statusCode < 200 || response.statusCode >= 300) {
           downloadedBytes = null;
@@ -297,5 +314,12 @@ class NativeMediaStore extends MediaStore {
 }
 
 /// Creates the platform-appropriate [MediaStore] for native targets.
-MediaStore createPlatformMediaStore({String? Function()? defaultServerApiRoot, String? Function()? defaultAuthGuid}) =>
-    NativeMediaStore(defaultServerApiRoot: defaultServerApiRoot, defaultAuthGuid: defaultAuthGuid);
+MediaStore createPlatformMediaStore({
+  String? Function()? defaultServerApiRoot,
+  String? Function()? defaultAuthGuid,
+  Map<String, String> Function()? defaultHeaders,
+}) => NativeMediaStore(
+  defaultServerApiRoot: defaultServerApiRoot,
+  defaultAuthGuid: defaultAuthGuid,
+  defaultHeaders: defaultHeaders,
+);

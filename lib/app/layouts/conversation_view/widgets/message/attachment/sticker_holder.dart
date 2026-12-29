@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:bluebubbles/app/state/message_state.dart';
 import 'package:bluebubbles/app/state/message_state_scope.dart';
 import 'package:bluebubbles/database/models.dart';
+import 'package:bluebubbles/helpers/platform/platform_capabilities.dart';
 import 'package:bluebubbles/models/models.dart' show StickerPlacement;
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_metrics.dart';
@@ -243,7 +244,9 @@ class _StickerHolderState extends State<StickerHolder> {
     final state = _state;
     final guid = attachment.guid;
     if (!widget.placed || state == null || guid == null || !_measured.add(guid)) return;
-    final stream = _provider(attachment, StickerHolder._stickerPixelRatio).resolve(ImageConfiguration.empty);
+    final provider = _provider(attachment, StickerHolder._stickerPixelRatio);
+    if (provider == null) return;
+    final stream = provider.resolve(ImageConfiguration.empty);
     late final ImageStreamListener listener;
     listener = ImageStreamListener((info, _) {
       state.updateStickerSizeInternal(guid, Size(info.image.width.toDouble(), info.image.height.toDouble()));
@@ -341,31 +344,40 @@ class _StickerHolderState extends State<StickerHolder> {
     );
   }
 
-  ImageProvider _provider(Attachment attachment, double scale) => FileImage(File(attachment.path), scale: scale);
+  ImageProvider? _provider(Attachment attachment, double scale) {
+    if (!Capabilities.hasLocalFileSystem) {
+      return MediaStoreSvc.resolveImageProvider(attachment);
+    }
+    return FileImage(File(attachment.path), scale: scale);
+  }
 
   Widget _image(
     Attachment attachment, [
     FilterQuality quality = FilterQuality.none,
     double scale = 1,
     bool popIn = true,
-  ]) => Image(
-    image: _provider(attachment, scale),
-    gaplessPlayback: true,
-    filterQuality: quality,
-    // Pops in once it has loaded; a sticker already in the image cache is just drawn, so scrolling doesn't replay
-    // it, and one that has drawn before under another file (see [_keyOf]) keeps showing
-    frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-      final key = _keyOf(attachment);
-      if (frame != null) _shown.add(key);
-      if (wasSynchronouslyLoaded) return child;
-      return AnimatedScale(
-        scale: frame == null && popIn && !_shown.contains(key) ? 0.0 : 1.0,
-        duration: const Duration(milliseconds: 350),
-        curve: Curves.easeOutBack,
-        child: child,
-      );
-    },
-  );
+  ]) {
+    final provider = _provider(attachment, scale);
+    if (provider == null) return const SizedBox.shrink();
+      return Image(
+      image: provider,
+      gaplessPlayback: true,
+      filterQuality: quality,
+      // Pops in once it has loaded; a sticker already in the image cache is just drawn, so scrolling doesn't replay
+      // it, and one that has drawn before under another file (see [_keyOf]) keeps showing
+      frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+        final key = _keyOf(attachment);
+        if (frame != null) _shown.add(key);
+        if (wasSynchronouslyLoaded) return child;
+        return AnimatedScale(
+          scale: frame == null && popIn && !_shown.contains(key) ? 0.0 : 1.0,
+          duration: const Duration(milliseconds: 350),
+          curve: Curves.easeOutBack,
+          child: child,
+        );
+      },
+    );
+  }
 }
 
 /// A sticker landing on a bubble: it presses down from a little larger as a highlight sweeps across it.

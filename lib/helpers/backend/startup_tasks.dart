@@ -114,6 +114,7 @@ class StartupTasks {
           defaultServerApiRoot: () => GetIt.I.isRegistered<HttpService>() ? HttpSvc.apiRoot : null,
           defaultAuthGuid: () =>
               GetIt.I.isRegistered<SettingsService>() ? SettingsSvc.settings.guidAuthKey.value : null,
+          defaultHeaders: () => GetIt.I.isRegistered<HttpService>() ? HttpSvc.headers : const {},
         ),
       );
     }

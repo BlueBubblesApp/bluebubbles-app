@@ -200,7 +200,7 @@ class _DriftMigrationWriter implements StorageMigrationWriter {
 
   static const int _batchChunkSize = 1000;
 
-  final Set<String> _seenMessageGuids = <String>{};
+  final Map<String, int> _seenMessageGuidToTargetId = <String, int>{};
   final Set<String> _seenAttachmentGuids = <String>{};
 
   AppDatabase get _openDb {
@@ -252,7 +252,7 @@ class _DriftMigrationWriter implements StorageMigrationWriter {
   @override
   Future<Map<int, int>> writeHandles(List<Handle> rows) async {
     if (rows.isEmpty) return const {};
-    final seenKeys = <String>{};
+    final keyToTargetId = <String, int>{};
     final idMap = <int, int>{};
     final companions = <HandlesTableCompanion>[];
 
@@ -261,8 +261,14 @@ class _DriftMigrationWriter implements StorageMigrationWriter {
       if (sourceId == null || sourceId <= 0) continue;
       final service = h.service.isEmpty ? 'iMessage' : h.service;
       final uniqueKey = h.uniqueAddressAndService.isEmpty ? '${h.address}/$service' : h.uniqueAddressAndService;
-      if (!seenKeys.add(uniqueKey)) continue;
+      final existingTargetId = keyToTargetId[uniqueKey];
+      if (existingTargetId != null) {
+        // Alias skipped duplicate sourceId to the surviving target row so FKs aren't orphaned.
+        idMap[sourceId] = existingTargetId;
+        continue;
+      }
 
+      keyToTargetId[uniqueKey] = sourceId;
       idMap[sourceId] = sourceId;
       companions.add(
         HandlesTableCompanion(
@@ -316,7 +322,7 @@ class _DriftMigrationWriter implements StorageMigrationWriter {
     Map<int, int> handleIdMap,
   ) async {
     if (rows.isEmpty) return (chatIdMap: const <int, int>{}, chats: 0, links: 0);
-    final seenGuids = <String>{};
+    final guidToTargetId = <String, int>{};
     final chatIdMap = <int, int>{};
     final companions = <ChatsTableCompanion>[];
     final linkCompanions = <ChatHandlesTableCompanion>[];
@@ -325,8 +331,13 @@ class _DriftMigrationWriter implements StorageMigrationWriter {
       final chat = record.chat;
       final sourceId = chat.id;
       if (sourceId == null || sourceId <= 0) continue;
-      if (!seenGuids.add(chat.guid)) continue;
+      final existingTargetId = guidToTargetId[chat.guid];
+      if (existingTargetId != null) {
+        chatIdMap[sourceId] = existingTargetId;
+        continue;
+      }
 
+      guidToTargetId[chat.guid] = sourceId;
       chatIdMap[sourceId] = sourceId;
       // Leave latestMessageId null until messages are inserted to satisfy FK constraints.
       companions.add(
@@ -366,7 +377,14 @@ class _DriftMigrationWriter implements StorageMigrationWriter {
     for (final m in rows) {
       final sourceId = m.id;
       if (sourceId == null || sourceId <= 0) continue;
-      if (m.guid != null && !_seenMessageGuids.add(m.guid!)) continue;
+      if (m.guid != null) {
+        final existingTargetId = _seenMessageGuidToTargetId[m.guid!];
+        if (existingTargetId != null) {
+          chunkMap[sourceId] = existingTargetId;
+          continue;
+        }
+        _seenMessageGuidToTargetId[m.guid!] = sourceId;
+      }
 
       final targetChatId = m.chatId == null ? null : chatIdMap[m.chatId!];
       final targetHandleFk = m.handleFk == null ? null : handleIdMap[m.handleFk!];
@@ -506,8 +524,49 @@ class _DriftMigrationWriter implements StorageMigrationWriter {
     _db = null;
 
     await _deleteSidecars(tmpDbPath);
-    await _deleteSidecars(finalDbPath);
-    await File(tmpDbPath).rename(finalDbPath);
+
+    // Atomically displace any pre-existing final DB (+ its WAL/SHM sidecars) to `.prev`
+    // before promoting `tmpDbPath`, so a rename failure can restore the previous DB intact.
+    final prevPath = '$finalDbPath.prev';
+    await _deleteFileAndSidecars(prevPath);
+
+    final displacedFiles = <(File prev, File orig)>[];
+    try {
+      for (final suffix in const ['', '-wal', '-shm']) {
+        final orig = File('$finalDbPath$suffix');
+        if (await orig.exists()) {
+          final prev = File('$prevPath$suffix');
+          await orig.rename(prev.path);
+          displacedFiles.add((prev, orig));
+        }
+      }
+
+      await File(tmpDbPath).rename(finalDbPath);
+    } catch (_) {
+      for (final (prev, orig) in displacedFiles) {
+        if (await prev.exists() && !await orig.exists()) {
+          try {
+            await prev.rename(orig.path);
+          } catch (_) {}
+        }
+      }
+      rethrow;
+    }
+
+    await _deleteFileAndSidecars(prevPath);
+  }
+
+  static Future<void> _deleteFileAndSidecars(String basePath) async {
+    for (final suffix in const ['', '-wal', '-shm']) {
+      final file = File('$basePath$suffix');
+      if (await file.exists()) {
+        try {
+          await file.delete();
+        } on PathNotFoundException {
+          // Already removed.
+        }
+      }
+    }
   }
 
   @override

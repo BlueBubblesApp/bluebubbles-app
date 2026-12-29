@@ -215,6 +215,7 @@ class MethodChannelHandlers {
   }
 
   Future<bool> _handleScheduledMessageError(MethodCall _, Map<String, dynamic>? arguments) async {
+    await Database.waitForInit();
     Logger.info('Received scheduled message error from FCM');
     if (!GetIt.I.isRegistered<NotificationsService>()) {
       Logger.warn('NotificationsService not registered yet, requesting method channel retry');

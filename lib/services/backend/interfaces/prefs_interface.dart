@@ -1,5 +1,6 @@
 import 'package:bluebubbles/database/global/settings.dart';
 import 'package:bluebubbles/env.dart';
+import 'package:bluebubbles/helpers/platform/platform_capabilities.dart';
 import 'package:bluebubbles/services/backend/actions/prefs_actions.dart';
 import 'package:get_it/get_it.dart';
 import 'package:bluebubbles/services/isolates/global_isolate.dart';
@@ -39,6 +40,9 @@ class PrefsInterface {
   }
 
   static Future<void> syncAllSettings({Map<String, dynamic>? settings}) async {
+    // Web runs in a single isolate — syncing settings back into the same isolate
+    // would replace SettingsSvc.settings and detach live Rx observers.
+    if (Capabilities.isWeb) return;
     final data = {'settings': settings ?? SettingsSvc.settings.toMap()};
 
     if (isIsolate) {
@@ -49,6 +53,8 @@ class PrefsInterface {
   }
 
   static Future<void> syncSettings(Map<String, dynamic> settings) async {
+    // Web runs in a single isolate; settings are already updated in place.
+    if (Capabilities.isWeb) return;
     if (isIsolate) {
       await PrefsActions.syncSettings(settings);
       // Main has its own copy (and so does the GlobalIsolate when this is another isolate); see below.

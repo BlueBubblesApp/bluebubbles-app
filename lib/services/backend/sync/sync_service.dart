@@ -93,64 +93,19 @@ class SyncService {
     final processedMessageIds = <int>{};
     final processedSubtitleByChat = <String, int>{}; // chatGuid → message DB ID
 
+    // Serialize per-page UI hydration so overlapping events cannot interleave.
+    Future<void> pageChain = Future.value();
+
     // This runs on the UI thread (isolate event listeners are invoked synchronously),
     // so a page of up to `batchSize` messages must never be hydrated in one block.
-    Future<void> onPageComplete(dynamic data) async {
-      if (data is! Map<String, dynamic>) return;
-      final messageIdsByChat = (data['messageIdsByChat'] as Map).map(
-        (k, v) => MapEntry(k as String, (v as List).cast<int>()),
-      );
-      final latestPerChat = Map<String, int>.from(data['latestMessageIdPerChat'] as Map);
-
-      // repositionImmediate: false so a page touching many chats rebuilds the list once.
-      // Batch-fetch latest messages and any newly created chats in O(1) queries instead of N+1.
-      if (latestPerChat.isNotEmpty) {
-        final fetchedMessages = await MessageRepo.findManyByIds(latestPerChat.values.toList());
-        final messageById = <int, Message>{
-          for (final m in fetchedMessages)
-            if (m.id != null) m.id!: m,
-        };
-
-        final missingChatGuids = [
-          for (final entry in latestPerChat.entries)
-            if (messageById.containsKey(entry.value) && ChatsSvc.getChatState(entry.key) == null) entry.key,
-        ];
-        if (missingChatGuids.isNotEmpty) {
-          final fetchedChats = await ChatRepo.findByGuids(missingChatGuids);
-          for (final chat in fetchedChats) {
-            await ChatsSvc.addChat(chat, immediate: true);
-          }
-        }
-
-        for (final entry in latestPerChat.entries) {
-          final msg = messageById[entry.value];
-          if (msg == null) continue;
-          ChatsSvc.updateChatLatestMessage(entry.key, msg, repositionImmediate: false);
-          processedSubtitleByChat[entry.key] = entry.value;
-        }
-      }
-
-      // Only an open conversation view needs the individual messages — every other
-      // chat is served by the subtitle update above.
-      for (final entry in messageIdsByChat.entries) {
-        if (maybeFindMessagesSvc(entry.key) == null) continue;
-        for (int i = 0; i < entry.value.length; i += _dispatchChunkSize) {
-          // Re-resolve every chunk: the user can leave this chat between chunks
-          final service = maybeFindMessagesSvc(entry.key);
-          if (service == null) break;
-          final chunk = entry.value.sublist(i, math.min(i + _dispatchChunkSize, entry.value.length));
-          final messages = await MessageRepo.findManyByIds(chunk);
-          for (final message in messages) {
-            if (message.guid == null) continue;
-            if (service.struct.getMessage(message.guid!) != null) {
-              service.updateMessage(message);
-            } else {
-              await service.addNewMessage(message);
-            }
-            if (message.id != null) processedMessageIds.add(message.id!);
-          }
-        }
-      }
+    void onPageComplete(dynamic data) {
+      pageChain = pageChain.then((_) => _applyIncrementalSyncPage(
+        data,
+        processedMessageIds: processedMessageIds,
+        processedSubtitleByChat: processedSubtitleByChat,
+      )).catchError((Object e, StackTrace s) {
+        Logger.warn('Failed to apply incremental sync page', error: e, trace: s, tag: 'Incremental Chat Sync');
+      });
     }
 
     // Events arrive on the instance that runs the sync, so listen there.
@@ -161,6 +116,7 @@ class SyncService {
       Logger.info('Starting incremental chat sync...', tag: 'Incremental Chat Sync');
       final chatStopwatch = Stopwatch()..start();
       final syncedMessages = await SyncInterface.performIncrementalSync(useGlobalIsolate: useGlobalIsolate);
+      await pageChain;
       final chatGuidById = <int, String>{};
       if (syncedMessages.isNotEmpty) {
         final chatIds = <int>{for (final m in syncedMessages) ?m.chatId}.toList();
@@ -341,6 +297,68 @@ class SyncService {
     } catch (e, stack) {
       Logger.error("Failed to upload contacts!", error: e, trace: stack, tag: "Contact Upload");
       return false;
+    }
+  }
+
+  Future<void> _applyIncrementalSyncPage(
+    dynamic data, {
+    required Set<int> processedMessageIds,
+    required Map<String, int> processedSubtitleByChat,
+  }) async {
+    if (data is! Map<String, dynamic>) return;
+    final messageIdsByChat = (data['messageIdsByChat'] as Map).map(
+      (k, v) => MapEntry(k as String, (v as List).cast<int>()),
+    );
+    final latestPerChat = Map<String, int>.from(data['latestMessageIdPerChat'] as Map);
+
+    // repositionImmediate: false so a page touching many chats rebuilds the list once.
+    // Batch-fetch latest messages and any newly created chats in O(1) queries instead of N+1.
+    if (latestPerChat.isNotEmpty) {
+      final fetchedMessages = await MessageRepo.findManyByIds(latestPerChat.values.toList());
+      final messageById = <int, Message>{
+        for (final m in fetchedMessages)
+          if (m.id != null) m.id!: m,
+      };
+
+      final missingChatGuids = [
+        for (final entry in latestPerChat.entries)
+          if (messageById.containsKey(entry.value) && ChatsSvc.getChatState(entry.key) == null) entry.key,
+      ];
+      if (missingChatGuids.isNotEmpty) {
+        final fetchedChats = await ChatRepo.findByGuids(missingChatGuids);
+        for (final chat in fetchedChats) {
+          await ChatsSvc.addChat(chat, immediate: true);
+        }
+      }
+
+      for (final entry in latestPerChat.entries) {
+        final msg = messageById[entry.value];
+        if (msg == null) continue;
+        ChatsSvc.updateChatLatestMessage(entry.key, msg, repositionImmediate: false);
+        processedSubtitleByChat[entry.key] = entry.value;
+      }
+    }
+
+    // Only an open conversation view needs the individual messages — every other
+    // chat is served by the subtitle update above.
+    for (final entry in messageIdsByChat.entries) {
+      if (maybeFindMessagesSvc(entry.key) == null) continue;
+      for (int i = 0; i < entry.value.length; i += _dispatchChunkSize) {
+        // Re-resolve every chunk: the user can leave this chat between chunks
+        final service = maybeFindMessagesSvc(entry.key);
+        if (service == null) break;
+        final chunk = entry.value.sublist(i, math.min(i + _dispatchChunkSize, entry.value.length));
+        final messages = await MessageRepo.findManyByIds(chunk);
+        for (final message in messages) {
+          if (message.guid == null) continue;
+          if (service.struct.getMessage(message.guid!) != null) {
+            service.updateMessage(message);
+          } else {
+            await service.addNewMessage(message);
+          }
+          if (message.id != null) processedMessageIds.add(message.id!);
+        }
+      }
     }
   }
 }

@@ -90,7 +90,19 @@ class FirebaseDatabaseService extends GetxService {
         if (Firebase.apps.isEmpty) {
           app = await Firebase.initializeApp(options: defaultOptions);
         } else {
-          app = Firebase.apps.first;
+          final existing = Firebase.apps.first;
+          final opts = existing.options;
+          final matches =
+              opts.apiKey == defaultOptions.apiKey &&
+              opts.appId == defaultOptions.appId &&
+              opts.projectId == defaultOptions.projectId &&
+              opts.databaseURL == defaultOptions.databaseURL;
+          if (matches) {
+            app = existing;
+          } else {
+            await existing.delete();
+            app = await Firebase.initializeApp(options: defaultOptions);
+          }
         }
 
         if (!isNullOrEmpty(SettingsSvc.fcmData.firebaseURL)) {

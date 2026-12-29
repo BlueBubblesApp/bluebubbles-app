@@ -281,6 +281,19 @@ class FilesystemService {
   /// directories, cached URL preview images, cached contact avatars, and the sticker and
   /// Genmoji library mirrors (whose in-memory copies `clearRemoteLibraryCaches` drops).
   Future<void> deleteCacheDirectories() async {
+    if (GetIt.I.isRegistered<MediaStore>()) {
+      for (final ns in const [
+        MediaCacheNamespace.contactAvatars,
+        MediaCacheNamespace.chatAvatars,
+        MediaCacheNamespace.contactCards,
+        MediaCacheNamespace.urlPreviews,
+        MediaCacheNamespace.stickers,
+      ]) {
+        try {
+          await MediaStoreSvc.clearNamespace(ns);
+        } catch (_) {}
+      }
+    }
     if (!Capabilities.hasLocalFileSystem) return;
     final paths = [
       attachmentsPath,

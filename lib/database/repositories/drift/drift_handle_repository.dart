@@ -56,6 +56,7 @@ class DriftHandleRepository implements HandleRepository {
       handles.addAll(rows.map(handleFromRow));
     }
 
+    handles.sort((a, b) => (a.id ?? 0).compareTo(b.id ?? 0));
     if (hydrateContacts && handles.isNotEmpty) {
       await hydrateContactsForHandles(handles);
     }
@@ -93,6 +94,7 @@ class DriftHandleRepository implements HandleRepository {
       handles.addAll(rows.map(handleFromRow));
     }
 
+    handles.sort((a, b) => (a.id ?? 0).compareTo(b.id ?? 0));
     if (hydrateContacts && handles.isNotEmpty) {
       await hydrateContactsForHandles(handles);
     }

@@ -220,7 +220,7 @@ class StorageMigrationPipeline {
       emit(MigrationStage.handles, 'Migrating handles...', 0.12);
       final handleRows = await reader.readHandles();
       final handleIdMap = await writer.writeHandles(handleRows);
-      expectedCounts[MigrationTable.handles] = handleIdMap.length;
+      expectedCounts[MigrationTable.handles] = handleIdMap.values.toSet().length;
 
       // 4. contacts_v2 + contact_handles
       emit(MigrationStage.contacts, 'Migrating contacts...', 0.16);
@@ -240,25 +240,29 @@ class StorageMigrationPipeline {
         for (final r in chatRows)
           if (r.chat.id != null && r.latestMessageSourceId != null) r.chat.id!: r.latestMessageSourceId!,
       };
+      final neededLatestMsgSourceIds = latestMsgSourceRefs.values.toSet();
 
       // 6. messages (streaming)
       final totalMessages = await reader.countMessages();
       emit(MigrationStage.messages, 'Migrating messages...', 0.25, completedItems: 0, totalItems: totalMessages);
       final messageIdMap = <int, int>{};
+      final uniqueTargetMessageIds = <int>{};
       final latestMsgDateMsByTargetMsgId = <int, int?>{};
-      var migratedMessages = 0;
 
       await for (final chunk in reader.streamMessages(chunkSize: chunkSize)) {
         if (chunk.isEmpty) continue;
         final chunkMap = await writer.writeMessageChunk(chunk, chatStats.chatIdMap, handleIdMap);
         messageIdMap.addAll(chunkMap);
+        uniqueTargetMessageIds.addAll(chunkMap.values);
         for (final msg in chunk) {
-          final targetId = msg.id == null ? null : chunkMap[msg.id!];
+          final sourceId = msg.id;
+          if (sourceId == null || !neededLatestMsgSourceIds.contains(sourceId)) continue;
+          final targetId = chunkMap[sourceId];
           if (targetId != null) {
             latestMsgDateMsByTargetMsgId[targetId] = msg.dateCreated?.millisecondsSinceEpoch;
           }
         }
-        migratedMessages += chunkMap.length;
+        final migratedMessages = uniqueTargetMessageIds.length;
         final frac = totalMessages > 0 ? 0.25 + (migratedMessages / totalMessages) * 0.47 : 0.72;
         emit(
           MigrationStage.messages,
@@ -268,7 +272,7 @@ class StorageMigrationPipeline {
           totalItems: totalMessages,
         );
       }
-      expectedCounts[MigrationTable.messages] = migratedMessages;
+      expectedCounts[MigrationTable.messages] = uniqueTargetMessageIds.length;
 
       // 7. attachments (streaming)
       final totalAttachments = await reader.countAttachments();

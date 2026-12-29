@@ -41,7 +41,11 @@ class SyncActions {
       collectParticipants(chatData['participants'] as List?);
     }
 
-    for (final msgData in messagesData) {
+    for (int i = 0; i < messagesData.length; i++) {
+      if (i > 0 && i % 100 == 0 && GetIt.I.isRegistered<TaskRunner>()) {
+        await TaskRunnerSvc.yieldIfNeeded();
+      }
+      final msgData = messagesData[i];
       collectParticipants([msgData['handle']]);
       for (final chat in (msgData['chats'] as List? ?? const []).whereType<Map>()) {
         collectParticipants(chat.cast<String, dynamic>()['participants'] as List?);

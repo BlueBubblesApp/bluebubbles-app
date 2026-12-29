@@ -171,61 +171,62 @@ class ContactV2Actions {
         }
       }
 
-      // Step 2: Process and normalize contacts within a single database transaction
-      await Database.runInTransaction(() async {
-        final allHandles = await HandleRepo.getAll(hydrateContacts: false);
-        final existingContactsList = await ContactRepo.getAll(hydrateHandles: false);
-        final existingContactsByNativeId = <String, ContactV2>{
-          for (final c in existingContactsList) c.nativeContactId: c,
-        };
+      // Step 2: Load handles/existing contacts and perform CPU-bound normalization &
+      // matching OUTSIDE the write transaction so cooperative TaskRunner yields on Web
+      // never hold an open SQLite write lock across event-loop frames.
+      final allHandles = await HandleRepo.getAll(hydrateContacts: false);
+      final existingContactsList = await ContactRepo.getAll(hydrateHandles: false);
+      final existingContactsByNativeId = <String, ContactV2>{
+        for (final c in existingContactsList) c.nativeContactId: c,
+      };
 
-        final emailHandleMap = <String, List<Handle>>{};
-        final phoneHandleMap = <String, List<Handle>>{};
+      final emailHandleMap = <String, List<Handle>>{};
+      final phoneHandleMap = <String, List<Handle>>{};
 
-        for (final handle in allHandles) {
-          final isEmail = handle.address.contains('@');
+      for (final handle in allHandles) {
+        final isEmail = handle.address.contains('@');
 
-          if (isEmail) {
-            final normalized = ContactV2.normalizeEmail(handle.address);
-            emailHandleMap.putIfAbsent(normalized, () => []).add(handle);
+        if (isEmail) {
+          final normalized = ContactV2.normalizeEmail(handle.address);
+          emailHandleMap.putIfAbsent(normalized, () => []).add(handle);
 
-            if (handle.formattedAddress != null) {
-              final formattedNormalized = ContactV2.normalizeEmail(handle.formattedAddress!);
-              if (formattedNormalized != normalized) {
-                emailHandleMap.putIfAbsent(formattedNormalized, () => []).add(handle);
-              }
+          if (handle.formattedAddress != null) {
+            final formattedNormalized = ContactV2.normalizeEmail(handle.formattedAddress!);
+            if (formattedNormalized != normalized) {
+              emailHandleMap.putIfAbsent(formattedNormalized, () => []).add(handle);
             }
-          } else {
-            // For phones, generate all variants and map them
-            final variants = phoneNumberVariants(handle.address);
-            for (final variant in variants) {
+          }
+        } else {
+          // For phones, generate all variants and map them
+          final variants = phoneNumberVariants(handle.address);
+          for (final variant in variants) {
+            phoneHandleMap.putIfAbsent(variant, () => []).add(handle);
+          }
+
+          if (handle.formattedAddress != null) {
+            final formattedVariants = phoneNumberVariants(handle.formattedAddress!);
+            for (final variant in formattedVariants) {
               phoneHandleMap.putIfAbsent(variant, () => []).add(handle);
-            }
-
-            if (handle.formattedAddress != null) {
-              final formattedVariants = phoneNumberVariants(handle.formattedAddress!);
-              for (final variant in formattedVariants) {
-                phoneHandleMap.putIfAbsent(variant, () => []).add(handle);
-              }
             }
           }
         }
+      }
 
-        Logger.info(
-          '[ContactV2] Built lookup maps: ${emailHandleMap.length} email keys, ${phoneHandleMap.length} phone variant keys',
-        );
+      Logger.info(
+        '[ContactV2] Built lookup maps: ${emailHandleMap.length} email keys, ${phoneHandleMap.length} phone variant keys',
+      );
 
-        final keptIds = <String>{};
-        final contactsToSave = <ContactV2>[];
-        final matchedHandlesByNativeId = <String, List<Handle>>{};
-        final handlesForEmptyChats = <Handle>{};
+      final keptIds = <String>{};
+      final contactsToSave = <ContactV2>[];
+      final matchedHandlesByNativeId = <String, List<Handle>>{};
+      final handlesForEmptyChats = <Handle>{};
 
-        final allRawContacts = [...deviceContacts, ...networkContacts];
-        for (int idx = 0; idx < allRawContacts.length; idx++) {
-          if (idx > 0 && idx % 25 == 0 && GetIt.I.isRegistered<TaskRunner>()) {
-            await TaskRunnerSvc.yieldIfNeeded();
-          }
-          final rawContact = allRawContacts[idx];
+      final allRawContacts = [...deviceContacts, ...networkContacts];
+      for (int idx = 0; idx < allRawContacts.length; idx++) {
+        if (idx > 0 && idx % 25 == 0 && GetIt.I.isRegistered<TaskRunner>()) {
+          await TaskRunnerSvc.yieldIfNeeded();
+        }
+        final rawContact = allRawContacts[idx];
           // Normalize addresses
           final normalizedAddresses = <String>{};
 
@@ -405,8 +406,10 @@ class ContactV2Actions {
             affectedHandleIds.addAll(newHandleIds);
             handlesForEmptyChats.addAll(matchedHandles);
           }
-        }
+      }
 
+      // Step 4: Persist all contact upserts, links, and deletions in a single atomic transaction.
+      await Database.runInTransaction(() async {
         if (contactsToSave.isNotEmpty) {
           final savedContacts = await ContactRepo.bulkUpsertContacts(contactsToSave);
           final linksByContactId = <int, List<int>>{

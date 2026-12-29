@@ -1,4 +1,5 @@
 import 'package:bluebubbles/database/drift/app_database.dart';
+import 'package:bluebubbles/database/drift/fts/messages_fts.dart';
 import 'package:bluebubbles/database/entities/contact_v2_entity.dart';
 import 'package:bluebubbles/database/entities/handle_entity.dart';
 import 'package:bluebubbles/database/repositories/interfaces/contact_repository.dart';
@@ -59,7 +60,7 @@ class DriftContactRepository implements ContactRepository {
         : ContactV2.normalizePhoneNumber(normalizedAddress);
     if (normalized.isEmpty) return null;
 
-    final escaped = normalized.replaceAll(r'\', r'\\').replaceAll('%', r'\%').replaceAll('_', r'\_');
+    final escaped = escapeSqlLike(normalized);
     final candidateRows = await _db
         .customSelect(
           "SELECT * FROM contacts_v2 WHERE addresses_json LIKE ? ESCAPE '\\' ORDER BY is_native DESC, id ASC",

@@ -68,7 +68,7 @@ class DriftChatRepository implements ChatRepository {
     final query = _db.selectOnly(_db.chatsTable)
       ..addColumns([countExp])
       ..where(_db.chatsTable.dateDeleted.isNull());
-    return query.watchSingle().map((row) => row.read(countExp) ?? 0);
+    return query.watchSingle().map((row) => row.read(countExp) ?? 0).distinct();
   }
 
   @override
@@ -146,12 +146,21 @@ class DriftChatRepository implements ChatRepository {
   @override
   Future<List<int>> findChatIds({List<int>? ids, int limit = 15, int offset = 0}) async {
     if (ids != null && ids.isNotEmpty) {
-      final query = _db.selectOnly(_db.chatsTable)
-        ..addColumns([_db.chatsTable.id])
-        ..where(_db.chatsTable.id.isIn(ids))
-        ..limit(limit, offset: offset);
-      final rows = await query.get();
-      return [for (final r in rows) ?r.read(_db.chatsTable.id)];
+      final matched = <int>[];
+      for (final chunk in chunkList(ids.toSet().toList())) {
+        final query = _db.selectOnly(_db.chatsTable)
+          ..addColumns([_db.chatsTable.id])
+          ..where(_db.chatsTable.id.isIn(chunk));
+        final rows = await query.get();
+        for (final r in rows) {
+          final id = r.read(_db.chatsTable.id);
+          if (id != null) matched.add(id);
+        }
+      }
+      matched.sort();
+      if (offset >= matched.length) return const [];
+      final end = (limit < 0 || offset + limit > matched.length) ? matched.length : offset + limit;
+      return matched.sublist(offset, end);
     }
 
     final query = _db.selectOnly(_db.chatsTable)
@@ -193,7 +202,7 @@ class DriftChatRepository implements ChatRepository {
   Future<List<Chat>> findByGuids(List<String> guids) async {
     if (guids.isEmpty) return const [];
     final rows = <ChatRow>[];
-    for (final chunk in chunkList(guids)) {
+    for (final chunk in chunkList(guids.toSet().toList())) {
       final chunkRows = await (_db.select(_db.chatsTable)..where((t) => t.guid.isIn(chunk))).get();
       rows.addAll(chunkRows);
     }
@@ -465,9 +474,27 @@ class DriftChatRepository implements ChatRepository {
   Future<List<int>> _resolveOrInsertHandleIds(List<Handle> handles) async {
     if (handles.isEmpty) return const [];
 
+    final candidateIds = <int>{
+      for (final h in handles)
+        if (h.id != null && h.id! > 0) h.id!,
+    }.toList();
+    final validExistingIds = <int>{};
+    if (candidateIds.isNotEmpty) {
+      for (final chunk in chunkList(candidateIds)) {
+        final rows = await (_db.selectOnly(_db.handlesTable)
+              ..addColumns([_db.handlesTable.id])
+              ..where(_db.handlesTable.id.isIn(chunk)))
+            .get();
+        for (final row in rows) {
+          final id = row.read(_db.handlesTable.id);
+          if (id != null) validExistingIds.add(id);
+        }
+      }
+    }
+
     final unresolvedKeys = <String>{
       for (final h in handles)
-        if (h.id == null || h.id! <= 0) h.uniqueAddressAndService,
+        if (h.id == null || h.id! <= 0 || !validExistingIds.contains(h.id)) h.uniqueAddressAndService,
     }.toList();
 
     final existingByKey = <String, int>{};
@@ -482,7 +509,7 @@ class DriftChatRepository implements ChatRepository {
 
     final resolvedIds = <int>[];
     for (final h in handles) {
-      if (h.id != null && h.id! > 0) {
+      if (h.id != null && h.id! > 0 && validExistingIds.contains(h.id)) {
         resolvedIds.add(h.id!);
         continue;
       }

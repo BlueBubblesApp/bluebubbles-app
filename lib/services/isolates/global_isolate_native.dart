@@ -189,6 +189,13 @@ class GlobalIsolate {
         unawaited(cb());
       }
     } catch (e) {
+      IsolateNameServer.removePortNameMapping(isolatePortName);
+      _receivePort?.close();
+      _receivePort = null;
+      _exitPort?.close();
+      _exitPort = null;
+      _errorPort?.close();
+      _errorPort = null;
       if (!_startCompleter.isCompleted) {
         _startCompleter.completeError(e);
       }
@@ -254,6 +261,7 @@ class GlobalIsolate {
 
     _pendingRequests.clear();
     _shutdownPending = false;
+    _rejectNewDuringDrain = false;
 
     // Unblock anything waiting on init — the isolate is gone, it will never signal.
     if (_initCompleter != null && !_initCompleter!.isCompleted) _initCompleter!.complete();
@@ -280,20 +288,29 @@ class GlobalIsolate {
     }
   }
 
+  bool _rejectNewDuringDrain = false;
+
   /// Requests graceful shutdown:
-  /// - [broadcast] calls are still accepted during the drain; a new [send]
-  ///   cancels the drain instead (a pending message means the app is active again)
-  /// - stops the isolate once all pending requests complete (or immediately if none)
+  /// - When [rejectNewRequests] is false (default, used for background/idle drains),
+  ///   a new [send] cancels the drain so active work isn't dropped.
+  /// - When [rejectNewRequests] is true (used for database close / engine switches),
+  ///   new [send] and [broadcast] calls are rejected so concurrent background traffic
+  ///   cannot keep the isolate alive across a DB close.
+  /// - Stops the isolate once all pending requests complete (or immediately if none).
   ///
   /// Returns a Future that completes when the isolate has fully stopped.
   /// Safe to fire-and-forget with [unawaited] if the caller doesn't need to wait.
-  Future<void> drainAndStop() {
+  Future<void> drainAndStop({bool rejectNewRequests = false}) {
     if (!_isRunning && !_isStarting) return Future.value();
 
     // Return the same future if a drain is already in progress.
-    if (_drainCompleter != null) return _drainCompleter!.future;
+    if (_drainCompleter != null) {
+      if (rejectNewRequests) _rejectNewDuringDrain = true;
+      return _drainCompleter!.future;
+    }
 
     _shutdownPending = true;
+    _rejectNewDuringDrain = rejectNewRequests;
     _drainCompleter = Completer<void>();
 
     if (_pendingRequests.isEmpty) {
@@ -315,6 +332,7 @@ class GlobalIsolate {
   /// message writes are not dropped. No-op if nothing is draining.
   void cancelDrain() {
     if (_drainCompleter == null && !_shutdownPending) return;
+    if (_rejectNewDuringDrain) return;
     Logger.info('$isolateDebugName drain cancelled — new activity, keeping isolate alive.');
     _shutdownPending = false;
     final completer = _drainCompleter;
@@ -365,13 +383,23 @@ class GlobalIsolate {
 
   /// Sends a request to the isolate and waits for a response
   Future<T> send<T>(IsolateRequestType type, {dynamic input, Duration? customTimeout}) async {
-    // A new request means the app is active again. Cancel any in-progress drain
-    // rather than rejecting — dropping a message (outgoing send or incoming DB
-    // write) is far worse than delaying a graceful idle shutdown.
     if (_shutdownPending) {
+      if (_rejectNewDuringDrain) {
+        throw StateError('$isolateDebugName is shutting down');
+      }
+      // A new request means the app is active again. Cancel any in-progress idle
+      // drain rather than rejecting — dropping a message is worse than delaying idle shutdown.
       cancelDrain();
     }
     await _ensureStarted();
+
+    if (_shutdownPending && _rejectNewDuringDrain) {
+      throw StateError('$isolateDebugName is shutting down');
+    }
+    final sendPort = _sendPort;
+    if (sendPort == null) {
+      throw StateError('$isolateDebugName has no SendPort');
+    }
 
     final requestId = const Uuid().v4();
     final completer = Completer<T>();
@@ -402,20 +430,26 @@ class GlobalIsolate {
     // Create a standard request message
     final message = IsolateRequest(uuid: requestId, type: type, data: input).toMap();
 
-    _sendPort!.send(message);
+    sendPort.send(message);
 
     return completer.future;
   }
 
   /// Fire-and-forget send (no response expected)
   void broadcast(IsolateRequestType type, dynamic input) {
+    if (_shutdownPending && _rejectNewDuringDrain) return;
     _ensureStarted().then((_) {
+      if (_shutdownPending && _rejectNewDuringDrain) return;
+      final sendPort = _sendPort;
+      if (sendPort == null) return;
       _scheduleIdleShutdown();
 
       // Create a standard request message with empty UUID since no response is expected
       final message = IsolateRequest(uuid: '', type: type, data: input).toMap();
 
-      _sendPort!.send(message);
+      sendPort.send(message);
+    }).catchError((Object e, StackTrace s) {
+      Logger.warn('$isolateDebugName broadcast($type) failed', error: e, trace: s);
     });
   }
 
@@ -565,6 +599,10 @@ class GlobalIsolate {
   void _cleanupDeadIsolate() {
     Logger.warn('Cleaning up dead $isolateDebugName');
 
+    // Cancel idle timer so it cannot fire against a dead isolate.
+    _idleTimer?.cancel();
+    _idleTimer = null;
+
     // Don't try to kill the isolate since it's already dead
     // Just clean up our local state
     _receivePort?.close();
@@ -589,14 +627,24 @@ class GlobalIsolate {
       }
     }
     _pendingRequests.clear();
+    _shutdownPending = false;
+    _rejectNewDuringDrain = false;
 
     // Unblock anything waiting on init — the isolate is dead, it will never signal.
     if (_initCompleter != null && !_initCompleter!.isCompleted) _initCompleter!.complete();
     _initCompleter = null;
 
+    // Unblock any awaiter of drainAndStop() — the isolate is already gone.
+    final drainCompleter = _drainCompleter;
+    _drainCompleter = null;
+    if (drainCompleter != null && !drainCompleter.isCompleted) {
+      drainCompleter.complete();
+    }
+
     _isolate = null;
     _sendPort = null;
     _isRunning = false;
+    _isStarting = false;
 
     // Reset the start completer
     if (_startCompleter.isCompleted) {

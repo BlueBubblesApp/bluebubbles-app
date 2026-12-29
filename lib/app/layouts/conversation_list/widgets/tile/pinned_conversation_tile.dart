@@ -438,7 +438,7 @@ class PinnedIndicators extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Obx(() {
-      final showTypingIndicator = cvc(controller.chat).showTypingIndicator.value;
+      final showTypingIndicator = controller.chatState.showTypingIndicator.value;
       if (showTypingIndicator) {
         return Positioned(
           top: -sqrt(width / 2) + width * 0.05,

@@ -19,6 +19,8 @@ class StorageMigrationService {
   static final Map<DatabaseStorageEngine, StorageMigrationBackend> _customBackends =
       <DatabaseStorageEngine, StorageMigrationBackend>{};
 
+  static Future<MigrationResult>? _inFlightMigration;
+
   /// Registers a custom [StorageMigrationBackend] (e.g. a future storage engine
   /// or an in-memory backend in tests), overriding any built-in backend for
   /// `backend.engine`.
@@ -61,6 +63,36 @@ class StorageMigrationService {
   /// When custom backends are registered (e.g. tests or runtime plugins), runs
   /// [StorageMigrationPipeline.run] directly against those backends.
   static Future<MigrationResult> migrate({
+    required DatabaseStorageEngine from,
+    required DatabaseStorageEngine to,
+    required String appDocDirPath,
+    void Function(MigrationProgress)? onProgress,
+    int chunkSize = StorageMigrationPipeline.defaultChunkSize,
+  }) async {
+    if (_inFlightMigration != null) {
+      const msg = 'A storage migration is already in progress.';
+      onProgress?.call(const MigrationProgress(stage: MigrationStage.failed, label: msg, overallFraction: 0.0));
+      return const MigrationResult(success: false, error: msg);
+    }
+
+    final future = _migrateInternal(
+      from: from,
+      to: to,
+      appDocDirPath: appDocDirPath,
+      onProgress: onProgress,
+      chunkSize: chunkSize,
+    );
+    _inFlightMigration = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_inFlightMigration, future)) {
+        _inFlightMigration = null;
+      }
+    }
+  }
+
+  static Future<MigrationResult> _migrateInternal({
     required DatabaseStorageEngine from,
     required DatabaseStorageEngine to,
     required String appDocDirPath,

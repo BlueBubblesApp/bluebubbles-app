@@ -95,7 +95,7 @@ class _TabletModeWrapperState extends State<TabletModeWrapper> with ThemeHelpers
         setState(() {});
       }
     });
-    debounce<double>(_ratio, (val) async {
+    _ratioWorker = debounce<double>(_ratio, (val) async {
       if (_suppressNextPersist) {
         _suppressNextPersist = false;
         return;
@@ -106,8 +106,11 @@ class _TabletModeWrapperState extends State<TabletModeWrapper> with ThemeHelpers
     });
   }
 
+  Worker? _ratioWorker;
+
   @override
   void dispose() {
+    _ratioWorker?.dispose();
     _eventSub?.cancel();
     super.dispose();
   }

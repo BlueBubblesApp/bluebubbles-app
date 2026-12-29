@@ -66,7 +66,8 @@ class _ContactCardState extends State<ContactCard> with AutomaticKeepAliveClient
       try {
         final b64 = "/${avatarStr.split("/").sublist(1).join('/').trim()}";
         final bytes = base64Decode(b64);
-        final cacheKey = 'contact_card_${contact!.nativeContactId}.jpg';
+        final stableId = widget.attachment.guid ?? contact!.nativeContactId;
+        final cacheKey = 'contact_card_${sanitizeFileName(stableId)}.jpg';
         await MediaStoreSvc.writeCachedAsset(MediaCacheNamespace.contactCards, cacheKey, bytes);
         contact!.avatarPath = CachedAssetImageProvider.formatUri(MediaCacheNamespace.contactCards, cacheKey);
       } catch (_) {}

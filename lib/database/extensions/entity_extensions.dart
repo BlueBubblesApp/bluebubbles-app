@@ -12,9 +12,9 @@ final Expando<PkPass> _pkPassCache = Expando<PkPass>('pkPassCache');
 final Expando<bool> _pkPassParsedCache = Expando<bool>('pkPassParsedCache');
 
 extension AttachmentRuntimeExtensions on Attachment {
-  static String get baseDirectory => FilesystemSvc.attachmentsPath;
+  static String get baseDirectory => Capabilities.hasLocalFileSystem ? FilesystemSvc.attachmentsPath : 'attachments';
 
-  String get directory => "${FilesystemSvc.attachmentsPath}/$guid";
+  String get directory => Capabilities.hasLocalFileSystem ? "${FilesystemSvc.attachmentsPath}/$guid" : "attachments/$guid";
 
   String get path {
     if (!Capabilities.hasLocalFileSystem) return "$directory/$transferName";

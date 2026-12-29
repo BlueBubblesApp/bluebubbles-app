@@ -756,8 +756,37 @@ class ObjectBoxMessageRepository implements MessageRepository {
         }
       }
 
+      final toPut = <obx.Message>[];
+      final toPutEntities = <Message>[];
+      final pendingByGuid = <String, int>{};
+
       for (final message in messages) {
-        final existing = message.guid == null ? null : existingByGuid[message.guid!];
+        final guid = message.guid;
+        if (guid == null) {
+          if (message.id != null && message.id! > 0) {
+            final existingRow = _messageBox.get(message.id!);
+            if (existingRow != null) {
+              final effectiveChatId = message.chatId ?? message.chat?.id ?? _targetOrNull(existingRow.chat.targetId);
+              final effectiveHandleFk =
+                  message.handleFk ?? message.handle?.id ?? _targetOrNull(existingRow.handleRelation.targetId);
+              toPut.add(
+                messageToObx(
+                  message,
+                  id: existingRow.id!,
+                  chatId: effectiveChatId,
+                  handleFk: effectiveHandleFk,
+                ),
+              );
+              toPutEntities.add(message);
+              continue;
+            }
+          }
+          toPut.add(messageToObx(message, id: 0));
+          toPutEntities.add(message);
+          continue;
+        }
+
+        final existing = existingByGuid[guid];
         if (existing != null) {
           final effectiveChatId = message.chatId ?? message.chat?.id ?? existing.chatId;
           final effectiveHandleFk = message.handleFk ?? message.handle?.id ?? existing.handleFk;
@@ -767,18 +796,43 @@ class ObjectBoxMessageRepository implements MessageRepository {
             chatId: effectiveChatId,
             handleFk: effectiveHandleFk,
           );
-          _messageBox.put(obxMsg);
+          final prevIdx = pendingByGuid[guid];
+          if (prevIdx != null) {
+            toPut[prevIdx] = obxMsg;
+          } else {
+            pendingByGuid[guid] = toPut.length;
+            toPut.add(obxMsg);
+            toPutEntities.add(message);
+          }
           message.id = existing.id;
-          existingByGuid[message.guid!] = (id: existing.id, chatId: effectiveChatId, handleFk: effectiveHandleFk);
+          existingByGuid[guid] = (id: existing.id, chatId: effectiveChatId, handleFk: effectiveHandleFk);
         } else {
-          final newId = _messageBox.put(messageToObx(message, id: 0));
-          message.id = newId;
-          if (message.guid != null) {
-            existingByGuid[message.guid!] = (
-              id: newId,
-              chatId: message.chatId ?? message.chat?.id,
-              handleFk: message.handleFk ?? message.handle?.id,
-            );
+          final prevIdx = pendingByGuid[guid];
+          if (prevIdx != null) {
+            final prevObx = toPut[prevIdx];
+            final effectiveChatId = message.chatId ?? message.chat?.id ?? _targetOrNull(prevObx.chat.targetId);
+            final effectiveHandleFk =
+                message.handleFk ?? message.handle?.id ?? _targetOrNull(prevObx.handleRelation.targetId);
+            toPut[prevIdx] = messageToObx(message, id: 0, chatId: effectiveChatId, handleFk: effectiveHandleFk);
+          } else {
+            pendingByGuid[guid] = toPut.length;
+            toPut.add(messageToObx(message, id: 0));
+            toPutEntities.add(message);
+          }
+        }
+      }
+
+      if (toPut.isNotEmpty) {
+        final assignedIds = _messageBox.putMany(toPut);
+        final idByGuid = <String, int>{};
+        for (var i = 0; i < toPutEntities.length; i++) {
+          toPutEntities[i].id = assignedIds[i];
+          final g = toPutEntities[i].guid;
+          if (g != null) idByGuid[g] = assignedIds[i];
+        }
+        for (final message in messages) {
+          if (message.guid != null && idByGuid.containsKey(message.guid)) {
+            message.id = idByGuid[message.guid!];
           }
         }
       }
@@ -1008,23 +1062,21 @@ class ObjectBoxMessageRepository implements MessageRepository {
 
   void _deleteMessagesInTx(List<obx.Message> messages) {
     final messageIds = <int>[];
+    final messageIdSet = <int>{};
+    final knownChatIds = <int>{};
+    final orphanMessageIds = <int>[];
     final attachmentIds = <int>[];
+
     for (final msg in messages) {
       final mid = msg.id;
       if (mid != null) {
         messageIds.add(mid);
-        final chatQuery = _chatBox.query(Chat_.dbLatestMessage.equals(mid)).build();
-        final List<obx.Chat> affectedChats;
-        try {
-          affectedChats = chatQuery.find();
-        } finally {
-          chatQuery.close();
-        }
-        if (affectedChats.isNotEmpty) {
-          for (final chat in affectedChats) {
-            chat.dbLatestMessage.targetId = 0;
-          }
-          _chatBox.putMany(affectedChats);
+        messageIdSet.add(mid);
+        final cid = msg.chat.targetId;
+        if (cid > 0) {
+          knownChatIds.add(cid);
+        } else {
+          orphanMessageIds.add(mid);
         }
       }
       for (final att in msg.dbAttachments) {
@@ -1032,6 +1084,30 @@ class ObjectBoxMessageRepository implements MessageRepository {
           attachmentIds.add(att.id!);
         }
       }
+    }
+
+    final affectedChats = <obx.Chat>[];
+    if (knownChatIds.isNotEmpty) {
+      for (final chat in _chatBox.getMany(knownChatIds.toList()).whereType<obx.Chat>()) {
+        if (messageIdSet.contains(chat.dbLatestMessage.targetId)) {
+          chat.dbLatestMessage.targetId = 0;
+          affectedChats.add(chat);
+        }
+      }
+    }
+    for (final mid in orphanMessageIds) {
+      final chatQuery = _chatBox.query(Chat_.dbLatestMessage.equals(mid)).build();
+      try {
+        for (final chat in chatQuery.find()) {
+          chat.dbLatestMessage.targetId = 0;
+          affectedChats.add(chat);
+        }
+      } finally {
+        chatQuery.close();
+      }
+    }
+    if (affectedChats.isNotEmpty) {
+      _chatBox.putMany(affectedChats);
     }
     if (attachmentIds.isNotEmpty) {
       _attachmentBox.removeMany(attachmentIds);

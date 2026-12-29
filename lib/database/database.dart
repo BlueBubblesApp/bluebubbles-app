@@ -35,6 +35,7 @@ class Database {
 
   static AppDatabase? _db;
   static Object? _objectBoxStore;
+  static Future<void>? _initInFlight;
 
   static AppDatabase get db {
     final instance = _db;
@@ -111,6 +112,36 @@ class Database {
       return;
     }
 
+    if (_initInFlight != null && testOverride == null) {
+      return _initInFlight!;
+    }
+
+    final future = _initInternal(
+      mode: mode,
+      driftIsolateConnectPort: driftIsolateConnectPort,
+      testOverride: testOverride,
+      engineOverride: engineOverride,
+      objectboxDirOverride: objectboxDirOverride,
+    );
+    if (testOverride == null) {
+      _initInFlight = future;
+    }
+    try {
+      await future;
+    } finally {
+      if (identical(_initInFlight, future)) {
+        _initInFlight = null;
+      }
+    }
+  }
+
+  static Future<void> _initInternal({
+    DriftConnectionMode mode = DriftConnectionMode.sharedIsolate,
+    Object? driftIsolateConnectPort,
+    AppDatabase? testOverride,
+    DatabaseStorageEngine? engineOverride,
+    String? objectboxDirOverride,
+  }) async {
     if (initComplete.isCompleted) {
       initComplete = _newInitCompleter();
     }
@@ -324,10 +355,10 @@ class Database {
   /// against the new engine on next use.
   static Future<void> stopBackgroundIsolates() async {
     if (GetIt.I.isRegistered<GlobalIsolate>()) {
-      await GetIt.I<GlobalIsolate>().drainAndStop();
+      await GetIt.I<GlobalIsolate>().drainAndStop(rejectNewRequests: true);
     }
     if (GetIt.I.isRegistered<IncrementalSyncIsolate>()) {
-      await GetIt.I<IncrementalSyncIsolate>().drainAndStop();
+      await GetIt.I<IncrementalSyncIsolate>().drainAndStop(rejectNewRequests: true);
     }
   }
 
@@ -355,6 +386,7 @@ class Database {
 
   /// Closes the active database backend and resets initialization state (used by migration / tests).
   static Future<void> close() async {
+    _initInFlight = null;
     if (_objectBoxStore != null) {
       await unregisterObjectBoxRepositories(store: _objectBoxStore, closeStore: true);
       _objectBoxStore = null;

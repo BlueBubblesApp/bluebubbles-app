@@ -102,6 +102,11 @@ class ChatsService {
   /// since the `customGroupIds` filter branch in [getFilteredChats] reads
   /// membership from there.
   StreamSubscription? _customGroupsListener;
+  StreamSubscription<String>? _appLinksSub;
+  final Map<String, StreamSubscription<bool>> _chatUnreadSubs = {};
+  final Set<ChatState> _activeChatStates = {};
+  bool _suppressUnreadRecalc = false;
+  Future<void> _countSubChain = Future.value();
 
   // ========== Helper Getters (replacing direct chats access) ==========
 
@@ -333,23 +338,32 @@ class ChatsService {
     countSub?.cancel();
     // Watch for newly inserted active chats via reactive count stream and fetch
     // every chat inserted past _maxSeenChatId so multi-chat bursts never drop rows.
-    countSub = ChatRepo.watchActiveChatCount().listen((newCount) async {
-      if (!SettingsSvc.settings.finishedSetup.value) return;
-      if (newCount > currentCount && currentCount != 0) {
-        final newChats = await ChatRepo.findActiveAfterId(_maxSeenChatId);
-        for (var chat in newChats) {
-          if (chat.id != null && chat.id! > _maxSeenChatId) {
-            _maxSeenChatId = chat.id!;
-          }
-          if (chat.latestMessageDate == null || chat.latestMessageDate!.millisecondsSinceEpoch == 0) {
-            // Wait briefly for addMessageToChat to land.
-            await Future.delayed(const Duration(milliseconds: 500));
-            chat = (await ChatRepo.findByGuid(chat.guid)) ?? chat;
-          }
-          await addChat(chat, immediate: true);
-        }
-      }
-      currentCount = newCount;
+    countSub = ChatRepo.watchActiveChatCount().listen((newCount) {
+      _countSubChain = _countSubChain
+          .then((_) async {
+            if (!SettingsSvc.settings.finishedSetup.value) return;
+            if (newCount > currentCount) {
+              final newChats = await ChatRepo.findActiveAfterId(_maxSeenChatId);
+              for (var chat in newChats) {
+                if (chat.id != null && chat.id! > _maxSeenChatId) {
+                  _maxSeenChatId = chat.id!;
+                }
+                if (chat.latestMessageDate == null || chat.latestMessageDate!.millisecondsSinceEpoch == 0) {
+                  // Wait briefly for addMessageToChat to land.
+                  await Future.delayed(const Duration(milliseconds: 500));
+                  chat = (await ChatRepo.findByGuid(chat.guid)) ?? chat;
+                }
+                await addChat(chat, immediate: true);
+              }
+              if (newChats.isNotEmpty) {
+                hasChats.value = true;
+              }
+            }
+            currentCount = newCount;
+          })
+          .catchError((Object e, StackTrace s) {
+            Logger.warn('Failed to process active chat count change', error: e, trace: s, tag: 'ChatsService');
+          });
     });
   }
 
@@ -376,7 +390,7 @@ class ChatsService {
       if (!loadedAllChats.isCompleted) {
         loadedAllChats.complete();
       }
-      initDbWatchers();
+      _setupPostInitListeners();
       return;
     }
 
@@ -438,26 +452,27 @@ class ChatsService {
       );
     }
 
-    // Initialize watchers AFTER loading all chats to avoid duplicates
+    // Initialize watchers and reactive listeners AFTER loading all chats to avoid duplicates
+    _setupPostInitListeners();
+  }
+
+  void _setupPostInitListeners() {
     initDbWatchers();
 
     // Set up global listeners for redacted mode settings
     _setupRedactedModeListeners();
 
-    // Rebuild the chat list whenever custom-group membership changes. Listens
-    // to CustomGroupsSvc.groups directly (rather than the raw
-    // 'custom-groups-updated' event) so it only fires once CustomGroupsSvc has
-    // already re-fetched — no redundant DB query here — and debounces via
-    // _scheduleListVersionUpdate so a burst of changes (e.g. restoring many
-    // groups from a backup, each of which fires its own event) collapses into
-    // a single rebuild instead of one per group.
+    // Rebuild the chat list whenever custom-group membership changes.
     _customGroupsListener?.cancel();
-    _customGroupsListener = CustomGroupsSvc.groups.listen((_) => _scheduleListVersionUpdate());
+    if (GetIt.I.isRegistered<CustomGroupsService>()) {
+      _customGroupsListener = CustomGroupsSvc.groups.listen((_) => _scheduleListVersionUpdate());
+    }
 
     if (Capabilities.isDesktopOs) {
       /* ----- IMESSAGE:// HANDLER ----- */
-      final _appLinks = AppLinks();
-      _appLinks.stringLinkStream.listen((String string) async {
+      _appLinksSub?.cancel();
+      final appLinks = AppLinks();
+      _appLinksSub = appLinks.stringLinkStream.listen((String string) async {
         // Second instances forward their argument here, including COM launches the toast forwarder couldn't handle.
         Logger.info("Received app link: $string", tag: "ChatsService");
         if (!string.startsWith("imessage://")) return;
@@ -527,9 +542,13 @@ class ChatsService {
 
   /// Set up listeners on a ChatState to track unread count changes
   void _setupChatStateListeners(ChatState chatState) {
+    final guid = chatState.chat.guid;
+    _chatUnreadSubs.remove(guid)?.cancel();
     // Listen to hasUnreadMessage changes to update global unread count
-    chatState.hasUnreadMessage.listen((hasUnread) {
-      _recalculateUnreadCount();
+    _chatUnreadSubs[guid] = chatState.hasUnreadMessage.listen((hasUnread) {
+      if (!_suppressUnreadRecalc) {
+        _recalculateUnreadCount();
+      }
     });
   }
 
@@ -728,12 +747,24 @@ class ChatsService {
   void close() {
     countSub?.cancel();
     _listVersionUpdateTimer?.cancel();
+    _listVersionUpdateTimer = null;
     _redactedModeListener?.cancel();
     _hideContactInfoListener?.cancel();
     _hideMessageContentListener?.cancel();
     _generateFakeAvatarsListener?.cancel();
     _hideAttachmentsListener?.cancel();
     _customGroupsListener?.cancel();
+    _appLinksSub?.cancel();
+    _appLinksSub = null;
+    for (final sub in _chatUnreadSubs.values) {
+      sub.cancel();
+    }
+    _chatUnreadSubs.clear();
+    for (final state in chatStates.values) {
+      state.dispose();
+    }
+    chatStates.clear();
+    _activeChatStates.clear();
   }
 
   /// Get sorted chats (pin index first, then by latest message date)
@@ -885,8 +916,14 @@ class ChatsService {
 
   void removeChat(Chat toRemove) {
     if (headless) return;
-    chatStates.remove(toRemove.guid);
+    _chatUnreadSubs.remove(toRemove.guid)?.cancel();
+    final removed = chatStates.remove(toRemove.guid);
+    if (removed != null) {
+      _activeChatStates.remove(removed);
+      removed.dispose();
+    }
     _sortedChats.removeWhere((c) => c.guid == toRemove.guid);
+    _recalculateUnreadCount();
     _scheduleListVersionUpdate(immediate: true);
   }
 
@@ -895,27 +932,34 @@ class ChatsService {
   /// otherwise every unread chat is marked, regardless of any active filter.
   Future<void> markAllAsRead({Set<String>? chatGuids}) async {
     try {
-      // Phase 1: instant UI update from in-memory state — no DB query needed
+      // Phase 1: instant UI update from in-memory state — no DB query needed.
+      // Suppress per-item unread recalculation so marking K chats is O(K + N), not O(K * N).
       final unreadStates = chatStates.values
           .where((s) => s.hasUnreadMessage.value && (chatGuids == null || chatGuids.contains(s.chat.guid)))
           .toList();
       final chatIds = <int>[];
 
-      for (final state in unreadStates) {
-        state.hasUnreadMessage.value = false;
-        state.chat.hasUnreadMessage = false;
-        final id = state.chat.id;
-        if (id != null) {
-          chatIds.add(id);
-          if (Capabilities.isMobileOs) {
-            MethodChannelSvc.actions.deleteNotification(
-              notificationId: id,
-              tag: NotificationsService.NEW_MESSAGE_TAG,
-              keepBubble: true,
-            );
+      _suppressUnreadRecalc = true;
+      try {
+        for (final state in unreadStates) {
+          state.hasUnreadMessage.value = false;
+          state.chat.hasUnreadMessage = false;
+          final id = state.chat.id;
+          if (id != null) {
+            chatIds.add(id);
+            if (Capabilities.isMobileOs) {
+              MethodChannelSvc.actions.deleteNotification(
+                notificationId: id,
+                tag: NotificationsService.NEW_MESSAGE_TAG,
+                keepBubble: true,
+              );
+            }
           }
         }
+      } finally {
+        _suppressUnreadRecalc = false;
       }
+      _recalculateUnreadCount();
 
       if (chatIds.isEmpty) return;
 
@@ -1064,11 +1108,12 @@ class ChatsService {
       skip = activeChat?.chat.guid;
     }
 
-    chatStates.forEach((key, state) {
-      if (key == skip) return;
+    final toDeactivate = _activeChatStates.where((s) => s.chat.guid != skip).toList();
+    for (final state in toDeactivate) {
       state.updateActiveInternal(false);
       state.updateAliveInternal(false);
-    });
+      _activeChatStates.remove(state);
+    }
 
     if (save) {
       unawaited(PrefsSvc.messaging.clearLastOpenedChat());
@@ -1098,8 +1143,9 @@ class ChatsService {
     // Set this chat as active
     activeChat = chatState;
     chatState.updateActiveAndAliveInternal(true);
+    _activeChatStates.add(chatState);
 
-    // Clear all other chats to inactive
+    // Clear all other active chats to inactive in O(1)
     setAllInactiveSync(save: false, clearActive: false);
 
     if (clearNotifications) {
@@ -1183,6 +1229,9 @@ class ChatsService {
     for (final handleId in handleIds) {
       await HandleRepo.deleteById(handleId);
     }
+    if (handleIds.isNotEmpty && GetIt.I.isRegistered<HandleService>()) {
+      HandleSvc.removeHandleStates(handleIds);
+    }
     await _clearChatPrefs(chat.guid);
 
     // Remove from service state
@@ -1226,6 +1275,7 @@ class ChatsService {
     await PrefsSvc.messaging.clearAllChats();
     await PrefsSvc.messaging.clearAllReplyToMessageStates();
     HandleSvc.reset();
+    unreadCount.value = 0;
 
     // Use init() rather than reset() so the empty-database case is handled
     // correctly: reset() alone leaves loadedFirstChatBatch=false forever since
@@ -1235,6 +1285,9 @@ class ChatsService {
     // database, sets loadedFirstChatBatch=true and re-initializes DB watchers
     // (same codepath FullSyncManager.complete() uses after a full resync).
     await init(force: true);
+    if (GetIt.I.isRegistered<CustomGroupsService>()) {
+      await CustomGroupsSvc.refresh();
+    }
   }
 
   /// Soft delete a chat with full UI cleanup and service state management
@@ -1931,10 +1984,14 @@ class ChatsService {
       ),
     );
     state.chat.latestMessage = message;
-    state.chat.latestMessageId = message.id;
+    final resolvedLatestId = message.id ??
+        (state.chat.latestMessage?.guid == message.guid ? state.chat.latestMessageId : null);
+    if (resolvedLatestId != null) {
+      state.chat.latestMessageId = resolvedLatestId;
+    }
     state.chat.latestMessageDate = message.dateCreated;
-    if (state.chat.id != null) {
-      unawaited(ChatRepo.updateLatestMessage(state.chat.id!, message.id, message.dateCreated));
+    if (state.chat.id != null && resolvedLatestId != null) {
+      unawaited(ChatRepo.updateLatestMessage(state.chat.id!, resolvedLatestId, message.dateCreated));
     }
     _repositionChat(state.chat, immediate: repositionImmediate);
   }
@@ -1993,7 +2050,18 @@ class ChatsService {
     currentCount = 0;
     _maxSeenChatId = 0;
     hasChats.value = false;
-    _activeChat = null;
+    unreadCount.value = 0;
+    _listVersionUpdateTimer?.cancel();
+    _listVersionUpdateTimer = null;
+    activeChat = null;
+    _activeChatStates.clear();
+    for (final sub in _chatUnreadSubs.values) {
+      sub.cancel();
+    }
+    _chatUnreadSubs.clear();
+    for (final state in chatStates.values) {
+      state.dispose();
+    }
     chatStates.clear();
     _sortedChats.clear();
     if (loadedAllChats.isCompleted) {

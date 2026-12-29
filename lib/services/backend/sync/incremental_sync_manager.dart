@@ -10,6 +10,7 @@ import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/services/backend/interfaces/sync_interface.dart';
 import 'package:bluebubbles/services/isolates/global_isolate.dart';
 import 'package:dio/dio.dart' as dio;
+import 'package:get_it/get_it.dart';
 
 class IncrementalSyncManager extends SyncManager {
   final tag = 'IncrementalSyncManager';
@@ -533,7 +534,12 @@ class IncrementalSyncManager extends SyncManager {
     final pageMessageIdsByChat = <String, List<int>>{};
     final pageLatestMessageIdPerChat = <String, int>{};
 
+    var chatIndex = 0;
     for (var item in messagesToSync.entries) {
+      if (chatIndex > 0 && chatIndex % 5 == 0 && GetIt.I.isRegistered<TaskRunner>()) {
+        await TaskRunnerSvc.yieldIfNeeded();
+      }
+      chatIndex++;
       Chat? theChat = chatCache[item.key];
       if (theChat == null || item.value.isEmpty) continue;
 
@@ -586,8 +592,8 @@ class IncrementalSyncManager extends SyncManager {
     }
 
     // Emit a per-page event so the main thread can update the UI incrementally
-    // without waiting for all pages to finish.
-    if (isIsolate && pageMessageIdsByChat.isNotEmpty) {
+    // without waiting for all pages to finish (on both native isolates and Web).
+    if ((isIsolate || Capabilities.isWeb) && pageMessageIdsByChat.isNotEmpty) {
       IsolateEventEmitter.emit(IsolateEvent.incrementalSyncPageComplete, {
         'messageIdsByChat': pageMessageIdsByChat,
         'latestMessageIdPerChat': pageLatestMessageIdPerChat,

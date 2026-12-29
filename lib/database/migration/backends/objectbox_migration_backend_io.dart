@@ -259,7 +259,7 @@ class _ObjectBoxMigrationWriter implements StorageMigrationWriter {
 
   final Map<int, obx_io.Handle> _obxHandleByTargetId = <int, obx_io.Handle>{};
   final Map<int, obx_io.Chat> _obxChatByTargetId = <int, obx_io.Chat>{};
-  final Set<String> _seenMessageGuids = <String>{};
+  final Map<String, int> _seenMessageGuidToTargetId = <String, int>{};
   final Set<String> _seenAttachmentGuids = <String>{};
 
   obx.Store get _openStore {
@@ -319,7 +319,8 @@ class _ObjectBoxMigrationWriter implements StorageMigrationWriter {
   @override
   Future<Map<int, int>> writeHandles(List<Handle> rows) async {
     if (rows.isEmpty) return const {};
-    final seenKeys = <String>{};
+    final keyToIndex = <String, int>{};
+    final duplicateSourceToKey = <int, String>{};
     final sourceIds = <int>[];
     final obxRows = <obx_io.Handle>[];
 
@@ -327,7 +328,11 @@ class _ObjectBoxMigrationWriter implements StorageMigrationWriter {
       final sourceId = h.id;
       if (sourceId == null || sourceId <= 0) continue;
       final obxRow = handleToObx(h, id: 0);
-      if (!seenKeys.add(obxRow.uniqueAddressAndService)) continue;
+      if (keyToIndex.containsKey(obxRow.uniqueAddressAndService)) {
+        duplicateSourceToKey[sourceId] = obxRow.uniqueAddressAndService;
+        continue;
+      }
+      keyToIndex[obxRow.uniqueAddressAndService] = obxRows.length;
       sourceIds.add(sourceId);
       obxRows.add(obxRow);
     }
@@ -339,6 +344,12 @@ class _ObjectBoxMigrationWriter implements StorageMigrationWriter {
         obxRows[i].id = assignedIds[i];
         idMap[sourceIds[i]] = assignedIds[i];
         _obxHandleByTargetId[assignedIds[i]] = obxRows[i];
+      }
+      for (final entry in duplicateSourceToKey.entries) {
+        final idx = keyToIndex[entry.value];
+        if (idx != null) {
+          idMap[entry.key] = assignedIds[idx];
+        }
       }
     }
     return idMap;
@@ -395,7 +406,8 @@ class _ObjectBoxMigrationWriter implements StorageMigrationWriter {
     Map<int, int> handleIdMap,
   ) async {
     if (rows.isEmpty) return (chatIdMap: const <int, int>{}, chats: 0, links: 0);
-    final seenGuids = <String>{};
+    final guidToIndex = <String, int>{};
+    final duplicateSourceToGuid = <int, String>{};
     final sourceIds = <int>[];
     final obxRows = <obx_io.Chat>[];
     var totalLinks = 0;
@@ -404,7 +416,10 @@ class _ObjectBoxMigrationWriter implements StorageMigrationWriter {
       final chat = record.chat;
       final sourceId = chat.id;
       if (sourceId == null || sourceId <= 0) continue;
-      if (!seenGuids.add(chat.guid)) continue;
+      if (guidToIndex.containsKey(chat.guid)) {
+        duplicateSourceToGuid[sourceId] = chat.guid;
+        continue;
+      }
 
       final obxChat = chatToObx(chat, id: 0)..dbLatestMessage.targetId = 0;
       final seenHandleTargets = <int>{};
@@ -416,6 +431,7 @@ class _ObjectBoxMigrationWriter implements StorageMigrationWriter {
           totalLinks++;
         }
       }
+      guidToIndex[chat.guid] = obxRows.length;
       sourceIds.add(sourceId);
       obxRows.add(obxChat);
     }
@@ -428,6 +444,12 @@ class _ObjectBoxMigrationWriter implements StorageMigrationWriter {
         chatIdMap[sourceIds[i]] = assignedIds[i];
         _obxChatByTargetId[assignedIds[i]] = obxRows[i];
       }
+      for (final entry in duplicateSourceToGuid.entries) {
+        final idx = guidToIndex[entry.value];
+        if (idx != null) {
+          chatIdMap[entry.key] = assignedIds[idx];
+        }
+      }
     }
     return (chatIdMap: chatIdMap, chats: obxRows.length, links: totalLinks);
   }
@@ -439,24 +461,49 @@ class _ObjectBoxMigrationWriter implements StorageMigrationWriter {
     Map<int, int> handleIdMap,
   ) async {
     final sourceIds = <int>[];
+    final guids = <String?>[];
     final obxRows = <obx_io.Message>[];
+    final chunkMap = <int, int>{};
+    final inChunkGuidToIndex = <String, int>{};
+    final inChunkDuplicateSourceToGuid = <int, String>{};
 
     for (final m in rows) {
       final sourceId = m.id;
       if (sourceId == null || sourceId <= 0) continue;
-      if (m.guid != null && !_seenMessageGuids.add(m.guid!)) continue;
+      if (m.guid != null) {
+        final priorTargetId = _seenMessageGuidToTargetId[m.guid!];
+        if (priorTargetId != null) {
+          chunkMap[sourceId] = priorTargetId;
+          continue;
+        }
+        if (inChunkGuidToIndex.containsKey(m.guid!)) {
+          inChunkDuplicateSourceToGuid[sourceId] = m.guid!;
+          continue;
+        }
+        inChunkGuidToIndex[m.guid!] = obxRows.length;
+      }
 
       final targetChatId = m.chatId == null ? null : chatIdMap[m.chatId!];
       final targetHandleId = m.handleFk == null ? null : handleIdMap[m.handleFk!];
       sourceIds.add(sourceId);
+      guids.add(m.guid);
       obxRows.add(messageToObx(m, id: 0, chatId: targetChatId, handleFk: targetHandleId));
     }
 
-    final chunkMap = <int, int>{};
     if (obxRows.isNotEmpty) {
       final assignedIds = _openStore.box<obx_io.Message>().putMany(obxRows);
       for (var i = 0; i < obxRows.length; i++) {
         chunkMap[sourceIds[i]] = assignedIds[i];
+        final g = guids[i];
+        if (g != null) {
+          _seenMessageGuidToTargetId[g] = assignedIds[i];
+        }
+      }
+      for (final entry in inChunkDuplicateSourceToGuid.entries) {
+        final idx = inChunkGuidToIndex[entry.value];
+        if (idx != null) {
+          chunkMap[entry.key] = assignedIds[idx];
+        }
       }
     }
     return chunkMap;
@@ -491,7 +538,7 @@ class _ObjectBoxMigrationWriter implements StorageMigrationWriter {
       if (obxChat != null && targetMsgId != null && targetMsgId > 0) {
         obxChat.dbLatestMessage.targetId = targetMsgId;
         final dateMs = latestMsgDateMsByTargetMsgId[targetMsgId];
-        if (dateMs != null && obxChat.dbOnlyLatestMessageDate == null) {
+        if (dateMs != null) {
           obxChat.dbOnlyLatestMessageDate = DateTime.fromMillisecondsSinceEpoch(dateMs);
         }
         toUpdate.add(obxChat);
@@ -556,6 +603,16 @@ class _ObjectBoxMigrationWriter implements StorageMigrationWriter {
     check(MigrationTable.messages, store.box<obx_io.Message>().count());
     check(MigrationTable.attachments, store.box<obx_io.Attachment>().count());
     check(MigrationTable.customGroups, store.box<obx_io.CustomGroup>().count());
+
+    final contactHandleLinks = store.box<obx_io.ContactV2>().getAll().fold<int>(0, (sum, c) => sum + c.handles.length);
+    check(MigrationTable.contactHandles, contactHandleLinks);
+
+    final chatHandleLinks = store.box<obx_io.Chat>().getAll().fold<int>(0, (sum, c) => sum + c.handles.length);
+    check(MigrationTable.chatHandles, chatHandleLinks);
+
+    final customGroupChatLinks =
+        store.box<obx_io.CustomGroup>().getAll().fold<int>(0, (sum, g) => sum + g.chats.length);
+    check(MigrationTable.customGroupChats, customGroupChatLinks);
   }
 
   @override

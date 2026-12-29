@@ -279,7 +279,14 @@ class AttachmentsService extends GetxService {
           continue;
         }
         try {
-          await saveToDisk(file, isDocument: _isDocument(attachment), onSaved: onSaved);
+          Uri? remoteUrl;
+          if (!Capabilities.hasLocalFileSystem && (file.bytes == null || file.bytes!.isEmpty)) {
+            final source = MediaStoreSvc.resolveAttachmentSource(attachment);
+            if (source is RemoteStreamAttachmentSource) {
+              remoteUrl = source.url;
+            }
+          }
+          await saveToDisk(file, isDocument: _isDocument(attachment), onSaved: onSaved, remoteUrl: remoteUrl);
         } catch (e, s) {
           Logger.error('Failed to save attachment ${attachment.guid}', error: e, trace: s, tag: 'AttachmentsService');
           showSnackbar('Error', 'Failed to save attachment!', type: SnackbarType.error);
@@ -372,7 +379,9 @@ class AttachmentsService extends GetxService {
   /// the download fails, or it stalls for [_stalledDownloadTimeout].
   Future<PlatformFile?> _resolveForSave(Attachment attachment) {
     final content = getContent(attachment, autoDownload: false);
-    if (content is PlatformFile) return Future.value(content);
+    if (content is PlatformFile && (content.path != null || (content.bytes != null && content.bytes!.isNotEmpty))) {
+      return Future.value(content);
+    }
     if (attachment.guid == null || attachment.guid!.startsWith("temp")) return Future.value(null);
 
     final completer = Completer<PlatformFile?>();
@@ -487,10 +496,14 @@ class AttachmentsService extends GetxService {
   }
 
   Future<void> saveToDisk(PlatformFile file,
-      {bool isAutoDownload = false, bool isDocument = false, VoidCallback? onSaved}) async {
+      {bool isAutoDownload = false, bool isDocument = false, VoidCallback? onSaved, Uri? remoteUrl}) async {
     if (!Capabilities.hasDownloadFolder) {
-      await MediaStoreSvc.saveOrDownloadFile(fileName: file.name, bytes: file.bytes);
-      onSaved?.call();
+      final saved = await MediaStoreSvc.saveOrDownloadFile(
+        fileName: file.name,
+        bytes: file.bytes,
+        remoteUrl: remoteUrl,
+      );
+      if (saved == null) return;
     } else if (Capabilities.isDesktopOs) {
       if (file.path == null && file.bytes == null) {
         return showSnackbar('Error', 'That attachment has no data to save!', type: SnackbarType.error);
@@ -830,7 +843,10 @@ class AttachmentsService extends GetxService {
   /// Also extracts image dimensions and metadata lazily.
   /// Returns the path to use (converted or original), or null if conversion failed.
   Future<String?> ensureImageCompatibility(Attachment attachment, {String? actualPath}) async {
-    if (!Capabilities.hasLocalFileSystem || attachment.mimeType == null || attachment.mimeStart != "image") {
+    if (!Capabilities.hasLocalFileSystem) {
+      return actualPath;
+    }
+    if (attachment.mimeType == null || attachment.mimeStart != "image") {
       return actualPath ?? attachment.path;
     }
 
@@ -1085,6 +1101,7 @@ class AttachmentsService extends GetxService {
   /// if it is already known to exist. Null means "render the placeholder and
   /// call [getOrCreateImagePreview]".
   String? knownPreviewPath(Attachment attachment) {
+    if (!Capabilities.hasLocalFileSystem) return null;
     final path = attachment.previewPathForQuality(_imagePreviewQuality);
     return _generatedPreviews.contains(path) ? path : null;
   }
@@ -1114,6 +1131,7 @@ class AttachmentsService extends GetxService {
   /// Deletes every generated preview for [attachment], across all quality
   /// buckets, and forgets them. Used when the source file is being replaced.
   Future<void> deleteImagePreviews(Attachment attachment) async {
+    if (!Capabilities.hasLocalFileSystem) return;
     final prefix = "${attachment.path}.preview.";
     _generatedPreviews.removeWhere((p) => p.startsWith(prefix));
     try {

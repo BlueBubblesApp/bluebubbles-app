@@ -62,7 +62,7 @@ class GlobalIsolate {
   }
 
   /// No-op on web: no background isolate exists to drain.
-  Future<void> drainAndStop() => Future.value();
+  Future<void> drainAndStop({bool rejectNewRequests = false}) => Future.value();
 
   /// No-op on web.
   void cancelDrain() {}
@@ -105,7 +105,10 @@ class GlobalIsolate {
     }
 
     final effectiveTimeout = customTimeout ?? taskTimeout;
-    final Future<dynamic> execution = action(input);
+    final Future<dynamic> execution = runZoned(
+      () => action(input),
+      zoneValues: {web_emitter.IsolateEventEmitter.activeDispatcherZoneKey: _dispatchLocalEvent},
+    );
     final dynamic result = effectiveTimeout != Duration.zero
         ? await execution.timeout(
             effectiveTimeout,

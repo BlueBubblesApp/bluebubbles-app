@@ -7,6 +7,7 @@ import 'package:bluebubbles/helpers/platform/web_browser_helpers.dart';
 // ignore: undefined_hidden_name
 import 'package:bluebubbles/database/models.dart' hide PlayerState;
 import 'package:bluebubbles/services/services.dart';
+import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:get/get.dart';
@@ -351,8 +352,26 @@ class _WebAudioPlayerState extends State<AudioPlayer>
       if (!_disposed) duration.value = dur;
     });
 
-    await adapter.initialize(source: url, isNetwork: true, autoPlay: false, looping: false);
+    try {
+      await adapter.initialize(source: url, isNetwork: true, autoPlay: false, looping: false);
+    } catch (e, s) {
+      Logger.warn('Failed to initialize web audio player', error: e, trace: s, tag: 'AudioPlayer');
+      await _playingSub?.cancel();
+      await _positionSub?.cancel();
+      await _durationSub?.cancel();
+      _playingSub = null;
+      _positionSub = null;
+      _durationSub = null;
+      if (identical(_adapter, adapter)) {
+        _adapter = null;
+      }
+      await adapter.dispose();
+      return;
+    }
     if (_disposed) {
+      if (identical(_adapter, adapter)) {
+        _adapter = null;
+      }
       await adapter.dispose();
       return;
     }

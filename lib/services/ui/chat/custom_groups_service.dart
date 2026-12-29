@@ -35,9 +35,10 @@ class CustomGroupsService {
         }
       }
       if (chatsById.length < neededIds.length) {
-        final dbChats = await ChatRepo.getActiveChats();
+        final missingIds = neededIds.where((id) => !chatsById.containsKey(id)).toList();
+        final dbChats = await ChatRepo.findByIds(missingIds);
         for (final chat in dbChats) {
-          if (chat.id != null && neededIds.contains(chat.id)) {
+          if (chat.id != null) {
             chatsById[chat.id!] = chat;
           }
         }

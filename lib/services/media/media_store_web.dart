@@ -18,18 +18,34 @@ class WebMediaStore extends MediaStore {
   WebMediaStore({
     this.defaultServerApiRoot,
     this.defaultAuthGuid,
+    this.defaultHeaders,
     this.maxMemoryCacheEntries = 256,
     this.maxMemoryCacheBytes = 32 * 1024 * 1024,
   });
 
   final String? Function()? defaultServerApiRoot;
   final String? Function()? defaultAuthGuid;
+  final Map<String, String> Function()? defaultHeaders;
   final int maxMemoryCacheEntries;
   final int maxMemoryCacheBytes;
 
   /// Bounded in-memory LRU fallback cache keyed by `<namespace>/<key>`.
   final Map<String, Uint8List> _memoryCache = <String, Uint8List>{};
   int _memoryCacheBytes = 0;
+
+  @override
+  int? get memoryCacheBytes => _memoryCacheBytes;
+
+  @override
+  int? get memoryCacheEntryCount => _memoryCache.length;
+
+  @override
+  Future<void> clearMemoryCache() async {
+    _memoryCache.clear();
+    _memoryCacheBytes = 0;
+  }
+
+  Map<String, String> _resolveHeaders() => defaultHeaders?.call() ?? const {};
 
   @override
   AttachmentSource? resolveAttachmentSource(
@@ -51,7 +67,12 @@ class WebMediaStore extends MediaStore {
       fallbackWebUrl: attachment.webUrl,
     );
     if (uri != null) {
-      return RemoteStreamAttachmentSource(uri, mimeType: attachment.mimeType, fileName: attachment.transferName);
+      return RemoteStreamAttachmentSource(
+        uri,
+        headers: _resolveHeaders(),
+        mimeType: attachment.mimeType,
+        fileName: attachment.transferName,
+      );
     }
 
     return null;
@@ -192,12 +213,18 @@ class WebMediaStore extends MediaStore {
         final blob = web.Blob(<JSAny>[bytes.toJS].toJS, web.BlobPropertyBag(type: 'application/octet-stream'));
         final response = web.Response(blob);
         await cache.put(_cacheRequestUrl(namespace, key).toJS, response).toDart;
+        _deleteMemory(namespace, key);
+        CachedAssetImageProvider.evictFromCache(namespace, key);
         return;
       } catch (_) {
-        // Fall back to bounded in-memory LRU cache when Cache API rejects writes (e.g. quota/private mode).
+        // Evict any stale Cache API entry before falling back to in-memory LRU.
+        try {
+          await cache.delete(_cacheRequestUrl(namespace, key).toJS).toDart;
+        } catch (_) {}
       }
     }
     _writeMemory(namespace, key, bytes);
+    CachedAssetImageProvider.evictFromCache(namespace, key);
   }
 
   @override
@@ -225,6 +252,7 @@ class WebMediaStore extends MediaStore {
       }
     }
     _deleteMemory(namespace, key);
+    CachedAssetImageProvider.evictFromCache(namespace, key);
   }
 
   @override
@@ -261,7 +289,13 @@ class WebMediaStore extends MediaStore {
       // Fetch into a same-origin Blob object URL first so the download triggers cleanly;
       // fall back to opening in a new tab if CORS blocks fetch.
       try {
-        final response = await web.window.fetch(remoteUrl.toString().toJS).toDart;
+        final extraHeaders = _resolveHeaders();
+        final response = extraHeaders.isEmpty
+            ? await web.window.fetch(remoteUrl.toString().toJS).toDart
+            : await web.window.fetch(
+                remoteUrl.toString().toJS,
+                web.RequestInit(headers: extraHeaders.jsify() as web.HeadersInit),
+              ).toDart;
         if (response.ok) {
           final blob = await response.blob().toDart;
           objectUrlToRevoke = web.URL.createObjectURL(blob);
@@ -292,7 +326,8 @@ class WebMediaStore extends MediaStore {
 
     if (objectUrlToRevoke != null) {
       final url = objectUrlToRevoke;
-      Future<void>.delayed(const Duration(seconds: 1), () {
+      // Keep the blob URL alive long enough for "Ask where to save" dialogs and slow/large transfers.
+      Future<void>.delayed(const Duration(seconds: 60), () {
         web.URL.revokeObjectURL(url);
       });
     }
@@ -302,5 +337,12 @@ class WebMediaStore extends MediaStore {
 }
 
 /// Creates the platform-appropriate [MediaStore] for Web targets.
-MediaStore createPlatformMediaStore({String? Function()? defaultServerApiRoot, String? Function()? defaultAuthGuid}) =>
-    WebMediaStore(defaultServerApiRoot: defaultServerApiRoot, defaultAuthGuid: defaultAuthGuid);
+MediaStore createPlatformMediaStore({
+  String? Function()? defaultServerApiRoot,
+  String? Function()? defaultAuthGuid,
+  Map<String, String> Function()? defaultHeaders,
+}) => WebMediaStore(
+  defaultServerApiRoot: defaultServerApiRoot,
+  defaultAuthGuid: defaultAuthGuid,
+  defaultHeaders: defaultHeaders,
+);

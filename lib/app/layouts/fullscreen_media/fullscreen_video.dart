@@ -56,6 +56,7 @@ class _FullscreenVideoState extends State<FullscreenVideo> with AutomaticKeepAli
   final RxBool muted = SettingsSvc.settings.startVideosMutedFullscreen.value.obs;
   final RxBool showPlayPauseOverlay = true.obs;
   final RxDouble aspectRatio = 1.0.obs;
+  final RxBool _hover = false.obs;
 
   bool get _isCurrentlyPlaying =>
       Capabilities.hasNativeMediaKit ? videoController.player.state.playing : _webIsPlaying.value;
@@ -106,8 +107,20 @@ class _FullscreenVideoState extends State<FullscreenVideo> with AutomaticKeepAli
 
     final adapter = createMediaPlayerAdapter();
     _webPlayerAdapter = adapter;
-    await adapter.initialize(source: url, isNetwork: true, autoPlay: false, looping: false, muted: muted.value);
+    try {
+      await adapter.initialize(source: url, isNetwork: true, autoPlay: false, looping: false, muted: muted.value);
+    } catch (e, s) {
+      Logger.warn('Failed to initialize fullscreen web video player', error: e, trace: s, tag: 'FullscreenVideo');
+      if (identical(_webPlayerAdapter, adapter)) {
+        _webPlayerAdapter = null;
+      }
+      await adapter.dispose();
+      return;
+    }
     if (hasDisposed) {
+      if (identical(_webPlayerAdapter, adapter)) {
+        _webPlayerAdapter = null;
+      }
       await adapter.dispose();
       return;
     }
@@ -298,12 +311,12 @@ class _FullscreenVideoState extends State<FullscreenVideo> with AutomaticKeepAli
         }
         hasListener = false;
         late final Media media;
-        if (widget.file.path == null) {
-          final bytes = widget.file.bytes;
+        if (file.path == null) {
+          final bytes = file.bytes;
           final url = bytes != null ? createBlobUrl(bytes, widget.attachment.mimeType ?? 'video/mp4') : '';
           media = Media(url);
         } else {
-          media = Media(widget.file.path!);
+          media = Media(file.path!);
         }
         await videoController.player.open(media, play: false);
         await videoController.player.setVolume(muted.value ? 0 : 100);
@@ -319,7 +332,6 @@ class _FullscreenVideoState extends State<FullscreenVideo> with AutomaticKeepAli
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final RxBool _hover = false.obs;
     return Container(
       color: Colors.black,
       child: Obx(
@@ -540,7 +552,16 @@ class _FullscreenVideoState extends State<FullscreenVideo> with AutomaticKeepAli
                                   CupertinoIcons.cloud_download,
                                   color: samsung ? Colors.white : context.theme.colorScheme.primary,
                                 ),
-                                onPressed: () => AttachmentsSvc.saveToDisk(widget.file),
+                                onPressed: () {
+                                  Uri? remoteUrl;
+                                  if (!Capabilities.hasLocalFileSystem) {
+                                    final source = MediaStoreSvc.resolveAttachmentSource(widget.attachment);
+                                    if (source is RemoteStreamAttachmentSource) {
+                                      remoteUrl = source.url;
+                                    }
+                                  }
+                                  AttachmentsSvc.saveToDisk(widget.file, remoteUrl: remoteUrl);
+                                },
                               ),
                               IconButton(
                                 icon: Icon(

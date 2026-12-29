@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:bluebubbles/app/layouts/chat_selector_view/chat_selector_view.dart';
+import 'package:bluebubbles/app/layouts/conversation_list/widgets/tile/conversation_tile.dart';
 import 'package:bluebubbles/app/layouts/conversation_details/dialogs/sync_time_range_dialog.dart';
 import 'package:bluebubbles/app/layouts/settings/dialogs/sync_dialog.dart';
 import 'package:bluebubbles/app/layouts/settings/pages/misc/cache_tuning_panel.dart';
@@ -206,6 +207,26 @@ class _TroubleshootPanelState extends State<TroubleshootPanel> with ThemeHelpers
       }
     }
 
+    Future<void> clearAllPerChatControllers() async {
+      if (Get.context != null) {
+        NavigationSvc.closeAllConversationView(Get.context!);
+      }
+      final guids = ChatsSvc.chatStates.keys.toList();
+      for (final guid in guids) {
+        if (Get.isRegistered<MessagesService>(tag: guid)) {
+          await Get.delete<MessagesService>(tag: guid, force: true);
+        }
+        if (Get.isRegistered<ConversationViewController>(tag: guid)) {
+          await Get.delete<ConversationViewController>(tag: guid, force: true);
+        }
+        for (final tileTag in [guid, '$guid-pinned']) {
+          if (Get.isRegistered<ConversationTileController>(tag: tileTag)) {
+            await Get.delete<ConversationTileController>(tag: tileTag, force: true);
+          }
+        }
+      }
+    }
+
     await Navigator.of(context, rootNavigator: true).push<void>(
       MaterialPageRoute<void>(
         builder: (routeContext) => DatabaseMigrationScreen(
@@ -223,7 +244,16 @@ class _TroubleshootPanelState extends State<TroubleshootPanel> with ThemeHelpers
                 appDocDirPath: appDocDirPath,
                 onProgress: onProgress,
               );
-              if (!result.success) {
+              if (result.success) {
+                // Persist target engine immediately upon commit so a crash or unmount
+                // before onMigrationComplete still boots into the committed database.
+                if (GetIt.I.isRegistered<SharedPreferencesService>()) {
+                  await PrefsSvc.database.setStorageEngine(targetEngine.key);
+                  if (targetEngine == DatabaseStorageEngine.drift) {
+                    await PrefsSvc.database.setDriftMigrationComplete(true);
+                  }
+                }
+              } else {
                 await reopenSourceFallback();
               }
               return result;
@@ -233,23 +263,23 @@ class _TroubleshootPanelState extends State<TroubleshootPanel> with ThemeHelpers
             }
           },
           onMigrationComplete: (_) async {
-            await Database.switchStorageEngine(targetEngine);
-            // Drop any cached MessagesService instances holding stale pre-swap ChatState refs.
-            for (final guid in ChatsSvc.chatStates.keys.toList()) {
-              if (Get.isRegistered<MessagesService>(tag: guid)) {
-                await Get.delete<MessagesService>(tag: guid, force: true);
+            try {
+              await clearAllPerChatControllers();
+              await Database.switchStorageEngine(targetEngine);
+              ChatsSvc.activeChat = null;
+              HandleSvc.reset();
+              await ChatsSvc.init(force: true);
+              if (GetIt.I.isRegistered<CustomGroupsService>()) {
+                await CustomGroupsSvc.refresh();
               }
+              if (GetIt.I.isRegistered<ThemesService>()) {
+                await ThemeSvc.init();
+              }
+              await resumeLiveTraffic(triggerCatchUpSync: true);
+            } catch (_) {
+              await reopenSourceFallback();
+              rethrow;
             }
-            ChatsSvc.activeChat = null;
-            HandleSvc.reset();
-            await ChatsSvc.init(force: true);
-            if (GetIt.I.isRegistered<CustomGroupsService>()) {
-              await CustomGroupsSvc.refresh();
-            }
-            if (GetIt.I.isRegistered<ThemesService>()) {
-              await ThemeSvc.init();
-            }
-            await resumeLiveTraffic(triggerCatchUpSync: true);
             if (routeContext.mounted) {
               Navigator.of(routeContext).pop();
             }
@@ -265,36 +295,43 @@ class _TroubleshootPanelState extends State<TroubleshootPanel> with ThemeHelpers
           },
           onStartFresh: () async {
             await quiesceLiveTraffic();
-
-            if (sourceEngine == DatabaseStorageEngine.objectbox) {
-              await ObjectBoxToDriftMigrator.archiveLegacyStore(appDocDirPath);
-            }
-            await Database.switchStorageEngine(targetEngine);
-            await Database.resetMessagingData();
-            if (!SettingsSvc.fcmData.isNull) {
-              await FcmRepo.saveFcmData(SettingsSvc.fcmData);
-            }
-            for (final guid in ChatsSvc.chatStates.keys.toList()) {
-              if (Get.isRegistered<MessagesService>(tag: guid)) {
-                await Get.delete<MessagesService>(tag: guid, force: true);
+            try {
+              await clearAllPerChatControllers();
+              if (sourceEngine == DatabaseStorageEngine.objectbox) {
+                await ObjectBoxToDriftMigrator.archiveLegacyStore(appDocDirPath);
               }
-            }
-            ChatsSvc.activeChat = null;
-            HandleSvc.reset();
+              await Database.switchStorageEngine(targetEngine);
+              await Database.resetMessagingData();
+              if (!SettingsSvc.fcmData.isNull) {
+                await FcmRepo.saveFcmData(SettingsSvc.fcmData);
+              }
+              ChatsSvc.activeChat = null;
+              ChatsSvc.reset();
+              HandleSvc.reset();
+              if (GetIt.I.isRegistered<CustomGroupsService>()) {
+                await CustomGroupsSvc.refresh();
+              }
+              if (GetIt.I.isRegistered<ThemesService>()) {
+                await ThemeSvc.init();
+              }
 
-            StartupTasks.startFreshResyncOnly = true;
-            await PrefsSvc.database.setStartFreshResyncOnly(true);
-            SettingsSvc.settings.finishedSetup.value = false;
-            await SettingsSvc.settings.saveOneAsync('finishedSetup');
-            if (GetIt.I.isRegistered<IncomingMessageHandler>()) {
-              IncomingMsgHandler.resume();
-            }
+              StartupTasks.startFreshResyncOnly = true;
+              await PrefsSvc.database.setStartFreshResyncOnly(true);
+              SettingsSvc.settings.finishedSetup.value = false;
+              await SettingsSvc.settings.saveOneAsync('finishedSetup');
+              if (GetIt.I.isRegistered<IncomingMessageHandler>()) {
+                IncomingMsgHandler.resume();
+              }
 
-            Get.offAll(
-              () => const PopScope(canPop: false, child: TitleBarWrapper(child: SetupView(resyncOnly: true))),
-              duration: Duration.zero,
-              transition: Transition.noTransition,
-            );
+              Get.offAll(
+                () => const PopScope(canPop: false, child: TitleBarWrapper(child: SetupView(resyncOnly: true))),
+                duration: Duration.zero,
+                transition: Transition.noTransition,
+              );
+            } catch (_) {
+              await reopenSourceFallback();
+              rethrow;
+            }
           },
         ),
       ),

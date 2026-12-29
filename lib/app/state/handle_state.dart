@@ -117,18 +117,26 @@ class HandleState {
     // freshly-fetched handle with hydrated contacts.
     handle = refreshed;
 
-    updateShortNameInternal(handle.shortName);
-    _recomputeReactionDisplayName();
-    updateFormattedAddressInternal(handle.formattedAddress ?? handle.address);
-    updateDisplayNameInternal(handle.displayName);
-    updateInitialsInternal(handle.initials);
-    updateAvatarPathInternal(_resolveAvatarPath(handle));
+    final redacted = SettingsSvc.settings.redactedMode.value;
+    final hideContactInfo = redacted && SettingsSvc.settings.hideContactInfo.value;
+    final hideAvatar = redacted && SettingsSvc.settings.generateFakeAvatars.value;
+
+    if (!hideContactInfo) {
+      updateShortNameInternal(handle.shortName);
+      _recomputeReactionDisplayName();
+      updateFormattedAddressInternal(handle.formattedAddress ?? handle.address);
+      updateDisplayNameInternal(handle.displayName);
+      updateInitialsInternal(handle.initials);
+    }
+    if (!hideAvatar) {
+      updateAvatarPathInternal(_resolveAvatarPath(handle));
+    }
     updateColorInternal(handle.color);
     updateDefaultEmailInternal(handle.defaultEmail);
     updateDefaultPhoneInternal(handle.defaultPhone);
 
     // Re-apply redaction over the fresh values if redacted mode is active
-    if (SettingsSvc.settings.redactedMode.value) {
+    if (redacted) {
       redactFields();
     }
   }

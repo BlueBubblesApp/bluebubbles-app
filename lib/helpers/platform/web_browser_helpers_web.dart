@@ -9,6 +9,7 @@ bool _contextMenuDisabled = false;
 bool _findShortcutBlocked = false;
 JSFunction? _pendingContextMenuListener;
 Timer? _pendingContextMenuTimer;
+JSFunction? _visibilityChangeListener;
 
 /// Permanently disables the browser's default right-click context menu.
 void disableWebContextMenu() {
@@ -53,17 +54,21 @@ void _clearPendingContextMenuSuppression() {
 }
 
 /// Registers browser `visibilitychange` listeners on `document`.
+/// Calling this again replaces any previously registered listener.
 void registerWebVisibilityListeners({required VoidCallback onVisible, required VoidCallback onHidden}) {
-  web.document.addEventListener(
-    'visibilitychange',
-    ((web.Event _) {
-      if (web.document.hidden) {
-        onHidden();
-      } else {
-        onVisible();
-      }
-    }).toJS,
-  );
+  final previous = _visibilityChangeListener;
+  if (previous != null) {
+    web.document.removeEventListener('visibilitychange', previous);
+  }
+  final listener = ((web.Event _) {
+    if (web.document.hidden) {
+      onHidden();
+    } else {
+      onVisible();
+    }
+  }).toJS;
+  _visibilityChangeListener = listener;
+  web.document.addEventListener('visibilitychange', listener);
 }
 
 /// Returns whether the browser tab is currently hidden (`document.hidden`).

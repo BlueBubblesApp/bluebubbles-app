@@ -31,6 +31,22 @@ class CachedAssetImageProvider extends ImageProvider<CachedAssetImageProvider> {
     return (namespace: namespace, key: rest.substring(slash + 1));
   }
 
+  /// Evicts both the unresized and avatar-sized [ResizeImage] variants of this
+  /// cached asset from Flutter's [PaintingBinding.instance.imageCache].
+  static void evictFromCache(MediaCacheNamespace namespace, String key) {
+    try {
+      final imageCache = PaintingBinding.instance.imageCache;
+      final provider = CachedAssetImageProvider(namespace, key);
+      imageCache.evict(provider, includeLive: true);
+      imageCache.evict(
+        ResizeImage(provider, width: 256, height: 256, policy: ResizeImagePolicy.fit),
+        includeLive: true,
+      );
+    } catch (_) {
+      // PaintingBinding may be uninitialized in headless/isolate or pure-Dart test contexts.
+    }
+  }
+
   @override
   Future<CachedAssetImageProvider> obtainKey(ImageConfiguration configuration) {
     return SynchronousFuture<CachedAssetImageProvider>(this);

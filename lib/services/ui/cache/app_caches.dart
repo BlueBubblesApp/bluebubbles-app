@@ -49,6 +49,7 @@ Set<String> parseExcludedCacheIds(String raw) => raw.split(',').map((e) => e.tri
 /// collection.
 List<ClearableCache> defaultAppCaches() => [
   FlutterImageCache(),
+  MediaStoreMemoryCache(),
   VideoPlayerCache(),
   AdaptiveThemeCache(),
   EngineResourceCache(),
@@ -94,6 +95,28 @@ class FlutterImageCache extends ClearableCache {
     final original = _cache.maximumSizeBytes;
     _cache.maximumSizeBytes = math.max(0, maxBytes);
     _cache.maximumSizeBytes = original;
+  }
+}
+
+/// In-memory small-asset fallback cache held by [MediaStore] (primarily used on
+/// Web when the browser Cache API is unavailable).
+class MediaStoreMemoryCache extends ClearableCache {
+  @override
+  String get id => 'mediaStoreMemory';
+
+  @override
+  String get description => 'In-memory media asset fallback cache';
+
+  @override
+  int? get currentSizeBytes => GetIt.I.isRegistered<MediaStore>() ? MediaStoreSvc.memoryCacheBytes : null;
+
+  @override
+  int? get entryCount => GetIt.I.isRegistered<MediaStore>() ? MediaStoreSvc.memoryCacheEntryCount : null;
+
+  @override
+  Future<void> clear() async {
+    if (!GetIt.I.isRegistered<MediaStore>()) return;
+    await MediaStoreSvc.clearMemoryCache();
   }
 }
 

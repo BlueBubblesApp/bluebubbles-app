@@ -34,34 +34,60 @@ class DriftStatsRepository implements StatsRepository {
 
   static String _placeholders(int count) => List.filled(count, '?').join(', ');
 
+  static void _appendChunkedHandleFkFilter(StringBuffer where, List<Variable<Object>> variables, List<int> handleIds) {
+    final unique = handleIds.toSet().toList();
+    final chunks = <List<int>>[];
+    for (var i = 0; i < unique.length; i += 500) {
+      final end = (i + 500 < unique.length) ? i + 500 : unique.length;
+      chunks.add(unique.sublist(i, end));
+    }
+    where.write(' AND (');
+    for (var i = 0; i < chunks.length; i++) {
+      if (i > 0) where.write(' OR ');
+      where.write('m.handle_fk IN (${_placeholders(chunks[i].length)})');
+      variables.addAll(chunks[i].map(Variable.withInt));
+    }
+    where.write(')');
+  }
+
   @override
   Future<GlobalDbCounts> getGlobalCounts() async {
-    final row = await _db
+    final countsRow = await _db
         .customSelect(
           '''
       SELECT
         (SELECT COUNT(*) FROM messages WHERE date_deleted IS NULL) AS messages,
         (SELECT COUNT(*) FROM chats WHERE date_deleted IS NULL) AS chats,
-        (SELECT COUNT(*) $_activeAttachmentJoinSql) AS attachments,
         (SELECT COUNT(*) FROM handles) AS handles,
-        (SELECT COUNT(*) FROM contacts_v2) AS contacts,
-        (SELECT COUNT(*) $_activeAttachmentJoinSql AND a.mime_type LIKE 'image/%') AS images,
-        (SELECT COUNT(*) $_activeAttachmentJoinSql AND a.mime_type LIKE 'video/%') AS videos,
-        (SELECT COUNT(*) $_activeAttachmentJoinSql AND (a.mime_type = 'text/x-vlocation' OR a.uti = 'public.vlocation')) AS locations
+        (SELECT COUNT(*) FROM contacts_v2) AS contacts
       ''',
-          readsFrom: {_db.messagesTable, _db.chatsTable, _db.attachmentsTable, _db.handlesTable, _db.contactsV2Table},
+          readsFrom: {_db.messagesTable, _db.chatsTable, _db.handlesTable, _db.contactsV2Table},
+        )
+        .getSingle();
+
+    final attRow = await _db
+        .customSelect(
+          '''
+      SELECT
+        COUNT(*) AS attachments,
+        COALESCE(SUM(CASE WHEN a.mime_type LIKE 'image/%' THEN 1 ELSE 0 END), 0) AS images,
+        COALESCE(SUM(CASE WHEN a.mime_type LIKE 'video/%' THEN 1 ELSE 0 END), 0) AS videos,
+        COALESCE(SUM(CASE WHEN a.mime_type = 'text/x-vlocation' OR a.uti = 'public.vlocation' THEN 1 ELSE 0 END), 0) AS locations
+      $_activeAttachmentJoinSql
+      ''',
+          readsFrom: {_db.attachmentsTable, _db.messagesTable},
         )
         .getSingle();
 
     return GlobalDbCounts(
-      messages: row.read<int>('messages'),
-      chats: row.read<int>('chats'),
-      attachments: row.read<int>('attachments'),
-      handles: row.read<int>('handles'),
-      contacts: row.read<int>('contacts'),
-      images: row.read<int>('images'),
-      videos: row.read<int>('videos'),
-      locations: row.read<int>('locations'),
+      messages: countsRow.read<int>('messages'),
+      chats: countsRow.read<int>('chats'),
+      attachments: attRow.read<int>('attachments'),
+      handles: countsRow.read<int>('handles'),
+      contacts: countsRow.read<int>('contacts'),
+      images: attRow.read<int>('images'),
+      videos: attRow.read<int>('videos'),
+      locations: attRow.read<int>('locations'),
     );
   }
 
@@ -392,8 +418,7 @@ class DriftStatsRepository implements StatsRepository {
 
     if (handleIds != null) {
       if (handleIds.isEmpty) return 0;
-      where.write(' AND m.handle_fk IN (${_placeholders(handleIds.length)})');
-      variables.addAll(handleIds.map(Variable.withInt));
+      _appendChunkedHandleFkFilter(where, variables, handleIds);
     }
 
     final row = await _db
@@ -436,8 +461,7 @@ class DriftStatsRepository implements StatsRepository {
     }
     if (fromMe == false && handleIds != null) {
       if (handleIds.isEmpty) return 0;
-      where.write(' AND m.handle_fk IN (${_placeholders(handleIds.length)})');
-      variables.addAll(handleIds.map(Variable.withInt));
+      _appendChunkedHandleFkFilter(where, variables, handleIds);
     }
 
     final row = await _db
@@ -526,8 +550,7 @@ class DriftStatsRepository implements StatsRepository {
 
     if (!fromMe && handleIds != null) {
       if (handleIds.isEmpty) return const [];
-      where.write(' AND m.handle_fk IN (${_placeholders(handleIds.length)})');
-      variables.addAll(handleIds.map(Variable.withInt));
+      _appendChunkedHandleFkFilter(where, variables, handleIds);
     }
 
     final limitClause = limit != null ? ' LIMIT ?' : '';
@@ -609,8 +632,7 @@ class DriftStatsRepository implements StatsRepository {
     }
     if (fromMe == false && handleIds != null) {
       if (handleIds.isEmpty) return 0;
-      where.write(' AND m.handle_fk IN (${_placeholders(handleIds.length)})');
-      variables.addAll(handleIds.map(Variable.withInt));
+      _appendChunkedHandleFkFilter(where, variables, handleIds);
     }
 
     final rows = await _db

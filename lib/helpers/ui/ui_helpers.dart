@@ -675,7 +675,10 @@ Future<void> paintGroupAvatar({
   if (chat.customAvatarPath != null && !usingParticipantsOverride) {
     Uint8List? customAvatar;
     try {
-      customAvatar = await clip(await File(chat.customAvatarPath!).readAsBytes(), size: size.toInt(), circle: true);
+      final rawBytes = await _readAvatarBytes(chat.customAvatarPath!);
+      if (rawBytes != null) {
+        customAvatar = await clip(rawBytes, size: size.toInt(), circle: true);
+      }
     } catch (e, stack) {
       Logger.warn("Failed to load/clip custom avatar!", error: e, trace: stack);
     }
@@ -758,6 +761,15 @@ Future<void> paintGroupAvatar({
   }
 }
 
+Future<Uint8List?> _readAvatarBytes(String path) async {
+  final cached = CachedAssetImageProvider.parseUri(path);
+  if (cached != null) {
+    return MediaStoreSvc.readCachedAsset(cached.namespace, cached.key);
+  }
+  if (!Capabilities.hasLocalFileSystem) return null;
+  return File(path).readAsBytes();
+}
+
 Future<void> paintAvatar({
   required Handle? handle,
   required Canvas canvas,
@@ -770,19 +782,21 @@ Future<void> paintAvatar({
   fontSize ??= size * 0.5;
   borderWidth ??= size * 0.05;
 
-  // Check ContactV2 avatars from disk first (more efficient)
+  // Check ContactV2 avatars from MediaStore / disk first (more efficient)
   final avatarPath = handle?.contacts.map((c) => c.avatarPath).nonNulls.firstOrNull;
   if (avatarPath != null) {
     try {
-      final avatarBytes = await File(avatarPath).readAsBytes();
-      Uint8List? contactAvatar = await clip(
-        avatarBytes,
-        size: size.toInt(),
-        circle: Capabilities.isDesktopOs || inGroup,
-      );
-      if (contactAvatar != null) {
-        canvas.drawImage(await loadImage(contactAvatar), offset, Paint());
-        return;
+      final avatarBytes = await _readAvatarBytes(avatarPath);
+      if (avatarBytes != null) {
+        Uint8List? contactAvatar = await clip(
+          avatarBytes,
+          size: size.toInt(),
+          circle: Capabilities.isDesktopOs || inGroup,
+        );
+        if (contactAvatar != null) {
+          canvas.drawImage(await loadImage(contactAvatar), offset, Paint());
+          return;
+        }
       }
     } catch (e) {
       // Fall through to old contact or gradient

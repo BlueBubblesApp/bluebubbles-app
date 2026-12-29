@@ -115,7 +115,7 @@ class ObjectBoxChatRepository implements ChatRepository {
       },
     );
 
-    return controller.stream;
+    return controller.stream.distinct();
   }
 
   @override
@@ -628,7 +628,22 @@ class ObjectBoxChatRepository implements ChatRepository {
       if (h.id != null && h.id! > 0) {
         obxHandle = _handleBox.get(h.id!);
       }
-      obxHandle ??= existingByKey[h.uniqueAddressAndService];
+      if (obxHandle == null) {
+        obxHandle = existingByKey[h.uniqueAddressAndService];
+        if (obxHandle == null && h.id != null && h.id! > 0) {
+          // Stale h.id wasn't found by primary key; fall back to unique key lookup before inserting.
+          final q = _handleBox.query(Handle_.uniqueAddressAndService.equals(h.uniqueAddressAndService)).build();
+          try {
+            q.limit = 1;
+            obxHandle = q.findFirst();
+          } finally {
+            q.close();
+          }
+          if (obxHandle != null) {
+            existingByKey[h.uniqueAddressAndService] = obxHandle;
+          }
+        }
+      }
       if (obxHandle == null) {
         final created = handleToObx(h, id: 0);
         final insertedId = _handleBox.put(created);

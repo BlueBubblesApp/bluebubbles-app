@@ -880,15 +880,17 @@ class MessagesService extends GetxController {
     if (chat.id == null) return;
     final generation = _loadGeneration;
     final oldest = _loadedDates.fold<DateTime?>(null, (o, d) => o == null || d.isBefore(o) ? d : o);
-    if (oldest == null) return;
-    final ids = await MessageRepo.findIdsForChat(
-      chat.id!,
-      since: oldest.millisecondsSinceEpoch,
-    );
+    final ids = oldest != null
+        ? await MessageRepo.findIdsForChat(chat.id!, since: oldest.millisecondsSinceEpoch)
+        : await MessageRepo.findIdsForChat(chat.id!, limit: 25);
+    if (generation != _loadGeneration) return;
+
+    // Build showing map once before iterating slices so refresh is O(M), not O(M²/25).
+    final showing = {for (final m in struct.messages.followedBy(struct.reactions)) ?m.id: m};
     for (final batch in ids.reversed.slices(25)) {
       if (generation != _loadGeneration) return;
-      final showing = {for (final m in struct.messages.followedBy(struct.reactions)) ?m.id: m};
       final savedBatch = await MessageRepo.findManyByIds(batch);
+      if (generation != _loadGeneration) return;
       for (final saved in savedBatch) {
         final shown = showing[saved.id];
         if (shown == null) {
@@ -899,6 +901,7 @@ class MessagesService extends GetxController {
         } else if (_hasChanged(shown, saved)) {
           updateMessage(saved);
         }
+        if (saved.id != null) showing[saved.id!] = saved;
       }
       // Lets frames run between batches
       await Future<void>.delayed(Duration.zero);
@@ -908,12 +911,17 @@ class MessagesService extends GetxController {
     final missing = struct.messages.where((m) => m.id != null && !m.isSending && !found.contains(m.id)).toList();
     if (missing.isEmpty) return;
     final fetchedMissing = await MessageRepo.findManyByIds([for (final m in missing) m.id!]);
-    final deletedIds = {
+    if (generation != _loadGeneration) return;
+    final survivingById = {
       for (final m in fetchedMissing)
-        if (m.id != null && m.dateDeleted != null) m.id!,
+        if (m.id != null) m.id!: m,
     };
     for (final shown in missing) {
-      if (deletedIds.contains(shown.id)) await _removeDeletedMessage(shown);
+      final fetched = survivingById[shown.id];
+      // Evict both soft-deleted rows (dateDeleted != null) and hard-deleted rows (absent from DB).
+      if (fetched == null || fetched.dateDeleted != null) {
+        await _removeDeletedMessage(shown);
+      }
     }
   }
 
@@ -1297,14 +1305,30 @@ class MessagesService extends GetxController {
   /// when the removed message may have been an indicator owner.  Prefer
   /// [_updateIndicatorsForMessage] for add/update events.
   void _recomputeDeliveredIndicators() {
-    final outgoing = struct.messages.where((e) => e.isFromMe == true && !e.isSendLater).toList()..sort(Message.sort);
-
-    // ---- Read tier: find message with newest dateRead ----
+    // Single O(M) linear pass across loaded outgoing messages (no O(M log M) sort needed).
     Message? newLastRead;
-    for (final m in outgoing) {
-      if (m.dateRead == null) continue;
-      if (newLastRead == null || m.dateRead!.isAfter(newLastRead.dateRead!)) newLastRead = m;
+    Message? newLastDelivered;
+    DateTime? newLastDeliveredDate;
+
+    for (final m in struct.messages) {
+      if (m.isFromMe != true || m.isSendLater) continue;
+
+      // ---- Read tier: find message with newest dateRead ----
+      if (m.dateRead != null && (newLastRead == null || m.dateRead!.isAfter(newLastRead.dateRead!))) {
+        newLastRead = m;
+      }
+
+      // ---- Delivered tier: delivered but NOT yet read ----
+      if ((m.dateDelivered != null || m.isDelivered) && m.dateRead == null) {
+        final effectiveDate = m.dateDelivered ?? m.dateCreated;
+        if (newLastDelivered == null ||
+            (effectiveDate != null && (newLastDeliveredDate == null || effectiveDate.isAfter(newLastDeliveredDate)))) {
+          newLastDelivered = m;
+          newLastDeliveredDate = effectiveDate;
+        }
+      }
     }
+
     if (newLastRead?.guid != _lastReadInfo?.guid) {
       messageStates[_lastReadInfo?.guid]?.updateShowReadIndicatorInternal(false);
       _lastReadInfo = newLastRead != null
@@ -1313,20 +1337,6 @@ class MessagesService extends GetxController {
       if (_lastReadInfo != null) messageStates[_lastReadInfo!.guid]?.updateShowReadIndicatorInternal(true);
     }
 
-    // ---- Delivered tier: find message with newest effective delivery date.
-    //      Only considers messages that are delivered but NOT yet read — a read
-    //      message should exit the delivered tier so the read tier owns it. ----
-    Message? newLastDelivered;
-    DateTime? newLastDeliveredDate;
-    for (final m in outgoing) {
-      if ((m.dateDelivered == null && !m.isDelivered) || m.dateRead != null) continue;
-      final effectiveDate = m.dateDelivered ?? m.dateCreated;
-      if (newLastDelivered == null ||
-          (effectiveDate != null && (newLastDeliveredDate == null || effectiveDate.isAfter(newLastDeliveredDate)))) {
-        newLastDelivered = m;
-        newLastDeliveredDate = effectiveDate;
-      }
-    }
     if (newLastDelivered?.guid != _lastDeliveredInfo?.guid) {
       messageStates[_lastDeliveredInfo?.guid]?.updateShowDeliveredIndicatorInternal(false);
       _lastDeliveredInfo = newLastDelivered != null
@@ -1744,8 +1754,9 @@ class MessagesService extends GetxController {
       final postState = getMessageStateIfExists(messageGuid);
       if (postState != null) {
         // Revert the optimistic text and dateEdited changes so the user sees the original content.
-        if (partIdx >= 0 && originalText != null) {
-          postState.parts[partIdx].text = originalText;
+        final postPartIdx = postState.parts.indexWhere((p) => p.part == partIndex);
+        if (postPartIdx >= 0 && originalText != null) {
+          postState.parts[postPartIdx].text = originalText;
           postState.parts.refresh();
         }
         postState.updateDateEditedInternal(originalDateEdited);
@@ -1831,8 +1842,9 @@ class MessagesService extends GetxController {
       final postState = getMessageStateIfExists(messageGuid);
       if (postState != null) {
         // Revert the optimistic changes.
-        if (partIdx >= 0) {
-          postState.parts[partIdx].isUnsent = originalIsUnsent;
+        final postPartIdx = postState.parts.indexWhere((p) => p.part == partIndex);
+        if (postPartIdx >= 0) {
+          postState.parts[postPartIdx].isUnsent = originalIsUnsent;
           postState.parts.refresh();
         }
         postState.updateDateEditedInternal(originalDateEdited);
@@ -1922,13 +1934,25 @@ class MessagesService extends GetxController {
       }
     }
 
-    // this indicates an audio message was kept by the recipient
-    // run this every time more messages are loaded just in case
-    for (Message m in struct.messages.where((e) => e.itemType == 5 && e.subject != null)) {
+    // Apply "audio message kept" markers (itemType == 5) for newly loaded messages
+    // without touching untouched MessageStates on every scroll chunk.
+    final loadedGuids = {for (final m in _messages) ?m.guid};
+    for (final m in _messages.where((e) => e.itemType == 5 && e.subject != null)) {
       final otherMessage = struct.getMessage(m.subject!);
       if (otherMessage != null) {
         final otherMwc = getMessageStateIfExists(m.subject!) ?? getOrCreateState(otherMessage);
         otherMwc.audioWasKept.value = m.dateCreated;
+      }
+    }
+    if (loadedGuids.isNotEmpty) {
+      for (final m in struct.messages) {
+        if (m.itemType == 5 && m.subject != null && loadedGuids.contains(m.subject)) {
+          final otherMessage = struct.getMessage(m.subject!);
+          if (otherMessage != null) {
+            final otherMwc = getMessageStateIfExists(m.subject!) ?? getOrCreateState(otherMessage);
+            otherMwc.audioWasKept.value = m.dateCreated;
+          }
+        }
       }
     }
 
