@@ -113,6 +113,7 @@ This update brings polls, text effects, hover actions on Desktop, better bubbles
 - Fixes Reset App skipping setup and showing no chats
 - Fixes restoring a settings backup overwriting settings specific to this device, such as the server address and sync progress
 - Fixes the Private API prompt never showing after setup
+- Fixes tapping a FaceTime notification sometimes opening the chat list or an older call (@franklinho)
 - Fixes missing video thumbnails in the photo picker
 - Fixes `.mov` videos and Live Photos not saving or not showing in the gallery (@brndn-do)
 - Fixes the message box losing focus after sending with a physical keyboard's Enter key
@@ -126,6 +127,7 @@ This update brings polls, text effects, hover actions on Desktop, better bubbles
 - Fixes contacts deleted from the server staying in the app
 - Fixes the message box not accepting text after resizing the window between the single and split view
 - Fixes FaceTime notifications ringing forever (@nickwolf)
+- Fixes videos not showing a preview in chat details
 - Fixes reactions showing full names instead of first names
 - Fixes contact nicknames not showing
 - Fixes Enter adding a new line instead of sending in a new chat (@4o4R)

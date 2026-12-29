@@ -137,6 +137,7 @@
           <li>Fixes contacts deleted from the server staying in the app</li>
           <li>Fixes the message box not accepting text after resizing the window between the single and split view</li>
           <li>Fixes FaceTime notifications ringing forever</li>
+          <li>Fixes videos not showing a preview in chat details</li>
           <li>Fixes reactions showing full names instead of first names</li>
           <li>Fixes contact nicknames not showing</li>
           <li>Fixes Enter adding a new line instead of sending in a new chat</li>
