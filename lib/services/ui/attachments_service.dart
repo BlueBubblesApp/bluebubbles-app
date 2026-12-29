@@ -448,41 +448,37 @@ class AttachmentsService extends GetxService {
     return candidate;
   }
 
+  Future<bool> _saveToGallery(PlatformFile file) async {
+    final album = SettingsSvc.settings.autoSavePicsLocation.value;
+    final result = file.path != null
+        ? await SaverGallery.saveFile(
+            filePath: file.path!, fileName: file.name, albumPath: album, skipIfExists: false)
+        // Unlike saveImage, this copies the bytes as they are, so it also works for videos
+        : await SaverGallery.saveImages(
+            [SaveImageData(bytes: file.bytes!, fileName: file.name, albumPath: album)],
+            skipIfExists: false,
+          );
+    if (!result.isSuccess) {
+      Logger.warn('Failed to save ${file.name} to the gallery: ${result.errorMessage}', tag: 'AttachmentsService');
+    }
+    return result.isSuccess;
+  }
+
   /// Android save without any prompt or snackbar. Returns the folder written to, or null when the file went to
   /// the gallery. With [directory] (a folder the user picked) the file is written there; otherwise media goes to
-  /// the gallery (`.mov` to the pictures folder) and documents to the documents folder from settings.
+  /// the gallery and documents to the documents folder from settings.
   Future<String?> _writeOnMobile(PlatformFile file, {String? directory, bool isDocument = false}) async {
     String savePath;
     if (directory != null) {
       savePath = directory;
-    } else if (file.name.toLowerCase().endsWith(".mov")) {
-      savePath = join(FilesystemService.androidDownloadsPath, SettingsSvc.settings.autoSavePicsLocation.value);
     } else {
-      if (!isDocument) {
-        try {
-          if (file.path == null && file.bytes != null) {
-            await SaverGallery.saveImage(
-              file.bytes!,
-              quality: 100,
-              fileName: file.name,
-              albumPath: SettingsSvc.settings.autoSavePicsLocation.value,
-              skipIfExists: false,
-            );
-          } else {
-            await SaverGallery.saveFile(
-              filePath: file.path!,
-              fileName: file.name,
-              albumPath: SettingsSvc.settings.autoSavePicsLocation.value,
-              skipIfExists: false,
-            );
-          }
-          return null;
-        } catch (_) {}
-      }
+      if (!isDocument && await _saveToGallery(file)) return null;
       savePath = SettingsSvc.settings.autoSaveDocsLocation.value;
     }
 
     final bytes = file.bytes != null && file.bytes!.isNotEmpty ? file.bytes! : await File(file.path!).readAsBytes();
+    // The documents folder may have been deleted, or come from another device's settings backup
+    await Directory(savePath).create(recursive: true);
     // Same-named attachments in one batch would otherwise overwrite each other
     await File(_availablePath(savePath, file.name)).writeAsBytes(bytes);
     return savePath;

@@ -295,7 +295,7 @@ Future<void> downloadLivePhoto(MessagePopupActionContext ctx) async {
         size: response.data.length,
         bytes: response.data,
       );
-      await AttachmentsSvc.saveToDisk(file, isDocument: true);
+      await AttachmentsSvc.saveToDisk(file);
     }
     downloadingAttachments.value = false;
   } catch (ex, trace) {
