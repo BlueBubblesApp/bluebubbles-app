@@ -281,7 +281,12 @@ class AttachmentsService extends GetxService {
           showSnackbar('Error', 'Failed to download attachment!', type: SnackbarType.error);
           continue;
         }
-        await saveToDisk(file, isDocument: _isDocument(attachment), onSaved: onSaved);
+        try {
+          await saveToDisk(file, isDocument: _isDocument(attachment), onSaved: onSaved);
+        } catch (e, s) {
+          Logger.error('Failed to save attachment ${attachment.guid}', error: e, trace: s, tag: 'AttachmentsService');
+          showSnackbar('Error', 'Failed to save attachment!', type: SnackbarType.error);
+        }
       }
       return;
     }
@@ -382,6 +387,14 @@ class AttachmentsService extends GetxService {
       onComplete: (PlatformFile? file) => finish(file),
       onError: () => finish(null),
     );
+
+    // Otherwise its bubble doesn't know about the download, and stays on the placeholder
+    final message = attachment.message.target;
+    final messageGuid = message?.guid;
+    final chatGuid = message?.chat.target?.guid;
+    if (messageGuid != null && chatGuid != null) {
+      maybeFindMessagesSvc(chatGuid)?.notifyAttachmentDownloadStarted(messageGuid, attachment.guid!, controller);
+    }
 
     // Restart the stall timer on every state / progress change; it only runs while actually downloading.
     Timer? stallTimer;
