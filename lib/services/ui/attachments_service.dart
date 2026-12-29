@@ -348,7 +348,8 @@ class AttachmentsService extends GetxService {
   void _showDownloadingBeforeSave(List<Attachment> attachments) {
     final pending = attachments.where((a) => getContent(a, autoDownload: false) is! PlatformFile).length;
     if (pending == 0) return;
-    showSnackbar('Downloading', 'Downloading ${_attachmentCount(pending)} before saving…',
+    final what = attachments.length == 1 ? 'attachment' : _attachmentCount(pending);
+    showSnackbar('Downloading', 'Downloading $what before saving…',
         type: SnackbarType.info, durationMs: 3000);
   }
 
