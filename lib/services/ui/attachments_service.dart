@@ -632,8 +632,8 @@ class AttachmentsService extends GetxService {
     return File(cachedPath).existsSync() ? cachedPath : null;
   }
 
-  /// The filter chain behind every video thumbnail. Shared by the ffmpeg-kit path and the
-  /// [_useSystemFfmpeg] shell-out below so the two can't drift apart.
+  /// The filter chain behind every video thumbnail. Shared by the ffmpeg-kit path and the arm64
+  /// Linux shell-out below so the two can't drift apart.
   ///
   /// Rotation is left to ffmpeg's default `-autorotate`, which handles iPhone .mov rotation flags
   /// correctly on its own.
@@ -646,9 +646,7 @@ class AttachmentsService extends GetxService {
   static const _thumbnailFilter =
       'thumbnail,scale=iw*sar:ih,setsar=1,scale=512:512:force_original_aspect_ratio=decrease';
 
-  /// Runs the `ffmpeg` program instead of ffmpeg-kit, which has no arm64 Linux build. The snap leaves ffmpeg-kit out,
-  /// as its libraries have the same names as the ones mpv loads there.
-  static final _useSystemFfmpeg = isSnap || (Platform.isLinux && Platform.version.contains('linux_arm64'));
+  static final _useSystemFfmpeg = Platform.isLinux && Platform.version.contains('linux_arm64');
 
   // FFmpegKit keeps only the last 10 sessions it created, running or not, and getReturnCode on an
   // evicted one throws SESSION_NOT_FOUND. A run waits while starting would evict an in-flight one.
