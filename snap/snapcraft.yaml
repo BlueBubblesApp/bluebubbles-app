@@ -118,6 +118,10 @@ parts:
       - -usr/lib/*/libcjson_utils*
       - -usr/lib/*/libfontconfig*
       - -bin/lib/libdartjni.so
+      # ffmpeg-kit, which clashes with the ffmpeg libraries mpv uses. Thumbnails use the ffmpeg program instead.
+      - -bin/lib/libffmpegkit*
+      - -bin/lib/libav*
+      - -bin/lib/libsw*
       - -usr/lib/*/libpsl*
       - -usr/lib/*/libpixman-1*
       - -usr/lib/*/libfftw3_threads*
