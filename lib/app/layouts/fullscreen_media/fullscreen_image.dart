@@ -14,7 +14,6 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart' as intl;
 import 'package:photo_view/photo_view.dart';
-import 'package:universal_io/io.dart';
 
 class FullscreenImage extends StatefulWidget {
   const FullscreenImage({
@@ -71,16 +70,13 @@ class _FullscreenImageState extends State<FullscreenImage>
   }
 
   Future<void> initBytes() async {
-    // Without local filesystem access, use in-memory bytes or MediaStore provider
     if (!Capabilities.hasLocalFileSystem || file.path == null) {
       if (attachment.mimeType?.contains("image/tif") ?? false) {
         bytes = await ImageInterface.convertToPng(file);
       } else {
         bytes = file.bytes;
       }
-      resolvedProvider = bytes != null
-          ? MemoryImage(bytes!)
-          : MediaStoreSvc.resolveImageProvider(attachment, preferConverted: true);
+      resolvedProvider = MediaStoreSvc.imageProviderFor(bytes: bytes, attachment: attachment, preferConverted: true);
       if (mounted) setState(() {});
       return;
     }
@@ -88,9 +84,11 @@ class _FullscreenImageState extends State<FullscreenImage>
     // For local-filesystem platforms, ensure we have a compatible image path
     // without eagerly reading bytes into memory.
     compatiblePath = await AttachmentsSvc.ensureImageCompatibility(attachment, actualPath: file.path!);
-    resolvedProvider = compatiblePath != null
-        ? FileImage(File(compatiblePath!))
-        : MediaStoreSvc.resolveImageProvider(attachment, preferConverted: true);
+    resolvedProvider = MediaStoreSvc.imageProviderFor(
+      localPath: compatiblePath,
+      attachment: attachment,
+      preferConverted: true,
+    );
     if (mounted) setState(() {});
   }
 
@@ -114,9 +112,11 @@ class _FullscreenImageState extends State<FullscreenImage>
         if (!Capabilities.hasLocalFileSystem || newFile.path == null) {
           setState(() {
             bytes = newFile.bytes;
-            resolvedProvider = bytes != null
-                ? MemoryImage(bytes!)
-                : MediaStoreSvc.resolveImageProvider(attachment, preferConverted: true);
+            resolvedProvider = MediaStoreSvc.imageProviderFor(
+              bytes: bytes,
+              attachment: attachment,
+              preferConverted: true,
+            );
           });
         } else {
           initBytes();
@@ -133,9 +133,7 @@ class _FullscreenImageState extends State<FullscreenImage>
   Widget _buildPhotoView(BuildContext context) {
     final provider =
         resolvedProvider ??
-        (bytes != null
-            ? MemoryImage(bytes!) as ImageProvider
-            : (compatiblePath != null ? FileImage(File(compatiblePath!)) : null));
+        MediaStoreSvc.imageProviderFor(bytes: bytes, localPath: compatiblePath, attachment: attachment);
     if (provider == null) {
       return hasError
           ? Center(child: Text("Failed to load image", style: context.theme.textTheme.bodyLarge))

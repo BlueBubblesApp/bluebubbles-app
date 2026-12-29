@@ -322,7 +322,7 @@ class _MuteIconState extends CustomState<MuteIcon, void, ConversationTileControl
       final muteType = controller.chatState.muteType.value;
       final unread = controller.chatState.hasUnreadMessage.value;
 
-      return muteType == "mute"
+      return ChatMuteType.fromKey(muteType) == ChatMuteType.mute
           ? Positioned(
               left: sqrt(widget.width) - widget.width * 0.05 * sqrt(2),
               top: sqrt(widget.width) - widget.width * 0.05 * sqrt(2),

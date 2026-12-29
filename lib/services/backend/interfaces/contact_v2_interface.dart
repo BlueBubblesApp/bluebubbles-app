@@ -9,7 +9,7 @@ import 'package:flutter_contacts/flutter_contacts.dart' as fc;
 import 'package:get_it/get_it.dart';
 
 /// ContactV2Interface bridges UI services to heavy contact sync pipelines
-/// (via [TaskRunnerSvc] / [GlobalIsolate] on native, inline on web) and
+/// (via [GlobalIsolate] on native, inline on web) and
 /// delegates routine contact queries directly to [ContactRepo].
 class ContactV2Interface {
   static Map<String, dynamic> _accountFilterData() {
@@ -22,45 +22,28 @@ class ContactV2Interface {
   /// Fetch all contacts from the device/server and match them to existing handles.
   static Future<List<int>> syncContactsToHandles() {
     final data = {..._accountFilterData(), 'isV2Server': SettingsSvc.serverDetails.isV2Server};
-    return TaskRunnerSvc.runHeavy(
-      'syncContactsToHandles',
-      () => ContactV2Actions.syncContactsToHandles(data),
-      onNativeIsolate: isIsolate
-          ? null
-          : () => GetIt.I<GlobalIsolate>().send<List<int>>(IsolateRequestType.syncContactsToHandles, input: data),
-    );
+    if (isIsolate) return ContactV2Actions.syncContactsToHandles(data);
+    return GetIt.I<GlobalIsolate>().send<List<int>>(IsolateRequestType.syncContactsToHandles, input: data);
   }
 
   /// Same as [syncContactsToHandles], but also returns device & matched counts.
   static Future<Map<String, dynamic>> syncContactsToHandlesWithStats() {
     final data = {..._accountFilterData(), 'isV2Server': SettingsSvc.serverDetails.isV2Server};
-    return TaskRunnerSvc.runHeavy(
-      'syncContactsToHandlesWithStats',
-      () => ContactV2Actions.syncContactsToHandlesWithStats(data),
-      onNativeIsolate: isIsolate
-          ? null
-          : () => GetIt.I<GlobalIsolate>().send<Map<String, dynamic>>(
-              IsolateRequestType.syncContactsToHandlesWithStats,
-              input: data,
-            ),
+    if (isIsolate) return ContactV2Actions.syncContactsToHandlesWithStats(data);
+    return GetIt.I<GlobalIsolate>().send<Map<String, dynamic>>(
+      IsolateRequestType.syncContactsToHandlesWithStats,
+      input: data,
     );
   }
 
   /// Returns each on-device account with contacts, plus a live contact count per account.
-  static Future<List<Map<String, dynamic>>> getAccountContactCounts() {
-    return TaskRunnerSvc.runHeavy(
-      'getAccountContactCounts',
-      () => ContactV2Actions.getAccountContactCounts(<String, dynamic>{}),
-      onNativeIsolate: isIsolate
-          ? null
-          : () async {
-              final result = await GetIt.I<GlobalIsolate>().send<List<dynamic>>(
-                IsolateRequestType.getAccountContactCounts,
-                input: <String, dynamic>{},
-              );
-              return result.map((e) => Map<String, dynamic>.from(e as Map)).toList();
-            },
+  static Future<List<Map<String, dynamic>>> getAccountContactCounts() async {
+    if (isIsolate) return ContactV2Actions.getAccountContactCounts(<String, dynamic>{});
+    final result = await GetIt.I<GlobalIsolate>().send<List<dynamic>>(
+      IsolateRequestType.getAccountContactCounts,
+      input: <String, dynamic>{},
     );
+    return result.map((e) => Map<String, dynamic>.from(e as Map)).toList();
   }
 
   /// Get all stored ContactV2 IDs (nativeContactId) for comparison.
@@ -111,24 +94,14 @@ class ContactV2Interface {
   /// Get avatar data for a contact.
   static Future<Uint8List?> getContactAvatar({required String nativeContactId}) {
     final data = {'nativeContactId': nativeContactId};
-    return TaskRunnerSvc.runHeavy(
-      'getContactAvatar',
-      () => ContactV2Actions.getContactAvatar(data),
-      onNativeIsolate: isIsolate
-          ? null
-          : () => GetIt.I<GlobalIsolate>().send<Uint8List?>(IsolateRequestType.getContactAvatar, input: data),
-    );
+    if (isIsolate) return ContactV2Actions.getContactAvatar(data);
+    return GetIt.I<GlobalIsolate>().send<Uint8List?>(IsolateRequestType.getContactAvatar, input: data);
   }
 
   /// Uploads contacts to the server.
   static Future<void> uploadContacts(List<Map<String, dynamic>> contacts, {required String deviceId}) {
     final data = {'contacts': contacts, 'deviceId': deviceId, 'isV2Server': SettingsSvc.serverDetails.isV2Server};
-    return TaskRunnerSvc.runHeavy(
-      'uploadContacts',
-      () => ContactV2Actions.uploadContacts(data),
-      onNativeIsolate: isIsolate
-          ? null
-          : () => GetIt.I<GlobalIsolate>().send<void>(IsolateRequestType.uploadContactsV2, input: data),
-    );
+    if (isIsolate) return ContactV2Actions.uploadContacts(data);
+    return GetIt.I<GlobalIsolate>().send<void>(IsolateRequestType.uploadContactsV2, input: data);
   }
 }

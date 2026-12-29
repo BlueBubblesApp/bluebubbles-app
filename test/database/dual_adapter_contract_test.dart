@@ -556,7 +556,7 @@ void _runContractSuite(String adapterName, Future<_AdapterHarness> Function() cr
             customThemeLight: 'nord-light',
             customThemeDark: 'nord-dark',
           ),
-          updateFlags: {'updateDisplayName': true, 'updateCustomThemes': true},
+          updateFields: const {ChatUpdateField.displayName, ChatUpdateField.customThemes},
         );
 
         expect(flagged.id, created.id);
@@ -1952,10 +1952,10 @@ void _runContractSuite(String adapterName, Future<_AdapterHarness> Function() cr
           const GlobalDbCounts(
             messages: 16, // 17 total minus 1 soft-deleted
             chats: 2, // 3 total minus 1 soft-deleted
-            attachments: 9,
+            attachments: 8, // 9 total minus 1 attached to soft-deleted message
             handles: 2,
             contacts: 1,
-            images: 2,
+            images: 1, // 2 total minus 1 attached to soft-deleted message
             videos: 1,
             locations: 2,
           ),

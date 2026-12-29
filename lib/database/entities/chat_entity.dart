@@ -5,6 +5,30 @@ import 'package:faker/faker.dart';
 import 'handle_entity.dart';
 import 'message_entity.dart';
 
+/// Typed notification mute mode persisted in [Chat.muteType].
+enum ChatMuteType {
+  mute('mute'),
+  muteIndividuals('mute_individuals'),
+  temporaryMute('temporary_mute'),
+  textDetection('text_detection');
+
+  const ChatMuteType(this.key);
+
+  /// Stable database string value.
+  final String key;
+
+  /// Parses a persisted [Chat.muteType] string, returning `null` if unmuted or unrecognized.
+  static ChatMuteType? fromKey(String? key) {
+    return switch (key) {
+      'mute' => ChatMuteType.mute,
+      'mute_individuals' => ChatMuteType.muteIndividuals,
+      'temporary_mute' => ChatMuteType.temporaryMute,
+      'text_detection' => ChatMuteType.textDetection,
+      _ => null,
+    };
+  }
+}
+
 class Chat {
   int? id;
   String guid;
@@ -12,6 +36,12 @@ class Chat {
   bool? isArchived;
   String? muteType;
   String? muteArgs;
+
+  /// Parsed [ChatMuteType] corresponding to [muteType], or `null` when unmuted.
+  ChatMuteType? get parsedMuteType => ChatMuteType.fromKey(muteType);
+
+  /// Whether all notifications for this chat are completely muted.
+  bool get isMuted => parsedMuteType == ChatMuteType.mute;
   bool? isPinned;
   bool? hasUnreadMessage;
   String? displayName;

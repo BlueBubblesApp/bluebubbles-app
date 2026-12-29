@@ -5,11 +5,9 @@ import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/services/ui/cache/cache_service.dart';
 import 'package:bluebubbles/services/ui/cache/clearable_cache.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:get/get.dart';
 import 'package:get_it/get_it.dart';
-import 'package:universal_io/io.dart' show Platform;
 
 /// Event emitted (with the chat GUID as data) after [VideoPlayerCache] disposes
 /// a conversation's inline video players, so widgets holding one can fall back
@@ -172,7 +170,7 @@ class EngineResourceCache extends ClearableCache {
 
   @override
   Future<void> clear() async {
-    if (kIsWeb || kIsDesktop || !Platform.isAndroid) return;
+    if (!Capabilities.isAndroid) return;
     if (!GetIt.I.isRegistered<MethodChannelService>() || !GetIt.I.isReadySync<MethodChannelService>()) return;
     if (GetIt.I.isRegistered<CacheService>()) CacheSvc.markEnginePurgeRequested();
     await MethodChannelSvc.actions.trimMemory();

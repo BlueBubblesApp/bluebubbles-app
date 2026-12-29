@@ -1,8 +1,8 @@
 import 'package:bluebubbles/database/models.dart';
+import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/backend/actions/attachment_actions.dart';
 import 'package:bluebubbles/services/backend/descriptors/attachment_query_descriptor.dart';
 import 'package:bluebubbles/services/services.dart';
-import 'package:flutter/foundation.dart';
 import 'package:universal_io/io.dart';
 
 class AttachmentInterface {
@@ -68,7 +68,7 @@ class AttachmentInterface {
       throw Exception('Old GUID ($oldGuid) does not exist!');
     }
 
-    if (!kIsWeb && newAttachment.guid != null && oldGuid != newAttachment.guid) {
+    if (Capabilities.hasLocalFileSystem && newAttachment.guid != null && oldGuid != newAttachment.guid) {
       final oldDir = Directory('${FilesystemSvc.attachmentsPath}/$oldGuid');
       if (oldDir.existsSync()) {
         final newDirPath = '${FilesystemSvc.attachmentsPath}/${newAttachment.guid}';

@@ -19,14 +19,14 @@ class NotificationSettingsDialog extends StatelessWidget {
         children: <Widget>[
           ListTile(
             mouseCursor: MouseCursor.defer,
-            title: Text(chat.muteType == "mute" ? "Unmute" : "Mute", style: context.theme.textTheme.bodyLarge),
+            title: Text(chat.isMuted ? "Unmute" : "Mute", style: context.theme.textTheme.bodyLarge),
             subtitle: Text(
-              "Completely ${chat.muteType == "mute" ? "unmute" : "mute"} this chat",
+              "Completely ${chat.isMuted ? "unmute" : "mute"} this chat",
               style: context.theme.textTheme.bodySmall!.copyWith(color: context.theme.colorScheme.onSurfaceVariant),
             ),
             onTap: () async {
               Navigator.of(context, rootNavigator: true).pop();
-              await ChatsSvc.setChatMuted(chat, chat.muteType != "mute");
+              await ChatsSvc.setChatMuted(chat, !chat.isMuted);
               updateParent.call();
               EventDispatcherSvc.emit("refresh", null);
             },
@@ -108,10 +108,10 @@ class NotificationSettingsDialog extends StatelessWidget {
                             return;
                           }
                           ChatsSvc.setChatMuted(chat, false);
-                          chat.muteType = "mute_individuals";
+                          chat.muteType = ChatMuteType.muteIndividuals.key;
                           chat.muteArgs = existing.join(",");
                           Navigator.of(context, rootNavigator: true).pop();
-                          ChatRepo.upsertChat(chat, updateFlags: {'updateMuteType': true, 'updateMuteArgs': true});
+                          ChatRepo.upsertChat(chat, updateFields: const {ChatUpdateField.muteType, ChatUpdateField.muteArgs});
                           updateParent.call();
                           EventDispatcherSvc.emit("refresh", null);
                         },
@@ -124,13 +124,13 @@ class NotificationSettingsDialog extends StatelessWidget {
           ListTile(
             mouseCursor: MouseCursor.defer,
             title: Text(
-              chat.muteType == "temporary_mute" && shouldMuteDateTime(chat.muteArgs)
+              chat.parsedMuteType == ChatMuteType.temporaryMute && shouldMuteDateTime(chat.muteArgs)
                   ? "Delete Temporary Mute"
                   : "Temporary Mute",
               style: context.theme.textTheme.bodyLarge,
             ),
             subtitle: Text(
-              chat.muteType == "temporary_mute" && shouldMuteDateTime(chat.muteArgs)
+              chat.parsedMuteType == ChatMuteType.temporaryMute && shouldMuteDateTime(chat.muteArgs)
                   ? ""
                   : "Mute this chat temporarily",
               style: context.theme.textTheme.bodySmall!.copyWith(color: context.theme.colorScheme.onSurfaceVariant),
@@ -139,7 +139,7 @@ class NotificationSettingsDialog extends StatelessWidget {
               if (shouldMuteDateTime(chat.muteArgs)) {
                 chat.muteType = null;
                 chat.muteArgs = null;
-                ChatRepo.upsertChat(chat, updateFlags: {'updateMuteType': true, 'updateMuteArgs': true});
+                ChatRepo.upsertChat(chat, updateFields: const {ChatUpdateField.muteType, ChatUpdateField.muteArgs});
               } else {
                 final messageDate = await showDatePicker(
                   context: context,
@@ -167,9 +167,9 @@ class NotificationSettingsDialog extends StatelessWidget {
                       messageTime.minute,
                     );
                     ChatsSvc.setChatMuted(chat, false);
-                    chat.muteType = "temporary_mute";
+                    chat.muteType = ChatMuteType.temporaryMute.key;
                     chat.muteArgs = finalDate.toIso8601String();
-                    ChatRepo.upsertChat(chat, updateFlags: {'updateMuteType': true, 'updateMuteArgs': true});
+                    ChatRepo.upsertChat(chat, updateFields: const {ChatUpdateField.muteType, ChatUpdateField.muteArgs});
                     updateParent.call();
                     EventDispatcherSvc.emit("refresh", null);
                   }
@@ -187,14 +187,14 @@ class NotificationSettingsDialog extends StatelessWidget {
             ),
             onTap: () async {
               final TextEditingController controller = TextEditingController();
-              if (chat.muteType == "text_detection") {
+              if (chat.parsedMuteType == ChatMuteType.textDetection) {
                 controller.text = chat.muteArgs!;
               }
               await showDialog(context: context, builder: (context) => TextDetectionDialog(controller));
               ChatsSvc.setChatMuted(chat, false);
-              chat.muteType = "text_detection";
+              chat.muteType = ChatMuteType.textDetection.key;
               chat.muteArgs = controller.text;
-              ChatRepo.upsertChat(chat, updateFlags: {'updateMuteType': true, 'updateMuteArgs': true});
+              ChatRepo.upsertChat(chat, updateFields: const {ChatUpdateField.muteType, ChatUpdateField.muteArgs});
               updateParent.call();
               EventDispatcherSvc.emit("refresh", null);
               Navigator.of(context, rootNavigator: true).pop();
@@ -211,7 +211,7 @@ class NotificationSettingsDialog extends StatelessWidget {
               ChatsSvc.setChatMuted(chat, false);
               chat.muteType = null;
               chat.muteArgs = null;
-              ChatRepo.upsertChat(chat, updateFlags: {'updateMuteType': true, 'updateMuteArgs': true});
+              ChatRepo.upsertChat(chat, updateFields: const {ChatUpdateField.muteType, ChatUpdateField.muteArgs});
               updateParent.call();
               EventDispatcherSvc.emit("refresh", null);
               Navigator.of(context, rootNavigator: true).pop();

@@ -7,7 +7,6 @@ import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/backend/interfaces/server_interface.dart';
 import 'package:bluebubbles/services/services.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_displaymode/flutter_displaymode.dart';
@@ -20,7 +19,6 @@ import 'package:store_checker/store_checker.dart';
 import 'package:bluebubbles/models/models.dart' show ServerDetails, AppUpdateInfo, ServerUpdateInfo;
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:dio/dio.dart';
-import 'package:universal_io/io.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:version/version.dart';
 import 'package:get_it/get_it.dart';
@@ -41,7 +39,7 @@ class SettingsService {
   final Rx<ServerDetails> _serverDetails = const ServerDetails.empty().obs;
 
   bool get canAuthenticate =>
-      _canAuthenticate && (Platform.isWindows || (FilesystemSvc.androidInfo?.version.sdkInt ?? 0) > 28);
+      _canAuthenticate && (Capabilities.isWindows || (FilesystemSvc.androidInfo?.version.sdkInt ?? 0) > 28);
 
   Future<void> init({bool headless = false}) async {
     settings = Settings.getSettings();
@@ -55,7 +53,7 @@ class SettingsService {
       serverBuildVersion: PrefsSvc.server.getServerBuildVersion(),
     );
 
-    if (!headless && !kIsWeb && !kIsDesktop) {
+    if (!headless && Capabilities.isMobileOs) {
       // Parallelize independent operations
       try {
         await Future.wait([
@@ -87,9 +85,9 @@ class SettingsService {
     }
     // launch at startup - defer this so it doesn't block startup.
     // Main isolate only: the engine aborts if a background isolate exits before Windows Hello replies
-    if (kIsDesktop && !headless) {
+    if (Capabilities.isDesktopOs && !headless) {
       Future.microtask(() async {
-        if (Platform.isWindows) {
+        if (Capabilities.isWindows) {
           try {
             _canAuthenticate = await LocalAuthentication().isDeviceSupported();
           } catch (_) {}
@@ -137,7 +135,7 @@ class SettingsService {
   }
 
   Future<void> updateDisplayMode() async {
-    if (!kIsWeb && !kIsDesktop) {
+    if (Capabilities.isMobileOs) {
       try {
         final mode = await settings.getDisplayMode();
         FlutterDisplayMode.setPreferredMode(mode);
@@ -401,7 +399,7 @@ class SettingsService {
 
   Future<void> checkServerUpdate() async {
     late ServerUpdateInfo updateInfo;
-    if (Platform.isAndroid) {
+    if (Capabilities.isAndroid) {
       updateInfo = await ServerInterface.checkForServerUpdate();
     } else {
       updateInfo = await checkForServerUpdate();
@@ -462,7 +460,8 @@ class SettingsService {
     // Platform-only tags (v2.1.3+desktop.93, v2.1.5+android.95) are skipped by the other platform.
     final release = await _findAppRelease(
       (release) =>
-          !(release.isPrerelease ?? false) && !(kIsDesktop && release.tagName!.split('+').last.contains('android')),
+          !(release.isPrerelease ?? false) &&
+          !(Capabilities.isDesktopOs && release.tagName!.split('+').last.contains('android')),
     );
     if (release == null) return _updateDict(available: false);
 
@@ -477,7 +476,7 @@ class SettingsService {
 
   /// Never available on a Play install, which updates through [_checkPlayUpdate].
   Future<Map<String, dynamic>> _getChannelUpdateDict(AppUpdateChannel channel) async {
-    if (!Platform.isAndroid || await StoreChecker.getSource == Source.IS_INSTALLED_FROM_PLAY_STORE) {
+    if (!Capabilities.isAndroid || await StoreChecker.getSource == Source.IS_INSTALLED_FROM_PLAY_STORE) {
       return _updateDict(available: false, channel: channel);
     }
 
@@ -688,7 +687,7 @@ class SettingsService {
 
   /// On Android this respects the schedule and track from Settings' App Updates page, unless Play handles updates
   Future<void> checkClientUpdate() async {
-    if (Platform.isAndroid) {
+    if (Capabilities.isAndroid) {
       if (await StoreChecker.getSource == Source.IS_INSTALLED_FROM_PLAY_STORE) return _checkPlayUpdate();
       return UpdateSvc.checkForUpdate();
     }

@@ -238,13 +238,13 @@ class ExpressiveChatOptions extends StatelessWidget {
       _OptionRow(
         enabled: true,
         build: (context) => M3EListTile(
-          icon: (chatState?.muteType.value ?? chat.muteType) == "mute"
+          icon: (chatState?.isMuted ?? chat.isMuted)
               ? Icons.notifications_off_outlined
               : Icons.notifications_active_outlined,
           title: "Mute conversation",
           supportingText: "Silence notifications",
           trailing: Switch(
-            value: (chatState?.muteType.value ?? chat.muteType) == "mute",
+            value: chatState?.isMuted ?? chat.isMuted,
             activeThumbColor: _switchColor(context),
             onChanged: (value) {
               ChatsSvc.setChatMuted(chatState?.chat ?? chat, value);

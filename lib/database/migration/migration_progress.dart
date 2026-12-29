@@ -1,3 +1,22 @@
+/// Logical tables/collections tracked in [MigrationResult.migratedCounts]
+/// and verified by `StorageMigrationWriter.verifyCounts`.
+enum MigrationTable {
+  fcmData('fcm_data'),
+  themes('themes'),
+  handles('handles'),
+  contactsV2('contacts_v2'),
+  contactHandles('contact_handles'),
+  chats('chats'),
+  chatHandles('chat_handles'),
+  messages('messages'),
+  attachments('attachments'),
+  customGroups('custom_groups'),
+  customGroupChats('custom_group_chats');
+
+  const MigrationTable(this.tableName);
+  final String tableName;
+}
+
 /// Ordered stages emitted during an ObjectBox -> Drift database migration.
 enum MigrationStage {
   opening,
@@ -45,8 +64,8 @@ class MigrationProgress {
 class MigrationResult {
   final bool success;
 
-  /// Migrated row counts keyed by Drift SQL table name (empty on failure).
-  final Map<String, int> migratedCounts;
+  /// Migrated row counts keyed by [MigrationTable] (empty on failure).
+  final Map<MigrationTable, int> migratedCounts;
 
   /// Human-readable error message when [success] is `false`.
   final String? error;

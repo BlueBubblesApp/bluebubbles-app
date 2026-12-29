@@ -201,7 +201,7 @@ class _CupertinoTrailingState extends CustomState<CupertinoTrailing, void, Conve
                     size: 16,
                   ),
                 ),
-                if (chatState.muteType.value == "mute")
+                if (chatState.isMuted)
                   Positioned(
                     top: 22,
                     left: 0,

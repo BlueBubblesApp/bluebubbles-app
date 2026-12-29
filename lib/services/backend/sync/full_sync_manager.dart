@@ -8,8 +8,7 @@ import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/services/backend/interfaces/chat_interface.dart';
 import 'package:bluebubbles/services/backend/interfaces/sync_interface.dart';
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
-import 'package:universal_io/io.dart';
+import 'package:get_it/get_it.dart';
 import 'package:windows_taskbar/windows_taskbar.dart';
 
 class FullSyncManager extends SyncManager {
@@ -47,7 +46,7 @@ class FullSyncManager extends SyncManager {
     }
 
     super.start();
-    if (kIsDesktop && Platform.isWindows) {
+    if (Capabilities.isWindows) {
       await WindowsTaskbar.setProgressMode(TaskbarProgressMode.indeterminate);
     }
     addToOutput('Full sync is starting...');
@@ -71,7 +70,7 @@ class FullSyncManager extends SyncManager {
     try {
       int completedChats = 0;
       int filteredChatsCount = 0;
-      if (kIsDesktop && Platform.isWindows) {
+      if (Capabilities.isWindows) {
         await WindowsTaskbar.setProgressMode(TaskbarProgressMode.normal);
       }
       await for (final chatEvent in streamChatPages(totalChats)) {
@@ -132,7 +131,7 @@ class FullSyncManager extends SyncManager {
               final photos = dropKnownGroupPhotoResends(newMessages, chat.knownGroupPhotoGuid);
               if (photos.known != chat.knownGroupPhotoGuid) {
                 chat.knownGroupPhotoGuid = photos.known;
-                await ChatRepo.upsertChat(chat, updateFlags: const {'updateKnownGroupPhotoGuid': true});
+                await ChatRepo.upsertChat(chat, updateFields: const {ChatUpdateField.knownGroupPhotoGuid});
               }
 
               // Asyncronously save the messages
@@ -152,7 +151,7 @@ class FullSyncManager extends SyncManager {
               int adjustedTotal = (totalChats ?? newChats.length) - filteredChatsCount - deletedChats;
               setProgress(completedChats, adjustedTotal);
               chatsSynced += 1;
-              if (kIsDesktop && Platform.isWindows) {
+              if (Capabilities.isWindows) {
                 await WindowsTaskbar.setProgress(completedChats, adjustedTotal);
               }
               // If we're supposed to be stopping, break out
@@ -166,19 +165,22 @@ class FullSyncManager extends SyncManager {
 
           // If we're supposed to be stopping, break out
           if (status.value == SyncStatus.STOPPING) break;
+          if (GetIt.I.isRegistered<TaskRunner>()) {
+            await TaskRunnerSvc.yieldIfNeeded();
+          }
         }
 
         if (chatProgress >= 1.0) {
           // When we've hit the last chunk, we're finished
           await complete();
-          if (kIsDesktop && Platform.isWindows) {
+          if (Capabilities.isWindows) {
             await WindowsTaskbar.setProgressMode(TaskbarProgressMode.noProgress);
             await WindowsTaskbar.setFlashTaskbarAppIcon(mode: TaskbarFlashMode.timernofg);
           }
         } else if (status.value == SyncStatus.STOPPING) {
           // If we are supposed to be stopping, complete the future
           if (completer != null && !completer!.isCompleted) completer!.complete();
-          if (kIsDesktop && Platform.isWindows) {
+          if (Capabilities.isWindows) {
             await WindowsTaskbar.setProgressMode(TaskbarProgressMode.noProgress);
             await WindowsTaskbar.setFlashTaskbarAppIcon(mode: TaskbarFlashMode.timernofg);
           }
@@ -188,7 +190,7 @@ class FullSyncManager extends SyncManager {
       addToOutput('Failed to sync chats! Error: ${e.toString()}', level: LogLevel.ERROR);
       addToOutput(s.toString(), level: LogLevel.ERROR);
       completeWithError(e.toString());
-      if (kIsDesktop && Platform.isWindows) {
+      if (Capabilities.isWindows) {
         await WindowsTaskbar.setProgressMode(TaskbarProgressMode.error);
         await WindowsTaskbar.setFlashTaskbarAppIcon(mode: TaskbarFlashMode.timernofg);
       }
@@ -215,7 +217,6 @@ class FullSyncManager extends SyncManager {
       Response chatPage = await HttpSvc.chat.query(
         offset: i * countPerBatch,
         limit: countPerBatch,
-        sort: kIsWeb ? "lastmessage" : null,
         withQuery: ["lastMessage"],
       );
 

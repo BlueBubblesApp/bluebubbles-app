@@ -5,10 +5,9 @@ import 'task_runner.dart';
 
 /// Native (Android, Desktop, VM) implementation of [TaskRunner].
 ///
-/// Routes heavy pipelines to background isolates when an [onNativeIsolate]
-/// callback is supplied, runs stateless CPU work via [Isolate.run], and holds
-/// the `DriftIsolate` [SendPort] so spawned isolates can attach to the shared
-/// `AppDatabase`.
+/// Runs stateless CPU work via [Isolate.run] and holds the `DriftIsolate`
+/// [SendPort] so `GlobalIsolate` and `IncrementalSyncIsolate` can attach to
+/// the shared `AppDatabase`.
 class NativeTaskRunner implements TaskRunner {
   @override
   final bool usesBackgroundIsolates;
@@ -32,14 +31,6 @@ class NativeTaskRunner implements TaskRunner {
       throw ArgumentError.value(port, 'port', 'Expected a SendPort from DriftConnectionResult.isolateConnectPort');
     }
     _driftIsolateConnectPort = port as SendPort?;
-  }
-
-  @override
-  Future<T> runHeavy<T>(String taskName, Future<T> Function() inlineWork, {Future<T> Function()? onNativeIsolate}) {
-    if (usesBackgroundIsolates && onNativeIsolate != null) {
-      return onNativeIsolate();
-    }
-    return inlineWork();
   }
 
   @override

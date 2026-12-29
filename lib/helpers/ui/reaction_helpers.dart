@@ -1,6 +1,5 @@
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/types/helpers/string_helpers.dart';
-import 'package:flutter/foundation.dart';
 
 class ReactionTypes {
   // ignore: non_constant_identifier_names
@@ -256,7 +255,7 @@ List<Message> getUniqueReactionMessages(List<Message> messages) {
   // Iterate over the messages and insert the latest reaction for each user
   for (Message msg in messages) {
     int cache = msg.isFromMe! ? 0 : msg.handleId ?? 0;
-    if (!handleCache.contains(cache) && !kIsWeb) {
+    if (!handleCache.contains(cache)) {
       handleCache.add(cache);
       // Only add the reaction if it's not a "negative", except a removal that failed: it stands in for the tapback it
       // was taking back, with its error to retry or dismiss (which brings that tapback back)
@@ -264,8 +263,6 @@ List<Message> getUniqueReactionMessages(List<Message> messages) {
       if ((!removal || msg.error > 0) && ReactionTypes.isTapback(msg)) {
         output.add(msg);
       }
-    } else if (kIsWeb && !ReactionTypes.isRemoval(msg.associatedMessageType) && ReactionTypes.isTapback(msg)) {
-      output.add(msg);
     }
   }
 

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/isolates/global_isolate.dart';
@@ -97,8 +98,9 @@ class SendMessageActions {
       final attachmentGuid = file['guid'] as String;
       final name = file['name'] as String;
       final upload = await HttpSvc.attachment.upload(
-        file['path'] as String,
+        file['path'] as String?,
         name,
+        bytes: file['bytes'] as Uint8List?,
         onSendProgress: (count, total) {
           if (total <= 0) return;
           IsolateEventEmitter.emit(IsolateEvent.attachmentUploadProgress, {
@@ -124,10 +126,14 @@ class SendMessageActions {
     return response.data as Map<String, dynamic>;
   }
 
-  /// Sends an iMessage app balloon, with the picture at `imagePath` (if any) as its image.
+  /// Sends an iMessage app balloon, with the picture at `imagePath` (native) or `imageBytes` (web) as its image.
   static Future<Map<String, dynamic>> sendAppMessage(dynamic data) async {
     final map = data as Map<String, dynamic>;
     final imagePath = map['imagePath'] as String?;
+    final imageBytes = map['imageBytes'] as Uint8List?;
+    final encodedImage = imageBytes != null
+        ? base64Encode(imageBytes)
+        : (imagePath == null ? null : base64Encode(await File(imagePath).readAsBytes()));
     final response = await HttpSvc.message.sendAppMessage(
       map['chatGuid'] as String,
       balloonBundleId: map['balloonBundleId'] as String,
@@ -137,7 +143,7 @@ class SendMessageActions {
       appId: map['appId'] as int?,
       summary: map['summary'] as String?,
       caption: map['caption'] as String?,
-      image: imagePath == null ? null : base64Encode(await File(imagePath).readAsBytes()),
+      image: encodedImage,
       tempGuid: map['tempGuid'] as String,
       liveLayout: map['liveLayout'] as bool? ?? false,
     );
@@ -146,13 +152,14 @@ class SendMessageActions {
 
   /// Sends an attachment via HTTP.
   ///
-  /// Reads the file from [filePath] inside the isolate and constructs
-  /// [FormData] locally, avoiding cross-isolate byte transfer.
+  /// Reads the file from [filePath] on native platforms (avoiding cross-isolate byte
+  /// transfer) or uploads [fileBytes] directly on Web.
   static Future<Map<String, dynamic>> sendAttachmentMessage(dynamic data) async {
     final map = data as Map<String, dynamic>;
     final chatGuid = map['chatGuid'] as String;
     final tempGuid = map['tempGuid'] as String;
-    final filePath = map['filePath'] as String;
+    final filePath = map['filePath'] as String?;
+    final fileBytes = map['fileBytes'] as Uint8List?;
     final fileName = map['fileName'] as String;
     final fileSize = map['fileSize'] as int;
     final method = map['method'] as String?;
@@ -166,7 +173,7 @@ class SendMessageActions {
     final response = await (chunked ? HttpSvc.message.sendAttachmentChunked : HttpSvc.message.sendAttachment)(
       chatGuid,
       tempGuid,
-      PlatformFile(name: fileName, path: filePath, size: fileSize),
+      PlatformFile(name: fileName, path: filePath, bytes: fileBytes, size: fileSize),
       method: method,
       effectId: effectId,
       subject: subject,

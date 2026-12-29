@@ -10,22 +10,25 @@ import 'package:flutter/painting.dart';
 class CachedAssetImageProvider extends ImageProvider<CachedAssetImageProvider> {
   static const String uriSchemePrefix = 'media://';
 
-  final String namespace;
+  final MediaCacheNamespace namespace;
   final String key;
   final double scale;
 
   const CachedAssetImageProvider(this.namespace, this.key, {this.scale = 1.0});
 
   /// Formats a [namespace] and [key] into a persisted `media://<namespace>/<key>` URI.
-  static String formatUri(String namespace, String key) => '$uriSchemePrefix$namespace/$key';
+  static String formatUri(MediaCacheNamespace namespace, String key) => '$uriSchemePrefix${namespace.key}/$key';
 
-  /// Parses a `media://<namespace>/<key>` URI, or returns `null` if [path] is not one.
-  static ({String namespace, String key})? parseUri(String path) {
+  /// Parses a `media://<namespace>/<key>` URI, or returns `null` if [path] is not one
+  /// or its namespace is unrecognized.
+  static ({MediaCacheNamespace namespace, String key})? parseUri(String path) {
     if (!path.startsWith(uriSchemePrefix)) return null;
     final rest = path.substring(uriSchemePrefix.length);
     final slash = rest.indexOf('/');
     if (slash <= 0 || slash >= rest.length - 1) return null;
-    return (namespace: rest.substring(0, slash), key: rest.substring(slash + 1));
+    final namespace = MediaCacheNamespace.fromKey(rest.substring(0, slash));
+    if (namespace == null) return null;
+    return (namespace: namespace, key: rest.substring(slash + 1));
   }
 
   @override
@@ -38,7 +41,7 @@ class CachedAssetImageProvider extends ImageProvider<CachedAssetImageProvider> {
     return MultiFrameImageStreamCompleter(
       codec: _loadAsync(key, decode),
       scale: key.scale,
-      debugLabel: 'CachedAssetImageProvider(${key.namespace}/${key.key})',
+      debugLabel: 'CachedAssetImageProvider(${key.namespace.key}/${key.key})',
       informationCollector: () => <DiagnosticsNode>[
         DiagnosticsProperty<ImageProvider>('Image provider', this),
         DiagnosticsProperty<CachedAssetImageProvider>('Image key', key),
@@ -49,7 +52,7 @@ class CachedAssetImageProvider extends ImageProvider<CachedAssetImageProvider> {
   Future<ui.Codec> _loadAsync(CachedAssetImageProvider key, ImageDecoderCallback decode) async {
     final bytes = await MediaStoreSvc.readCachedAsset(key.namespace, key.key);
     if (bytes == null || bytes.isEmpty) {
-      throw StateError('Cached asset ${key.namespace}/${key.key} is missing or empty');
+      throw StateError('Cached asset ${key.namespace.key}/${key.key} is missing or empty');
     }
     final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
     return decode(buffer);

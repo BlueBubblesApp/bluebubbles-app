@@ -12,7 +12,6 @@ import 'package:get_it/get_it.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:universal_io/io.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 // ignore: non_constant_identifier_names
@@ -53,7 +52,7 @@ class AppUpdateService {
   /// [updateAvailable]/[availableUpdate] are refreshed for the settings page
   /// to render.
   Future<void> checkForUpdate({bool manual = false}) async {
-    if (!Platform.isAndroid) return;
+    if (!Capabilities.isAndroid) return;
     if (checking.value) return;
     if (!manual) {
       if (!SettingsSvc.settings.autoUpdateCheckEnabled.value) return;
@@ -125,7 +124,7 @@ class AppUpdateService {
   /// `open_filex`, which launches the `ACTION_VIEW` install intent — the app
   /// acts as the install source for its own update.
   Future<void> downloadAndInstall(AppUpdateInfo info) async {
-    if (!Platform.isAndroid) return;
+    if (!Capabilities.isAndroid) return;
     final apkUrl = info.apkDownloadUrl;
     if (apkUrl == null) {
       Logger.warn("No APK asset URL on update info, cannot install", tag: "AppUpdateService");

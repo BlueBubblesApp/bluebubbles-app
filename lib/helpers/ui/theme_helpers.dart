@@ -8,7 +8,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_acrylic/flutter_acrylic.dart';
 import 'package:get/get.dart';
-import 'package:universal_io/io.dart';
 
 class HexColor extends Color {
   HexColor(final String hexColor) : super(_getColorFromHex(hexColor));
@@ -109,7 +108,7 @@ class BubbleText extends ThemeExtension<BubbleText> {
 extension EmojiFontFallback on ThemeData {
   /// Windows' own font fallback misses newer emoji (e.g. U+1FAEA), so name the emoji font explicitly. Apply to every
   /// theme handed to a [Theme] widget, including per-chat themes resolved from [ThemeStruct]. No-op elsewhere.
-  ThemeData get withEmojiFallback => !Platform.isWindows
+  ThemeData get withEmojiFallback => !Capabilities.isWindows
       ? this
       : copyWith(
           textTheme: textTheme.apply(fontFamilyFallback: const ["Segoe UI Emoji"]),

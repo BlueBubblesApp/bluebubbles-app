@@ -50,4 +50,10 @@ class SharedPreferencesDatabaseActions {
 
   Future<void> setStorageEngine(String? engine) =>
       engine == null ? service.i.remove(_storageEngineKey) : service.i.setString(_storageEngineKey, engine);
+
+  static const String _startFreshResyncOnlyKey = 'startFreshResyncOnly';
+  bool getStartFreshResyncOnly() => service.i.getBool(_startFreshResyncOnlyKey) ?? false;
+
+  Future<void> setStartFreshResyncOnly(bool value) =>
+      value ? service.i.setBool(_startFreshResyncOnlyKey, true) : service.i.remove(_startFreshResyncOnlyKey);
 }

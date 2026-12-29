@@ -366,7 +366,7 @@ void main() {
           customThemeLight: 'solarized-light',
           customThemeDark: 'solarized-dark',
         ),
-        updateFlags: {'updateDisplayName': true, 'updateCustomThemes': true},
+        updateFields: const {ChatUpdateField.displayName, ChatUpdateField.customThemes},
       );
 
       expect(updated.id, created.id);

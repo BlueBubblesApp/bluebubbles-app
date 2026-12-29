@@ -69,7 +69,7 @@ void registerWebVisibilityListeners({required VoidCallback onVisible, required V
 /// Returns whether the browser tab is currently hidden (`document.hidden`).
 bool get isWebDocumentHidden => web.document.hidden;
 
-/// Prevents the browser's built-in Find shortcut (`Ctrl+F` / `F3`) so the app's
+/// Prevents the browser's built-in Find shortcut (`Ctrl+F` / `Cmd+F` / `F3`) so the app's
 /// own search shortcut handles it instead.
 void registerWebFindShortcutBlocker() {
   if (_findShortcutBlocked) return;
@@ -79,7 +79,7 @@ void registerWebFindShortcutBlocker() {
     ((web.Event event) {
       final keyEvent = event as web.KeyboardEvent;
       final key = keyEvent.key;
-      if (key == 'F3' || (keyEvent.ctrlKey && (key == 'f' || key == 'F'))) {
+      if (key == 'F3' || ((keyEvent.ctrlKey || keyEvent.metaKey) && (key == 'f' || key == 'F'))) {
         keyEvent.preventDefault();
       }
     }).toJS,

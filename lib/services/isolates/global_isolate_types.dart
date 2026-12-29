@@ -12,7 +12,6 @@ enum IsolateRequestType {
 
   // App actions
   checkForUpdate,
-  getFcmData,
 
   // Server actions
   checkForServerUpdate,
@@ -33,55 +32,16 @@ enum IsolateRequestType {
   syncAllSettings,
   syncSettings,
 
-  // Messages actions
-  getMessages,
-  loadPollThread,
-
-  // Chat actions
+  // Chat actions (heavy / background-safe pipelines)
   clearNotificationForChat,
-  markAllChatsRead,
-  markChatReadUnread,
-  startTyping,
-  stopTyping,
-  saveChat,
-  deleteChat,
-  softDeleteChat,
-  unDeleteChat,
-  addMessageToChat,
-  loadSupplementalData,
-  syncLatestMessages,
   bulkSyncChats,
-  getMessagesAsync,
-  getParticipantsAsync,
-  clearTranscriptAsync,
-  getChatsAsync,
 
-  // Handle actions
-  saveHandleAsync,
-  bulkSaveHandlesAsync,
-  findOneHandleAsync,
-  findHandlesAsync,
-
-  // ContactV2 actions (new contact service)
+  // ContactV2 actions (heavy contact matching, avatars, and server uploads)
   syncContactsToHandles,
   syncContactsToHandlesWithStats,
-  getStoredContactIds,
-  findOneContact,
-  getContactsForHandles,
-  getContactByAddress,
-  getAllContacts,
-  fetchNetworkContacts,
   getContactAvatar,
   uploadContactsV2,
   getAccountContactCounts,
-
-  // Attachment actions
-  saveAttachmentAsync,
-  bulkSaveAttachmentsAsync,
-  replaceAttachmentAsync,
-  findOneAttachmentAsync,
-  findAttachmentsAsync,
-  deleteAttachmentAsync,
 
   // Network actions
   setOriginOverride,
@@ -100,25 +60,6 @@ enum IsolateRequestType {
   sendAttachmentMessage,
   sendMultiAttachmentMessage,
   sendAppMessage,
-
-  // Message actions
-  replaceMessage,
-  deleteMessage,
-  softDeleteMessage,
-  fetchAssociatedMessagesAsync,
-  saveMessageAsync,
-  findOneAsync,
-  findAsync,
-  relinkMessagesToHandle,
-
-  // CustomGroup actions
-  getAllCustomGroups,
-  createCustomGroup,
-  renameCustomGroup,
-  updateCustomGroupChats,
-  setCustomGroupShowUnreadBadge,
-  deleteCustomGroup,
-  reorderCustomGroups,
 
   // Storage analyzer actions
   analyzeStorage,

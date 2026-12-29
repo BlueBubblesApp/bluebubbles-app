@@ -2,6 +2,7 @@ import 'package:bluebubbles/app/layouts/conversation_list/widgets/tile/conversat
 import 'package:bluebubbles/app/layouts/conversation_list/widgets/tile/trailing_state_mixin.dart';
 import 'package:bluebubbles/app/state/chat_state_scope.dart';
 import 'package:bluebubbles/app/wrappers/stateful_boilerplate.dart';
+import 'package:bluebubbles/database/entities/chat_entity.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/material.dart';
@@ -202,7 +203,7 @@ class _MaterialTrailingState extends CustomState<MaterialTrailing, void, Convers
               children: [
                 if (chatState.isPinned.value)
                   Icon(Icons.push_pin_outlined, size: 18, color: context.theme.colorScheme.outline),
-                if (muteType != "mute" && unread) ...[
+                if (ChatMuteType.fromKey(muteType) != ChatMuteType.mute && unread) ...[
                   if (chatState.isPinned.value) const SizedBox(width: 5),
                   Container(
                     width: 13,
@@ -213,8 +214,8 @@ class _MaterialTrailingState extends CustomState<MaterialTrailing, void, Convers
                     ),
                   ),
                 ],
-                if (muteType == "mute") const SizedBox(width: 5),
-                if (muteType == "mute")
+                if (ChatMuteType.fromKey(muteType) == ChatMuteType.mute) const SizedBox(width: 5),
+                if (ChatMuteType.fromKey(muteType) == ChatMuteType.mute)
                   Icon(
                     Icons.notifications_off_outlined,
                     color: controller.shouldHighlight.value || unread

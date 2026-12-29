@@ -6,11 +6,10 @@ import 'package:bluebubbles/services/backend/actions/message_actions.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:collection/collection.dart';
-import 'package:flutter/foundation.dart';
 
 class ChatActions {
   static Future<void> clearNotificationForChat(dynamic data) async {
-    if (kIsDesktop || kIsWeb) return;
+    if (!Capabilities.isAndroid) return;
     final chatId = data['chatId'] as int;
 
     await MethodChannelSvc.actions.deleteNotification(
@@ -63,11 +62,11 @@ class ChatActions {
   }
 
   static Future<int?> saveChat(dynamic data) async {
-    final updateFlags = (data['updateFlags'] as Map).cast<String, bool>();
+    final updateFields = (data['updateFields'] as Iterable).cast<ChatUpdateField>().toSet();
     final chatData = data['chatData'] as Map<String, dynamic>;
 
     final inputChat = Chat.fromMap(chatData);
-    final saved = await ChatRepo.upsertChat(inputChat, updateFlags: updateFlags);
+    final saved = await ChatRepo.upsertChat(inputChat, updateFields: updateFields);
     return saved.id;
   }
 
@@ -149,6 +148,17 @@ class ChatActions {
         inputMessage.handleFk ??= existing.handleFk;
         inputMessage.handle ??= existing.handle;
         inputMessage.chatId ??= existing.chatId;
+        inputMessage.isBookmarked = inputMessage.isBookmarked || existing.isBookmarked;
+        inputMessage.hasEffectPlayed = inputMessage.hasEffectPlayed || existing.hasEffectPlayed;
+        inputMessage.datePlayed ??= existing.datePlayed;
+        inputMessage.dateEdited ??= existing.dateEdited;
+        if (existing.metadata != null) {
+          final merged = Map<String, dynamic>.from(existing.metadata!);
+          if (inputMessage.metadata != null) {
+            merged.addAll(inputMessage.metadata!);
+          }
+          inputMessage.metadata = merged;
+        }
       }
 
       final dbChat = await ChatRepo.findByGuid(inputChat.guid);
@@ -249,7 +259,7 @@ class ChatActions {
       // Calculate if message is newer
       bool isNewer = false;
       // A Send Later message leaves the chat as it is until it's sent
-      if ((savedMessage?.id != null || kIsWeb) &&
+      if (savedMessage?.id != null &&
           checkForMessageText &&
           !inputMessage.isSendLater &&
           inputMessage.dateCreated != null &&
@@ -319,7 +329,7 @@ class ChatActions {
         await ChatRepo.updateLatestMessage(current.id!, latestMessage.id, latestMessage.dateCreated);
         if (toggleUnread && !(latestMessage.isFromMe ?? false)) {
           current.hasUnreadMessage = true;
-          await ChatRepo.upsertChat(current, updateFlags: const {'updateHasUnreadMessage': true});
+          await ChatRepo.upsertChat(current, updateFields: const {ChatUpdateField.hasUnreadMessage});
         }
       }
     }

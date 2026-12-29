@@ -13,8 +13,8 @@ class MessageInterface {
     return await MessageActions.getMessages() ?? const [];
   }
 
-  static Future<Message> replaceMessage({required String? oldGuid, required Map<String, dynamic> newMessageData}) {
-    return MessageActions.replaceMessageEntity(oldGuid, Message.fromMap(newMessageData));
+  static Future<Message> replaceMessage({required String? oldGuid, required Message newMessage}) {
+    return MessageActions.replaceMessageEntity(oldGuid, newMessage);
   }
 
   static Future<void> deleteMessage({required String guid}) {
@@ -51,12 +51,6 @@ class MessageInterface {
 
   static Future<Message?> findOneAsync({String? guid, String? associatedMessageGuid}) {
     return MessageActions.findOneEntity(guid: guid, associatedMessageGuid: associatedMessageGuid);
-  }
-
-  static Future<List<Message>> findAsync({String? conditionJson}) async {
-    final ids = await MessageRepo.findAllIds();
-    if (ids.isEmpty) return const [];
-    return MessageRepo.findManyByIds(ids);
   }
 
   /// Re-links any message whose `handleId` matches [handleId] (the sender's

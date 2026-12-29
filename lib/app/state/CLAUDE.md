@@ -15,10 +15,12 @@ ObjectBox entities are heavy (lazy-loaded relations, DB context required). Re-qu
 
 ## Key Rules
 - **Never write to a state object from UI code.** Only `*Internal()` methods may mutate observables.
+- **No direct DB or synchronous filesystem calls inside `lib/app/state/`.** Persistence (such as `MessageState.markEffectPlayed` via its injected `onEffectPlayed` callback) and legacy disk lookups (`ChatsService._hydrateLegacyChatBackground`) belong strictly in the owning service.
 - `*Internal()` methods are called exclusively by:
   - `ChatsService` (for `ChatState`)
   - `MessagesService` (for `MessageState` and `PollState`)
   - `MessagesService`, `OutgoingMessageHandler`, and `IncomingMessageHandler` (for `AttachmentState`)
+  - `HandleService` (for `HandleState`)
 - Each `Rx*` field is independent — a badge update does not trigger a title rebuild.
 
 ## ChatState Observable Fields

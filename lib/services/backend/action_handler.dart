@@ -57,7 +57,7 @@ class ActionHandler extends GetxService {
     }
 
     if (!LifecycleSvc.isAlive) {
-      if (kIsDesktop) {
+      if (Capabilities.isDesktopOs) {
         await showFaceTimeOverlay(callUuid, caller, chatIcon, isAudio);
       }
       await NotificationsSvc.createIncomingFaceTimeNotification(callUuid, caller, chatIcon, isAudio);

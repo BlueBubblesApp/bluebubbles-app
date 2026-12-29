@@ -19,7 +19,6 @@ export 'backend/sync/handle_sync_manager.dart';
 export 'backend/sync/incremental_sync_manager.dart';
 export 'backend/sync/sync_manager_impl.dart' show SyncStatus;
 export 'backend/sync/sync_service.dart';
-export 'backend/web/listeners.dart';
 export 'backend/action_handler.dart';
 export 'backend/incoming_message_handler.dart';
 export 'backend_ui_interop/event_dispatcher.dart';

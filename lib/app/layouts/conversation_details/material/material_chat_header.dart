@@ -202,12 +202,12 @@ class ExpressiveChatHeader extends StatelessWidget {
           },
         ),
         M3EButtonGroupItem(
-          icon: (chatState?.muteType.value ?? chat.muteType) == "mute"
+          icon: (chatState?.isMuted ?? chat.isMuted)
               ? Icons.notifications_off_outlined
               : Icons.notifications_outlined,
           label: "Mute",
           onPressed: () {
-            final isMuted = (chatState?.muteType.value ?? chat.muteType) == "mute";
+            final isMuted = chatState?.isMuted ?? chat.isMuted;
             ChatsSvc.setChatMuted(chatState?.chat ?? chat, !isMuted);
           },
         ),

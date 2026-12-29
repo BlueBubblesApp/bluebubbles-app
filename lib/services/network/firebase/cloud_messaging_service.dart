@@ -5,7 +5,6 @@ import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:universal_io/io.dart';
 import 'package:get_it/get_it.dart';
@@ -30,7 +29,7 @@ class CloudMessagingService {
     // Skip registration entirely in that case: nothing is attempted, so a transient Firebase failure
     // can't surface the "Failed to register FCM device!" banner for a transport they aren't using.
     // The server drops the device via its inactivity purge, so FCM stops being a delivery route.
-    if (!kIsDesktop && !kIsWeb && !SettingsSvc.settings.enableFcm.value) {
+    if (Capabilities.hasFcmPush && !SettingsSvc.settings.enableFcm.value) {
       Logger.debug("FCM is disabled in settings, skipping registration", tag: 'FCM-Auth');
       return;
     }
@@ -84,11 +83,11 @@ class CloudMessagingService {
       closeCompleter = true;
     }
 
-    // Don't do anything if on web or desktop
-    if (kIsWeb || kIsDesktop) {
+    // Don't do anything if FCM push is unsupported (web or desktop)
+    if (!Capabilities.hasFcmPush) {
       await getOrCreateUniqueId();
       Logger.debug(
-        "Platform ${kIsWeb ? "web" : Platform.operatingSystem} detected, not authing with FCM!",
+        "Platform ${Capabilities.isWeb ? "web" : Platform.operatingSystem} detected, not authing with FCM!",
         tag: 'FCM-Auth',
       );
       closeCompleter = true;

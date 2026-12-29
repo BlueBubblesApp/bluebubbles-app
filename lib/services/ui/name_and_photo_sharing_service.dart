@@ -56,7 +56,7 @@ class NameAndPhotoSharingService {
   /// differs from the last one offered for an existing device contact. Cancelling the subscription stops the lookups.
   Stream<SharedNameAndPhoto> sharedWithYouIn(Chat chat) async* {
     // Desktop has no address book to add to or update
-    if (kIsDesktop || !isAvailableIn(chat)) return;
+    if (Capabilities.isDesktopOs || !isAvailableIn(chat)) return;
     // One per address: a merged iMessage/SMS chat has two handles for the same person (#3448)
     for (final handle in chat.people) {
       // Photo updates need a native contact to write to
@@ -79,7 +79,7 @@ class NameAndPhotoSharingService {
   /// Whether any participant in [chat] has a photo that was applied or dismissed, for [offerPhotosAgain]. Desktop
   /// never offers photos.
   bool hasSeenPhotos(Chat chat) {
-    if (_photoChanges.value < 0 || kIsDesktop || !isAvailableIn(chat)) return false;
+    if (_photoChanges.value < 0 || Capabilities.isDesktopOs || !isAvailableIn(chat)) return false;
     return chat.people.any((h) => PrefsSvc.messaging.getSeenSharedPhoto(h.address) != null);
   }
 

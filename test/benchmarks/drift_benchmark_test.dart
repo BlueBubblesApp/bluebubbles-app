@@ -123,7 +123,7 @@ Future<_BenchmarkStats> _runBenchmark({
 }
 
 Future<AppDatabase> _openTempDb(Directory dir, {String filename = 'bluebubbles_bench.sqlite'}) {
-  return AppDatabase.open(dbPath: '${dir.path}/$filename', enableIsolateSharing: false);
+  return AppDatabase.open(dbPath: '${dir.path}/$filename', mode: DriftConnectionMode.directBackground);
 }
 
 /// Deterministic message count per chat summing to exactly [_messageCount] (25,000):

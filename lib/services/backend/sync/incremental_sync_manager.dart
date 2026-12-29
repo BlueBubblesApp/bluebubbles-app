@@ -542,7 +542,7 @@ class IncrementalSyncManager extends SyncManager {
       final photos = dropKnownGroupPhotoResends(item.value, theChat.knownGroupPhotoGuid);
       if (photos.known != theChat.knownGroupPhotoGuid) {
         theChat.knownGroupPhotoGuid = photos.known;
-        await ChatRepo.upsertChat(theChat, updateFlags: const {'updateKnownGroupPhotoGuid': true});
+        await ChatRepo.upsertChat(theChat, updateFields: const {ChatUpdateField.knownGroupPhotoGuid});
       }
       if (photos.kept.isEmpty) continue;
 

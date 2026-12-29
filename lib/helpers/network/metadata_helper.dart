@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/network/metadata/metadata.dart';
+import 'package:bluebubbles/helpers/platform/platform_capabilities.dart';
 import 'package:bluebubbles/helpers/types/constants.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
@@ -185,7 +186,7 @@ abstract final class MetadataHelper {
     bool isIcon = false,
     bool bypassGate = false,
   }) async {
-    if (kIsWeb) return null;
+    if (!Capabilities.hasLocalFileSystem) return null;
 
     final storedHash = isIcon
         ? MessageMetadataStore.iconHash(message, slot)

@@ -2,9 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:bluebubbles/database/models.dart';
-import 'package:bluebubbles/helpers/network/network_helpers.dart';
-import 'package:bluebubbles/helpers/types/helpers/misc_helpers.dart';
-import 'package:bluebubbles/helpers/ui/ui_helpers.dart';
+import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/backend/interfaces/contact_v2_interface.dart';
 import 'package:bluebubbles/services/backend/interfaces/sync_interface.dart';
 import 'package:bluebubbles/services/backend/sync/send_later_reconciler.dart';
@@ -14,7 +12,6 @@ import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:get/get.dart' hide Response;
 import 'package:get_it/get_it.dart';
-import 'package:universal_io/universal_io.dart';
 
 // ignore: non_constant_identifier_names
 SyncService get SyncSvc => GetIt.I<SyncService>();
@@ -106,18 +103,31 @@ class SyncService {
       final latestPerChat = Map<String, int>.from(data['latestMessageIdPerChat'] as Map);
 
       // repositionImmediate: false so a page touching many chats rebuilds the list once.
-      for (final entry in latestPerChat.entries) {
-        final msg = await MessageRepo.findById(entry.value);
-        if (msg == null) continue;
-        // If this chat was created for the first time during this sync,
-        // ChatState doesn't exist yet — register it so updateChatLatestMessage
-        // isn't a silent no-op.
-        if (ChatsSvc.getChatState(entry.key) == null) {
-          final chat = await ChatRepo.findByGuid(entry.key);
-          if (chat != null) await ChatsSvc.addChat(chat, immediate: true);
+      // Batch-fetch latest messages and any newly created chats in O(1) queries instead of N+1.
+      if (latestPerChat.isNotEmpty) {
+        final fetchedMessages = await MessageRepo.findManyByIds(latestPerChat.values.toList());
+        final messageById = <int, Message>{
+          for (final m in fetchedMessages)
+            if (m.id != null) m.id!: m,
+        };
+
+        final missingChatGuids = [
+          for (final entry in latestPerChat.entries)
+            if (messageById.containsKey(entry.value) && ChatsSvc.getChatState(entry.key) == null) entry.key,
+        ];
+        if (missingChatGuids.isNotEmpty) {
+          final fetchedChats = await ChatRepo.findByGuids(missingChatGuids);
+          for (final chat in fetchedChats) {
+            await ChatsSvc.addChat(chat, immediate: true);
+          }
         }
-        ChatsSvc.updateChatLatestMessage(entry.key, msg, repositionImmediate: false);
-        processedSubtitleByChat[entry.key] = entry.value;
+
+        for (final entry in latestPerChat.entries) {
+          final msg = messageById[entry.value];
+          if (msg == null) continue;
+          ChatsSvc.updateChatLatestMessage(entry.key, msg, repositionImmediate: false);
+          processedSubtitleByChat[entry.key] = entry.value;
+        }
       }
 
       // Only an open conversation view needs the individual messages — every other
@@ -227,7 +237,7 @@ class SyncService {
     }
 
     var contactSyncResult = true;
-    if (!kIsDesktop) {
+    if (Capabilities.hasNativeContacts) {
       contactSyncResult = await performContactSyncToHandles();
     } else if (!chatSyncFailed &&
         (_lastServerContactSync == null ||
@@ -261,6 +271,17 @@ class SyncService {
 
   /// The one pending catch-up sync, if a [startIncrementalSync] `catchUp` request was held off.
   Timer? _catchUpTimer;
+
+  /// Cancels any scheduled catch-up timer and waits until an active incremental sync finishes
+  /// (used before closing/hot-swapping the database engine).
+  Future<void> quiesceForDatabaseSwitch({Duration timeout = const Duration(seconds: 15)}) async {
+    _catchUpTimer?.cancel();
+    _catchUpTimer = null;
+    final deadline = DateTime.now().add(timeout);
+    while (isIncrementalSyncing.value && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+  }
 
   void _scheduleCatchUp(Duration wait, bool useGlobalIsolate) {
     if (_catchUpTimer?.isActive ?? false) return;
@@ -297,7 +318,7 @@ class SyncService {
   Future<bool> performContactSyncToServer() async {
     try {
       // Auto upload contacts if requested
-      if (Platform.isAndroid && SettingsSvc.settings.syncContactsAutomatically.value) {
+      if (Capabilities.hasNativeContacts && SettingsSvc.settings.syncContactsAutomatically.value) {
         Logger.debug("Starting contact upload to server...", tag: "Contact Upload");
         final contactUploadStopwatch = Stopwatch()..start();
         // Get all contacts from ContactServiceV2

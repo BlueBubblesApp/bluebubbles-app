@@ -9,7 +9,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:get/get.dart';
-import 'package:universal_io/io.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 /// Bridge to OpenPigeon, an Android GamePigeon client that plugs in as a Madrid extension
@@ -36,7 +35,7 @@ class OpenPigeon {
 
   // Mirrors the server's app-message routes: reading a payload needs Pro, and sending one also needs the server's
   // Private API.
-  static bool get _onV2 => !kIsWeb && Platform.isAndroid && SettingsSvc.serverDetails.isV2Server;
+  static bool get _onV2 => Capabilities.isAndroid && SettingsSvc.serverDetails.isV2Server;
 
   /// The server could send games with a subscription, so they're shown, locked if it has none. Not in a bubble: only
   /// MainActivity's engine has the OpenPigeon host, so a bubble would always see it as missing and offer the store.
@@ -114,7 +113,7 @@ class OpenPigeon {
 
   /// Re-checks the install, which can change while the app is in the background. The license is [SubscriptionSvc]'s.
   static Future<void> refresh() async {
-    if (kIsWeb || !Platform.isAndroid) return;
+    if (!Capabilities.isAndroid) return;
     try {
       installed.value = await _channel.invokeMethod<bool>('installed') ?? false;
     } on PlatformException catch (e) {

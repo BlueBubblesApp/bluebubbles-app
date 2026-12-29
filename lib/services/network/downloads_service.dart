@@ -231,7 +231,7 @@ class AttachmentDownloadController extends GetxController {
 
     Logger.error("Attachment download failed for ${attachment.guid} ($reason)", error: error, trace: trace);
 
-    if (!kIsWeb && tempPath != null) {
+    if (Capabilities.hasLocalFileSystem && tempPath != null) {
       try {
         final tempFile = File(tempPath);
         if (await tempFile.exists()) await tempFile.delete();
@@ -306,7 +306,7 @@ class AttachmentDownloadController extends GetxController {
     // AttachmentsSvc.getContent and the gallery's image-size prober treat file presence
     // as readiness, and decoding a partially-written image poisons Flutter's ImageCache
     // with a failure that sticks until the widget is disposed ("Failed to display image").
-    final savePath = kIsWeb ? null : attachment.path;
+    final savePath = Capabilities.hasLocalFileSystem ? attachment.path : null;
     final tempPath = savePath == null ? null : "$savePath.part";
 
     final Response? response = await HttpSvc.attachment
@@ -319,7 +319,7 @@ class AttachmentDownloadController extends GetxController {
             // -1 for `total` when the server omits Content-Length. Either can be
             // missing, so fall back to whichever is usable rather than asserting
             // one with `!` -- a throw here fails an otherwise fine download.
-            final int denominator = kIsWeb ? total : (attachment.totalBytes ?? total);
+            final int denominator = !Capabilities.hasLocalFileSystem ? total : (attachment.totalBytes ?? total);
             setProgress(denominator > 0 ? count / denominator : 0);
           },
         )
@@ -392,7 +392,7 @@ class AttachmentDownloadController extends GetxController {
 
     // Handle web-specific processing (bytes in memory)
     Uint8List? bytes;
-    if (kIsWeb) {
+    if (!Capabilities.hasLocalFileSystem) {
       if (attachment.mimeType == "image/gif") {
         bytes = await fixSpeedyGifs(response.data);
       } else {
@@ -434,7 +434,7 @@ class AttachmentDownloadController extends GetxController {
     }
 
     // Load image properties before displaying (so UI shows correct dimensions immediately)
-    if (!kIsWeb && attachment.mimeStart == "image") {
+    if (Capabilities.hasLocalFileSystem && attachment.mimeStart == "image") {
       try {
         await AttachmentsSvc.loadImageProperties(attachment, actualPath: attachment.path);
       } catch (ex) {
@@ -445,9 +445,9 @@ class AttachmentDownloadController extends GetxController {
     // Create the PlatformFile
     file.value = PlatformFile(
       name: attachment.transferName!,
-      path: kIsWeb ? null : attachment.path,
-      size: kIsWeb ? bytes!.length : await File(attachment.path).length(),
-      bytes: kIsWeb ? bytes : null,
+      path: Capabilities.hasLocalFileSystem ? attachment.path : null,
+      size: !Capabilities.hasLocalFileSystem ? bytes!.length : await File(attachment.path).length(),
+      bytes: !Capabilities.hasLocalFileSystem ? bytes : null,
     );
 
     // Mark attachment as downloaded and save to database
@@ -462,15 +462,14 @@ class AttachmentDownloadController extends GetxController {
   /// complete: mirroring bytes to disk on desktop, and the auto-save setting.
   Future<void> _runPostCompletionHandling() async {
     // Desktop-specific handling
-    if (kIsDesktop && attachment.bytes != null) {
+    if (Capabilities.isDesktopOs && attachment.bytes != null) {
       File _file = await File(attachment.path).create(recursive: true);
       await _file.writeAsBytes(attachment.bytes!.toList());
     }
 
     // Auto-save handling
     if (SettingsSvc.settings.autoSave.value &&
-        !kIsWeb &&
-        !kIsDesktop &&
+        Capabilities.isMobileOs &&
         !(attachment.isOutgoing ?? false) &&
         !(attachment.message?.isInteractive ?? false)) {
       if (attachment.mimeType?.startsWith("image") ?? false) {

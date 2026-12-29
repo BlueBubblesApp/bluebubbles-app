@@ -433,12 +433,18 @@ List<Message> hydrateObxMessages(Store store, List<obx.Message> rows, {bool incl
 
   return [
     for (final row in rows)
-      messageFromObx(
-        row,
-        chat: resolveChat(row.chat.targetId),
-        handle: resolveHandle(row.handleRelation.targetId),
-        attachments: attachmentsForObxMessage(row),
-      ),
+      () {
+        final msg = messageFromObx(
+          row,
+          chat: resolveChat(row.chat.targetId),
+          handle: resolveHandle(row.handleRelation.targetId),
+          attachments: attachmentsForObxMessage(row),
+        );
+        for (final att in msg.attachments) {
+          att.message = msg;
+        }
+        return msg;
+      }(),
   ];
 }
 
@@ -495,11 +501,15 @@ List<Chat> hydrateObxChats(Store store, List<obx.Chat> rows) {
           if (latestId <= 0) return null;
           final msgRow = latestMsgById[latestId];
           if (msgRow == null) return null;
-          return messageFromObx(
+          final latestMsg = messageFromObx(
             msgRow,
             handle: resolveHandleById(msgRow.handleRelation.targetId),
             attachments: attachmentsForObxMessage(msgRow),
           );
+          for (final att in latestMsg.attachments) {
+            att.message = latestMsg;
+          }
+          return latestMsg;
         }(),
         handles: [for (final h in row.handles) cacheObxHandle(h)],
         customGroupIds: [
@@ -510,8 +520,8 @@ List<Chat> hydrateObxChats(Store store, List<obx.Chat> rows) {
   ];
 }
 
-/// Compares two ObjectBox chats using Drift's active chat ordering:
-/// `isPinned DESC, pinIndex ASC (nulls first), latestMessageDate DESC (nulls last)`.
+/// Compares two ObjectBox chats using active chat ordering:
+/// `isPinned DESC, pinIndex ASC (nulls last), latestMessageDate DESC (nulls last)`.
 int compareActiveObxChats(obx.Chat a, obx.Chat b) {
   final pinnedCmp = (b.isPinned == true ? 1 : 0).compareTo(a.isPinned == true ? 1 : 0);
   if (pinnedCmp != 0) return pinnedCmp;
@@ -519,8 +529,8 @@ int compareActiveObxChats(obx.Chat a, obx.Chat b) {
   final aPin = a.pinIndex;
   final bPin = b.pinIndex;
   if (aPin != bPin) {
-    if (aPin == null) return -1;
-    if (bPin == null) return 1;
+    if (aPin == null) return 1;
+    if (bPin == null) return -1;
     final pinCmp = aPin.compareTo(bPin);
     if (pinCmp != 0) return pinCmp;
   }

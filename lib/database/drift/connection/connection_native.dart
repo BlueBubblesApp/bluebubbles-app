@@ -26,13 +26,13 @@ QueryExecutor Function() _createNativeOpener(String dbPath, bool logStatements) 
 /// Opens a Drift SQLite database connection on native platforms (Android, iOS, macOS, Windows, Linux).
 ///
 /// Ensures the parent directory of [dbPath] exists before opening.
-/// When [enableIsolateSharing] is `true`, spawns a persistent [DriftIsolate] and exposes its
+/// When [mode] is [DriftConnectionMode.sharedIsolate], spawns a persistent [DriftIsolate] and exposes its
 /// [SendPort] via [DriftConnectionResult.isolateConnectPort] so background isolates
 /// (e.g. `GlobalIsolate` / `IncrementalSyncIsolate`) can attach to the same DB isolate via
 /// [attachToDriftIsolate].
 Future<DriftConnectionResult> openDriftConnection({
   required String dbPath,
-  bool enableIsolateSharing = true,
+  DriftConnectionMode mode = DriftConnectionMode.sharedIsolate,
   bool logStatements = false,
 }) async {
   final file = File(dbPath);
@@ -41,13 +41,14 @@ Future<DriftConnectionResult> openDriftConnection({
     await parent.create(recursive: true);
   }
 
-  if (enableIsolateSharing) {
+  if (mode == DriftConnectionMode.sharedIsolate) {
     final isolate = await DriftIsolate.spawn(_createNativeOpener(dbPath, logStatements));
     final QueryExecutor executor = await isolate.connect(singleClientMode: false);
     return DriftConnectionResult(
       executor: executor,
       backendDescription: 'native-sqlite-wal',
       isolateConnectPort: isolate.connectPort,
+      shutdown: () => isolate.shutdownAll(),
     );
   }
 

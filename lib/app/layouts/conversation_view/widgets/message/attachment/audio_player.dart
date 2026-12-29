@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:audio_waveforms/audio_waveforms.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
+import 'package:bluebubbles/helpers/platform/web_browser_helpers.dart';
 // it does actually export (Web only)
 // ignore: undefined_hidden_name
 import 'package:bluebubbles/database/models.dart' hide PlayerState;
@@ -277,6 +278,7 @@ class _WebAudioPlayerState extends State<AudioPlayer>
   PlatformFile get file => widget.file;
 
   MediaPlayerAdapter? _adapter;
+  String? _blobUrl;
   StreamSubscription<bool>? _playingSub;
   StreamSubscription<Duration>? _positionSub;
   StreamSubscription<Duration>? _durationSub;
@@ -303,6 +305,10 @@ class _WebAudioPlayerState extends State<AudioPlayer>
     _positionSub?.cancel();
     _durationSub?.cancel();
     _adapter?.dispose();
+    if (_blobUrl != null) {
+      revokeBlobUrl(_blobUrl!);
+      _blobUrl = null;
+    }
     animController.dispose();
     super.dispose();
   }
@@ -314,11 +320,13 @@ class _WebAudioPlayerState extends State<AudioPlayer>
         return source.url.toString();
       }
       if (source is MemoryBytesAttachmentSource) {
-        return Uri.dataFromBytes(source.bytes, mimeType: attachment!.mimeType ?? 'audio/mpeg').toString();
+        _blobUrl = createBlobUrl(source.bytes, attachment!.mimeType ?? 'audio/mpeg');
+        return _blobUrl;
       }
     }
     if (file.bytes != null) {
-      return Uri.dataFromBytes(file.bytes!, mimeType: attachment?.mimeType ?? 'audio/mpeg').toString();
+      _blobUrl = createBlobUrl(file.bytes!, attachment?.mimeType ?? 'audio/mpeg');
+      return _blobUrl;
     }
     return file.path;
   }

@@ -82,18 +82,37 @@ class WebMediaStore extends MediaStore {
     };
   }
 
-  String _cacheName(String namespace) => 'bluebubbles-${MediaStore.sanitizeCacheSegment(namespace)}';
+  @override
+  ImageProvider? imageProviderFor({
+    Uint8List? bytes,
+    String? localPath,
+    Attachment? attachment,
+    bool preferConverted = false,
+  }) {
+    if (bytes != null && bytes.isNotEmpty) {
+      return MemoryImage(bytes);
+    }
+    if (attachment != null) {
+      return resolveImageProvider(attachment, preferConverted: preferConverted);
+    }
+    return null;
+  }
 
-  String _cacheRequestUrl(String namespace, String key) {
-    final safeNamespace = MediaStore.sanitizeCacheSegment(namespace);
+  @override
+  Future<Uint8List?> readFileBytes({Uint8List? bytes, String? localPath}) async => bytes;
+
+  String _cacheName(MediaCacheNamespace namespace) => 'bluebubbles-${MediaStore.sanitizeCacheSegment(namespace.key)}';
+
+  String _cacheRequestUrl(MediaCacheNamespace namespace, String key) {
+    final safeNamespace = MediaStore.sanitizeCacheSegment(namespace.key);
     final safeKey = MediaStore.sanitizeCacheSegment(key);
     return 'https://bluebubbles.local/cache/$safeNamespace/$safeKey';
   }
 
-  String _memoryKey(String namespace, String key) =>
-      '${MediaStore.sanitizeCacheSegment(namespace)}/${MediaStore.sanitizeCacheSegment(key)}';
+  String _memoryKey(MediaCacheNamespace namespace, String key) =>
+      '${MediaStore.sanitizeCacheSegment(namespace.key)}/${MediaStore.sanitizeCacheSegment(key)}';
 
-  Uint8List? _readMemory(String namespace, String key) {
+  Uint8List? _readMemory(MediaCacheNamespace namespace, String key) {
     final fullKey = _memoryKey(namespace, key);
     final value = _memoryCache.remove(fullKey);
     if (value != null) {
@@ -102,7 +121,7 @@ class WebMediaStore extends MediaStore {
     return value;
   }
 
-  void _writeMemory(String namespace, String key, Uint8List bytes) {
+  void _writeMemory(MediaCacheNamespace namespace, String key, Uint8List bytes) {
     if (bytes.lengthInBytes > maxMemoryCacheBytes) return;
     final fullKey = _memoryKey(namespace, key);
     final existing = _memoryCache.remove(fullKey);
@@ -122,15 +141,15 @@ class WebMediaStore extends MediaStore {
     }
   }
 
-  void _deleteMemory(String namespace, String key) {
+  void _deleteMemory(MediaCacheNamespace namespace, String key) {
     final removed = _memoryCache.remove(_memoryKey(namespace, key));
     if (removed != null) {
       _memoryCacheBytes -= removed.lengthInBytes;
     }
   }
 
-  void _clearMemoryNamespace(String namespace) {
-    final prefix = '${MediaStore.sanitizeCacheSegment(namespace)}/';
+  void _clearMemoryNamespace(MediaCacheNamespace namespace) {
+    final prefix = '${MediaStore.sanitizeCacheSegment(namespace.key)}/';
     final keysToRemove = _memoryCache.keys.where((k) => k.startsWith(prefix)).toList();
     for (final key in keysToRemove) {
       final removed = _memoryCache.remove(key);
@@ -140,7 +159,7 @@ class WebMediaStore extends MediaStore {
     }
   }
 
-  Future<web.Cache?> _openCache(String namespace) async {
+  Future<web.Cache?> _openCache(MediaCacheNamespace namespace) async {
     try {
       return await web.window.caches.open(_cacheName(namespace)).toDart;
     } catch (_) {
@@ -149,7 +168,7 @@ class WebMediaStore extends MediaStore {
   }
 
   @override
-  Future<Uint8List?> readCachedAsset(String namespace, String key) async {
+  Future<Uint8List?> readCachedAsset(MediaCacheNamespace namespace, String key) async {
     final cache = await _openCache(namespace);
     if (cache != null) {
       try {
@@ -166,7 +185,7 @@ class WebMediaStore extends MediaStore {
   }
 
   @override
-  Future<void> writeCachedAsset(String namespace, String key, Uint8List bytes) async {
+  Future<void> writeCachedAsset(MediaCacheNamespace namespace, String key, Uint8List bytes) async {
     final cache = await _openCache(namespace);
     if (cache != null) {
       try {
@@ -182,7 +201,7 @@ class WebMediaStore extends MediaStore {
   }
 
   @override
-  Future<bool> hasCachedAsset(String namespace, String key) async {
+  Future<bool> hasCachedAsset(MediaCacheNamespace namespace, String key) async {
     final cache = await _openCache(namespace);
     if (cache != null) {
       try {
@@ -196,7 +215,7 @@ class WebMediaStore extends MediaStore {
   }
 
   @override
-  Future<void> deleteCachedAsset(String namespace, String key) async {
+  Future<void> deleteCachedAsset(MediaCacheNamespace namespace, String key) async {
     final cache = await _openCache(namespace);
     if (cache != null) {
       try {
@@ -209,7 +228,7 @@ class WebMediaStore extends MediaStore {
   }
 
   @override
-  Future<void> clearNamespace(String namespace) async {
+  Future<void> clearNamespace(MediaCacheNamespace namespace) async {
     try {
       await web.window.caches.delete(_cacheName(namespace)).toDart;
     } catch (_) {
@@ -228,6 +247,7 @@ class WebMediaStore extends MediaStore {
   }) async {
     String? href;
     String? objectUrlToRevoke;
+    var openInNewTabFallback = false;
 
     if (bytes != null) {
       final blob = web.Blob(
@@ -237,7 +257,23 @@ class WebMediaStore extends MediaStore {
       objectUrlToRevoke = web.URL.createObjectURL(blob);
       href = objectUrlToRevoke;
     } else if (remoteUrl != null) {
-      href = remoteUrl.toString();
+      // Cross-origin <a download> is ignored by browsers and navigates the SPA tab away.
+      // Fetch into a same-origin Blob object URL first so the download triggers cleanly;
+      // fall back to opening in a new tab if CORS blocks fetch.
+      try {
+        final response = await web.window.fetch(remoteUrl.toString().toJS).toDart;
+        if (response.ok) {
+          final blob = await response.blob().toDart;
+          objectUrlToRevoke = web.URL.createObjectURL(blob);
+          href = objectUrlToRevoke;
+        }
+      } catch (_) {
+        // Fall through to new-tab fallback below.
+      }
+      if (href == null) {
+        href = remoteUrl.toString();
+        openInNewTabFallback = true;
+      }
     } else {
       return null;
     }
@@ -245,6 +281,9 @@ class WebMediaStore extends MediaStore {
     final anchor = web.document.createElement('a') as web.HTMLAnchorElement;
     anchor.href = href;
     anchor.download = fileName;
+    if (openInNewTabFallback) {
+      anchor.target = '_blank';
+    }
     anchor.rel = 'noopener';
     anchor.style.display = 'none';
     web.document.body?.append(anchor);

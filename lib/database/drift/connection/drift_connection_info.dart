@@ -6,6 +6,17 @@ const String driftDbFilename = 'bluebubbles.sqlite';
 /// Filename used for staging/temporary Drift SQLite database writes (e.g. during migration).
 const String driftDbTempFilename = 'bluebubbles.sqlite.tmp';
 
+/// Controls how a native Drift SQLite connection runs its background database isolate.
+enum DriftConnectionMode {
+  /// Spawns a persistent multi-client `DriftIsolate` and exposes its `SendPort` via
+  /// [DriftConnectionResult.isolateConnectPort] so secondary isolates can attach to it.
+  sharedIsolate,
+
+  /// Opens a single-client `NativeDatabase.createInBackground` executor without spawning
+  /// a shared `DriftIsolate` (used for short-lived migration, benchmark, and test handles).
+  directBackground,
+}
+
 /// Metadata and executor returned when opening or attaching to a Drift database connection.
 class DriftConnectionResult {
   /// The Drift [QueryExecutor] (or [DatabaseConnection]) ready to pass to the generated database.
@@ -24,10 +35,16 @@ class DriftConnectionResult {
   /// Always `null` on web or when isolate sharing is disabled.
   final Object? isolateConnectPort;
 
+  /// Optional shutdown hook that tears down the owning background `DriftIsolate`
+  /// when closing the main database connection. Always `null` for attached secondary
+  /// isolates, in-memory connections, and Web connections.
+  final Future<void> Function()? shutdown;
+
   const DriftConnectionResult({
     required this.executor,
     required this.backendDescription,
     this.missingWebFeatures = const [],
     this.isolateConnectPort,
+    this.shutdown,
   });
 }

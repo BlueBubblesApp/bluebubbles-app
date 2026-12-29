@@ -213,24 +213,9 @@ class _FakeVideoPlayerController extends ValueNotifier<VideoPlayerValue> impleme
 
 void main() {
   group('MediaPlayerAdapter factory and platform contract', () {
-    test('createMediaPlayerAdapter returns native adapter on VM with safe defaults', () async {
-      final adapter = createMediaPlayerAdapter();
-
-      expect(adapter, isA<MediaPlayerAdapter>());
-      expect(adapter, isA<NativeMediaPlayerAdapter>());
-      expect(adapter.isInitialized, isFalse);
-      expect(adapter.isPlaying, isFalse);
-      expect(adapter.aspectRatio, equals(1.0));
-      expect(adapter.buildVideoWidget(), isA<SizedBox>());
-
-      // Safe no-ops before initialization.
-      await adapter.play();
-      await adapter.pause();
-      await adapter.seek(const Duration(seconds: 5));
-      await adapter.setVolume(0.5);
-      await adapter.setLooping(true);
-
-      await adapter.dispose();
+    test('native stub ensureMediaPlayerInitialized is no-op and createMediaPlayerAdapter throws UnsupportedError', () {
+      expect(() => ensureMediaPlayerInitialized(), returnsNormally);
+      expect(() => createMediaPlayerAdapter(), throwsUnsupportedError);
     });
 
     test('web factory and ensureMediaPlayerInitialized are clean and functional', () async {
@@ -265,35 +250,6 @@ void main() {
   });
 
   group('Disposal idempotency', () {
-    test('NativeMediaPlayerAdapter dispose is idempotent sequentially and concurrently', () async {
-      final adapter = NativeMediaPlayerAdapter();
-
-      final playingDone = adapter.playingStream.drain<void>();
-      final positionDone = adapter.positionStream.drain<void>();
-      final durationDone = adapter.durationStream.drain<void>();
-
-      await Future.wait<void>(<Future<void>>[adapter.dispose(), adapter.dispose()]);
-      await adapter.dispose();
-
-      await expectLater(playingDone, completes);
-      await expectLater(positionDone, completes);
-      await expectLater(durationDone, completes);
-
-      expect(adapter.isInitialized, isFalse);
-      expect(adapter.isPlaying, isFalse);
-      expect(adapter.aspectRatio, equals(1.0));
-      expect(adapter.buildVideoWidget(), isA<SizedBox>());
-
-      await expectLater(() => adapter.initialize(source: '/tmp/video.mp4'), throwsStateError);
-
-      // Post-dispose playback controls remain safe no-ops.
-      await adapter.play();
-      await adapter.pause();
-      await adapter.seek(const Duration(seconds: 2));
-      await adapter.setVolume(0.5);
-      await adapter.setLooping(false);
-    });
-
     test('WebMediaPlayerAdapter dispose is idempotent and disposes controller once', () async {
       late _FakeVideoPlayerController fakeController;
       final adapter = web_adapter.WebMediaPlayerAdapter(

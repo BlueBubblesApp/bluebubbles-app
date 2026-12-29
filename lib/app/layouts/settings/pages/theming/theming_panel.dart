@@ -565,7 +565,7 @@ class _ThemingPanelState extends CustomState<ThemingPanel, void, ThemingPanelCon
                               if (res == null) return;
                               final bytes = await res.readAsBytes();
 
-                              await MediaStoreSvc.writeCachedAsset('fonts', 'apple.ttf', bytes);
+                              await MediaStoreSvc.writeCachedAsset(MediaCacheNamespace.fonts, 'apple.ttf', bytes);
 
                               final fontLoader = FontLoader("Apple Color Emoji");
                               final cachedFontBytes = ByteData.view(bytes.buffer);
@@ -665,7 +665,7 @@ class _ThemingPanelState extends CustomState<ThemingPanel, void, ThemingPanelCon
                       SettingsTile(
                         onTap: () async {
                           if (!Capabilities.hasLocalFileSystem) {
-                            await MediaStoreSvc.deleteCachedAsset('fonts', 'apple.ttf');
+                            await MediaStoreSvc.deleteCachedAsset(MediaCacheNamespace.fonts, 'apple.ttf');
                           } else {
                             final file = File(join(FilesystemSvc.fontPath, 'apple.ttf'));
                             await file.delete();

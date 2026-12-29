@@ -9,6 +9,7 @@ import 'package:bluebubbles/database/io/handle.dart' as obx;
 import 'package:bluebubbles/database/io/message.dart' as obx;
 import 'package:bluebubbles/database/repositories/interfaces/chat_repository.dart';
 import 'package:bluebubbles/database/repositories/objectbox/objectbox_mappers.dart';
+import 'package:bluebubbles/database/repositories/objectbox/objectbox_worker.dart';
 import 'package:bluebubbles/generated/objectbox.g.dart';
 
 /// Native ObjectBox repository for persisted [Chat] conversations and their participant handles.
@@ -24,44 +25,50 @@ class ObjectBoxChatRepository implements ChatRepository {
   Box<obx.CustomGroup> get _customGroupBox => _store.box<obx.CustomGroup>();
 
   @override
-  Future<List<Chat>> getActiveChats({int? limit, int? offset}) async {
-    return _store.runInTransaction(TxMode.read, () {
-      final query = _chatBox.query(Chat_.dateDeleted.isNull()).build();
-      final List<obx.Chat> rows;
-      try {
-        rows = query.find();
-      } finally {
-        query.close();
-      }
-      rows.sort(compareActiveObxChats);
-      final sliced = _slice(rows, limit: limit, offset: offset);
-      return hydrateObxChats(_store, sliced);
-    });
+  Future<List<Chat>> getActiveChats({int? limit, int? offset}) {
+    return runObxReadOffMain(_store, _getActiveChatsTx, (limit: limit, offset: offset));
+  }
+
+  static List<Chat> _getActiveChatsTx(Store store, ({int? limit, int? offset}) args) {
+    final query = store.box<obx.Chat>().query(Chat_.dateDeleted.isNull()).build();
+    final List<obx.Chat> rows;
+    try {
+      rows = query.find();
+    } finally {
+      query.close();
+    }
+    rows.sort(compareActiveObxChats);
+    final sliced = _slice(rows, limit: args.limit, offset: args.offset);
+    return hydrateObxChats(store, sliced);
   }
 
   @override
-  Future<List<Chat>> getDeletedChats() async {
-    return _store.runInTransaction(TxMode.read, () {
-      final builder = _chatBox.query(Chat_.dateDeleted.notNull())
-        ..order(Chat_.dateDeleted, flags: Order.descending | Order.nullsLast);
-      final query = builder.build();
-      final List<obx.Chat> rows;
-      try {
-        rows = query.find();
-      } finally {
-        query.close();
-      }
-      return hydrateObxChats(_store, rows);
-    });
+  Future<List<Chat>> getDeletedChats() {
+    return runObxReadOffMain(_store, _getDeletedChatsTx, null);
+  }
+
+  static List<Chat> _getDeletedChatsTx(Store store, void _) {
+    final builder = store.box<obx.Chat>().query(Chat_.dateDeleted.notNull())
+      ..order(Chat_.dateDeleted, flags: Order.descending | Order.nullsLast);
+    final query = builder.build();
+    final List<obx.Chat> rows;
+    try {
+      rows = query.find();
+    } finally {
+      query.close();
+    }
+    return hydrateObxChats(store, rows);
   }
 
   @override
-  Future<List<Chat>> getAllChats() async {
-    return _store.runInTransaction(TxMode.read, () {
-      final rows = _chatBox.getAll();
-      rows.sort(compareActiveObxChats);
-      return hydrateObxChats(_store, rows);
-    });
+  Future<List<Chat>> getAllChats() {
+    return runObxReadOffMain(_store, _getAllChatsTx, null);
+  }
+
+  static List<Chat> _getAllChatsTx(Store store, void _) {
+    final rows = store.box<obx.Chat>().getAll();
+    rows.sort(compareActiveObxChats);
+    return hydrateObxChats(store, rows);
   }
 
   @override
@@ -151,6 +158,22 @@ class ObjectBoxChatRepository implements ChatRepository {
   }
 
   @override
+  Future<List<Chat>> findActiveAfterId(int afterId) async {
+    return _store.runInTransaction(TxMode.read, () {
+      final builder = _chatBox.query(Chat_.dateDeleted.isNull().and(Chat_.id.greaterThan(afterId)))
+        ..order(Chat_.id);
+      final query = builder.build();
+      final List<obx.Chat> rows;
+      try {
+        rows = query.find();
+      } finally {
+        query.close();
+      }
+      return hydrateObxChats(_store, rows);
+    });
+  }
+
+  @override
   Future<Chat?> findById(int id) async {
     return _store.runInTransaction(TxMode.read, () {
       final row = _chatBox.get(id);
@@ -231,15 +254,33 @@ class ObjectBoxChatRepository implements ChatRepository {
   Future<Chat?> findByChatIdentifier(String identifier) async {
     return _store.runInTransaction(TxMode.read, () {
       final query = _chatBox.query(Chat_.chatIdentifier.equals(identifier)).build();
-      final obx.Chat? row;
+      final List<obx.Chat> rows;
       try {
-        query.limit = 1;
-        row = query.findFirst();
+        rows = query.find();
       } finally {
         query.close();
       }
-      if (row == null) return null;
-      return hydrateObxChats(_store, [row]).firstOrNull;
+      if (rows.isEmpty) return null;
+      rows.sort((a, b) {
+        final aDeleted = a.dateDeleted != null;
+        final bDeleted = b.dateDeleted != null;
+        if (aDeleted != bDeleted) return aDeleted ? 1 : -1;
+        if (aDeleted && bDeleted) {
+          final delCmp = a.dateDeleted!.compareTo(b.dateDeleted!);
+          if (delCmp != 0) return delCmp;
+        }
+        final pinnedCmp = (b.isPinned == true ? 1 : 0).compareTo(a.isPinned == true ? 1 : 0);
+        if (pinnedCmp != 0) return pinnedCmp;
+        final aDate = a.dbOnlyLatestMessageDate?.millisecondsSinceEpoch;
+        final bDate = b.dbOnlyLatestMessageDate?.millisecondsSinceEpoch;
+        if (aDate != bDate) {
+          if (aDate == null) return 1;
+          if (bDate == null) return -1;
+          return bDate.compareTo(aDate);
+        }
+        return (a.id ?? 0).compareTo(b.id ?? 0);
+      });
+      return hydrateObxChats(_store, [rows.first]).firstOrNull;
     });
   }
 
@@ -285,7 +326,7 @@ class ObjectBoxChatRepository implements ChatRepository {
   }
 
   @override
-  Future<Chat> upsertChat(Chat chat, {Map<String, bool>? updateFlags, bool syncHandles = false}) async {
+  Future<Chat> upsertChat(Chat chat, {Set<ChatUpdateField>? updateFields, bool syncHandles = false}) async {
     final savedId = _store.runInTransaction(TxMode.write, () {
       final existing = _findRawByGuid(chat.guid);
 
@@ -301,11 +342,11 @@ class ObjectBoxChatRepository implements ChatRepository {
       final chatId = existing.id!;
       bool shouldPut = false;
 
-      if (updateFlags == null) {
+      if (updateFields == null) {
         applyChatFieldsToObx(existing, chat);
         shouldPut = true;
       } else {
-        shouldPut = _applyUpdateFlags(existing, chat, updateFlags);
+        shouldPut = _applyUpdateFields(existing, chat, updateFields);
       }
 
       if (syncHandles) {
@@ -528,7 +569,9 @@ class ObjectBoxChatRepository implements ChatRepository {
       final handle = _handleBox.get(handleId);
       if (handle == null) return 0;
 
-      final query = _chatBox.query(Chat_.guid.contains(';-;$address')).build();
+      final query = _chatBox
+          .query(Chat_.chatIdentifier.equals(address).or(Chat_.guid.endsWith(';-;$address')))
+          .build();
       final List<obx.Chat> matchingChats;
       try {
         matchingChats = query.find();
@@ -601,111 +644,69 @@ class ObjectBoxChatRepository implements ChatRepository {
     return resolved;
   }
 
-  bool _applyUpdateFlags(obx.Chat existing, Chat chat, Map<String, bool> flags) {
-    var hasAny = false;
+  bool _applyUpdateFields(obx.Chat existing, Chat chat, Set<ChatUpdateField> fields) {
+    if (fields.isEmpty) return false;
 
-    if (flags['updateChatIdentifier'] == true) {
-      existing.chatIdentifier = chat.chatIdentifier;
-      hasAny = true;
-    }
-    if (flags['updateDisplayName'] == true) {
-      existing.displayName = chat.displayName;
-      hasAny = true;
-    }
-    if (flags['updateStyle'] == true) {
-      existing.style = chat.style;
-      hasAny = true;
-    }
-    if (flags['updateIsArchived'] == true) {
-      existing.isArchived = chat.isArchived ?? false;
-      hasAny = true;
-    }
-    if (flags['updateIsPinned'] == true) {
-      existing.isPinned = chat.isPinned ?? false;
-      hasAny = true;
-    }
-    if (flags['updatePinIndex'] == true) {
-      existing.pinIndex = chat.pinIndex;
-      hasAny = true;
-    }
-    if (flags['updateHasUnreadMessage'] == true) {
-      existing.hasUnreadMessage = chat.hasUnreadMessage ?? false;
-      hasAny = true;
-    }
-    if (flags['updateMuteType'] == true) {
-      existing.muteType = chat.muteType;
-      hasAny = true;
-    }
-    if (flags['updateMuteArgs'] == true) {
-      existing.muteArgs = chat.muteArgs;
-      hasAny = true;
-    }
-    if (flags['updateAutoSendReadReceipts'] == true) {
-      existing.autoSendReadReceipts = chat.autoSendReadReceipts;
-      hasAny = true;
-    }
-    if (flags['updateAutoSendTypingIndicators'] == true) {
-      existing.autoSendTypingIndicators = chat.autoSendTypingIndicators;
-      hasAny = true;
-    }
-    if (flags['updateTextFieldText'] == true) {
-      existing.textFieldText = chat.textFieldText;
-      existing.textFieldRuns = chat.textFieldRuns;
-      hasAny = true;
-    }
-    if (flags['updateTextFieldAttachments'] == true) {
-      existing.textFieldAttachments = List<String>.of(chat.textFieldAttachments);
-      hasAny = true;
-    }
-    if (flags['updateLatestMessage'] == true) {
-      final resolvedLatestId = chat.latestMessageId ?? chat.latestMessage?.id;
-      final resolvedLatestDate = chat.latestMessageDate ?? chat.latestMessage?.dateCreated;
-      existing.dbLatestMessage.targetId =
-          (resolvedLatestId != null && resolvedLatestId > 0) ? resolvedLatestId : 0;
-      existing.dbOnlyLatestMessageDate = resolvedLatestDate;
-      hasAny = true;
-    }
-    if (flags['updateDateDeleted'] == true) {
-      existing.dateDeleted = chat.dateDeleted;
-      hasAny = true;
-    }
-    if (flags['updateLockChatName'] == true) {
-      existing.lockChatName = chat.lockChatName;
-      hasAny = true;
-    }
-    if (flags['updateLockChatIcon'] == true) {
-      existing.lockChatIcon = chat.lockChatIcon;
-      hasAny = true;
-    }
-    if (flags['updateLastReadMessageGuid'] == true) {
-      existing.lastReadMessageGuid = chat.lastReadMessageGuid;
-      hasAny = true;
-    }
-    if (flags['updateCustomThemes'] == true) {
-      existing.customThemeLight = chat.customThemeLight;
-      existing.customThemeDark = chat.customThemeDark;
-      hasAny = true;
-    }
-    if (flags['updateCustomAvatarPath'] == true) {
-      existing.customAvatarPath = chat.customAvatarPath;
-      hasAny = true;
-    }
-    if (flags['updateCustomBackgroundPath'] == true) {
-      existing.customBackgroundPath = chat.customBackgroundPath;
-      hasAny = true;
-    }
-    if (flags['updateWallpaperSettings'] == true) {
-      existing.wallpaperType = chat.wallpaperType;
-      existing.dynamicWallpaperId = chat.dynamicWallpaperId;
-      existing.dynamicWallpaperConfig = chat.dynamicWallpaperConfig;
-      hasAny = true;
-    }
-    if (flags['updateKnownGroupPhotoGuid'] == true) {
-      existing.knownGroupPhotoGuid = chat.knownGroupPhotoGuid;
-      hasAny = true;
+    for (final field in fields) {
+      switch (field) {
+        case ChatUpdateField.chatIdentifier:
+          existing.chatIdentifier = chat.chatIdentifier;
+        case ChatUpdateField.displayName:
+          existing.displayName = chat.displayName;
+        case ChatUpdateField.style:
+          existing.style = chat.style;
+        case ChatUpdateField.isArchived:
+          existing.isArchived = chat.isArchived ?? false;
+        case ChatUpdateField.isPinned:
+          existing.isPinned = chat.isPinned ?? false;
+        case ChatUpdateField.pinIndex:
+          existing.pinIndex = chat.pinIndex;
+        case ChatUpdateField.hasUnreadMessage:
+          existing.hasUnreadMessage = chat.hasUnreadMessage ?? false;
+        case ChatUpdateField.muteType:
+          existing.muteType = chat.muteType;
+        case ChatUpdateField.muteArgs:
+          existing.muteArgs = chat.muteArgs;
+        case ChatUpdateField.autoSendReadReceipts:
+          existing.autoSendReadReceipts = chat.autoSendReadReceipts;
+        case ChatUpdateField.autoSendTypingIndicators:
+          existing.autoSendTypingIndicators = chat.autoSendTypingIndicators;
+        case ChatUpdateField.textFieldText:
+          existing.textFieldText = chat.textFieldText;
+          existing.textFieldRuns = chat.textFieldRuns;
+        case ChatUpdateField.textFieldAttachments:
+          existing.textFieldAttachments = List<String>.of(chat.textFieldAttachments);
+        case ChatUpdateField.latestMessage:
+          final resolvedLatestId = chat.latestMessageId ?? chat.latestMessage?.id;
+          final resolvedLatestDate = chat.latestMessageDate ?? chat.latestMessage?.dateCreated;
+          existing.dbLatestMessage.targetId =
+              (resolvedLatestId != null && resolvedLatestId > 0) ? resolvedLatestId : 0;
+          existing.dbOnlyLatestMessageDate = resolvedLatestDate;
+        case ChatUpdateField.dateDeleted:
+          existing.dateDeleted = chat.dateDeleted;
+        case ChatUpdateField.lockChatName:
+          existing.lockChatName = chat.lockChatName;
+        case ChatUpdateField.lockChatIcon:
+          existing.lockChatIcon = chat.lockChatIcon;
+        case ChatUpdateField.lastReadMessageGuid:
+          existing.lastReadMessageGuid = chat.lastReadMessageGuid;
+        case ChatUpdateField.customThemes:
+          existing.customThemeLight = chat.customThemeLight;
+          existing.customThemeDark = chat.customThemeDark;
+        case ChatUpdateField.customAvatarPath:
+          existing.customAvatarPath = chat.customAvatarPath;
+        case ChatUpdateField.customBackgroundPath:
+          existing.customBackgroundPath = chat.customBackgroundPath;
+        case ChatUpdateField.wallpaperSettings:
+          existing.wallpaperType = chat.wallpaperType;
+          existing.dynamicWallpaperId = chat.dynamicWallpaperId;
+          existing.dynamicWallpaperConfig = chat.dynamicWallpaperConfig;
+        case ChatUpdateField.knownGroupPhotoGuid:
+          existing.knownGroupPhotoGuid = chat.knownGroupPhotoGuid;
+      }
     }
 
-    return hasAny;
+    return true;
   }
 
   static List<T> _slice<T>(List<T> items, {int? limit, int? offset}) {

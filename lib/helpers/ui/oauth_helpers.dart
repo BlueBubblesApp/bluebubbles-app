@@ -2,11 +2,9 @@ import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/desktop_oauth_helper.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:google_sign_in/google_sign_in.dart';
-import 'package:universal_io/io.dart';
 import 'package:window_manager/window_manager.dart';
 
 typedef GoogleOAuthStageCallback = void Function(String status);
@@ -125,9 +123,9 @@ Future<String?> googleOAuth(
   }
 
   // android / web implementation
-  if (Platform.isAndroid || kIsWeb) {
+  if (Capabilities.isAndroid || Capabilities.isWeb) {
     // on web, show a dialog to make sure users allow scopes
-    if (kIsWeb) {
+    if (Capabilities.isWeb) {
       await showBBDialog(
         context: context,
         barrierDismissible: false,
@@ -148,8 +146,8 @@ Future<String?> googleOAuth(
     final gsi = GoogleSignIn.instance;
     reportStage("Initializing Google Sign-In");
     await gsi.initialize(
-      clientId: kIsWeb ? fdb.getClientId() : null,
-      serverClientId: !kIsWeb && Platform.isAndroid ? fdb.getServerClientId() : null,
+      clientId: Capabilities.isWeb ? fdb.getClientId() : null,
+      serverClientId: Capabilities.isAndroid ? fdb.getServerClientId() : null,
     );
     GoogleSignInAccount? account;
     if (!forceAccountPicker) {
@@ -222,12 +220,12 @@ Future<String?> googleOAuth(
 }
 
 Future<void> forgetGoogleOAuthSession() async {
-  if (Platform.isAndroid || kIsWeb) {
+  if (Capabilities.isAndroid || Capabilities.isWeb) {
     try {
       final gsi = GoogleSignIn.instance;
       await gsi.initialize(
-        clientId: kIsWeb ? fdb.getClientId() : null,
-        serverClientId: !kIsWeb && Platform.isAndroid ? fdb.getServerClientId() : null,
+        clientId: Capabilities.isWeb ? fdb.getClientId() : null,
+        serverClientId: Capabilities.isAndroid ? fdb.getServerClientId() : null,
       );
       await gsi.signOut();
     } catch (e, stack) {

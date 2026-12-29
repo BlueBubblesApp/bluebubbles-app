@@ -12,7 +12,6 @@ import 'package:bluebubbles/app/layouts/chat_creator/chat_creator.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/pages/conversation_view.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' hide Intent;
 import 'package:get/get.dart';
 import 'package:path/path.dart';
@@ -33,7 +32,7 @@ class IntentsService {
   String? pendingOpenChatGuid;
 
   Future<void> init() async {
-    if (kIsWeb || kIsDesktop) return;
+    if (!Capabilities.isMobileOs) return;
 
     // getInitialIntent() reflects Activity.getIntent() at attach time, which fires
     // on every new/recreated Activity — including cases where the OS destroyed the
@@ -180,11 +179,7 @@ class IntentsService {
       return showSnackbar("Failed to answer FaceTime", "Unable to generate FaceTime link!", type: SnackbarType.error);
     }
 
-    if (!kIsWeb) {
-      await launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication);
-    } else if (kIsWeb) {
-      // TODO: Implement web FaceTime
-    }
+    await launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication);
   }
 
   Future<void> openChat(

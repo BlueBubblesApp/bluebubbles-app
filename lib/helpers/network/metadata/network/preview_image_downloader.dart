@@ -1,6 +1,7 @@
 import 'package:bluebubbles/helpers/network/metadata/models/metadata_fetch_result.dart';
 import 'package:bluebubbles/helpers/network/metadata/network/metadata_http_client.dart';
 import 'package:bluebubbles/helpers/network/metadata/util/metadata_urls.dart';
+import 'package:bluebubbles/helpers/platform/platform_capabilities.dart';
 import 'package:bluebubbles/services/backend/interfaces/image_interface.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/file_utils.dart';
@@ -137,7 +138,7 @@ class PreviewImageDownloader {
   /// frames) and anything already within [optimizedMaxDimension], which a
   /// favicon always is.
   Future<CachedPreviewImage?> download(String imageUrl, {bool optimize = false}) {
-    if (kIsWeb) return Future.value();
+    if (!Capabilities.hasLocalFileSystem) return Future.value();
 
     if (_isKnownBad(imageUrl)) {
       Logger.debug('Skipping $imageUrl; a previous attempt failed permanently', tag: 'PreviewImage');

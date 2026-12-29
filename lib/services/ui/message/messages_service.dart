@@ -166,6 +166,16 @@ class MessagesService extends GetxController {
 
   // ========== MessageState Management ==========
 
+  void _persistEffectPlayed(String guid) {
+    unawaited(MessageRepo.setEffectPlayed(guid));
+  }
+
+  MessageState _buildMessageState(Message message) {
+    final state = MessageState(message, onEffectPlayed: _persistEffectPlayed);
+    state.onInit();
+    return state;
+  }
+
   /// Get or create a MessageState for a specific message GUID
   /// Creates the state if it doesn't exist
   /// Throws if message doesn't exist in struct
@@ -175,9 +185,7 @@ class MessagesService extends GetxController {
       if (message == null) {
         throw Exception('Cannot create MessageState: Message $guid not found in struct');
       }
-      final state = MessageState(message);
-      state.onInit();
-      messageStates[guid] = state;
+      messageStates[guid] = _buildMessageState(message);
       Logger.debug("Created MessageState for message $guid", tag: "MessageState");
     }
     return messageStates[guid]!;
@@ -188,9 +196,7 @@ class MessagesService extends GetxController {
   MessageState getOrCreateState(Message message) {
     final guid = message.guid!;
     if (!messageStates.containsKey(guid)) {
-      final state = MessageState(message);
-      state.onInit();
-      messageStates[guid] = state;
+      messageStates[guid] = _buildMessageState(message);
       Logger.debug("Created MessageState for message $guid", tag: "MessageState");
     }
     return messageStates[guid]!;
@@ -214,9 +220,7 @@ class MessagesService extends GetxController {
         Logger.debug("Synced MessageState from DB for message $guid", tag: "MessageState");
       } else {
         // State doesn't exist, create it
-        final newState = MessageState(message);
-        newState.onInit();
-        messageStates[guid] = newState;
+        messageStates[guid] = _buildMessageState(message);
         Logger.debug("Created MessageState from DB sync for message $guid", tag: "MessageState");
       }
     }
@@ -227,9 +231,7 @@ class MessagesService extends GetxController {
   void _ensureMessageStates(List<Message> messages) {
     for (final message in messages) {
       if (message.guid != null && !messageStates.containsKey(message.guid)) {
-        final state = MessageState(message);
-        state.onInit();
-        messageStates[message.guid!] = state;
+        messageStates[message.guid!] = _buildMessageState(message);
       }
       // Re-apply uploading state for any attachment that is still actively
       // being sent.  When MessagesService is torn down (user navigates away)
@@ -321,9 +323,7 @@ class MessagesService extends GetxController {
 
     // Create MessageState if it doesn't exist yet.
     if (!messageStates.containsKey(message.guid!)) {
-      final state = MessageState(message);
-      state.onInit();
-      messageStates[message.guid!] = state;
+      messageStates[message.guid!] = _buildMessageState(message);
       Logger.debug("Created MessageState for outgoing message ${message.guid}", tag: "AttachmentState");
     }
 
@@ -875,9 +875,7 @@ class MessagesService extends GetxController {
     // watch fired), update the metadata rather than overwriting transfer states.
     if (message.guid != null) {
       if (!messageStates.containsKey(message.guid!)) {
-        final state = MessageState(message);
-        state.onInit();
-        messageStates[message.guid!] = state;
+        messageStates[message.guid!] = _buildMessageState(message);
         Logger.debug("Created MessageState for new message ${message.guid}", tag: "MessageState");
       } else {
         messageStates[message.guid!]!.updateFromMessage(message);
@@ -1042,9 +1040,7 @@ class MessagesService extends GetxController {
       }
     } else if (updated.guid != null) {
       // State doesn't exist, create it
-      final state = MessageState(updated);
-      state.onInit();
-      messageStates[updated.guid!] = state;
+      messageStates[updated.guid!] = _buildMessageState(updated);
     }
 
     // Trigger granular update for this specific message

@@ -1,8 +1,8 @@
 import 'package:bluebubbles/database/models.dart';
+import 'package:bluebubbles/helpers/platform/platform_capabilities.dart';
 import 'package:bluebubbles/services/backend/descriptors/attachment_query_descriptor.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
-import 'package:flutter/foundation.dart';
 import 'package:universal_io/io.dart';
 
 /// A file or directory to move once the transaction that renamed its attachment has committed
@@ -38,7 +38,7 @@ class AttachmentActions {
       final newGuid = renamed[oldGuid]!;
       final current = existingTargets[newGuid];
       if (current != null) {
-        if (!kIsWeb && !File(current.path).existsSync()) {
+        if (Capabilities.hasLocalFileSystem && !File(current.path).existsSync()) {
           moves.add((from: row.path, to: current.path));
         }
         continue;
@@ -55,7 +55,7 @@ class AttachmentActions {
   /// Moves the files [adoptRekeyedGuids] renamed the rows of. Nothing is overwritten, and a file that can't move
   /// downloads again under its new guid.
   static void moveRekeyedFiles(List<RekeyedFileMove> moves) {
-    if (kIsWeb || moves.isEmpty) return;
+    if (!Capabilities.hasLocalFileSystem || moves.isEmpty) return;
     for (final move in moves) {
       try {
         final type = FileSystemEntity.typeSync(move.from);

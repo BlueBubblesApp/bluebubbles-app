@@ -1,7 +1,8 @@
 import 'package:bluebubbles/database/drift/connection/connection.dart';
+import 'package:bluebubbles/database/migration/storage_migration_service.dart';
+import 'package:bluebubbles/database/storage_engine.dart';
 import 'package:path/path.dart' as p;
 
-import 'migration_progress.dart';
 import 'objectbox/objectbox_reader.dart';
 
 export 'migration_progress.dart';
@@ -12,9 +13,10 @@ export 'objectbox/objectbox_reader.dart'
         getLegacyObjectBoxBackupSizeBytes,
         hasLegacyObjectBoxBackup,
         hasLegacyObjectBoxStore;
+export 'storage_migration_service.dart';
 
-/// Platform-agnostic facade for detecting and executing the one-time legacy
-/// ObjectBox -> Drift SQLite migration and managing the archived `objectbox.bak` backup.
+/// Convenience facade over [StorageMigrationService] for legacy ObjectBox store
+/// detection, backup management, and migrating between ObjectBox and Drift.
 class ObjectBoxToDriftMigrator {
   const ObjectBoxToDriftMigrator._();
 
@@ -28,15 +30,30 @@ class ObjectBoxToDriftMigrator {
     return hasLegacyObjectBoxStore(appDocDirPath);
   }
 
-  /// Executes the legacy ObjectBox -> Drift SQLite migration under [appDocDirPath].
-  ///
-  /// Streams progress updates to [onProgress] when provided. On web, returns a failed
-  /// [MigrationResult] without touching any native APIs.
+  /// Executes an ObjectBox -> Drift SQLite migration under [appDocDirPath] via [StorageMigrationService].
   static Future<MigrationResult> migrate({
     required String appDocDirPath,
     void Function(MigrationProgress)? onProgress,
   }) {
-    return runObjectBoxToDriftMigration(appDocDirPath: appDocDirPath, onProgress: onProgress);
+    return StorageMigrationService.migrate(
+      from: DatabaseStorageEngine.objectbox,
+      to: DatabaseStorageEngine.drift,
+      appDocDirPath: appDocDirPath,
+      onProgress: onProgress,
+    );
+  }
+
+  /// Executes a Drift SQLite -> ObjectBox migration under [appDocDirPath] via [StorageMigrationService].
+  static Future<MigrationResult> migrateToObjectBox({
+    required String appDocDirPath,
+    void Function(MigrationProgress)? onProgress,
+  }) {
+    return StorageMigrationService.migrate(
+      from: DatabaseStorageEngine.drift,
+      to: DatabaseStorageEngine.objectbox,
+      appDocDirPath: appDocDirPath,
+      onProgress: onProgress,
+    );
   }
 
   /// Returns `true` if a non-empty legacy ObjectBox store exists under [appDocDirPath].

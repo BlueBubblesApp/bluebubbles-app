@@ -95,7 +95,12 @@ void registerDriftRepositories(AppDatabase db, {TaskRunner? taskRunner}) {
 Future<void> unregisterDriftRepositories({bool closeDb = false}) async {
   final gi = GetIt.I;
   if (closeDb && gi.isRegistered<AppDatabase>()) {
-    await gi<AppDatabase>().close();
+    final db = gi<AppDatabase>();
+    await db.close();
+    final shutdown = db.connectionInfo?.shutdown;
+    if (shutdown != null) {
+      await shutdown();
+    }
   }
   if (gi.isRegistered<TaskRunner>()) {
     gi<TaskRunner>().driftIsolateConnectPort = null;

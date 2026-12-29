@@ -160,11 +160,9 @@ class MessageActions {
         // Our own turn is saved here, when its temp GUID is swapped for the real one
         await retireEarlierTurns(saved);
         return saved;
-      } catch (ex) {
-        Logger.warn(
-          'Failed to replace message! This is likely due to a unique constraint being violated: ${ex.toString()}',
-        );
-        return existing;
+      } catch (ex, stack) {
+        Logger.warn('Failed to replace message $oldGuid -> ${existing.guid}: $ex', error: ex, trace: stack);
+        rethrow;
       }
     });
   }
@@ -304,10 +302,6 @@ class MessageActions {
       }
     }
     return null;
-  }
-
-  static Future<List<int>> findAsync(dynamic data) async {
-    return MessageRepo.findAllIds();
   }
 
   /// Re-links messages whose `handleId` (the sender's server-side ROWID)

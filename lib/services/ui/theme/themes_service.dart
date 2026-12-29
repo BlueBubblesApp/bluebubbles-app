@@ -143,9 +143,9 @@ class ThemesService {
   Future<void> init() async {
     // on Linux these block the GTK thread and freeze the splash
     // spinner; defer to initDynamicColorsDeferred (post-splash) instead.
-    if (!kIsWeb && !(kIsDesktop && Platform.isLinux)) {
+    if (!Capabilities.isWeb && !Capabilities.isLinux) {
       monetPalette = await DynamicColorPlugin.getCorePalette();
-      if (kIsDesktop) {
+      if (Capabilities.isDesktopOs) {
         desktopAccentColor = await DynamicColorPlugin.getAccentColor();
       }
     }
@@ -173,7 +173,7 @@ class ThemesService {
 
   /// Linux-only: dynamic-color fetch deferred out of [init]; call post-splash.
   Future<void> initDynamicColorsDeferred() async {
-    if (!(kIsDesktop && Platform.isLinux)) return;
+    if (!Capabilities.isLinux) return;
     monetPalette = await DynamicColorPlugin.getCorePalette();
     desktopAccentColor = await DynamicColorPlugin.getAccentColor();
     await _refreshMaterialYouThemePresets();
@@ -659,7 +659,7 @@ class ThemesService {
   }
 
   Future<void> _refreshMaterialYouThemePresets() async {
-    if (kIsWeb) return;
+    if (Capabilities.isWeb) return;
     final toUpsert = <ThemeStruct>[];
     for (final variant in MaterialYouVariant.values) {
       final light = findByName(materialYouThemeName(variant, Brightness.light));
@@ -802,7 +802,7 @@ class ThemesService {
   }
 
   ThemePair getStructsFromData(ThemeData light, ThemeData dark) {
-    return Platform.isWindows ? _applyWindowsAccent(light, dark) : ThemePair(light: light, dark: dark);
+    return Capabilities.isWindows ? _applyWindowsAccent(light, dark) : ThemePair(light: light, dark: dark);
   }
 
   Future<ThemeStruct> revertToPreviousDarkTheme() async {

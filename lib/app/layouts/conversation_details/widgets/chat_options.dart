@@ -276,7 +276,7 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
             materialIcon: Icons.notifications_off_outlined,
             containerColor: Colors.grey,
           ),
-          initialVal: (chatState?.muteType.value ?? chat.muteType) == "mute",
+          initialVal: chatState?.isMuted ?? chat.isMuted,
           onChanged: (value) {
             ChatsSvc.setChatMuted(chatState?.chat ?? chat, value);
           },

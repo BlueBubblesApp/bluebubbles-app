@@ -140,35 +140,66 @@ class NativeMediaStore extends MediaStore {
     };
   }
 
-  Directory _namespaceDirectory(String namespace) {
-    return Directory(p.join(_cacheRootDir, MediaStore.sanitizeCacheSegment(namespace)));
+  @override
+  ImageProvider? imageProviderFor({
+    Uint8List? bytes,
+    String? localPath,
+    Attachment? attachment,
+    bool preferConverted = false,
+  }) {
+    if (localPath != null && localPath.isNotEmpty) {
+      return FileImage(File(localPath));
+    }
+    if (bytes != null && bytes.isNotEmpty) {
+      return MemoryImage(bytes);
+    }
+    if (attachment != null) {
+      return resolveImageProvider(attachment, preferConverted: preferConverted);
+    }
+    return null;
   }
 
-  File _cachedAssetFile(String namespace, String key) {
+  @override
+  Future<Uint8List?> readFileBytes({Uint8List? bytes, String? localPath}) async {
+    if (bytes != null) return bytes;
+    if (localPath != null && localPath.isNotEmpty) {
+      final file = File(localPath);
+      if (await file.exists()) {
+        return file.readAsBytes();
+      }
+    }
+    return null;
+  }
+
+  Directory _namespaceDirectory(MediaCacheNamespace namespace) {
+    return Directory(p.join(_cacheRootDir, MediaStore.sanitizeCacheSegment(namespace.key)));
+  }
+
+  File _cachedAssetFile(MediaCacheNamespace namespace, String key) {
     return File(p.join(_namespaceDirectory(namespace).path, MediaStore.sanitizeCacheSegment(key)));
   }
 
   @override
-  Future<Uint8List?> readCachedAsset(String namespace, String key) async {
+  Future<Uint8List?> readCachedAsset(MediaCacheNamespace namespace, String key) async {
     final file = _cachedAssetFile(namespace, key);
     if (!await file.exists()) return null;
     return file.readAsBytes();
   }
 
   @override
-  Future<void> writeCachedAsset(String namespace, String key, Uint8List bytes) async {
+  Future<void> writeCachedAsset(MediaCacheNamespace namespace, String key, Uint8List bytes) async {
     final file = _cachedAssetFile(namespace, key);
     await file.parent.create(recursive: true);
     await file.writeAsBytes(bytes, flush: true);
   }
 
   @override
-  Future<bool> hasCachedAsset(String namespace, String key) async {
+  Future<bool> hasCachedAsset(MediaCacheNamespace namespace, String key) async {
     return _cachedAssetFile(namespace, key).exists();
   }
 
   @override
-  Future<void> deleteCachedAsset(String namespace, String key) async {
+  Future<void> deleteCachedAsset(MediaCacheNamespace namespace, String key) async {
     final file = _cachedAssetFile(namespace, key);
     if (await file.exists()) {
       await file.delete();
@@ -176,7 +207,7 @@ class NativeMediaStore extends MediaStore {
   }
 
   @override
-  Future<void> clearNamespace(String namespace) async {
+  Future<void> clearNamespace(MediaCacheNamespace namespace) async {
     final dir = _namespaceDirectory(namespace);
     if (await dir.exists()) {
       await dir.delete(recursive: true);

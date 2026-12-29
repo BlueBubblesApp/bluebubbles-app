@@ -128,6 +128,29 @@ class FilesystemService {
     return candidates.isEmpty ? null : candidates.first.path;
   }
 
+  /// Async variant of [getExistingChatBackgroundPath] that avoids blocking the
+  /// UI thread with synchronous directory scans when hydrating legacy disk-only
+  /// chat backgrounds.
+  Future<String?> getExistingChatBackgroundPathAsync(String chatGuid) async {
+    if (!Capabilities.hasLocalFileSystem) return null;
+
+    final sanitizedGuid = sanitizeGuid(chatGuid);
+    final directory = Directory(join(customBackgroundsPath, sanitizedGuid));
+    if (!await directory.exists()) return null;
+
+    final entries = <(String, DateTime)>[];
+    await for (final entity in directory.list()) {
+      if (entity is File && basename(entity.path).startsWith('background')) {
+        try {
+          entries.add((entity.path, await entity.lastModified()));
+        } catch (_) {}
+      }
+    }
+    if (entries.isEmpty) return null;
+    entries.sort((a, b) => b.$2.compareTo(a.$2));
+    return entries.first.$1;
+  }
+
   /// Strips the Android internal storage prefix from [path] for display.
   /// Returns [path] unchanged on non-Android platforms.
   String toDisplayPath(String path) {
@@ -189,7 +212,7 @@ class FilesystemService {
         bytes = await file.readAsBytes();
       }
     } else {
-      bytes = await MediaStoreSvc.readCachedAsset('fonts', 'apple.ttf');
+      bytes = await MediaStoreSvc.readCachedAsset(MediaCacheNamespace.fonts, 'apple.ttf');
     }
 
     if (!isNullOrEmpty(bytes)) {

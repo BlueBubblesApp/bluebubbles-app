@@ -152,51 +152,95 @@ class _TroubleshootPanelState extends State<TroubleshootPanel> with ThemeHelpers
     }
   }
 
-  Future<void> _openDatabaseMigration() async {
-    if (!Database.isUsingObjectBox || !Capabilities.hasLocalFileSystem) return;
+  Future<void> _openDatabaseSwitch(DatabaseStorageEngine targetEngine) async {
+    final sourceEngine = Database.activeEngine;
+    if (!Capabilities.hasLocalFileSystem) return;
+    if (!StorageMigrationService.canMigrate(from: sourceEngine, to: targetEngine)) return;
     final appDocDirPath = FilesystemSvc.appDocDir.path;
 
-    Future<void> reopenObjectBoxFallback() async {
+    Future<void> quiesceLiveTraffic() async {
+      if (GetIt.I.isRegistered<SocketService>()) {
+        SocketSvc.disconnect();
+      }
+      if (GetIt.I.isRegistered<SyncService>()) {
+        await SyncSvc.quiesceForDatabaseSwitch();
+      }
+      if (GetIt.I.isRegistered<IncomingMessageHandler>()) {
+        await IncomingMsgHandler.pauseAndDrain();
+      }
+      if (GetIt.I.isRegistered<OutgoingMessageHandler>()) {
+        await OutgoingMsgHandler.waitForIdle();
+      }
+      await ChatsSvc.countSub?.cancel();
+      ChatsSvc.countSub = null;
+      await Database.stopBackgroundIsolates();
+      await Database.close();
+    }
+
+    Future<void> resumeLiveTraffic({bool triggerCatchUpSync = false}) async {
+      if (GetIt.I.isRegistered<IncomingMessageHandler>()) {
+        IncomingMsgHandler.resume();
+      }
+      if (GetIt.I.isRegistered<SocketService>()) {
+        SocketSvc.resumeConnection();
+        SocketSvc.startSocket();
+      }
+      if (triggerCatchUpSync && GetIt.I.isRegistered<SyncService>()) {
+        unawaited(SyncSvc.startIncrementalSync(catchUp: true));
+      }
+    }
+
+    Future<void> reopenSourceFallback() async {
       try {
-        await Database.init(engineOverride: DatabaseStorageEngine.objectbox);
+        await Database.init(engineOverride: sourceEngine);
         ChatsSvc.initDbWatchers();
       } catch (e, s) {
         Logger.error(
-          'Failed to reopen ObjectBox after interrupted migration',
+          'Failed to reopen ${sourceEngine.displayName} after interrupted migration',
           error: e,
           trace: s,
           tag: 'TroubleshootPanel',
         );
+      } finally {
+        await resumeLiveTraffic(triggerCatchUpSync: false);
       }
     }
 
     await Navigator.of(context, rootNavigator: true).push<void>(
       MaterialPageRoute<void>(
         builder: (routeContext) => DatabaseMigrationScreen(
+          sourceEngine: sourceEngine,
+          targetEngine: targetEngine,
           onMigrate: (onProgress) async {
-            // Release all ObjectBox handles before migrating so archiving
-            // `objectbox/` -> `objectbox.bak` succeeds on every OS (including Windows).
-            await ChatsSvc.countSub?.cancel();
-            ChatsSvc.countSub = null;
-            await Database.stopBackgroundIsolates();
-            await Database.close();
+            // Pause live socket/handlers/sync and release all DB handles before
+            // migrating so staging swaps & archive steps succeed on every OS.
+            await quiesceLiveTraffic();
 
             try {
-              final result = await ObjectBoxToDriftMigrator.migrate(
+              final result = await StorageMigrationService.migrate(
+                from: sourceEngine,
+                to: targetEngine,
                 appDocDirPath: appDocDirPath,
                 onProgress: onProgress,
               );
               if (!result.success) {
-                await reopenObjectBoxFallback();
+                await reopenSourceFallback();
               }
               return result;
             } catch (_) {
-              await reopenObjectBoxFallback();
+              await reopenSourceFallback();
               rethrow;
             }
           },
           onMigrationComplete: (_) async {
-            await Database.switchToDriftAfterMigration();
+            await Database.switchStorageEngine(targetEngine);
+            // Drop any cached MessagesService instances holding stale pre-swap ChatState refs.
+            for (final guid in ChatsSvc.chatStates.keys.toList()) {
+              if (Get.isRegistered<MessagesService>(tag: guid)) {
+                await Get.delete<MessagesService>(tag: guid, force: true);
+              }
+            }
+            ChatsSvc.activeChat = null;
             HandleSvc.reset();
             await ChatsSvc.init(force: true);
             if (GetIt.I.isRegistered<CustomGroupsService>()) {
@@ -205,6 +249,7 @@ class _TroubleshootPanelState extends State<TroubleshootPanel> with ThemeHelpers
             if (GetIt.I.isRegistered<ThemesService>()) {
               await ThemeSvc.init();
             }
+            await resumeLiveTraffic(triggerCatchUpSync: true);
             if (routeContext.mounted) {
               Navigator.of(routeContext).pop();
             }
@@ -213,28 +258,37 @@ class _TroubleshootPanelState extends State<TroubleshootPanel> with ThemeHelpers
               await _refreshLegacyBackupStatus();
             }
             showSnackbar(
-              "Database Upgraded",
-              "Successfully migrated your data to SQLite (Drift).",
+              "Database Switched",
+              "Successfully migrated and switched to ${targetEngine.displayName}.",
               type: SnackbarType.success,
             );
           },
           onStartFresh: () async {
-            await ChatsSvc.countSub?.cancel();
-            ChatsSvc.countSub = null;
-            await Database.stopBackgroundIsolates();
-            await Database.close();
+            await quiesceLiveTraffic();
 
-            await ObjectBoxToDriftMigrator.archiveLegacyStore(appDocDirPath);
-            await Database.switchToDriftAfterMigration();
+            if (sourceEngine == DatabaseStorageEngine.objectbox) {
+              await ObjectBoxToDriftMigrator.archiveLegacyStore(appDocDirPath);
+            }
+            await Database.switchStorageEngine(targetEngine);
             await Database.resetMessagingData();
             if (!SettingsSvc.fcmData.isNull) {
               await FcmRepo.saveFcmData(SettingsSvc.fcmData);
             }
+            for (final guid in ChatsSvc.chatStates.keys.toList()) {
+              if (Get.isRegistered<MessagesService>(tag: guid)) {
+                await Get.delete<MessagesService>(tag: guid, force: true);
+              }
+            }
+            ChatsSvc.activeChat = null;
             HandleSvc.reset();
 
             StartupTasks.startFreshResyncOnly = true;
+            await PrefsSvc.database.setStartFreshResyncOnly(true);
             SettingsSvc.settings.finishedSetup.value = false;
             await SettingsSvc.settings.saveOneAsync('finishedSetup');
+            if (GetIt.I.isRegistered<IncomingMessageHandler>()) {
+              IncomingMsgHandler.resume();
+            }
 
             Get.offAll(
               () => const PopScope(canPop: false, child: TitleBarWrapper(child: SetupView(resyncOnly: true))),
@@ -812,6 +866,9 @@ class _TroubleshootPanelState extends State<TroubleshootPanel> with ThemeHelpers
             Obx(() {
               final DatabaseStorageEngine engine = activeStorageEngine.value;
               final bool isObjectBox = engine == DatabaseStorageEngine.objectbox;
+              final List<DatabaseStorageEngine> targets = Capabilities.hasLocalFileSystem
+                  ? StorageMigrationService.migrationTargetsFrom(engine)
+                  : const <DatabaseStorageEngine>[];
               final bool showLegacyBackup =
                   !isObjectBox && Capabilities.hasLocalFileSystem && hasLegacyBackup.value;
               final String sizeLabel = _formatBackupSize(legacyBackupSizeBytes.value);
@@ -828,19 +885,23 @@ class _TroubleshootPanelState extends State<TroubleshootPanel> with ThemeHelpers
                     title: "Database Engine",
                     subtitle: engine.displayName,
                   ),
-                  if (isObjectBox && Capabilities.hasLocalFileSystem) ...[
+                  for (final target in targets) ...[
                     const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
                     SettingsTile(
-                      onTap: _openDatabaseMigration,
-                      leading: const SettingsLeadingIcon(
-                        iosIcon: CupertinoIcons.arrow_up_circle_fill,
-                        materialIcon: Icons.upgrade_rounded,
-                        containerColor: Colors.blueAccent,
+                      onTap: () => _openDatabaseSwitch(target),
+                      leading: SettingsLeadingIcon(
+                        iosIcon: target == DatabaseStorageEngine.drift
+                            ? CupertinoIcons.arrow_up_circle_fill
+                            : CupertinoIcons.arrow_2_circlepath_circle_fill,
+                        materialIcon: target == DatabaseStorageEngine.drift
+                            ? Icons.upgrade_rounded
+                            : Icons.swap_horiz_rounded,
+                        containerColor: target == DatabaseStorageEngine.drift ? Colors.blueAccent : Colors.deepOrange,
                       ),
-                      title: "Upgrade to SQLite (Drift)",
+                      title: "Migrate & Switch to ${target.displayName}",
                       subtitle:
-                          "Migrate your existing ObjectBox database to SQLite (Drift) for faster search and "
-                          "unified storage. Your original data stays safely backed up.",
+                          "Migrate your current ${engine.displayName} data to ${target.displayName} and switch "
+                          "live to compare performance. Your current database stays safely backed up.",
                       isThreeLine: true,
                       trailing: const NextButton(),
                     ),

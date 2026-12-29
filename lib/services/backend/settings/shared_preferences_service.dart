@@ -1,8 +1,7 @@
-import 'package:flutter/foundation.dart';
+import 'package:bluebubbles/helpers/platform/platform_capabilities.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences/util/legacy_to_async_migration_util.dart';
 import 'package:shared_preferences_android/shared_preferences_android.dart';
-import 'package:universal_io/io.dart';
 import 'package:bluebubbles/services/backend/settings/actions/shared_preferences_admin_actions.dart';
 import 'package:bluebubbles/services/backend/settings/desktop_shared_preferences_store.dart';
 import 'package:bluebubbles/services/backend/settings/actions/shared_preferences_database_actions.dart';
@@ -50,7 +49,7 @@ class SharedPreferencesService {
   /// The file name MUST be passed explicitly: with a null fileName the plugin
   /// uses PreferenceManager.getDefaultSharedPreferences, which is a different
   /// file (`<package>_preferences.xml`) that native code does not read.
-  static SharedPreferencesOptions get _options => (!kIsWeb && Platform.isAndroid)
+  static SharedPreferencesOptions get _options => Capabilities.isAndroid
       ? const SharedPreferencesAsyncAndroidOptions(
           backend: SharedPreferencesAndroidBackendLibrary.SharedPreferences,
           originalSharedPreferencesOptions: AndroidSharedPreferencesStoreOptions(fileName: 'FlutterSharedPreferences'),
@@ -62,7 +61,7 @@ class SharedPreferencesService {
     // other's writes; swap in the cross-isolate-safe store before anything
     // (including the legacy migration below) touches prefs. Must run in every
     // isolate, which this init does. macOS/mobile backends are already safe.
-    if (!kIsWeb && (Platform.isWindows || Platform.isLinux)) {
+    if (Capabilities.isWindows || Capabilities.isLinux) {
       await DesktopSharedPreferencesStore.register();
     }
 
@@ -77,7 +76,7 @@ class SharedPreferencesService {
     // DataStore and would vanish when switching back to the XML store. Copy
     // them over once. Runs AFTER the legacy migration above so the (newer)
     // DataStore values win over any stale legacy values it re-imported.
-    if (!kIsWeb && Platform.isAndroid) {
+    if (Capabilities.isAndroid) {
       await _migrateDataStoreToSharedPreferences();
     }
 

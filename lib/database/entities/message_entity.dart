@@ -692,7 +692,10 @@ class Message {
       existing.didNotifyRecipient = newMessage.didNotifyRecipient;
     }
 
-    existing.isBookmarked = newMessage.isBookmarked;
+    // Bookmarks are local-only user state, so server merges never clear an existing bookmark.
+    if (newMessage.isBookmarked) {
+      existing.isBookmarked = true;
+    }
 
     return existing;
   }

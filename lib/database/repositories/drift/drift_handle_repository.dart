@@ -2,6 +2,7 @@ import 'package:bluebubbles/database/drift/app_database.dart';
 import 'package:bluebubbles/database/entities/contact_v2_entity.dart';
 import 'package:bluebubbles/database/entities/handle_entity.dart';
 import 'package:bluebubbles/database/repositories/interfaces/handle_repository.dart';
+import 'package:bluebubbles/database/repositories/mappers/messaging_mappers.dart';
 import 'package:bluebubbles/database/repositories/mappers/people_config_mappers.dart';
 import 'package:drift/drift.dart';
 
@@ -11,8 +12,6 @@ class DriftHandleRepository implements HandleRepository {
   DriftHandleRepository(this._db);
 
   final AppDatabase _db;
-
-  static const int _sqlChunkSize = 500;
 
   @override
   Future<List<Handle>> getAll({bool hydrateContacts = true}) async {
@@ -48,8 +47,7 @@ class DriftHandleRepository implements HandleRepository {
     if (uniqueIds.isEmpty) return [];
 
     final handles = <Handle>[];
-    for (var i = 0; i < uniqueIds.length; i += _sqlChunkSize) {
-      final chunk = uniqueIds.sublist(i, i + _sqlChunkSize > uniqueIds.length ? uniqueIds.length : i + _sqlChunkSize);
+    for (final chunk in chunkList(uniqueIds)) {
       final rows =
           await (_db.select(_db.handlesTable)
                 ..where((t) => t.id.isIn(chunk))
@@ -86,11 +84,7 @@ class DriftHandleRepository implements HandleRepository {
     if (uniqueAddresses.isEmpty) return [];
 
     final handles = <Handle>[];
-    for (var i = 0; i < uniqueAddresses.length; i += _sqlChunkSize) {
-      final chunk = uniqueAddresses.sublist(
-        i,
-        i + _sqlChunkSize > uniqueAddresses.length ? uniqueAddresses.length : i + _sqlChunkSize,
-      );
+    for (final chunk in chunkList(uniqueAddresses)) {
       final rows =
           await (_db.select(_db.handlesTable)
                 ..where((t) => t.address.isIn(chunk))
@@ -160,11 +154,35 @@ class DriftHandleRepository implements HandleRepository {
     if (handles.isEmpty) return [];
 
     return _db.transaction(() async {
+      for (final chunk in chunkList(handles)) {
+        await _db.batch((b) {
+          for (final handle in chunk) {
+            final (insertCompanion, conflictUpdateCompanion) = _handleUpsertCompanions(handle);
+            b.insert(
+              _db.handlesTable,
+              insertCompanion,
+              onConflict: DoUpdate((_) => conflictUpdateCompanion, target: [_db.handlesTable.uniqueAddressAndService]),
+            );
+          }
+        });
+      }
+
+      final keys = <String>{for (final h in handles) _normalizedUniqueKey(h)}.toList();
+      final rowByKey = <String, HandleRow>{};
+      for (final chunk in chunkList(keys)) {
+        final rows = await (_db.select(_db.handlesTable)..where((t) => t.uniqueAddressAndService.isIn(chunk))).get();
+        for (final row in rows) {
+          rowByKey[row.uniqueAddressAndService] = row;
+        }
+      }
+
       final results = <Handle>[];
       for (final handle in handles) {
-        final row = await _upsertHandleRow(handle);
-        handle.id = row.id;
-        results.add(handleFromRow(row, contacts: List<ContactV2>.of(handle.contacts)));
+        final row = rowByKey[_normalizedUniqueKey(handle)];
+        if (row != null) {
+          handle.id = row.id;
+          results.add(handleFromRow(row, contacts: List<ContactV2>.of(handle.contacts)));
+        }
       }
       return results;
     });
@@ -208,23 +226,7 @@ class DriftHandleRepository implements HandleRepository {
       return handles;
     }
 
-    final contactsByHandleId = <int, List<ContactV2>>{};
-    for (var i = 0; i < handleIds.length; i += _sqlChunkSize) {
-      final chunk = handleIds.sublist(i, i + _sqlChunkSize > handleIds.length ? handleIds.length : i + _sqlChunkSize);
-      final query =
-          _db.select(_db.contactHandlesTable).join([
-              innerJoin(_db.contactsV2Table, _db.contactsV2Table.id.equalsExp(_db.contactHandlesTable.contactId)),
-            ])
-            ..where(_db.contactHandlesTable.handleId.isIn(chunk))
-            ..orderBy([OrderingTerm.desc(_db.contactsV2Table.isNative), OrderingTerm.asc(_db.contactsV2Table.id)]);
-
-      final joinedRows = await query.get();
-      for (final row in joinedRows) {
-        final link = row.readTable(_db.contactHandlesTable);
-        final contactRow = row.readTable(_db.contactsV2Table);
-        contactsByHandleId.putIfAbsent(link.handleId, () => []).add(contactV2FromRow(contactRow));
-      }
-    }
+    final contactsByHandleId = await hydrateContactsByHandleIds(_db, handleIds);
 
     for (final handle in handles) {
       final matched = handle.id != null ? contactsByHandleId[handle.id!] : null;
@@ -233,7 +235,12 @@ class DriftHandleRepository implements HandleRepository {
     return handles;
   }
 
-  Future<HandleRow> _upsertHandleRow(Handle handle) {
+  static String _normalizedUniqueKey(Handle handle) {
+    final service = handle.service.isEmpty ? 'iMessage' : handle.service;
+    return handle.uniqueAddressAndService.isEmpty ? '${handle.address}/$service' : handle.uniqueAddressAndService;
+  }
+
+  (HandlesTableCompanion, HandlesTableCompanion) _handleUpsertCompanions(Handle handle) {
     final insertCompanion = handleToCompanion(handle);
     final service = handle.service.isEmpty ? 'iMessage' : handle.service;
     final conflictUpdateCompanion = HandlesTableCompanion(
@@ -246,7 +253,11 @@ class DriftHandleRepository implements HandleRepository {
       defaultPhone: handle.defaultPhone != null ? Value(handle.defaultPhone) : const Value.absent(),
       color: handle.color != null ? Value(handle.color) : const Value.absent(),
     );
+    return (insertCompanion, conflictUpdateCompanion);
+  }
 
+  Future<HandleRow> _upsertHandleRow(Handle handle) {
+    final (insertCompanion, conflictUpdateCompanion) = _handleUpsertCompanions(handle);
     return _db
         .into(_db.handlesTable)
         .insertReturning(

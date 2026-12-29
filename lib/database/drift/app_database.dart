@@ -11,6 +11,8 @@ import 'package:bluebubbles/database/drift/tables/messages_table.dart';
 import 'package:bluebubbles/database/drift/tables/themes_table.dart';
 import 'package:drift/drift.dart';
 
+export 'connection/drift_connection_info.dart' show DriftConnectionMode;
+
 part 'app_database.g.dart';
 
 @DriftDatabase(
@@ -43,12 +45,12 @@ class AppDatabase extends _$AppDatabase {
   /// Opens the platform-appropriate persistent Drift database (native SQLite WAL or Web WASM OPFS/IndexedDB).
   static Future<AppDatabase> open({
     required String dbPath,
-    bool enableIsolateSharing = true,
+    DriftConnectionMode mode = DriftConnectionMode.sharedIsolate,
     bool logStatements = false,
   }) async {
     final conn = await openDriftConnection(
       dbPath: dbPath,
-      enableIsolateSharing: enableIsolateSharing,
+      mode: mode,
       logStatements: logStatements,
     );
     return AppDatabase(conn.executor, connectionInfo: conn);
@@ -101,15 +103,7 @@ class AppDatabase extends _$AppDatabase {
   /// Wipes every table including themes and FCM data (full app reset).
   Future<void> resetAll() async {
     await transaction(() async {
-      await delete(customGroupChatsTable).go();
-      await delete(customGroupsTable).go();
-      await delete(contactHandlesTable).go();
-      await delete(chatHandlesTable).go();
-      await delete(attachmentsTable).go();
-      await delete(messagesTable).go();
-      await delete(chatsTable).go();
-      await delete(contactsV2Table).go();
-      await delete(handlesTable).go();
+      await _deleteMessagingTablesInTx();
       await delete(themesTable).go();
       await delete(fcmDataTable).go();
     });
@@ -118,15 +112,28 @@ class AppDatabase extends _$AppDatabase {
   /// Wipes messaging-scoped data while preserving themes and FCM configuration.
   Future<void> resetMessagingData() async {
     await transaction(() async {
-      await delete(customGroupChatsTable).go();
-      await delete(customGroupsTable).go();
-      await delete(contactHandlesTable).go();
-      await delete(chatHandlesTable).go();
-      await delete(attachmentsTable).go();
-      await delete(messagesTable).go();
-      await delete(chatsTable).go();
-      await delete(contactsV2Table).go();
-      await delete(handlesTable).go();
+      await _deleteMessagingTablesInTx();
     });
+  }
+
+  Future<void> _deleteMessagingTablesInTx() async {
+    // Clear circular FK before deleting messages so SQLite does not perform
+    // per-row ON DELETE SET NULL updates on chats, and drop FTS5 triggers so
+    // bulk deletion does not fire per-row FTS5 delete triggers.
+    await update(chatsTable).write(const ChatsTableCompanion(latestMessageId: Value(null)));
+    await dropFtsTriggers();
+    await delete(customGroupChatsTable).go();
+    await delete(customGroupsTable).go();
+    await delete(contactHandlesTable).go();
+    await delete(chatHandlesTable).go();
+    await delete(attachmentsTable).go();
+    await delete(messagesTable).go();
+    await delete(chatsTable).go();
+    await delete(contactsV2Table).go();
+    await delete(handlesTable).go();
+    await customStatement(deleteAllMessagesFtsSql);
+    for (final sql in createMessagesFtsTriggersSql) {
+      await customStatement(sql);
+    }
   }
 }

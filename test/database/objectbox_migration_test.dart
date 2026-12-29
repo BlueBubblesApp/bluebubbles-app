@@ -536,17 +536,17 @@ void main() {
 
     // Verify migratedCounts
     expect(result.migratedCounts, {
-      'fcm_data': 1,
-      'themes': 2, // Deprecated ThemeObject & ThemeEntry skipped!
-      'handles': 4,
-      'contacts_v2': 2,
-      'contact_handles': seeded.totalContactHandleLinks,
-      'chats': 3,
-      'chat_handles': seeded.totalChatHandleLinks,
-      'messages': seeded.totalMessages,
-      'attachments': seeded.totalAttachments,
-      'custom_groups': 2,
-      'custom_group_chats': seeded.totalCustomGroupChatLinks,
+      MigrationTable.fcmData: 1,
+      MigrationTable.themes: 2, // Deprecated ThemeObject & ThemeEntry skipped!
+      MigrationTable.handles: 4,
+      MigrationTable.contactsV2: 2,
+      MigrationTable.contactHandles: seeded.totalContactHandleLinks,
+      MigrationTable.chats: 3,
+      MigrationTable.chatHandles: seeded.totalChatHandleLinks,
+      MigrationTable.messages: seeded.totalMessages,
+      MigrationTable.attachments: seeded.totalAttachments,
+      MigrationTable.customGroups: 2,
+      MigrationTable.customGroupChats: seeded.totalCustomGroupChatLinks,
     });
 
     // Verify filesystem state after migration
@@ -564,7 +564,7 @@ void main() {
     expect(await ObjectBoxToDriftMigrator.needsMigration(appDocDir, driftMigrationMarkedComplete: false), isFalse);
 
     // Open produced Drift DB and validate through Repositories
-    final db = await AppDatabase.open(dbPath: finalDbPath, enableIsolateSharing: false);
+    final db = await AppDatabase.open(dbPath: finalDbPath, mode: DriftConnectionMode.directBackground);
     try {
       final fcmRepo = DriftFcmRepository(db);
       final themeRepo = DriftThemeRepository(db);

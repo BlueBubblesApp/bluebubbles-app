@@ -2,6 +2,7 @@ import 'package:bluebubbles/database/drift/app_database.dart';
 import 'package:bluebubbles/database/entities/contact_v2_entity.dart';
 import 'package:bluebubbles/database/entities/handle_entity.dart';
 import 'package:bluebubbles/database/repositories/interfaces/contact_repository.dart';
+import 'package:bluebubbles/database/repositories/mappers/messaging_mappers.dart';
 import 'package:bluebubbles/database/repositories/mappers/people_config_mappers.dart';
 import 'package:drift/drift.dart';
 
@@ -11,8 +12,6 @@ class DriftContactRepository implements ContactRepository {
   DriftContactRepository(this._db);
 
   final AppDatabase _db;
-
-  static const int _sqlChunkSize = 500;
 
   @override
   Future<List<ContactV2>> getAll({bool hydrateHandles = false}) async {
@@ -109,31 +108,8 @@ class DriftContactRepository implements ContactRepository {
   }
 
   @override
-  Future<Map<int, List<ContactV2>>> getContactsForHandleIds(List<int> handleIds) async {
-    final uniqueHandleIds = handleIds.toSet().toList();
-    if (uniqueHandleIds.isEmpty) return {};
-
-    final result = <int, List<ContactV2>>{};
-    for (var i = 0; i < uniqueHandleIds.length; i += _sqlChunkSize) {
-      final chunk = uniqueHandleIds.sublist(
-        i,
-        i + _sqlChunkSize > uniqueHandleIds.length ? uniqueHandleIds.length : i + _sqlChunkSize,
-      );
-      final query =
-          _db.select(_db.contactHandlesTable).join([
-              innerJoin(_db.contactsV2Table, _db.contactsV2Table.id.equalsExp(_db.contactHandlesTable.contactId)),
-            ])
-            ..where(_db.contactHandlesTable.handleId.isIn(chunk))
-            ..orderBy([OrderingTerm.desc(_db.contactsV2Table.isNative), OrderingTerm.asc(_db.contactsV2Table.id)]);
-
-      final joinedRows = await query.get();
-      for (final row in joinedRows) {
-        final link = row.readTable(_db.contactHandlesTable);
-        final contactRow = row.readTable(_db.contactsV2Table);
-        result.putIfAbsent(link.handleId, () => []).add(contactV2FromRow(contactRow));
-      }
-    }
-    return result;
+  Future<Map<int, List<ContactV2>>> getContactsForHandleIds(List<int> handleIds) {
+    return hydrateContactsByHandleIds(_db, handleIds);
   }
 
   @override
@@ -148,13 +124,37 @@ class DriftContactRepository implements ContactRepository {
     if (contacts.isEmpty) return [];
 
     return _db.transaction(() async {
+      for (final chunk in chunkList(contacts)) {
+        await _db.batch((b) {
+          for (final contact in chunk) {
+            final companion = contactV2ToCompanion(contact);
+            b.insert(
+              _db.contactsV2Table,
+              companion,
+              onConflict: DoUpdate((_) => companion, target: [_db.contactsV2Table.nativeContactId]),
+            );
+          }
+        });
+      }
+
+      final nativeIds = <String>{for (final c in contacts) c.nativeContactId}.toList();
+      final rowByNativeId = <String, ContactV2Row>{};
+      for (final chunk in chunkList(nativeIds)) {
+        final rows = await (_db.select(_db.contactsV2Table)..where((t) => t.nativeContactId.isIn(chunk))).get();
+        for (final row in rows) {
+          rowByNativeId[row.nativeContactId] = row;
+        }
+      }
+
       final results = <ContactV2>[];
       for (final contact in contacts) {
-        final row = await _upsertContactRow(contact);
-        contact.id = row.id;
-        results.add(
-          contactV2FromRow(row, handleIds: List<int>.of(contact.handleIds), handles: List<Handle>.of(contact.handles)),
-        );
+        final row = rowByNativeId[contact.nativeContactId];
+        if (row != null) {
+          contact.id = row.id;
+          results.add(
+            contactV2FromRow(row, handleIds: List<int>.of(contact.handleIds), handles: List<Handle>.of(contact.handles)),
+          );
+        }
       }
       return results;
     });
@@ -187,11 +187,7 @@ class DriftContactRepository implements ContactRepository {
     }
 
     await _db.transaction(() async {
-      for (var i = 0; i < contactIds.length; i += _sqlChunkSize) {
-        final chunk = contactIds.sublist(
-          i,
-          i + _sqlChunkSize > contactIds.length ? contactIds.length : i + _sqlChunkSize,
-        );
+      for (final chunk in chunkList(contactIds)) {
         await (_db.delete(_db.contactHandlesTable)..where((t) => t.contactId.isIn(chunk))).go();
       }
 
@@ -209,8 +205,7 @@ class DriftContactRepository implements ContactRepository {
 
     return _db.transaction(() async {
       var deleted = 0;
-      for (var i = 0; i < uniqueIds.length; i += _sqlChunkSize) {
-        final chunk = uniqueIds.sublist(i, i + _sqlChunkSize > uniqueIds.length ? uniqueIds.length : i + _sqlChunkSize);
+      for (final chunk in chunkList(uniqueIds)) {
         deleted += await (_db.delete(_db.contactsV2Table)..where((t) => t.id.isIn(chunk))).go();
       }
       return deleted;
@@ -224,11 +219,7 @@ class DriftContactRepository implements ContactRepository {
 
     return _db.transaction(() async {
       var deleted = 0;
-      for (var i = 0; i < uniqueNativeIds.length; i += _sqlChunkSize) {
-        final chunk = uniqueNativeIds.sublist(
-          i,
-          i + _sqlChunkSize > uniqueNativeIds.length ? uniqueNativeIds.length : i + _sqlChunkSize,
-        );
+      for (final chunk in chunkList(uniqueNativeIds)) {
         deleted += await (_db.delete(_db.contactsV2Table)..where((t) => t.nativeContactId.isIn(chunk))).go();
       }
       return deleted;
@@ -262,12 +253,7 @@ class DriftContactRepository implements ContactRepository {
     final handleIdsByContact = <int, List<int>>{};
     final handlesByContact = <int, List<Handle>>{};
 
-    for (var i = 0; i < contactIds.length; i += _sqlChunkSize) {
-      final chunk = contactIds.sublist(
-        i,
-        i + _sqlChunkSize > contactIds.length ? contactIds.length : i + _sqlChunkSize,
-      );
-
+    for (final chunk in chunkList(contactIds)) {
       if (hydrateHandles) {
         final query =
             _db.select(_db.contactHandlesTable).join([

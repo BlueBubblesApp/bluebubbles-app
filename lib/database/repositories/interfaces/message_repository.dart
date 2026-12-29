@@ -105,9 +105,23 @@ abstract interface class MessageRepository {
   /// ordered by `dateCreated DESC`.
   Future<List<Message>> findMessagesWithLinks(int chatId, {int limit = 50, int offset = 0});
 
-  /// Full-text searches non-deleted messages, returning hydrated [Message]s with
-  /// [Message.chat], [Message.handle], and [Message.attachments].
-  Future<List<Message>> searchMessages(String query, {int? chatId, int limit = 50, int offset = 0});
+  /// Searches non-deleted messages matching all whitespace-separated tokens in [query]
+  /// (case-insensitive across `text` and `subject`), returning hydrated [Message]s with
+  /// [Message.chat], [Message.handle], and [Message.attachments] ordered newest-first.
+  ///
+  /// Optional filters ([chatId], [excludeReactions], [isFromMe], [handleFk], [handleId],
+  /// [sinceMs]) are evaluated in the storage query before applying [limit] and [offset].
+  Future<List<Message>> searchMessages(
+    String query, {
+    int? chatId,
+    bool excludeReactions = false,
+    bool? isFromMe,
+    int? handleFk,
+    int? handleId,
+    int? sinceMs,
+    int limit = 50,
+    int offset = 0,
+  });
 
   /// Inserts or updates [message] (matched by `guid`, or `id` when `guid` is null) and returns
   /// the saved hydrated [Message] with its assigned `id`.

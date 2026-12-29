@@ -161,7 +161,9 @@ class GlobalIsolate {
       final rootToken = RootIsolateToken.instance;
       final storageEngineKey = Database.activeEngine.key;
       final driftConnectPort =
-          Database.isUsingDrift && GetIt.I.isRegistered<TaskRunner>() ? TaskRunnerSvc.driftIsolateConnectPort : null;
+          Database.activeEngine == DatabaseStorageEngine.drift && GetIt.I.isRegistered<TaskRunner>()
+              ? TaskRunnerSvc.driftIsolateConnectPort
+              : null;
       _isolate = await Isolate.spawn(
         getIsolateEntryPoint as void Function(List<dynamic>),
         [_receivePort!.sendPort, rootToken, driftConnectPort, storageEngineKey],

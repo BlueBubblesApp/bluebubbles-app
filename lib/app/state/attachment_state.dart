@@ -1,4 +1,5 @@
 import 'package:bluebubbles/database/models.dart';
+import 'package:bluebubbles/helpers/types/extensions/extensions.dart';
 import 'package:bluebubbles/services/network/downloads_service.dart';
 import 'package:get/get.dart';
 
@@ -171,46 +172,29 @@ class AttachmentState {
 
   /// Updates the MIME type (e.g., after the server resolves the format).
   void updateMimeTypeInternal(String? value) {
-    if (mimeType.value != value) {
-      mimeType.value = value;
-      attachment.mimeType = value;
-    }
+    if (mimeType.setIfChanged(value)) attachment.mimeType = value;
   }
 
   /// Updates the transfer name (filename).
   void updateTransferNameInternal(String? value) {
-    if (transferName.value != value) {
-      transferName.value = value;
-      attachment.transferName = value;
-    }
+    if (transferName.setIfChanged(value)) attachment.transferName = value;
   }
 
   /// Updates image dimensions simultaneously to minimize rebuilds.
   void updateDimensionsInternal(int? newWidth, int? newHeight) {
-    if (width.value != newWidth) {
-      width.value = newWidth;
-      attachment.width = newWidth;
-    }
-    if (height.value != newHeight) {
-      height.value = newHeight;
-      attachment.height = newHeight;
-    }
+    if (width.setIfChanged(newWidth)) attachment.width = newWidth;
+    if (height.setIfChanged(newHeight)) attachment.height = newHeight;
   }
 
   /// Marks whether the attachment file is available on disk.
   void updateIsDownloadedInternal(bool value) {
-    if (isDownloaded.value != value) {
-      isDownloaded.value = value;
-      attachment.isDownloaded = value;
-    }
+    if (isDownloaded.setIfChanged(value)) attachment.isDownloaded = value;
   }
 
   /// Transitions to [state], clearing stale progress values as appropriate,
   /// and updates the derived [isSending] and [hasError] flags.
   void updateTransferStateInternal(AttachmentTransferState state, {double? progress}) {
-    if (transferState.value != state) {
-      transferState.value = state;
-    }
+    transferState.setIfChanged(state);
 
     switch (state) {
       case AttachmentTransferState.uploading:

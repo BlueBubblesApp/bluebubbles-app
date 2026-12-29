@@ -2,25 +2,17 @@ import 'dart:async';
 
 export 'task_runner_native.dart' if (dart.library.js_interop) 'task_runner_web.dart';
 
-/// Platform execution abstraction for heavy Dart-side orchestration pipelines
-/// (sync, contact matching, image/EXIF processing, storage analysis, and
-/// background-resilient outgoing sends on Android).
+/// Platform execution helper for stateless CPU-bound [compute], cooperative
+/// main-thread yielding ([yieldIfNeeded]) on Web, and sharing the native
+/// `DriftIsolate` [driftIsolateConnectPort] with `GlobalIsolate` /
+/// `IncrementalSyncIsolate`.
 ///
-/// On native platforms (`NativeTaskRunner`), heavy tasks can be dispatched to
-/// background isolates that attach to the main `AppDatabase` via
-/// [driftIsolateConnectPort].
-///
-/// On Web (`WebTaskRunner`), Dart isolates do not exist, so pipelines execute
-/// inline on the browser event loop (backed by Drift's WASM Web Worker) and call
-/// [yieldIfNeeded] between chunks to keep UI rendering at 60fps.
+/// Stateful background pipelines (sync, contacts, sends, storage, image ops)
+/// dispatch directly through `GlobalIsolate` / `IncrementalSyncIsolate`
+/// (which already run inline on Web via `global_isolate_web.dart`).
 abstract class TaskRunner {
-  /// Whether this platform dispatches heavy pipelines to background Dart isolates.
+  /// Whether this platform runs background Dart isolates.
   bool get usesBackgroundIsolates;
-
-  /// Runs a heavy orchestration task using [onNativeIsolate] when background
-  /// isolates are enabled and provided, falling back to [inlineWork] otherwise
-  /// (and always on Web).
-  Future<T> runHeavy<T>(String taskName, Future<T> Function() inlineWork, {Future<T> Function()? onNativeIsolate});
 
   /// Runs a stateless CPU-bound [computation] off the UI thread on native
   /// platforms (via `Isolate.run`), or inline after yielding on Web.

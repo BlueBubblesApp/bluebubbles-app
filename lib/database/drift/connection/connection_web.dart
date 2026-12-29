@@ -16,13 +16,13 @@ final Uri _driftWorkerUri = Uri.parse('drift_worker.js');
 /// `web/` root. Requests persistent browser storage on a best-effort basis to reduce the risk
 /// of browser storage eviction.
 ///
-/// The [dbPath], [enableIsolateSharing], and [logStatements] parameters are accepted for
+/// The [dbPath], [mode], and [logStatements] parameters are accepted for
 /// cross-platform API parity with the native connection factory; on web, Drift selects the
 /// best available browser storage backend (OPFS / IndexedDB / in-memory) using the fixed
 /// database name `'bluebubbles'`.
 Future<DriftConnectionResult> openDriftConnection({
   required String dbPath,
-  bool enableIsolateSharing = true,
+  DriftConnectionMode mode = DriftConnectionMode.sharedIsolate,
   bool logStatements = false,
 }) async {
   try {

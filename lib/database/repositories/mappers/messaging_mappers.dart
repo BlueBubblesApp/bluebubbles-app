@@ -5,19 +5,17 @@ import 'package:bluebubbles/database/entities/chat_entity.dart';
 import 'package:bluebubbles/database/entities/contact_v2_entity.dart';
 import 'package:bluebubbles/database/entities/handle_entity.dart';
 import 'package:bluebubbles/database/entities/message_entity.dart';
+import 'package:bluebubbles/database/repositories/mappers/people_config_mappers.dart';
+import 'package:bluebubbles/helpers/types/extensions/collection_extensions.dart';
 import 'package:drift/drift.dart';
+
+export 'package:bluebubbles/helpers/types/extensions/collection_extensions.dart';
 
 /// Default chunk size for SQL `IN (...)` queries to stay safely below SQLite's bind parameter limit.
 const int kSqlInChunkSize = 500;
 
 /// Splits [items] into consecutive sublists of at most [chunkSize] elements.
-Iterable<List<T>> chunkList<T>(List<T> items, {int chunkSize = kSqlInChunkSize}) sync* {
-  if (items.isEmpty) return;
-  for (int i = 0; i < items.length; i += chunkSize) {
-    final end = i + chunkSize < items.length ? i + chunkSize : items.length;
-    yield items.sublist(i, end);
-  }
-}
+Iterable<List<T>> chunkList<T>(List<T> items, {int chunkSize = kSqlInChunkSize}) => items.chunked(chunkSize);
 
 /// Maps a persisted [ChatRow] to a domain [Chat] entity with optional hydrated relations.
 Chat chatFromRow(ChatRow row, {Message? latestMessage, List<Handle>? handles, List<int>? customGroupIds}) {
@@ -263,42 +261,27 @@ AttachmentsTableCompanion attachmentToCompanion(Attachment attachment, {bool inc
   );
 }
 
-/// Self-contained lightweight mapper from [HandleRow] to domain [Handle] for messaging hydration.
-Handle messagingHandleFromRow(HandleRow row, {List<ContactV2>? contacts}) {
-  return Handle(
-    id: row.id,
-    originalROWID: row.originalRowid,
-    uniqueAddressAndService: row.uniqueAddressAndService,
-    address: row.address,
-    formattedAddress: row.formattedAddress,
-    service: row.service,
-    country: row.country,
-    defaultEmail: row.defaultEmail,
-    defaultPhone: row.defaultPhone,
-    color: row.color,
-    contacts: contacts,
-  );
-}
+/// Batch-loads linked [ContactV2] records for [handleIds] from `contact_handles` + `contacts_v2`,
+/// ordered by `isNative DESC, id ASC` (native device contacts take priority over server contacts).
+Future<Map<int, List<ContactV2>>> hydrateContactsByHandleIds(AppDatabase db, List<int> handleIds) async {
+  final uniqueIds = handleIds.toSet().toList();
+  if (uniqueIds.isEmpty) return const {};
 
-/// Self-contained lightweight mapper from [ContactV2Row] to domain [ContactV2] for handle hydration.
-ContactV2 messagingContactFromRow(ContactV2Row row, {List<int>? handleIds, List<Handle>? handles}) {
-  return ContactV2(
-    id: row.id,
-    nativeContactId: row.nativeContactId,
-    displayName: row.displayName,
-    avatarPath: row.avatarPath,
-    addresses: decodeStringList(row.addressesJson),
-    isNative: row.isNative,
-    nickname: row.nickname,
-    firstName: row.firstName,
-    lastName: row.lastName,
-    middleName: row.middleName,
-    namePrefix: row.namePrefix,
-    nameSuffix: row.nameSuffix,
-    company: row.company,
-    phoneNumbers: decodeContactPhones(row.phoneNumbersJson),
-    emailAddresses: decodeContactEmails(row.emailAddressesJson),
-    handleIds: handleIds,
-    handles: handles,
-  );
+  final contactsByHandleId = <int, List<ContactV2>>{};
+  for (final chunk in chunkList(uniqueIds)) {
+    final joinQuery =
+        db.select(db.contactHandlesTable).join([
+            innerJoin(db.contactsV2Table, db.contactsV2Table.id.equalsExp(db.contactHandlesTable.contactId)),
+          ])
+          ..where(db.contactHandlesTable.handleId.isIn(chunk))
+          ..orderBy([OrderingTerm.desc(db.contactsV2Table.isNative), OrderingTerm.asc(db.contactsV2Table.id)]);
+
+    final joined = await joinQuery.get();
+    for (final row in joined) {
+      final link = row.readTable(db.contactHandlesTable);
+      final contactRow = row.readTable(db.contactsV2Table);
+      (contactsByHandleId[link.handleId] ??= <ContactV2>[]).add(contactV2FromRow(contactRow));
+    }
+  }
+  return contactsByHandleId;
 }

@@ -10,6 +10,28 @@ export 'attachment_source.dart';
 export 'cached_asset_image_provider.dart';
 export 'media_store_native.dart' if (dart.library.js_interop) 'media_store_web.dart';
 
+/// Typed namespaces for small binary assets persisted via [MediaStore].
+enum MediaCacheNamespace {
+  contactAvatars('contact_avatars'),
+  chatAvatars('chat_avatars'),
+  contactCards('contact_cards'),
+  urlPreviews('url_previews'),
+  stickers('stickers'),
+  fonts('fonts');
+
+  const MediaCacheNamespace(this.key);
+  final String key;
+
+  /// Resolves a [MediaCacheNamespace] from its persisted string [key], or
+  /// returns `null` if [key] does not match any known namespace.
+  static MediaCacheNamespace? fromKey(String key) {
+    for (final value in values) {
+      if (value.key == key) return value;
+    }
+    return null;
+  }
+}
+
 /// Shorthand accessor for the registered [MediaStore] singleton.
 // ignore: non_constant_identifier_names
 MediaStore get MediaStoreSvc => GetIt.I<MediaStore>();
@@ -53,21 +75,35 @@ abstract class MediaStore {
     String? authGuid,
   });
 
+  /// Resolves a Flutter [ImageProvider] from in-memory [bytes], a native
+  /// [localPath], or a fallback [attachment] without requiring widgets to
+  /// branch on `Capabilities.hasLocalFileSystem` or construct `FileImage`.
+  ImageProvider? imageProviderFor({
+    Uint8List? bytes,
+    String? localPath,
+    Attachment? attachment,
+    bool preferConverted = false,
+  });
+
+  /// Reads raw file bytes from [bytes] when already in memory, or from
+  /// [localPath] on platforms with local filesystem access.
+  Future<Uint8List?> readFileBytes({Uint8List? bytes, String? localPath});
+
   /// Reads a small cached binary asset (avatar, URL preview, sticker, font)
   /// from [namespace] under [key], or returns `null` if not cached.
-  Future<Uint8List?> readCachedAsset(String namespace, String key);
+  Future<Uint8List?> readCachedAsset(MediaCacheNamespace namespace, String key);
 
   /// Writes [bytes] into the small-asset cache under [namespace] and [key].
-  Future<void> writeCachedAsset(String namespace, String key, Uint8List bytes);
+  Future<void> writeCachedAsset(MediaCacheNamespace namespace, String key, Uint8List bytes);
 
   /// Returns `true` if a cached asset exists for [namespace] and [key].
-  Future<bool> hasCachedAsset(String namespace, String key);
+  Future<bool> hasCachedAsset(MediaCacheNamespace namespace, String key);
 
   /// Deletes a single cached asset for [namespace] and [key] if present.
-  Future<void> deleteCachedAsset(String namespace, String key);
+  Future<void> deleteCachedAsset(MediaCacheNamespace namespace, String key);
 
   /// Clears all cached assets belonging to [namespace].
-  Future<void> clearNamespace(String namespace);
+  Future<void> clearNamespace(MediaCacheNamespace namespace);
 
   /// Saves or triggers a download of a file named [fileName] from one of
   /// [bytes], [sourceLocalPath], or [remoteUrl].

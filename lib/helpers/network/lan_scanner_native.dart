@@ -1,7 +1,7 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:isolate';
 
+import 'package:bluebubbles/helpers/platform/platform_capabilities.dart';
 import 'package:network_info_plus/network_info_plus.dart';
 import 'package:network_tools/network_tools.dart';
 
@@ -50,7 +50,7 @@ Future<List<String>?> scanLanForPort({
 /// which can take seconds while the network is changing; on the main isolate that blocks the merged UI/platform
 /// thread and freezes typing, so it runs in a short-lived isolate there.
 Future<String?> _lanIPv4() async {
-  if (!Platform.isWindows) return NetworkInfo().getWifiIP();
+  if (!Capabilities.isWindows) return NetworkInfo().getWifiIP();
   return Isolate.run(() async {
     final plugin = NetworkInfoPlusWindowsPlugin();
     try {

@@ -107,50 +107,65 @@ void main() {
       test('supports read, write, has, delete, and clearNamespace', () async {
         final payload = Uint8List.fromList([10, 20, 30, 40]);
 
-        expect(await store.hasCachedAsset('url_previews', 'hash-1'), isFalse);
-        expect(await store.readCachedAsset('url_previews', 'hash-1'), isNull);
+        expect(await store.hasCachedAsset(MediaCacheNamespace.urlPreviews, 'hash-1'), isFalse);
+        expect(await store.readCachedAsset(MediaCacheNamespace.urlPreviews, 'hash-1'), isNull);
 
-        await store.writeCachedAsset('url_previews', 'hash-1', payload);
-        expect(await store.hasCachedAsset('url_previews', 'hash-1'), isTrue);
-        expect(await store.readCachedAsset('url_previews', 'hash-1'), equals(payload));
+        await store.writeCachedAsset(MediaCacheNamespace.urlPreviews, 'hash-1', payload);
+        expect(await store.hasCachedAsset(MediaCacheNamespace.urlPreviews, 'hash-1'), isTrue);
+        expect(await store.readCachedAsset(MediaCacheNamespace.urlPreviews, 'hash-1'), equals(payload));
 
         // Overwrite existing entry.
         final updated = Uint8List.fromList([99, 98, 97]);
-        await store.writeCachedAsset('url_previews', 'hash-1', updated);
-        expect(await store.readCachedAsset('url_previews', 'hash-1'), equals(updated));
+        await store.writeCachedAsset(MediaCacheNamespace.urlPreviews, 'hash-1', updated);
+        expect(await store.readCachedAsset(MediaCacheNamespace.urlPreviews, 'hash-1'), equals(updated));
 
         // Add second key in same namespace and one key in a different namespace.
-        await store.writeCachedAsset('url_previews', 'hash-2', Uint8List.fromList([1, 2]));
-        await store.writeCachedAsset('avatars', 'chat-1', Uint8List.fromList([5, 6, 7]));
+        await store.writeCachedAsset(MediaCacheNamespace.urlPreviews, 'hash-2', Uint8List.fromList([1, 2]));
+        await store.writeCachedAsset(MediaCacheNamespace.chatAvatars, 'chat-1', Uint8List.fromList([5, 6, 7]));
 
         // Delete a single key.
-        await store.deleteCachedAsset('url_previews', 'hash-1');
-        expect(await store.hasCachedAsset('url_previews', 'hash-1'), isFalse);
-        expect(await store.hasCachedAsset('url_previews', 'hash-2'), isTrue);
+        await store.deleteCachedAsset(MediaCacheNamespace.urlPreviews, 'hash-1');
+        expect(await store.hasCachedAsset(MediaCacheNamespace.urlPreviews, 'hash-1'), isFalse);
+        expect(await store.hasCachedAsset(MediaCacheNamespace.urlPreviews, 'hash-2'), isTrue);
 
         // Deleting a non-existent key is a safe no-op.
-        await store.deleteCachedAsset('url_previews', 'does-not-exist');
+        await store.deleteCachedAsset(MediaCacheNamespace.urlPreviews, 'does-not-exist');
 
         // Clear one namespace without touching another namespace.
-        await store.clearNamespace('url_previews');
-        expect(await store.hasCachedAsset('url_previews', 'hash-2'), isFalse);
-        expect(await store.hasCachedAsset('avatars', 'chat-1'), isTrue);
-        expect(await store.readCachedAsset('avatars', 'chat-1'), equals(Uint8List.fromList([5, 6, 7])));
+        await store.clearNamespace(MediaCacheNamespace.urlPreviews);
+        expect(await store.hasCachedAsset(MediaCacheNamespace.urlPreviews, 'hash-2'), isFalse);
+        expect(await store.hasCachedAsset(MediaCacheNamespace.chatAvatars, 'chat-1'), isTrue);
+        expect(
+          await store.readCachedAsset(MediaCacheNamespace.chatAvatars, 'chat-1'),
+          equals(Uint8List.fromList([5, 6, 7])),
+        );
       });
 
       test('sanitizes special characters and path traversal keys safely', () async {
         final bytes = Uint8List.fromList([7, 8, 9]);
         const trickyKey = '../iMessage;-;+15551234567/avatar.jpg';
 
-        await store.writeCachedAsset('avatars', trickyKey, bytes);
-        expect(await store.hasCachedAsset('avatars', trickyKey), isTrue);
-        expect(await store.readCachedAsset('avatars', trickyKey), equals(bytes));
+        await store.writeCachedAsset(MediaCacheNamespace.chatAvatars, trickyKey, bytes);
+        expect(await store.hasCachedAsset(MediaCacheNamespace.chatAvatars, trickyKey), isTrue);
+        expect(await store.readCachedAsset(MediaCacheNamespace.chatAvatars, trickyKey), equals(bytes));
 
         // Ensure nothing was written outside tempDir/media_cache.
         final cacheRoot = Directory(p.join(tempDir.path, 'media_cache'));
         final writtenFiles = cacheRoot.listSync(recursive: true).whereType<File>().toList();
         expect(writtenFiles, hasLength(1));
         expect(p.isWithin(cacheRoot.path, writtenFiles.single.path), isTrue);
+      });
+
+      test('MediaCacheNamespace.fromKey and CachedAssetImageProvider URI round-trip', () {
+        for (final ns in MediaCacheNamespace.values) {
+          expect(MediaCacheNamespace.fromKey(ns.key), ns);
+          final uri = CachedAssetImageProvider.formatUri(ns, 'item.bin');
+          expect(uri, 'media://${ns.key}/item.bin');
+          expect(CachedAssetImageProvider.parseUri(uri), (namespace: ns, key: 'item.bin'));
+        }
+        expect(MediaCacheNamespace.fromKey('unknown_ns'), isNull);
+        expect(CachedAssetImageProvider.parseUri('media://unknown_ns/item.bin'), isNull);
+        expect(CachedAssetImageProvider.parseUri('/local/path.jpg'), isNull);
       });
     });
 
@@ -327,6 +342,35 @@ void main() {
           ),
           isNull,
         );
+      });
+    });
+
+    group('imageProviderFor and readFileBytes', () {
+      test('imageProviderFor prefers localPath, then bytes, then attachment fallback', () async {
+        final f = File(p.join(tempDir.path, 'pic.png'));
+        await f.writeAsBytes([1, 2, 3]);
+        final mem = Uint8List.fromList([4, 5, 6]);
+
+        final fromPath = store.imageProviderFor(localPath: f.path, bytes: mem);
+        expect(fromPath, isA<FileImage>());
+        expect((fromPath! as FileImage).file.path, f.path);
+
+        final fromBytes = store.imageProviderFor(bytes: mem);
+        expect(fromBytes, isA<MemoryImage>());
+        expect((fromBytes! as MemoryImage).bytes, equals(mem));
+
+        final att = Attachment(guid: 'att-fallback', transferName: 'x.png', bytes: mem);
+        final fromAtt = store.imageProviderFor(attachment: att);
+        expect(fromAtt, isA<MemoryImage>());
+      });
+
+      test('readFileBytes returns provided bytes or reads from localPath', () async {
+        final f = File(p.join(tempDir.path, 'card.vcf'));
+        await f.writeAsBytes([7, 8, 9]);
+
+        expect(await store.readFileBytes(bytes: Uint8List.fromList([1, 2])), equals([1, 2]));
+        expect(await store.readFileBytes(localPath: f.path), equals([7, 8, 9]));
+        expect(await store.readFileBytes(localPath: p.join(tempDir.path, 'missing.vcf')), isNull);
       });
     });
   });

@@ -257,7 +257,7 @@ Future<void> showConversationTileMenu(
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () {
-            unawaited(ChatsSvc.setChatMuted(chat, chat.muteType != "mute"));
+            unawaited(ChatsSvc.setChatMuted(chat, !chat.isMuted));
             Navigator.pop(context);
           },
           child: Padding(
@@ -267,14 +267,14 @@ Future<void> showConversationTileMenu(
                 Padding(
                   padding: const EdgeInsets.only(right: 10),
                   child: Icon(
-                    chat.muteType == "mute"
+                    chat.isMuted
                         ? (ios ? CupertinoIcons.bell : Icons.notifications_active)
                         : (ios ? CupertinoIcons.bell_slash : Icons.notifications_off),
                     color: context.theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
                 Text(
-                  chat.muteType == "mute" ? 'Show Alerts' : 'Hide Alerts',
+                  chat.isMuted ? 'Show Alerts' : 'Hide Alerts',
                   style: textTheme.bodyLarge!.copyWith(color: context.theme.colorScheme.onSurfaceVariant),
                 ),
               ],
@@ -524,7 +524,7 @@ void showSnackbar(
   VoidCallback? onAction,
 }) {
   final isError = type == SnackbarType.error;
-  if (!kIsDesktop && isError) {
+  if (Capabilities.isMobileOs && isError) {
     unawaited(showToast(message, isError: true));
     return;
   }
@@ -533,7 +533,8 @@ void showSnackbar(
   // The title bar check matches TitleBarWrapper's rule for when the custom title bar is drawn.
   const width = 360.0;
   final hasCustomTitleBar =
-      kIsDesktop && (!Platform.isLinux || SettingsSvc.settings.titleBarStyle.value == BBTitleBarStyle.custom);
+      Capabilities.isDesktopOs &&
+      (!Capabilities.isLinux || SettingsSvc.settings.titleBarStyle.value == BBTitleBarStyle.custom);
   final theme = Get.theme;
   final iOS = SettingsSvc.settings.skin.value == Skins.iOS;
   // Errors use the error container. The theme has no success role, so success builds one the way M3 builds
@@ -589,7 +590,7 @@ void showSnackbar(
 /// Only errors become native toasts on mobile; anything else is routed through [showSnackbar].
 Future<void> showToast(String message, {bool isError = false}) async {
   if (message.trim().isEmpty) return;
-  if (kIsDesktop || !isError) {
+  if (!Capabilities.isMobileOs || !isError) {
     showSnackbar(isError ? "Error" : "Notice", message, type: isError ? SnackbarType.error : SnackbarType.success);
     return;
   }
@@ -604,7 +605,7 @@ Future<void> showToast(String message, {bool isError = false}) async {
 /// Confirms any copy the app does on the user's behalf (keyboard Ctrl+C/X never comes through here).
 /// Android 13+ always shows its own confirmation, so only Android 12 and older get a snackbar.
 void showCopiedToast(String message) {
-  if (Platform.isAndroid && (FilesystemSvc.androidInfo?.version.sdkInt ?? 0) >= 33) return;
+  if (Capabilities.isAndroid && (FilesystemSvc.androidInfo?.version.sdkInt ?? 0) >= 33) return;
   showSnackbar("Copied", message);
 }
 
@@ -693,12 +694,12 @@ Future<void> paintGroupAvatar({
   }
 
   Color bgColor = theme.colorScheme.surfaceContainerHighest;
-  if (kIsDesktop && systemDark && SettingsSvc.settings.useDesktopAccent.value) {
+  if (Capabilities.isDesktopOs && systemDark && SettingsSvc.settings.useDesktopAccent.value) {
     bgColor = ThemeSvc.desktopAccentColor ?? bgColor;
   }
   Paint paint = Paint()..color = bgColor;
   Offset _offset = Offset(size * 0.5, size * 0.5);
-  if (kIsDesktop) {
+  if (Capabilities.isDesktopOs) {
     canvas.drawCircle(_offset, size * 0.5, paint);
   } else {
     canvas.drawRect(Rect.fromCenter(center: _offset, width: size, height: size), paint);
@@ -774,7 +775,11 @@ Future<void> paintAvatar({
   if (avatarPath != null) {
     try {
       final avatarBytes = await File(avatarPath).readAsBytes();
-      Uint8List? contactAvatar = await clip(avatarBytes, size: size.toInt(), circle: kIsDesktop || inGroup);
+      Uint8List? contactAvatar = await clip(
+        avatarBytes,
+        size: size.toInt(),
+        circle: Capabilities.isDesktopOs || inGroup,
+      );
       if (contactAvatar != null) {
         canvas.drawImage(await loadImage(contactAvatar), offset, Paint());
         return;
@@ -812,7 +817,7 @@ Future<void> paintAvatar({
 
   Offset _offset = Offset(dx + size * 0.5, dy + size * 0.5);
   double radius = size * 0.5;
-  if (kIsDesktop || inGroup) {
+  if (Capabilities.isDesktopOs || inGroup) {
     canvas.drawCircle(_offset, radius, paint);
   } else {
     canvas.drawRect(Rect.fromCenter(center: _offset, width: size, height: size), paint);

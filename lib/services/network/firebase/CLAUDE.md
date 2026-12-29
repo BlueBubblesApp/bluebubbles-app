@@ -12,7 +12,7 @@ Firebase integration for push notifications and real-time database fallback.
 ## When These Run
 FCM is only active on Android and iOS. Desktop uses the direct WebSocket connection and does not use Firebase.
 
-Guard with `if (kIsWeb || kIsDesktop) return;` before any FCM calls.
+Guard with `if (!Capabilities.hasFcmPush) return;` (or `if (kIsWeb || kIsDesktop) return;`) before any FCM calls.
 
 ## Token Flow
 1. `cloud_messaging_service.dart` obtains the FCM token on init
@@ -21,6 +21,6 @@ Guard with `if (kIsWeb || kIsDesktop) return;` before any FCM calls.
 
 ## Related
 - HTTP endpoint for token registration: `lib/services/network/http_service.dart` → `setFCMClient()`
-- FCM data entity: `lib/database/io/fcm_data.dart`
+- FCM data entity: `lib/database/entities/fcm_data_entity.dart` (`FcmRepo`)
 - Android background handler: `lib/services/backend/java_dart_interop/background_isolate.dart`
 - Push provider abstraction: `lib/services/ui/unifiedpush.dart`

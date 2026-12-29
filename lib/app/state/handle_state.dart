@@ -36,6 +36,12 @@ class HandleState {
   /// Reflects redacted mode when active.
   final RxnString displayName;
 
+  /// Short label for multi-participant group titles (first name/nickname for
+  /// contacts, or address/phone when no contact is linked). Independent of
+  /// [Settings.hideNamesForReactions] so hiding reaction names never blanks
+  /// unnamed group titles. Reflects redacted mode when active.
+  final RxnString shortName;
+
   /// Display name for reaction notifications ("John liked…").
   /// May differ from [displayName] (first name only for groups).
   /// Reflects redacted mode when active.
@@ -70,6 +76,7 @@ class HandleState {
 
   HandleState(this.handle)
     : displayName = RxnString(handle.displayName),
+      shortName = RxnString(handle.shortName),
       reactionDisplayName = RxnString(handle.reactionDisplayName),
       initials = RxnString(handle.initials),
       avatarPath = RxnString(_resolveAvatarPath(handle)),
@@ -110,14 +117,15 @@ class HandleState {
     // freshly-fetched handle with hydrated contacts.
     handle = refreshed;
 
-    updateDisplayNameInternal(handle.displayName);
+    updateShortNameInternal(handle.shortName);
     _recomputeReactionDisplayName();
+    updateFormattedAddressInternal(handle.formattedAddress ?? handle.address);
+    updateDisplayNameInternal(handle.displayName);
     updateInitialsInternal(handle.initials);
     updateAvatarPathInternal(_resolveAvatarPath(handle));
     updateColorInternal(handle.color);
     updateDefaultEmailInternal(handle.defaultEmail);
     updateDefaultPhoneInternal(handle.defaultPhone);
-    updateFormattedAddressInternal(handle.formattedAddress ?? handle.address);
 
     // Re-apply redaction over the fresh values if redacted mode is active
     if (SettingsSvc.settings.redactedMode.value) {
@@ -125,37 +133,23 @@ class HandleState {
     }
   }
 
-  void updateDisplayNameInternal(String? value) {
-    if (displayName.value != value) displayName.value = value;
-  }
+  void updateDisplayNameInternal(String? value) => displayName.setIfChanged(value);
 
-  void updateReactionDisplayNameInternal(String? value) {
-    if (reactionDisplayName.value != value) reactionDisplayName.value = value;
-  }
+  void updateShortNameInternal(String? value) => shortName.setIfChanged(value);
 
-  void updateInitialsInternal(String? value) {
-    if (initials.value != value) initials.value = value;
-  }
+  void updateReactionDisplayNameInternal(String? value) => reactionDisplayName.setIfChanged(value);
 
-  void updateAvatarPathInternal(String? value) {
-    if (avatarPath.value != value) avatarPath.value = value;
-  }
+  void updateInitialsInternal(String? value) => initials.setIfChanged(value);
 
-  void updateColorInternal(String? value) {
-    if (color.value != value) color.value = value;
-  }
+  void updateAvatarPathInternal(String? value) => avatarPath.setIfChanged(value);
 
-  void updateDefaultEmailInternal(String? value) {
-    if (defaultEmail.value != value) defaultEmail.value = value;
-  }
+  void updateColorInternal(String? value) => color.setIfChanged(value);
 
-  void updateDefaultPhoneInternal(String? value) {
-    if (defaultPhone.value != value) defaultPhone.value = value;
-  }
+  void updateDefaultEmailInternal(String? value) => defaultEmail.setIfChanged(value);
 
-  void updateFormattedAddressInternal(String? value) {
-    if (formattedAddress.value != value) formattedAddress.value = value;
-  }
+  void updateDefaultPhoneInternal(String? value) => defaultPhone.setIfChanged(value);
+
+  void updateFormattedAddressInternal(String? value) => formattedAddress.setIfChanged(value);
 
   // ========== Redaction Methods ==========
   // Called by HandleService when redacted mode settings change.
@@ -178,18 +172,20 @@ class HandleState {
     if (!SettingsSvc.settings.redactedMode.value) return;
     if (!SettingsSvc.settings.hideContactInfo.value) return;
 
-    updateDisplayNameInternal(fakeName);
+    updateShortNameInternal(fakeName.firstWord);
     _recomputeReactionDisplayName();
-    updateInitialsInternal(null);
     updateFormattedAddressInternal(fakeAddress);
+    updateDisplayNameInternal(fakeName);
+    updateInitialsInternal(null);
   }
 
   /// Restore contact info to real values.
   void unredactContactInfo() {
-    updateDisplayNameInternal(handle.displayName);
+    updateShortNameInternal(handle.shortName);
     _recomputeReactionDisplayName();
-    updateInitialsInternal(handle.initials);
     updateFormattedAddressInternal(handle.formattedAddress ?? handle.address);
+    updateDisplayNameInternal(handle.displayName);
+    updateInitialsInternal(handle.initials);
   }
 
   /// Redact avatar: clears avatarPath so the widget falls back to a placeholder.

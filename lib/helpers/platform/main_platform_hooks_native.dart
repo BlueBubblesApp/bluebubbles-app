@@ -45,12 +45,12 @@ import 'package:windows_taskbar/windows_taskbar.dart';
 bool _isAuthing = false;
 
 bool get isWaylandSession =>
-    Platform.isLinux &&
+    Capabilities.isLinux &&
     (Platform.environment['XDG_SESSION_TYPE'] == 'wayland' || Platform.environment.containsKey('WAYLAND_DISPLAY'));
 
 /// Pushes startup status to the desktop native splash; returns a detach callback.
 void Function()? attachDesktopSplashStatus({required bool bubble, required List<String> arguments}) {
-  if (!kIsDesktop || bubble || arguments.firstOrNull == "minimized") return null;
+  if (!Capabilities.isDesktopOs || bubble || arguments.firstOrNull == "minimized") return null;
 
   const splashChannel = MethodChannel('bluebubbles/splash');
   bool titleBarApplied = false;
@@ -59,7 +59,7 @@ void Function()? attachDesktopSplashStatus({required bool bubble, required List<
 
     // Keyed on the service being ready rather than on a status string, so
     // adding or renaming startup steps can't make this fire too early.
-    if (Platform.isLinux && !titleBarApplied && GetIt.I.isRegistered<SettingsService>()) {
+    if (Capabilities.isLinux && !titleBarApplied && GetIt.I.isRegistered<SettingsService>()) {
       titleBarApplied = true;
       unawaited(() async {
         await windowManager.ensureInitialized();
@@ -88,7 +88,7 @@ void Function()? attachDesktopSplashStatus({required bool bubble, required List<
 /// Shows the desktop window and dismisses the native splash before displaying
 /// the ObjectBox -> Drift migration screen.
 Future<void> showDesktopMigrationWindow(void Function()? detachSplashStatus) async {
-  if (!kIsDesktop) return;
+  if (!Capabilities.isDesktopOs) return;
   await windowManager.ensureInitialized();
   await windowManager.setTitle('BlueBubbles');
   await windowManager.show();
@@ -115,7 +115,7 @@ Future<void> initNativeTimeZone() async {
 }
 
 void initMobileMlKit() {
-  if (kIsDesktop) return;
+  if (Capabilities.isDesktopOs) return;
   // Defer MLKit model check - not critical for startup
   Future.microtask(() async {
     if (!await EntityExtractorModelManager().isModelDownloaded(EntityExtractorLanguage.english.name)) {
@@ -128,16 +128,16 @@ Future<void> initDesktopWindowAndServices({
   required List<String> arguments,
   required void Function()? detachSplashStatus,
 }) async {
-  if (!kIsDesktop) return;
+  if (!Capabilities.isDesktopOs) return;
 
   /* ----- WINDOW INITIALIZATION ----- */
   await windowManager.ensureInitialized();
   await windowManager.setPreventClose(SettingsSvc.settings.closeToTray.value);
   await windowManager.setTitle('BlueBubbles');
   await Window.initialize();
-  if (Platform.isWindows) {
+  if (Capabilities.isWindows) {
     await Window.hideWindowControls();
-  } else if (Platform.isLinux) {
+  } else if (Capabilities.isLinux) {
     await windowManager.setTitleBarStyle(
       SettingsSvc.settings.titleBarStyle.value == BBTitleBarStyle.native ? TitleBarStyle.normal : TitleBarStyle.hidden,
     );
@@ -181,7 +181,7 @@ Future<void> initDesktopWindowAndServices({
     detachSplashStatus?.call();
     unawaited(ThemeSvc.initDynamicColorsDeferred()); // Linux: deferred past splash
     bool shouldAuthenticate =
-        !Platform.isLinux && SettingsSvc.canAuthenticate && SettingsSvc.settings.shouldSecure.value;
+        !Capabilities.isLinux && SettingsSvc.canAuthenticate && SettingsSvc.settings.shouldSecure.value;
     if (!shouldAuthenticate) {
       ChatsSvc.init();
       SocketSvc.init();
@@ -198,7 +198,7 @@ Widget buildSecureAppWrapper({required BuildContext context, required Widget chi
   // SecureGate below) throws MissingPluginException on every lifecycle
   // event, which breaks window close/hide once the app is past setup.
   // Bypass the secure wrapper entirely on Linux.
-  if (Platform.isLinux) {
+  if (Capabilities.isLinux) {
     return TitleBarWrapper(child: child);
   }
   return SecureApplication(
@@ -230,7 +230,7 @@ Widget buildSecureAppWrapper({required BuildContext context, required Widget chi
                       if (result) {
                         if (!context.mounted) return;
                         SecureApplicationProvider.of(context, listen: false)!.authSuccess(unlock: true);
-                        if (kIsDesktop) {
+                        if (Capabilities.isDesktopOs) {
                           Future.delayed(Duration.zero, () {
                             ChatsSvc.init();
                             SocketSvc.init();
@@ -271,7 +271,7 @@ Widget buildSecureAppWrapper({required BuildContext context, required Widget chi
                               );
                               if (didAuthenticate) {
                                 controller!.authSuccess(unlock: true);
-                                if (kIsDesktop) {
+                                if (Capabilities.isDesktopOs) {
                                   Future.delayed(Duration.zero, () {
                                     ChatsSvc.init();
                                     SocketSvc.init();
@@ -299,9 +299,9 @@ Future<void> initDesktopPostFrameServices({
   required BuildContext Function() getContext,
   required bool Function() isMounted,
 }) async {
-  if (!kIsDesktop) return;
+  if (!Capabilities.isDesktopOs) return;
 
-  if (Platform.isLinux) {
+  if (Capabilities.isLinux) {
     /* ----- BADGE ICON LISTENER ----- */
     Future<void> updateBadge(int count) =>
         LinuxLauncherBadge.update(SettingsSvc.settings.windowsTaskbarBadge.value ? count : 0);
@@ -311,7 +311,7 @@ Future<void> initDesktopPostFrameServices({
     debounce<int>(ChatsSvc.unreadCount, updateBadge, time: const Duration(milliseconds: 250));
   }
 
-  if (Platform.isWindows) {
+  if (Capabilities.isWindows) {
     /* ----- CONTACT IMAGE CACHE DELETION ----- */
     Directory temp = FilesystemSvc.appTemp;
     if (await temp.exists()) await temp.delete(recursive: true);
@@ -358,7 +358,7 @@ void requestAndroidNotificationPermissionIfNeeded() {
 }
 
 void disposeDesktopWindowListener() {
-  if (kIsDesktop) {
+  if (Capabilities.isDesktopOs) {
     windowManager.removeListener(DesktopWindowListener.instance);
   }
 }
@@ -411,7 +411,7 @@ class DesktopWindowListener extends WindowListener {
   void onWindowClose() async {
     if (await windowManager.isPreventClose()) {
       await windowManager.hide();
-    } else if (Platform.isLinux) {
+    } else if (Capabilities.isLinux) {
       // Dart-side quits exit the process directly: the runner has no quit channel, and window_manager can't quit
       // the GtkApplication. The desktop shell's "Quit" goes through the runner's app.quit action instead
       // (linux/my_application.cc). Neither path runs Dart cleanup.
@@ -441,7 +441,7 @@ void initSystemTray() {
   }
 
   // The icon reaches the panel as pixel data, so a path inside the flatpak or snap sandbox works.
-  trayIcon.icon = ImageAsset.fromAsset(Platform.isWindows ? 'assets/icon/icon.ico' : 'assets/icon/icon.png');
+  trayIcon.icon = ImageAsset.fromAsset(Capabilities.isWindows ? 'assets/icon/icon.ico' : 'assets/icon/icon.png');
   trayIcon.setTooltip("BlueBubbles");
   trayIcon.setContextMenuTrigger(ContextMenuTrigger.rightClicked);
   trayIcon.addListener((event) async {
@@ -460,7 +460,7 @@ void initSystemTray() {
     if (event is! MenuItemClickedEvent) return;
     // windowManager.close() doesn't fire onWindowClose for a hidden GTK window on Wayland, so exit directly
     // (see onWindowClose for why this isn't the runner's app.quit).
-    if (Platform.isLinux) exit(0);
+    if (Capabilities.isLinux) exit(0);
     await windowManager.setPreventClose(false);
     await windowManager.close();
   });

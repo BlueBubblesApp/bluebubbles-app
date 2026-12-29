@@ -15,13 +15,9 @@ class SyncInterface {
   }) async {
     final data = {'chatData': chatData, 'messagesData': messagesData};
 
-    final result = await TaskRunnerSvc.runHeavy(
-      'bulkSyncData',
-      () => SyncActions.bulkSyncData(data),
-      onNativeIsolate: isIsolate
-          ? null
-          : () => GetIt.I<GlobalIsolate>().send<Map<String, dynamic>>(IsolateRequestType.bulkSyncData, input: data),
-    );
+    final result = isIsolate
+        ? await SyncActions.bulkSyncData(data)
+        : await GetIt.I<GlobalIsolate>().send<Map<String, dynamic>>(IsolateRequestType.bulkSyncData, input: data);
 
     final messageIds = (result['messageIds'] as List).cast<int>();
     final chatIds = (result['chatIds'] as List).cast<int>();
@@ -36,18 +32,14 @@ class SyncInterface {
   /// Returns the latest [Message] object per synced chat, hydrated from the local DB.
   /// Callers use these messages to update [ChatState] subtitles via [ChatsService].
   static Future<List<Message>> performIncrementalSync({bool useGlobalIsolate = false}) async {
-    final messageIds = await TaskRunnerSvc.runHeavy(
-      'performIncrementalSync',
-      () => SyncActions.performIncrementalSync({}),
-      onNativeIsolate: isIsolate
-          ? null
-          : () => useGlobalIsolate
-                ? GetIt.I<GlobalIsolate>().send<List<int>>(IsolateRequestType.performIncrementalSync, input: {})
-                : GetIt.I<IncrementalSyncIsolate>().send<List<int>>(
-                    IsolateRequestType.performIncrementalSync,
-                    input: {},
-                  ),
-    );
+    final messageIds = isIsolate
+        ? await SyncActions.performIncrementalSync({})
+        : useGlobalIsolate
+        ? await GetIt.I<GlobalIsolate>().send<List<int>>(IsolateRequestType.performIncrementalSync, input: {})
+        : await GetIt.I<IncrementalSyncIsolate>().send<List<int>>(
+            IsolateRequestType.performIncrementalSync,
+            input: {},
+          );
 
     if (messageIds.isEmpty) return const [];
     return MessageRepo.findManyByIds(messageIds);

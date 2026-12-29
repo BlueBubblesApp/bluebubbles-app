@@ -9,7 +9,6 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path/path.dart';
-import 'package:universal_io/io.dart';
 
 class ContactCard extends StatefulWidget {
   const ContactCard({super.key, required this.file, required this.attachment});
@@ -30,13 +29,9 @@ class _ContactCardState extends State<ContactCard> with AutomaticKeepAliveClient
   }
 
   void init() async {
-    late String appleContact;
-
-    if (!Capabilities.hasLocalFileSystem || widget.file.path == null) {
-      appleContact = utf8.decode(widget.file.bytes!);
-    } else {
-      appleContact = await File(widget.file.path!).readAsString();
-    }
+    final rawBytes = await MediaStoreSvc.readFileBytes(bytes: widget.file.bytes, localPath: widget.file.path);
+    if (rawBytes == null) return;
+    final appleContact = utf8.decode(rawBytes, allowMalformed: true);
 
     final lines = appleContact.split("\n");
     final indices = <int>[];
@@ -67,13 +62,13 @@ class _ContactCardState extends State<ContactCard> with AutomaticKeepAliveClient
       contact = ContactV2(displayName: "Invalid Contact", nativeContactId: randomString(8));
     }
 
-    if (Capabilities.hasLocalFileSystem && contact != null && avatarStr.isNotEmpty) {
+    if (contact != null && avatarStr.isNotEmpty) {
       try {
         final b64 = "/${avatarStr.split("/").sublist(1).join('/').trim()}";
         final bytes = base64Decode(b64);
-        final tempPath = '${Directory.systemTemp.path}/contact_card_${contact!.nativeContactId}.jpg';
-        await File(tempPath).writeAsBytes(bytes);
-        contact!.avatarPath = tempPath;
+        final cacheKey = 'contact_card_${contact!.nativeContactId}.jpg';
+        await MediaStoreSvc.writeCachedAsset(MediaCacheNamespace.contactCards, cacheKey, bytes);
+        contact!.avatarPath = CachedAssetImageProvider.formatUri(MediaCacheNamespace.contactCards, cacheKey);
       } catch (_) {}
     }
 

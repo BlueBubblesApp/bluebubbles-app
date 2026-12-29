@@ -4,10 +4,9 @@ import 'task_runner.dart';
 
 /// Web implementation of [TaskRunner].
 ///
-/// Has zero `dart:isolate` or `GlobalIsolate` dependencies. All heavy pipelines
-/// run inline on the browser event loop (with SQLite operations offloaded to
-/// Drift's WASM Web Worker) and cooperatively yield via [yieldIfNeeded] between
-/// chunks so UI rendering stays responsive.
+/// Has zero `dart:isolate` dependencies. Cooperatively yields via
+/// [yieldIfNeeded] between heavy processing chunks so browser frames stay
+/// responsive while SQLite runs in Drift's WASM Web Worker.
 class WebTaskRunner implements TaskRunner {
   const WebTaskRunner();
 
@@ -20,11 +19,6 @@ class WebTaskRunner implements TaskRunner {
   @override
   set driftIsolateConnectPort(Object? port) {
     // No-op on web: Drift manages cross-tab/worker database access automatically.
-  }
-
-  @override
-  Future<T> runHeavy<T>(String taskName, Future<T> Function() inlineWork, {Future<T> Function()? onNativeIsolate}) {
-    return inlineWork();
   }
 
   @override

@@ -387,14 +387,18 @@ class ChatListState extends State<ChatList> with ThemeHelpers {
     } else {
       String muteArgsStr = "";
       if (chat.muteArgs != null) {
-        if (chat.muteType == "mute_individuals") {
-          final participants = chat.people.where((element) => chat.muteArgs!.split(",").contains(element.address));
-          muteArgsStr = " - ${participants.length > 1 ? "${participants.length} people" : "1 person"}";
-        } else if (chat.muteType == "temporary_mute") {
-          final DateTime time = DateTime.parse(chat.muteArgs!).toLocal();
-          muteArgsStr = " until ${buildDate(time)}";
-        } else if (chat.muteType == "text_detection") {
-          muteArgsStr = " for words ${chat.muteArgs!.split(",").join(", ")}";
+        switch (chat.parsedMuteType) {
+          case ChatMuteType.muteIndividuals:
+            final participants = chat.people.where((element) => chat.muteArgs!.split(",").contains(element.address));
+            muteArgsStr = " - ${participants.length > 1 ? "${participants.length} people" : "1 person"}";
+          case ChatMuteType.temporaryMute:
+            final DateTime time = DateTime.parse(chat.muteArgs!).toLocal();
+            muteArgsStr = " until ${buildDate(time)}";
+          case ChatMuteType.textDetection:
+            muteArgsStr = " for words ${chat.muteArgs!.split(",").join(", ")}";
+          case ChatMuteType.mute:
+          case null:
+            break;
         }
       }
       return "Mute type: ${chat.muteType!.split("_").join(" ").capitalizeFirst}$muteArgsStr";

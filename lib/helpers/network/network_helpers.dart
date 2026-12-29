@@ -1,9 +1,7 @@
-import 'package:bluebubbles/helpers/types/helpers/misc_helpers.dart';
+import 'package:bluebubbles/helpers/platform/platform_capabilities.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:device_info_plus/device_info_plus.dart';
-import 'package:flutter/foundation.dart';
-import 'package:universal_io/io.dart';
 
 /// Take the passed [address] or serverAddress from Settings
 /// and sanitize it, making sure it includes an http schema
@@ -44,7 +42,7 @@ bool isValidServerAddress(String address) {
 /// (`localhost`, `127.0.0.1`, `::1`). Self-hosted or local `http://` Web pages
 /// may connect to any `http://` server.
 bool isUnsupportedWebHttpUrl(String url) {
-  if (!kIsWeb) return false;
+  if (!Capabilities.isWeb) return false;
   final trimmed = url.trim().toLowerCase();
   if (!trimmed.startsWith('http://')) return false;
   if (Uri.base.scheme != 'https') return false;
@@ -71,7 +69,7 @@ Future<int> getOrCreateUniqueId() async {
 ///
 /// Falls back to [getOrCreateUniqueId] on the rare device that reports no ANDROID_ID.
 Future<String> getAndroidId() async {
-  if (kIsWeb || kIsDesktop) throw UnsupportedError('getAndroidId is Android only');
+  if (!Capabilities.isAndroid) throw UnsupportedError('getAndroidId is Android only');
   final id = await MethodChannelSvc.invokeMethod('get-android-id') as String?;
   if (id != null && id.isNotEmpty) return id;
   Logger.warn('Device reports no ANDROID_ID; using the install id instead', tag: 'getAndroidId');
@@ -90,16 +88,16 @@ Future<String> getDeviceName() async {
     // so we'll have to generate one ourselves, and store it for future use.
     int uniqueId = await getOrCreateUniqueId();
 
-    if (Platform.isAndroid) {
+    if (Capabilities.isAndroid) {
       AndroidDeviceInfo androidInfo = await deviceInfo.androidInfo;
       items.addAll([androidInfo.brand, androidInfo.model, uniqueId.toString()]);
-    } else if (kIsWeb) {
+    } else if (Capabilities.isWeb) {
       WebBrowserInfo webInfo = await deviceInfo.webBrowserInfo;
       items.addAll([webInfo.browserName.name, webInfo.platform ?? 'web']);
-    } else if (Platform.isWindows) {
+    } else if (Capabilities.isWindows) {
       WindowsDeviceInfo windowsInfo = await deviceInfo.windowsInfo;
       items.addAll([windowsInfo.computerName]);
-    } else if (Platform.isLinux) {
+    } else if (Capabilities.isLinux) {
       LinuxDeviceInfo linuxInfo = await deviceInfo.linuxInfo;
       items.addAll([linuxInfo.prettyName]);
     }

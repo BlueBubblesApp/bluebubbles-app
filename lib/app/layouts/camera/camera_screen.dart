@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
+import 'package:bluebubbles/helpers/platform/platform_capabilities.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:universal_io/io.dart';
@@ -11,8 +11,8 @@ import 'package:video_player/video_player.dart';
 /// for review with pinch-to-zoom, double-tap-to-zoom, and a Retake / Use bar.
 ///
 /// Returns the captured [XFile] via [Navigator.pop], or `null` if the user
-/// cancels. Only rendered on Android; callers should guard with
-/// `Platform.isAndroid && !kIsWeb` before pushing this route.
+/// cancels. Only rendered on mobile platforms with native camera access; callers
+/// should guard with `Capabilities.hasNativeCameraScanner` before pushing this route.
 class CameraScreen extends StatefulWidget {
   /// 'photo' (default) or 'video'.
   final String initialMode;
@@ -70,7 +70,7 @@ class _CameraScreenState extends State<CameraScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (kIsWeb || !Platform.isAndroid) return const SizedBox.shrink();
+    if (!Capabilities.hasNativeCameraScanner) return const SizedBox.shrink();
 
     return Scaffold(
       backgroundColor: Colors.black,

@@ -57,7 +57,7 @@ class MethodChannelService implements MethodChannelServiceDelegate {
   }
 
   Future<void> init({bool headless = false, bool isBubble = false, BinaryMessenger? binaryMessenger}) async {
-    if (kIsWeb || kIsDesktop) return;
+    if (!Capabilities.isMobileOs) return;
     if (binaryMessenger == null) {
       WidgetsFlutterBinding.ensureInitialized();
     }
@@ -77,7 +77,7 @@ class MethodChannelService implements MethodChannelServiceDelegate {
       unawaited(actions.signalReady());
     }
 
-    if (!kIsWeb && !kIsDesktop && !headless) {
+    if (Capabilities.isMobileOs && !headless) {
       try {
         if (SettingsSvc.settings.colorsFromMedia.value) {
           await actions.startNotificationListener();
@@ -111,7 +111,7 @@ class MethodChannelService implements MethodChannelServiceDelegate {
   }
 
   Future<dynamic> invokeMethod(String method, [dynamic arguments]) async {
-    if (kIsWeb || kIsDesktop) return;
+    if (!Capabilities.isMobileOs) return;
     Logger.info("Sending method $method to Kotlin");
     return await channel.invokeMethod(method, arguments);
   }

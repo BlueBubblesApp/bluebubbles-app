@@ -2,14 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
-export 'media_player_adapter_native.dart' if (dart.library.js_interop) 'media_player_adapter_web.dart';
+export 'media_player_adapter_stub.dart' if (dart.library.js_interop) 'media_player_adapter_web.dart';
 
-/// Platform-agnostic media playback interface.
-///
-/// Isolates native `media_kit` (`NativeMediaPlayerAdapter`) from browser HTML5
-/// `video_player` (`WebMediaPlayerAdapter`) behind a single contract so UI
-/// widgets and services can play video/audio without importing platform-specific
-/// player packages directly.
+/// Web media playback interface wrapping HTML5 `video_player` (`WebMediaPlayerAdapter`)
+/// behind a platform-agnostic contract so widgets compile cleanly on native targets
+/// (where `media_kit` is used directly) without importing web-only playback code.
 abstract class MediaPlayerAdapter {
   /// Clamps a normalized playback [volume] into the valid `[0.0, 1.0]` range,
   /// treating `NaN` as muted (`0.0`).

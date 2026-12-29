@@ -64,7 +64,29 @@ const List<String> dropMessagesFtsTriggersSql = [
 /// Rebuilds the `messages_fts` inverted index from the `messages` content table.
 const String rebuildMessagesFtsSql = "INSERT INTO messages_fts(messages_fts) VALUES('rebuild')";
 
+/// Instant O(1) wipe of the `messages_fts` inverted index (used by `AppDatabase.resetAll` / `resetMessagingData`).
+const String deleteAllMessagesFtsSql = "INSERT INTO messages_fts(messages_fts) VALUES('delete-all')";
+
+/// SQL `IN (...)` literal list matching `Message.isReaction` / `ReactionTypes.associatedTypes`.
+const String reactionAssociatedTypesSqlList =
+    "'love', 'like', 'dislike', 'laugh', 'emphasize', 'question', "
+    "'-love', '-like', '-dislike', '-laugh', '-emphasize', '-question', "
+    "'2000', '2001', '2002', '2003', '2004', '2005', '2006', '2007', "
+    "'3000', '3001', '3002', '3003', '3004', '3005', '3006', '3007', "
+    "'sticker', '1000', '4000', '4001'";
+
+/// Escapes SQL `LIKE` wildcards (`%`, `_`, and `\`) for use with `ESCAPE '\'`.
+String escapeSqlLike(String input) => input.replaceAll(r'\', r'\\').replaceAll('%', r'\%').replaceAll('_', r'\_');
+
 final RegExp _whitespacePattern = RegExp(r'\s+');
+final RegExp _ftsWordCharPattern = RegExp(r'[\p{L}\p{N}_]', unicode: true);
+
+/// Splits raw user search text into sanitized whitespace-separated tokens.
+List<String> tokenizeSearchQuery(String raw) {
+  final cleaned = raw.replaceAll('"', ' ').replaceAll('\u0000', ' ').trim();
+  if (cleaned.isEmpty) return const [];
+  return cleaned.split(_whitespacePattern).where((token) => token.isNotEmpty).toList();
+}
 
 /// Converts raw user search text into a safe FTS5 prefix-match query string.
 ///
@@ -74,11 +96,18 @@ final RegExp _whitespacePattern = RegExp(r'\s+');
 /// boolean keywords (`AND`, `OR`, `NOT`, `NEAR`), column filters (`:`), and
 /// punctuation so arbitrary user input never triggers an FTS5 syntax error.
 ///
-/// Returns an empty string when [raw] contains no searchable tokens.
+/// Returns an empty string when [raw] contains no FTS5-indexable tokens (e.g.
+/// whitespace or punctuation-only queries like `???`), allowing callers to fall
+/// back cleanly to a parameterized `LIKE` search.
 String sanitizeFts5Query(String raw) {
-  final cleaned = raw.replaceAll('"', ' ').replaceAll('\u0000', ' ').trim();
-  if (cleaned.isEmpty) return '';
+  final tokens = tokenizeSearchQuery(raw);
+  if (tokens.isEmpty) return '';
 
-  final tokens = cleaned.split(_whitespacePattern).where((token) => token.isNotEmpty);
+  // If any token has no unicode61 word characters (punctuation/symbol only),
+  // FTS5 cannot match it; signal caller to use the LIKE fallback directly.
+  if (tokens.any((token) => !_ftsWordCharPattern.hasMatch(token))) {
+    return '';
+  }
+
   return tokens.map((token) => '"$token"*').join(' ');
 }

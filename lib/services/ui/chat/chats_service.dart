@@ -32,6 +32,7 @@ ChatsService get ChatsSvc => GetIt.I<ChatsService>();
 class ChatsService {
   static const batchSize = 100;
   int currentCount = 0;
+  int _maxSeenChatId = 0;
   int _initGeneration = 0;
   StreamSubscription? countSub;
   bool headless = false;
@@ -330,14 +331,18 @@ class ChatsService {
   void initDbWatchers() {
     if (headless) return;
     countSub?.cancel();
-    // Watch for newly inserted active chats via Drift reactive queries.
+    // Watch for newly inserted active chats via reactive count stream and fetch
+    // every chat inserted past _maxSeenChatId so multi-chat bursts never drop rows.
     countSub = ChatRepo.watchActiveChatCount().listen((newCount) async {
       if (!SettingsSvc.settings.finishedSetup.value) return;
       if (newCount > currentCount && currentCount != 0) {
-        var chat = await ChatRepo.watchNewestActiveChat().first;
-        if (chat != null) {
+        final newChats = await ChatRepo.findActiveAfterId(_maxSeenChatId);
+        for (var chat in newChats) {
+          if (chat.id != null && chat.id! > _maxSeenChatId) {
+            _maxSeenChatId = chat.id!;
+          }
           if (chat.latestMessageDate == null || chat.latestMessageDate!.millisecondsSinceEpoch == 0) {
-            // wait for addMessageToChat to land
+            // Wait briefly for addMessageToChat to land.
             await Future.delayed(const Duration(milliseconds: 500));
             chat = (await ChatRepo.findByGuid(chat.guid)) ?? chat;
           }
@@ -389,10 +394,13 @@ class ChatsService {
       // Insert each chat at the correct position using binary search
       // This maintains proper ordering including pinIndex which DB queries cannot handle
       for (Chat c in chatBatch) {
+        if (c.id != null && c.id! > _maxSeenChatId) {
+          _maxSeenChatId = c.id!;
+        }
         if (chatStates.containsKey(c.guid)) continue;
 
         // Create ChatState and add to map
-        final state = chatStates[c.guid] = ChatState(c);
+        final state = chatStates[c.guid] = _buildChatState(c);
         _setupChatStateListeners(state);
 
         if (activeChatGuid.value == c.guid) {
@@ -480,13 +488,41 @@ class ChatsService {
     return chatStates[guid];
   }
 
+  ChatState _buildChatState(Chat chat) {
+    final state = ChatState(chat);
+    if (chat.customBackgroundPath == null && Capabilities.hasLocalFileSystem) {
+      unawaited(_hydrateLegacyChatBackground(chat.guid));
+    }
+    return state;
+  }
+
+  /// Lazily checks for legacy disk-only chat backgrounds created before
+  /// `Chat.customBackgroundPath` was persisted in the DB, then backfills the DB
+  /// once so future launches avoid disk scans completely.
+  Future<void> _hydrateLegacyChatBackground(String chatGuid) async {
+    try {
+      final path = await FilesystemSvc.getExistingChatBackgroundPathAsync(chatGuid);
+      if (path == null) return;
+      final state = getChatState(chatGuid);
+      if (state == null) return;
+      if (state.customBackgroundPath.value == null) {
+        state.updateCustomBackgroundPathInternal(path);
+        state.updateWallpaperTypeInternal(ChatWallpaperType.resolve(state.chat.wallpaperType, path));
+      }
+      if (state.chat.customBackgroundPath != path) {
+        state.chat.customBackgroundPath = path;
+        await ChatRepo.upsertChat(state.chat, updateFields: const {ChatUpdateField.customBackgroundPath});
+      }
+    } catch (_) {}
+  }
+
   /// Returns the [ChatState] for [chat], creating a bare one if it doesn't exist yet.
   ///
   /// Used by [ConversationView] to obtain a state instance before the chat list
   /// has fully loaded (e.g. opened via deep-link or chat creator). The returned
   /// state is cached in [chatStates] so subsequent lookups return the same instance.
   ChatState getOrCreateChatState(Chat chat) {
-    return chatStates.putIfAbsent(chat.guid, () => ChatState(chat));
+    return chatStates.putIfAbsent(chat.guid, () => _buildChatState(chat));
   }
 
   /// Set up listeners on a ChatState to track unread count changes
@@ -826,6 +862,9 @@ class ChatsService {
 
   Future<void> addChat(Chat toAdd, {bool immediate = false}) async {
     if (headless) return;
+    if (toAdd.id != null && toAdd.id! > _maxSeenChatId) {
+      _maxSeenChatId = toAdd.id!;
+    }
     // Check if chat already exists
     if (chatStates.containsKey(toAdd.guid)) {
       // Update existing chat instead (debounced during init, immediate for new chats)
@@ -834,7 +873,7 @@ class ChatsService {
     }
 
     // Create new ChatState and add to map
-    chatStates[toAdd.guid] = ChatState(toAdd);
+    chatStates[toAdd.guid] = _buildChatState(toAdd);
     _setupChatStateListeners(chatStates[toAdd.guid]!);
 
     // Insert into sorted list at correct position
@@ -1223,11 +1262,11 @@ class ChatsService {
     // Perform the actual DB soft delete + transcript clear
     await ChatRepo.upsertChat(
       chat,
-      updateFlags: {
-        'updateDateDeleted': true,
-        'updateHasUnreadMessage': true,
-        'updateTextFieldText': true,
-        'updateTextFieldAttachments': true,
+      updateFields: const {
+        ChatUpdateField.dateDeleted,
+        ChatUpdateField.hasUnreadMessage,
+        ChatUpdateField.textFieldText,
+        ChatUpdateField.textFieldAttachments,
       },
     );
     if (chat.id != null) {
@@ -1257,7 +1296,7 @@ class ChatsService {
     if (chat.id != null) {
       chat.isPinned = isPinned;
       chat.pinIndex = isPinned ? _nextPinIndex : null;
-      await ChatRepo.upsertChat(chat, updateFlags: {'updateIsPinned': true, 'updatePinIndex': true});
+      await ChatRepo.upsertChat(chat, updateFields: const {ChatUpdateField.isPinned, ChatUpdateField.pinIndex});
     }
 
     // Update service state
@@ -1279,7 +1318,7 @@ class ChatsService {
       chat.isArchived = isArchived;
       await ChatRepo.upsertChat(
         chat,
-        updateFlags: {'updateIsPinned': true, 'updatePinIndex': true, 'updateIsArchived': true},
+        updateFields: const {ChatUpdateField.isPinned, ChatUpdateField.pinIndex, ChatUpdateField.isArchived},
       );
     }
 
@@ -1327,7 +1366,7 @@ class ChatsService {
 
     if (chat.hasUnreadMessage != hasUnread || actualForce) {
       chat.hasUnreadMessage = hasUnread;
-      await ChatRepo.upsertChat(chat, updateFlags: {'updateHasUnreadMessage': true});
+      await ChatRepo.upsertChat(chat, updateFields: const {ChatUpdateField.hasUnreadMessage});
 
       try {
         if (actualClearNotifications &&
@@ -1582,7 +1621,7 @@ class ChatsService {
   Future<void> setChatMuted(Chat chat, bool isMuted) async {
     final state = getChatState(chat.guid);
 
-    final newMuteType = isMuted ? "mute" : null;
+    final newMuteType = isMuted ? ChatMuteType.mute.key : null;
     if (state != null && state.muteType.value == newMuteType) return;
 
     // Update Chat model (use state.chat if available, otherwise use passed in chat)
@@ -1590,7 +1629,7 @@ class ChatsService {
     if (chatToUpdate.id != null) {
       chatToUpdate.muteType = newMuteType;
       chatToUpdate.muteArgs = null;
-      await ChatRepo.upsertChat(chatToUpdate, updateFlags: {'updateMuteType': true, 'updateMuteArgs': true});
+      await ChatRepo.upsertChat(chatToUpdate, updateFields: const {ChatUpdateField.muteType, ChatUpdateField.muteArgs});
     }
 
     // Update state if available
@@ -1623,7 +1662,7 @@ class ChatsService {
     final chatToUpdate = state?.chat ?? chat;
     if (chatToUpdate.id != null) {
       chatToUpdate.autoSendReadReceipts = value;
-      await ChatRepo.upsertChat(chatToUpdate, updateFlags: {'updateAutoSendReadReceipts': true});
+      await ChatRepo.upsertChat(chatToUpdate, updateFields: const {ChatUpdateField.autoSendReadReceipts});
       if (value ?? SettingsSvc.settings.privateMarkChatAsRead.value) {
         unawaited(HttpSvc.chat.markRead(chatToUpdate.guid));
       }
@@ -1643,7 +1682,7 @@ class ChatsService {
     final chatToUpdate = state?.chat ?? chat;
     if (chatToUpdate.id != null) {
       chatToUpdate.autoSendTypingIndicators = value;
-      await ChatRepo.upsertChat(chatToUpdate, updateFlags: {'updateAutoSendTypingIndicators': true});
+      await ChatRepo.upsertChat(chatToUpdate, updateFields: const {ChatUpdateField.autoSendTypingIndicators});
       if (!(value ?? SettingsSvc.settings.privateSendTypingIndicators.value)) {
         unawaited(HttpSvc.chat.stopTyping(chatToUpdate.guid));
       }
@@ -1662,7 +1701,7 @@ class ChatsService {
     // Update Chat model (use state.chat if available, otherwise use passed in chat)
     final chatToUpdate = state?.chat ?? chat;
     chatToUpdate.lockChatName = value;
-    await ChatRepo.upsertChat(chatToUpdate, updateFlags: {'updateLockChatName': true});
+    await ChatRepo.upsertChat(chatToUpdate, updateFields: const {ChatUpdateField.lockChatName});
 
     // Update state if available
     state?.updateLockChatNameInternal(value);
@@ -1677,7 +1716,7 @@ class ChatsService {
     // Update Chat model (use state.chat if available, otherwise use passed in chat)
     final chatToUpdate = state?.chat ?? chat;
     chatToUpdate.lockChatIcon = value;
-    await ChatRepo.upsertChat(chatToUpdate, updateFlags: {'updateLockChatIcon': true});
+    await ChatRepo.upsertChat(chatToUpdate, updateFields: const {ChatUpdateField.lockChatIcon});
 
     // Update state if available
     state?.updateLockChatIconInternal(value);
@@ -1696,7 +1735,7 @@ class ChatsService {
     // Update state eagerly so the UI reflects the change immediately
     state?.updateDisplayNameInternal(value);
 
-    await ChatRepo.upsertChat(chatToUpdate, updateFlags: {'updateDisplayName': true});
+    await ChatRepo.upsertChat(chatToUpdate, updateFields: const {ChatUpdateField.displayName});
   }
 
   /// Set chat custom avatar path
@@ -1708,7 +1747,7 @@ class ChatsService {
     if (oldPath == value) return;
 
     chatToUpdate.customAvatarPath = value;
-    await ChatRepo.upsertChat(chatToUpdate, updateFlags: {'updateCustomAvatarPath': true});
+    await ChatRepo.upsertChat(chatToUpdate, updateFields: const {ChatUpdateField.customAvatarPath});
 
     // Update state if available
     state?.updateCustomAvatarPathInternal(value);
@@ -1757,12 +1796,16 @@ class ChatsService {
     }
 
     final chatToUpdate = state?.chat ?? chat;
+    chatToUpdate.customBackgroundPath = resolvedPath;
     chatToUpdate.wallpaperType = newWallpaperType == ChatWallpaperType.none ? null : newWallpaperType.name;
     if (newWallpaperType == ChatWallpaperType.image) {
       chatToUpdate.dynamicWallpaperId = null;
       chatToUpdate.dynamicWallpaperConfig = null;
     }
-    await ChatRepo.upsertChat(chatToUpdate, updateFlags: {'updateWallpaperSettings': true});
+    await ChatRepo.upsertChat(
+      chatToUpdate,
+      updateFields: const {ChatUpdateField.customBackgroundPath, ChatUpdateField.wallpaperSettings},
+    );
   }
 
   /// Selects a dynamic (animated) wallpaper for [chat] — sets
@@ -1779,7 +1822,7 @@ class ChatsService {
     chatToUpdate.wallpaperType = ChatWallpaperType.dynamic.name;
     chatToUpdate.dynamicWallpaperId = wallpaperId;
     chatToUpdate.dynamicWallpaperConfig = WallpaperConfigCodec.encode(config);
-    await ChatRepo.upsertChat(chatToUpdate, updateFlags: {'updateWallpaperSettings': true});
+    await ChatRepo.upsertChat(chatToUpdate, updateFields: const {ChatUpdateField.wallpaperSettings});
   }
 
   /// Clears any wallpaper (image or dynamic) back to the default app-wide
@@ -1802,10 +1845,14 @@ class ChatsService {
     state?.updateDynamicWallpaperInternal(null, null);
 
     final chatToUpdate = state?.chat ?? chat;
+    chatToUpdate.customBackgroundPath = null;
     chatToUpdate.wallpaperType = null;
     chatToUpdate.dynamicWallpaperId = null;
     chatToUpdate.dynamicWallpaperConfig = null;
-    await ChatRepo.upsertChat(chatToUpdate, updateFlags: {'updateWallpaperSettings': true});
+    await ChatRepo.upsertChat(
+      chatToUpdate,
+      updateFields: const {ChatUpdateField.customBackgroundPath, ChatUpdateField.wallpaperSettings},
+    );
   }
 
   /// Set the custom light and dark themes for a specific chat.
@@ -1816,7 +1863,7 @@ class ChatsService {
     final chatToUpdate = state?.chat ?? chat;
     chatToUpdate.customThemeLight = lightTheme;
     chatToUpdate.customThemeDark = darkTheme;
-    await ChatRepo.upsertChat(chatToUpdate, updateFlags: {'updateCustomThemes': true});
+    await ChatRepo.upsertChat(chatToUpdate, updateFields: const {ChatUpdateField.customThemes});
 
     state?.updateCustomThemeLightInternal(lightTheme);
     state?.updateCustomThemeDarkInternal(darkTheme);
@@ -1927,7 +1974,7 @@ class ChatsService {
     final chatToUpdate = state?.chat ?? chat;
     chatToUpdate.textFieldText = value;
     chatToUpdate.textFieldRuns = encodedRuns;
-    unawaited(ChatRepo.upsertChat(chatToUpdate, updateFlags: {'updateTextFieldText': true}));
+    unawaited(ChatRepo.upsertChat(chatToUpdate, updateFields: const {ChatUpdateField.textFieldText}));
   }
 
   /// Set chat text field attachments
@@ -1944,7 +1991,7 @@ class ChatsService {
     // Persist to the chat model and DB asynchronously (fire-and-forget).
     final chatToUpdate = state?.chat ?? chat;
     chatToUpdate.textFieldAttachments = value;
-    unawaited(ChatRepo.upsertChat(chatToUpdate, updateFlags: {'updateTextFieldAttachments': true}));
+    unawaited(ChatRepo.upsertChat(chatToUpdate, updateFields: const {ChatUpdateField.textFieldAttachments}));
   }
 
   // ========== End Chat Property Setters ==========
@@ -1954,6 +2001,7 @@ class ChatsService {
   void reset({bool reinitWatchers = false}) {
     _initGeneration++;
     currentCount = 0;
+    _maxSeenChatId = 0;
     hasChats.value = false;
     _activeChat = null;
     chatStates.clear();

@@ -7,7 +7,6 @@ import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:collection/collection.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
@@ -128,8 +127,7 @@ bool _usesEntityExtraction(MessagePart part, {required bool hideBodyText}) =>
     !hideBodyText &&
     !part.shouldRedact &&
     !isNullOrEmpty(part.text) &&
-    !kIsWeb &&
-    !kIsDesktop &&
+    Capabilities.isMobileOs &&
     SettingsSvc.settings.smartReply.value;
 
 Future<List<InlineSpan>> _enrichedMessageSpans(
@@ -237,7 +235,7 @@ Future<void> _onMessageEntityTap(TextEntityMatch entity, String text) async {
   final type = entity.type;
   final data = entity.metadata;
   if (type == 'mention') {
-    if (kIsDesktop || kIsWeb) return;
+    if (!Capabilities.isMobileOs) return;
     final handle = ChatsSvc.activeChat?.chat.handles.firstWhereOrNull((e) => e.address == data?.firstOrNull);
     if (handle?.contacts.isNotEmpty == true && handle!.contacts.first.isNative) {
       try {

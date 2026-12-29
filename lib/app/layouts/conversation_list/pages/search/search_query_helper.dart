@@ -14,29 +14,18 @@ class SearchQueryHelper {
     required bool isNotFromMe,
     required DateTime? sinceDate,
   }) async {
-    final hasExtraFilters = isFromMe || isNotFromMe || selectedHandle != null || sinceDate != null;
     final rawResults = await MessageRepo.searchMessages(
       term,
       chatId: selectedChat?.id,
-      limit: hasExtraFilters ? 200 : 50,
+      excludeReactions: true,
+      isFromMe: isFromMe ? true : (isNotFromMe ? false : null),
+      handleFk: (!isFromMe && !isNotFromMe) ? selectedHandle?.id : null,
+      handleId: (!isFromMe && !isNotFromMe) ? selectedHandle?.originalROWID : null,
+      sinceMs: sinceDate?.millisecondsSinceEpoch,
+      limit: 50,
     );
 
-    final filtered = rawResults
-        .where((m) {
-          if (m.isReaction) return false;
-          if (m.dateCreated == null) return false;
-          if (isFromMe && m.isFromMe != true) return false;
-          if (isNotFromMe && m.isFromMe != false) return false;
-          if (!isFromMe && !isNotFromMe && selectedHandle != null) {
-            final matchesId = selectedHandle.id != null && m.handle?.id == selectedHandle.id;
-            final matchesRowId = selectedHandle.originalROWID != null && m.handleId == selectedHandle.originalROWID;
-            if (!matchesId && !matchesRowId) return false;
-          }
-          if (sinceDate != null && m.dateCreated!.isBefore(sinceDate)) return false;
-          return true;
-        })
-        .take(50)
-        .toList();
+    final filtered = rawResults.where((m) => m.dateCreated != null).toList();
 
     final guids = filtered.map((m) => m.guid).whereType<String>().toList();
     if (guids.isNotEmpty) {

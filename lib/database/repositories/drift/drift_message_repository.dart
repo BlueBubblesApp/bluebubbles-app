@@ -8,6 +8,7 @@ import 'package:bluebubbles/database/entities/handle_entity.dart';
 import 'package:bluebubbles/database/entities/message_entity.dart';
 import 'package:bluebubbles/database/repositories/interfaces/message_repository.dart';
 import 'package:bluebubbles/database/repositories/mappers/messaging_mappers.dart';
+import 'package:bluebubbles/database/repositories/mappers/people_config_mappers.dart';
 import 'package:drift/drift.dart';
 
 /// Drift/SQLite repository for persisted [Message] rows, full-text search (`messages_fts`),
@@ -427,7 +428,9 @@ class DriftMessageRepository implements MessageRepository {
                     t.dateDeleted.isNull() &
                     (t.balloonBundleId.contains('URLBalloonProvider') |
                         (t.hasDdResults.equals(true) &
-                            (t.messageText.like('%http://%') | t.messageText.like('%https://%')))),
+                            (t.messageText.lower().like('%http://%') |
+                                t.messageText.lower().like('%https://%') |
+                                t.messageText.lower().like('%www.%')))),
               )
               ..orderBy([(t) => OrderingTerm.desc(t.dateCreated)])
               ..limit(limit, offset: offset))
@@ -436,28 +439,153 @@ class DriftMessageRepository implements MessageRepository {
   }
 
   @override
-  Future<List<Message>> searchMessages(String query, {int? chatId, int limit = 50, int offset = 0}) async {
-    final ftsQuery = sanitizeFts5Query(query);
-    if (ftsQuery.isEmpty) return const [];
+  Future<List<Message>> searchMessages(
+    String query, {
+    int? chatId,
+    bool excludeReactions = false,
+    bool? isFromMe,
+    int? handleFk,
+    int? handleId,
+    int? sinceMs,
+    int limit = 50,
+    int offset = 0,
+  }) async {
+    if (limit <= 0) return const [];
+    final tokens = tokenizeSearchQuery(query);
+    if (tokens.isEmpty) return const [];
 
-    final sql = StringBuffer(
-      'SELECT m.* FROM messages_fts f '
-      'INNER JOIN messages m ON m.id = f.rowid '
-      'WHERE messages_fts MATCH ? AND m.date_deleted IS NULL ',
-    );
-    final variables = <Variable>[Variable.withString(ftsQuery)];
-
-    if (chatId != null) {
-      sql.write('AND m.chat_id = ? ');
-      variables.add(Variable.withInt(chatId));
+    void appendSharedFilters(StringBuffer sql, List<Variable> vars) {
+      if (chatId != null) {
+        sql.write('AND m.chat_id = ? ');
+        vars.add(Variable.withInt(chatId));
+      }
+      if (excludeReactions) {
+        sql.write(
+          'AND (m.associated_message_guid IS NULL '
+          'OR m.associated_message_type IS NULL '
+          'OR m.associated_message_type NOT IN ($reactionAssociatedTypesSqlList)) ',
+        );
+      }
+      if (isFromMe != null) {
+        sql.write('AND m.is_from_me = ? ');
+        vars.add(Variable.withInt(isFromMe ? 1 : 0));
+      }
+      if (handleFk != null && handleId != null) {
+        sql.write('AND (m.handle_fk = ? OR m.handle_id = ?) ');
+        vars.addAll([Variable.withInt(handleFk), Variable.withInt(handleId)]);
+      } else if (handleFk != null) {
+        sql.write('AND m.handle_fk = ? ');
+        vars.add(Variable.withInt(handleFk));
+      } else if (handleId != null) {
+        sql.write('AND m.handle_id = ? ');
+        vars.add(Variable.withInt(handleId));
+      }
+      if (sinceMs != null) {
+        sql.write('AND m.date_created IS NOT NULL AND m.date_created >= ? ');
+        vars.add(Variable.withInt(sinceMs));
+      }
     }
 
-    sql.write('ORDER BY m.date_created DESC LIMIT ? OFFSET ?');
-    variables.addAll([Variable.withInt(limit), Variable.withInt(offset)]);
+    final ftsQuery = sanitizeFts5Query(query);
+    var ftsRows = <MessageRow>[];
+    if (ftsQuery.isNotEmpty) {
+      try {
+        final sql = StringBuffer(
+          'SELECT m.* FROM messages_fts f '
+          'INNER JOIN messages m ON m.id = f.rowid '
+          'WHERE messages_fts MATCH ? AND m.date_deleted IS NULL ',
+        );
+        final vars = <Variable>[Variable.withString(ftsQuery)];
+        appendSharedFilters(sql, vars);
+        sql.write('ORDER BY m.date_created DESC LIMIT ? OFFSET ?');
+        vars.addAll([Variable.withInt(limit), Variable.withInt(offset)]);
 
-    final queryRows = await _db.customSelect(sql.toString(), variables: variables).get();
-    final messageRows = [for (final r in queryRows) _db.messagesTable.map(r.data)];
-    return _hydrateMessages(messageRows, includeChat: true);
+        final queryRows = await _db.customSelect(sql.toString(), variables: vars).get();
+        ftsRows = [for (final r in queryRows) _db.messagesTable.map(r.data)];
+      } catch (_) {
+        // Fall through to parameterized LIKE search if FTS5 rejects unusual punctuation.
+        ftsRows = <MessageRow>[];
+      }
+    }
+
+    // Fast path: FTS5 satisfied the requested page completely without a table scan.
+    if (ftsRows.length >= limit) {
+      return _hydrateMessages(ftsRows, includeChat: true);
+    }
+
+    // Fallback: parameterized multi-token LIKE catches mid-word substrings and punctuation
+    // that FTS5's unicode61 prefix index cannot match.
+    var excludedIds = <int>[for (final r in ftsRows) r.id];
+    var likeOffset = 0;
+    if (offset > 0 && ftsQuery.isNotEmpty) {
+      try {
+        final idSql = StringBuffer(
+          'SELECT m.id AS id FROM messages_fts f '
+          'INNER JOIN messages m ON m.id = f.rowid '
+          'WHERE messages_fts MATCH ? AND m.date_deleted IS NULL ',
+        );
+        final idVars = <Variable>[Variable.withString(ftsQuery)];
+        appendSharedFilters(idSql, idVars);
+        final idRows = await _db.customSelect(idSql.toString(), variables: idVars).get();
+        excludedIds = [for (final r in idRows) r.read<int>('id')];
+        likeOffset = offset > excludedIds.length ? offset - excludedIds.length : 0;
+      } catch (_) {
+        excludedIds = const [];
+        likeOffset = offset;
+      }
+    } else if (offset > 0) {
+      likeOffset = offset;
+    }
+
+    final remaining = limit - ftsRows.length;
+    final likeSql = StringBuffer('SELECT m.* FROM messages m WHERE m.date_deleted IS NULL ');
+    final likeVars = <Variable>[];
+    appendSharedFilters(likeSql, likeVars);
+
+    for (final token in tokens) {
+      final pattern = '%${escapeSqlLike(token.toLowerCase())}%';
+      likeSql.write(
+        "AND (LOWER(COALESCE(m.text, '')) LIKE ? ESCAPE '\\' "
+        "OR LOWER(COALESCE(m.subject, '')) LIKE ? ESCAPE '\\') ",
+      );
+      likeVars.addAll([Variable.withString(pattern), Variable.withString(pattern)]);
+    }
+
+    // Exclude already-matched FTS5 rows in SQL when small enough; otherwise filter in Dart.
+    final filterExcludedInDart = excludedIds.length > 400;
+    if (excludedIds.isNotEmpty && !filterExcludedInDart) {
+      final placeholders = List.filled(excludedIds.length, '?').join(', ');
+      likeSql.write('AND m.id NOT IN ($placeholders) ');
+      likeVars.addAll(excludedIds.map(Variable.withInt));
+    }
+
+    likeSql.write('ORDER BY m.date_created DESC LIMIT ? OFFSET ?');
+    final fetchLimit = filterExcludedInDart ? remaining + excludedIds.length : remaining;
+    likeVars.addAll([Variable.withInt(fetchLimit), Variable.withInt(likeOffset)]);
+
+    final likeQueryRows = await _db.customSelect(likeSql.toString(), variables: likeVars).get();
+    final excludedSet = filterExcludedInDart ? excludedIds.toSet() : const <int>{};
+    final likeRows = <MessageRow>[];
+    for (final r in likeQueryRows) {
+      final row = _db.messagesTable.map(r.data);
+      if (filterExcludedInDart && excludedSet.contains(row.id)) continue;
+      likeRows.add(row);
+      if (likeRows.length >= remaining) break;
+    }
+
+    final combined = <MessageRow>[...ftsRows, ...likeRows];
+    if (offset == 0 && ftsRows.isNotEmpty && likeRows.isNotEmpty) {
+      combined.sort((a, b) {
+        final aDate = a.dateCreated;
+        final bDate = b.dateCreated;
+        if (aDate == bDate) return 0;
+        if (aDate == null) return 1;
+        if (bDate == null) return -1;
+        return bDate.compareTo(aDate);
+      });
+    }
+
+    return _hydrateMessages(combined, includeChat: true);
   }
 
   @override
@@ -519,29 +647,81 @@ class DriftMessageRepository implements MessageRepository {
         }
       }
 
+      // Fold duplicates in-memory (preserving non-null chatId/handleFk from existing or earlier entries).
+      final updatesById = <int, MessagesTableCompanion>{};
+      final insertsByGuid = <String, MessagesTableCompanion>{};
+      final guidlessInserts = <Message>[];
+
       for (final message in messages) {
-        final existing = message.guid == null ? null : existingByGuid[message.guid!];
+        final guid = message.guid;
+        if (guid == null) {
+          guidlessInserts.add(message);
+          continue;
+        }
+
+        final existing = existingByGuid[guid];
         if (existing != null) {
           final effectiveChatId = message.chatId ?? message.chat?.id ?? existing.chatId;
           final effectiveHandleFk = message.handleFk ?? message.handle?.id ?? existing.handleFk;
-          final companion = messageToCompanion(
+          updatesById[existing.id] = messageToCompanion(
             message,
             includeId: false,
           ).copyWith(chatId: Value(effectiveChatId), handleFk: Value(effectiveHandleFk));
-          await (_db.update(_db.messagesTable)..where((t) => t.id.equals(existing.id))).write(companion);
           message.id = existing.id;
-          existingByGuid[message.guid!] = (id: existing.id, chatId: effectiveChatId, handleFk: effectiveHandleFk);
+          existingByGuid[guid] = (id: existing.id, chatId: effectiveChatId, handleFk: effectiveHandleFk);
         } else {
-          final newId = await _db.into(_db.messagesTable).insert(messageToCompanion(message, includeId: false));
-          message.id = newId;
-          if (message.guid != null) {
-            existingByGuid[message.guid!] = (
-              id: newId,
-              chatId: message.chatId ?? message.chat?.id,
-              handleFk: message.handleFk ?? message.handle?.id,
-            );
+          final prevInsert = insertsByGuid[guid];
+          final effectiveChatId = message.chatId ?? message.chat?.id ?? prevInsert?.chatId.value;
+          final effectiveHandleFk = message.handleFk ?? message.handle?.id ?? prevInsert?.handleFk.value;
+          insertsByGuid[guid] = messageToCompanion(
+            message,
+            includeId: false,
+          ).copyWith(chatId: Value(effectiveChatId), handleFk: Value(effectiveHandleFk));
+        }
+      }
+
+      if (updatesById.isNotEmpty) {
+        final entries = updatesById.entries.toList();
+        for (final chunk in chunkList(entries)) {
+          await _db.batch((b) {
+            for (final entry in chunk) {
+              b.update(_db.messagesTable, entry.value, where: (t) => t.id.equals(entry.key));
+            }
+          });
+        }
+      }
+
+      if (insertsByGuid.isNotEmpty) {
+        final companions = insertsByGuid.values.toList();
+        for (final chunk in chunkList(companions)) {
+          await _db.batch((b) {
+            b.insertAll(_db.messagesTable, chunk);
+          });
+        }
+        final insertedIdsByGuid = <String, int>{};
+        for (final chunk in chunkList(insertsByGuid.keys.toList())) {
+          final query = _db.selectOnly(_db.messagesTable)
+            ..addColumns([_db.messagesTable.id, _db.messagesTable.guid])
+            ..where(_db.messagesTable.guid.isIn(chunk));
+          final rows = await query.get();
+          for (final row in rows) {
+            final id = row.read(_db.messagesTable.id);
+            final guid = row.read(_db.messagesTable.guid);
+            if (id != null && guid != null) {
+              insertedIdsByGuid[guid] = id;
+            }
           }
         }
+        for (final message in messages) {
+          if (message.guid != null && insertedIdsByGuid.containsKey(message.guid)) {
+            message.id = insertedIdsByGuid[message.guid!];
+          }
+        }
+      }
+
+      for (final message in guidlessInserts) {
+        final newId = await _db.into(_db.messagesTable).insert(messageToCompanion(message, includeId: false));
+        message.id = newId;
       }
     });
 
@@ -567,11 +747,13 @@ class DriftMessageRepository implements MessageRepository {
             replacement.handleFk ?? replacement.handle?.id ?? conflicting.handleFk ?? existing.handleFk;
         final stickyEffectPlayed =
             replacement.hasEffectPlayed || conflicting.hasEffectPlayed || existing.hasEffectPlayed;
+        final stickyBookmarked = replacement.isBookmarked || conflicting.isBookmarked || existing.isBookmarked;
 
         final companion = messageToCompanion(replacement, includeId: false).copyWith(
           chatId: Value(effectiveChatId),
           handleFk: Value(effectiveHandleFk),
           hasEffectPlayed: Value(stickyEffectPlayed),
+          isBookmarked: Value(stickyBookmarked),
         );
         await (_db.update(_db.messagesTable)..where((t) => t.id.equals(conflicting!.id))).write(companion);
 
@@ -589,11 +771,13 @@ class DriftMessageRepository implements MessageRepository {
       final effectiveChatId = replacement.chatId ?? replacement.chat?.id ?? existing.chatId;
       final effectiveHandleFk = replacement.handleFk ?? replacement.handle?.id ?? existing.handleFk;
       final stickyEffectPlayed = replacement.hasEffectPlayed || existing.hasEffectPlayed;
+      final stickyBookmarked = replacement.isBookmarked || existing.isBookmarked;
 
       final companion = messageToCompanion(replacement, includeId: false).copyWith(
         chatId: Value(effectiveChatId),
         handleFk: Value(effectiveHandleFk),
         hasEffectPlayed: Value(stickyEffectPlayed),
+        isBookmarked: Value(stickyBookmarked),
       );
       await (_db.update(_db.messagesTable)..where((t) => t.id.equals(existing.id))).write(companion);
       return existing.id;
@@ -754,27 +938,10 @@ class DriftMessageRepository implements MessageRepository {
     }
 
     // 4. Batch-fetch contacts for all loaded handles.
-    final contactsByHandleId = <int, List<ContactV2>>{};
-    final allHandleIds = handleRowById.keys.toList();
-    if (allHandleIds.isNotEmpty) {
-      for (final chunk in chunkList(allHandleIds)) {
-        final joinQuery =
-            _db.select(_db.contactHandlesTable).join([
-                innerJoin(_db.contactsV2Table, _db.contactsV2Table.id.equalsExp(_db.contactHandlesTable.contactId)),
-              ])
-              ..where(_db.contactHandlesTable.handleId.isIn(chunk))
-              ..orderBy([OrderingTerm.asc(_db.contactsV2Table.id)]);
-        final joined = await joinQuery.get();
-        for (final row in joined) {
-          final link = row.readTable(_db.contactHandlesTable);
-          final contactRow = row.readTable(_db.contactsV2Table);
-          (contactsByHandleId[link.handleId] ??= <ContactV2>[]).add(messagingContactFromRow(contactRow));
-        }
-      }
-    }
+    final contactsByHandleId = await hydrateContactsByHandleIds(_db, handleRowById.keys.toList());
 
     Handle buildHandle(HandleRow row) =>
-        messagingHandleFromRow(row, contacts: List<ContactV2>.of(contactsByHandleId[row.id] ?? const []));
+        handleFromRow(row, contacts: List<ContactV2>.of(contactsByHandleId[row.id] ?? const []));
 
     Chat? buildChat(int? chatId) {
       if (!includeChat || chatId == null) return null;
@@ -786,17 +953,23 @@ class DriftMessageRepository implements MessageRepository {
       );
     }
 
-    // 5. Assemble hydrated Message entities in original order.
+    // 5. Assemble hydrated Message entities in original order and back-link attachment.message.
     return [
       for (final row in rows)
-        messageFromRow(
-          row,
-          chat: buildChat(row.chatId),
-          handle: row.handleFk == null || !handleRowById.containsKey(row.handleFk)
-              ? null
-              : buildHandle(handleRowById[row.handleFk!]!),
-          attachments: List<Attachment>.of(attachmentsByMsgId[row.id] ?? const []),
-        ),
+        () {
+          final msg = messageFromRow(
+            row,
+            chat: buildChat(row.chatId),
+            handle: row.handleFk == null || !handleRowById.containsKey(row.handleFk)
+                ? null
+                : buildHandle(handleRowById[row.handleFk!]!),
+            attachments: List<Attachment>.of(attachmentsByMsgId[row.id] ?? const []),
+          );
+          for (final att in msg.attachments) {
+            att.message = msg;
+          }
+          return msg;
+        }(),
     ];
   }
 }

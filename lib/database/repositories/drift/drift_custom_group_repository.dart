@@ -1,6 +1,7 @@
 import 'package:bluebubbles/database/drift/app_database.dart';
 import 'package:bluebubbles/database/entities/custom_group_entity.dart';
 import 'package:bluebubbles/database/repositories/interfaces/custom_group_repository.dart';
+import 'package:bluebubbles/database/repositories/mappers/messaging_mappers.dart';
 import 'package:bluebubbles/database/repositories/mappers/people_config_mappers.dart';
 import 'package:drift/drift.dart';
 
@@ -10,8 +11,6 @@ class DriftCustomGroupRepository implements CustomGroupRepository {
   DriftCustomGroupRepository(this._db);
 
   final AppDatabase _db;
-
-  static const int _sqlChunkSize = 500;
 
   @override
   Future<List<CustomGroup>> getAll() async {
@@ -134,8 +133,7 @@ class DriftCustomGroupRepository implements CustomGroupRepository {
     if (groupIds.isEmpty) return;
 
     final chatIdsByGroup = <int, List<int>>{};
-    for (var i = 0; i < groupIds.length; i += _sqlChunkSize) {
-      final chunk = groupIds.sublist(i, i + _sqlChunkSize > groupIds.length ? groupIds.length : i + _sqlChunkSize);
+    for (final chunk in chunkList(groupIds)) {
       final linkRows =
           await (_db.select(_db.customGroupChatsTable)
                 ..where((t) => t.groupId.isIn(chunk))

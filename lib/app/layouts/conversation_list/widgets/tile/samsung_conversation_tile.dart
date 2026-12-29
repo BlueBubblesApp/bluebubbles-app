@@ -2,6 +2,7 @@ import 'package:bluebubbles/app/layouts/conversation_list/widgets/tile/conversat
 import 'package:bluebubbles/app/layouts/conversation_list/widgets/tile/trailing_state_mixin.dart';
 import 'package:bluebubbles/app/state/chat_state_scope.dart';
 import 'package:bluebubbles/app/wrappers/stateful_boilerplate.dart';
+import 'package:bluebubbles/database/entities/chat_entity.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/material.dart';
@@ -150,7 +151,7 @@ class _SamsungTrailingState extends CustomState<SamsungTrailing, void, Conversat
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (isPinned) const SizedBox(width: 5.0),
-                if (muteType == "mute")
+                if (ChatMuteType.fromKey(muteType) == ChatMuteType.mute)
                   Icon(
                     Icons.notifications_off,
                     color: controller.shouldHighlight.value || unread
@@ -158,7 +159,7 @@ class _SamsungTrailingState extends CustomState<SamsungTrailing, void, Conversat
                         : context.theme.colorScheme.outline,
                     size: 16,
                   ),
-                if (muteType == "mute") const SizedBox(width: 2.0),
+                if (ChatMuteType.fromKey(muteType) == ChatMuteType.mute) const SizedBox(width: 2.0),
                 if (isPinned) Icon(Icons.star, size: 16, color: context.theme.colorScheme.tertiary),
               ],
             ),

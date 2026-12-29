@@ -43,7 +43,7 @@ class ListItem extends StatelessWidget {
               action == MaterialSwipeAction.pin
                   ? (chat.isPinned! ? Icons.star_outline : Icons.star)
                   : action == MaterialSwipeAction.alerts
-                  ? (chat.muteType == "mute" ? Icons.notifications_active : Icons.notifications_off)
+                  ? (chat.isMuted ? Icons.notifications_active : Icons.notifications_off)
                   : action == MaterialSwipeAction.delete
                   ? Icons.delete_forever_outlined
                   : action == MaterialSwipeAction.mark_read
@@ -55,7 +55,7 @@ class ListItem extends StatelessWidget {
               action == MaterialSwipeAction.pin
                   ? (chat.isPinned! ? " Unpin" : " Pin")
                   : action == MaterialSwipeAction.alerts
-                  ? (chat.muteType == "mute" ? ' Show Alerts' : ' Hide Alerts')
+                  ? (chat.isMuted ? ' Show Alerts' : ' Hide Alerts')
                   : action == MaterialSwipeAction.delete
                   ? " Delete"
                   : action == MaterialSwipeAction.mark_read
@@ -107,7 +107,7 @@ class ListItem extends StatelessWidget {
             ChatsSvc.setChatPinned(chatState?.chat ?? chat, !chat.isPinned!);
           } else if (action == MaterialSwipeAction.alerts) {
             final chatState = ChatsSvc.getChatState(chat.guid);
-            ChatsSvc.setChatMuted(chatState?.chat ?? chat, chat.muteType != "mute");
+            ChatsSvc.setChatMuted(chatState?.chat ?? chat, !chat.isMuted);
           } else if (action == MaterialSwipeAction.delete) {
             ChatsSvc.removeChat(chat);
             ChatsSvc.softDeleteChat(chat);

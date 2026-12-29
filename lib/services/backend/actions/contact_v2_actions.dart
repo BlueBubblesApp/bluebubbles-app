@@ -10,6 +10,7 @@ import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_contacts/flutter_contacts.dart' as fc;
+import 'package:get_it/get_it.dart';
 import 'package:path/path.dart' as p;
 import 'package:universal_io/io.dart';
 
@@ -268,7 +269,12 @@ class ContactV2Actions {
         final matchedHandlesByNativeId = <String, List<Handle>>{};
         final handlesForEmptyChats = <Handle>{};
 
-        for (final rawContact in [...deviceContacts, ...networkContacts]) {
+        final allRawContacts = [...deviceContacts, ...networkContacts];
+        for (int idx = 0; idx < allRawContacts.length; idx++) {
+          if (idx > 0 && idx % 25 == 0 && GetIt.I.isRegistered<TaskRunner>()) {
+            await TaskRunnerSvc.yieldIfNeeded();
+          }
+          final rawContact = allRawContacts[idx];
           // Normalize addresses
           final normalizedAddresses = <String>{};
 
@@ -607,14 +613,14 @@ class ContactV2Actions {
     try {
       final fileName = '${sanitizeFileName(contactId)}.jpg';
       if (!Capabilities.hasLocalFileSystem) {
-        final existingData = await MediaStoreSvc.readCachedAsset('contact_avatars', fileName);
+        final existingData = await MediaStoreSvc.readCachedAsset(MediaCacheNamespace.contactAvatars, fileName);
         if (existingData != null && existingData.length == avatarData.length) {
           if (sha256.convert(existingData) == sha256.convert(avatarData)) {
-            return CachedAssetImageProvider.formatUri('contact_avatars', fileName);
+            return CachedAssetImageProvider.formatUri(MediaCacheNamespace.contactAvatars, fileName);
           }
         }
-        await MediaStoreSvc.writeCachedAsset('contact_avatars', fileName, avatarData);
-        return CachedAssetImageProvider.formatUri('contact_avatars', fileName);
+        await MediaStoreSvc.writeCachedAsset(MediaCacheNamespace.contactAvatars, fileName, avatarData);
+        return CachedAssetImageProvider.formatUri(MediaCacheNamespace.contactAvatars, fileName);
       }
 
       final avatarsDir = Directory(FilesystemSvc.contactAvatarsPath);
@@ -680,19 +686,27 @@ class ContactV2Actions {
 
     try {
       if (!Capabilities.hasLocalFileSystem) {
-        return await MediaStoreSvc.readCachedAsset('contact_avatars', '${sanitizeFileName(nativeContactId)}.jpg');
+        return await MediaStoreSvc.readCachedAsset(
+          MediaCacheNamespace.contactAvatars,
+          '${sanitizeFileName(nativeContactId)}.jpg',
+        );
+      }
+
+      final cacheKey = '${sanitizeFileName(nativeContactId)}.jpg';
+      if (!Capabilities.hasLocalFileSystem) {
+        return await MediaStoreSvc.readCachedAsset(MediaCacheNamespace.contactAvatars, cacheKey);
       }
 
       // First try to get from disk (if we've already saved it)
       final avatarsDir = Directory(FilesystemSvc.contactAvatarsPath);
-      final avatarFile = File(p.join(avatarsDir.path, '${sanitizeFileName(nativeContactId)}.jpg'));
+      final avatarFile = File(p.join(avatarsDir.path, cacheKey));
 
       if (await avatarFile.exists()) {
         return await avatarFile.readAsBytes();
       }
 
       // If not on disk, try to fetch it fresh
-      if (!kIsWeb && !kIsDesktop) {
+      if (Capabilities.hasNativeContacts) {
         Uint8List? avatar;
 
         try {
@@ -812,7 +826,7 @@ class ContactV2Actions {
   /// per account. Used by the Contacts Management page's account selector.
   /// Mobile only — desktop has no device accounts.
   static Future<List<Map<String, dynamic>>> getAccountContactCounts(dynamic data) async {
-    if (kIsWeb || kIsDesktop) return [];
+    if (!Capabilities.hasNativeContacts) return [];
 
     try {
       final accounts = await fc.FlutterContacts.accounts.getAll();

@@ -289,7 +289,7 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
     final newest = _newestMessage;
     if (newest != null) {
       chat.lastReadMessageGuid = newest.guid;
-      unawaited(ChatRepo.upsertChat(chat, updateFlags: {'updateLastReadMessageGuid': true}));
+      unawaited(ChatRepo.upsertChat(chat, updateFields: const {ChatUpdateField.lastReadMessageGuid}));
     }
 
     // Reset the ready-signal so a future pendingSend on the same CVC starts fresh.

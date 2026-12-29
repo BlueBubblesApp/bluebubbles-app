@@ -5,6 +5,7 @@ import 'package:bluebubbles/services/backend/actions/attachment_actions.dart';
 import 'package:bluebubbles/services/backend/actions/message_actions.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
+import 'package:get_it/get_it.dart';
 
 class SyncActions {
   // ---------------------------------------------------------------------------
@@ -110,8 +111,11 @@ class SyncActions {
     if (rawHandleMaps.isEmpty) return {};
 
     final inputHandles = rawHandleMaps.map((h) => Handle.fromMap(h)).toList();
-    for (final h in inputHandles) {
-      await h.updateFormattedAddress();
+    for (int i = 0; i < inputHandles.length; i++) {
+      await inputHandles[i].updateFormattedAddress();
+      if (i > 0 && i % 25 == 0 && GetIt.I.isRegistered<TaskRunner>()) {
+        await TaskRunnerSvc.yieldIfNeeded();
+      }
     }
 
     final saved = await HandleRepo.bulkUpsertHandles(inputHandles);
@@ -139,7 +143,7 @@ class SyncActions {
       final chatToSave = existing ?? inputChat;
 
       if (existing != null) {
-        if (inputChat.displayName != null && inputChat.displayName!.isNotEmpty) {
+        if (!chatToSave.lockChatName && inputChat.displayName != null && inputChat.displayName!.isNotEmpty) {
           chatToSave.displayName = inputChat.displayName;
         }
         chatToSave.chatIdentifier ??= inputChat.chatIdentifier;

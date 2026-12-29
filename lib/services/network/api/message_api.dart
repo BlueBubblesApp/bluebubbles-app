@@ -196,7 +196,7 @@ class MessageApi {
     return _svc.runApiGuarded(() async {
       final fileName = file.name;
       final formData = FormData.fromMap({
-        "attachment": kIsWeb
+        "attachment": file.bytes != null
             ? MultipartFile.fromBytes(file.bytes!, filename: fileName)
             : await MultipartFile.fromFile(file.path!, filename: fileName),
         "chatGuid": chatGuid,
@@ -267,13 +267,20 @@ class MessageApi {
       },
     }..removeWhere((key, value) => value == null);
 
-    final raf = await File(file.path!).open();
+    final sourceBytes = file.bytes;
+    final raf = sourceBytes == null ? await File(file.path!).open() : null;
     try {
       late Response response;
       for (var i = 0; i < totalChunks; i++) {
         final start = i * attachmentChunkSize;
-        await raf.setPosition(start);
-        final bytes = await raf.read(min(attachmentChunkSize, total - start));
+        final chunkLen = min(attachmentChunkSize, total - start);
+        final Uint8List bytes;
+        if (sourceBytes != null) {
+          bytes = sourceBytes.sublist(start, start + chunkLen);
+        } else {
+          await raf!.setPosition(start);
+          bytes = await raf.read(chunkLen);
+        }
         final isLast = i == totalChunks - 1;
         for (var attempt = 1; ; attempt++) {
           try {
@@ -315,7 +322,7 @@ class MessageApi {
       }
       return response;
     } finally {
-      await raf.close();
+      await raf?.close();
     }
   }
 

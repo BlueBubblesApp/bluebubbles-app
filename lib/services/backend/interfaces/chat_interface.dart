@@ -18,12 +18,7 @@ class ChatInterface {
     if (isIsolate) {
       return await ChatActions.clearNotificationForChat(data);
     } else if (!LifecycleSvc.isBubble) {
-      return await TaskRunnerSvc.runHeavy(
-        'clearNotificationForChat',
-        () => ChatActions.clearNotificationForChat(data),
-        onNativeIsolate: () =>
-            GetIt.I<GlobalIsolate>().send<void>(IsolateRequestType.clearNotificationForChat, input: data),
-      );
+      return await GetIt.I<GlobalIsolate>().send<void>(IsolateRequestType.clearNotificationForChat, input: data);
     }
   }
 
@@ -54,9 +49,9 @@ class ChatInterface {
   static Future<int?> saveChat({
     required String guid,
     required Map<String, dynamic> chatData,
-    required Map<String, bool> updateFlags,
+    required Set<ChatUpdateField> updateFields,
   }) {
-    return ChatActions.saveChat({'guid': guid, 'chatData': chatData, 'updateFlags': updateFlags});
+    return ChatActions.saveChat({'guid': guid, 'chatData': chatData, 'updateFields': updateFields});
   }
 
   static Future<void> deleteChat({required int chatId, required List<int> messageIds, List<int> handleIds = const []}) {
@@ -113,13 +108,9 @@ class ChatInterface {
   }) async {
     final data = {'chatsData': chatsData};
 
-    final result = await TaskRunnerSvc.runHeavy(
-      'bulkSyncChats',
-      () => ChatActions.bulkSyncChats(data),
-      onNativeIsolate: isIsolate
-          ? null
-          : () => GetIt.I<GlobalIsolate>().send<Map<String, dynamic>>(IsolateRequestType.bulkSyncChats, input: data),
-    );
+    final result = isIsolate
+        ? await ChatActions.bulkSyncChats(data)
+        : await GetIt.I<GlobalIsolate>().send<Map<String, dynamic>>(IsolateRequestType.bulkSyncChats, input: data);
 
     final chatIds = (result['chatIds'] as List).cast<int>();
     final affectedHandleIds = (result['affectedHandleIds'] as List).cast<int>();
@@ -169,9 +160,9 @@ class ChatInterface {
     return ChatRepo.getActiveChats(limit: limit, offset: offset);
   }
 
-  /// Fetches the group chat icon from the server, caches it on disk, and persists `customAvatarPath`.
+  /// Fetches the group chat icon from the server, caches it locally (filesystem on native,
+  /// [MediaStore] cache on Web), and persists `customAvatarPath`.
   static Future<void> getIcon(Chat c, {bool force = false}) async {
-    if (kIsWeb) return;
     if (!force && c.lockChatIcon) return;
     final response = await HttpSvc.chat.getIcon(c.guid).catchError((err, stack) async {
       Logger.error("Failed to get chat icon for chat ${c.getTitle()}", error: err, trace: stack);
@@ -179,20 +170,33 @@ class ChatInterface {
     });
     if (response.statusCode != 200 || isNullOrEmpty(response.data)) {
       if (c.customAvatarPath != null) {
-        final existingFile = File(c.customAvatarPath!);
-        if (await existingFile.exists()) {
-          await existingFile.delete(recursive: true);
+        final cached = CachedAssetImageProvider.parseUri(c.customAvatarPath!);
+        if (cached != null) {
+          await MediaStoreSvc.deleteCachedAsset(cached.namespace, cached.key);
+        } else if (Capabilities.hasLocalFileSystem) {
+          final existingFile = File(c.customAvatarPath!);
+          if (await existingFile.exists()) {
+            await existingFile.delete(recursive: true);
+          }
         }
         c.customAvatarPath = null;
-        await ChatRepo.upsertChat(c, updateFlags: const {'updateCustomAvatarPath': true});
+        await ChatRepo.upsertChat(c, updateFields: const {ChatUpdateField.customAvatarPath});
       }
     } else {
       Logger.debug("Got chat icon for chat ${c.getTitle()}");
-      final file = File(FilesystemSvc.chatAvatarPath(c.guid));
-      await file.create(recursive: true);
-      await file.writeAsBytes(response.data);
-      c.customAvatarPath = file.path;
-      await ChatRepo.upsertChat(c, updateFlags: const {'updateCustomAvatarPath': true});
+      final rawData = response.data;
+      final bytes = rawData is Uint8List ? rawData : Uint8List.fromList(List<int>.from(rawData as List));
+      if (!Capabilities.hasLocalFileSystem) {
+        final cacheKey = '${sanitizeFileName(c.guid)}.jpg';
+        await MediaStoreSvc.writeCachedAsset(MediaCacheNamespace.chatAvatars, cacheKey, bytes);
+        c.customAvatarPath = CachedAssetImageProvider.formatUri(MediaCacheNamespace.chatAvatars, cacheKey);
+      } else {
+        final file = File(FilesystemSvc.chatAvatarPath(c.guid));
+        await file.create(recursive: true);
+        await file.writeAsBytes(bytes);
+        c.customAvatarPath = file.path;
+      }
+      await ChatRepo.upsertChat(c, updateFields: const {ChatUpdateField.customAvatarPath});
     }
   }
 
@@ -206,13 +210,13 @@ class ChatInterface {
     bool privateMark = true,
     int? readBefore,
   }) async {
-    if (kIsDesktop && !hasUnread) {
+    if (Capabilities.isDesktopOs && !hasUnread) {
       NotificationsSvc.clearDesktopNotificationsForChat(chat.guid, readBefore: readBefore);
     }
 
     if (chat.hasUnreadMessage == hasUnread && !force) return chat;
     chat.hasUnreadMessage = hasUnread;
-    await ChatRepo.upsertChat(chat, updateFlags: const {'updateHasUnreadMessage': true});
+    await ChatRepo.upsertChat(chat, updateFields: const {ChatUpdateField.hasUnreadMessage});
 
     try {
       if (clearLocalNotifications && !hasUnread && chat.id != null) {
@@ -235,7 +239,7 @@ class ChatInterface {
     if (readBefore == null || latest == null || (latest.isFromMe ?? false)) return false;
     if ((latest.dateCreated?.millisecondsSinceEpoch ?? 0) <= readBefore) return false;
 
-    if (kIsDesktop) {
+    if (Capabilities.isDesktopOs) {
       await NotificationsSvc.clearDesktopNotificationsForChat(chat.guid, readBefore: readBefore);
     } else if (chat.id != null) {
       await clearNotificationForChat(chatId: chat.id!, chatGuid: chat.guid, readBefore: readBefore);
@@ -266,7 +270,7 @@ class ChatInterface {
     chat.latestMessageDate = changed.dateCreated;
     if (chat.dateDeleted != null) {
       chat.dateDeleted = null;
-      await ChatRepo.upsertChat(chat, updateFlags: const {'updateLatestMessage': true, 'updateDateDeleted': true});
+      await ChatRepo.upsertChat(chat, updateFields: const {ChatUpdateField.latestMessage, ChatUpdateField.dateDeleted});
     } else {
       await ChatRepo.updateLatestMessage(chat.id!, changed.id, changed.dateCreated);
     }
@@ -288,15 +292,17 @@ class ChatInterface {
     bool isNewer = false;
 
     try {
-      final result = await addMessageToChat(
-        messageData: message.toMap(),
-        attachmentsData: attachments.map((e) => e.toMap()).toList(),
-        chatData: chat.toMap(),
-        latestMessageData: (latest ?? Message(dateCreated: DateTime.fromMillisecondsSinceEpoch(0), guid: chat.guid))
-            .toMap(),
+      final result = await ChatActions.addMessageToChatEntity(
+        inputMessage: message,
+        inputAttachments: attachments,
+        inputChat: chat,
+        inputLatest: latest ?? Message(dateCreated: DateTime.fromMillisecondsSinceEpoch(0), guid: chat.guid),
         checkForMessageText: checkForMessageText,
       );
       newMessage = result.message;
+      if (newMessage == null && message.guid != null) {
+        newMessage = await MessageRepo.findByGuid(message.guid!);
+      }
       isNewer = result.isNewer;
     } catch (ex, stacktrace) {
       newMessage = message.guid != null ? await MessageRepo.findByGuid(message.guid!) : null;
@@ -310,22 +316,22 @@ class ChatInterface {
     }
 
     final savedMessage = newMessage ?? message;
-    final updateFlags = <String, bool>{};
+    final updateFields = <ChatUpdateField>{};
 
     if (isNewer) {
       chat.latestMessage = savedMessage;
       chat.latestMessageId = savedMessage.id;
       chat.latestMessageDate = savedMessage.dateCreated;
-      updateFlags['updateLatestMessage'] = true;
+      updateFields.add(ChatUpdateField.latestMessage);
       if (chat.dateDeleted != null) {
         chat.dateDeleted = null;
-        updateFlags['updateDateDeleted'] = true;
+        updateFields.add(ChatUpdateField.dateDeleted);
       }
       if ((chat.isArchived ?? false) &&
           !(message.isFromMe ?? false) &&
           SettingsSvc.settings.unarchiveOnNewMessage.value) {
         chat.isArchived = false;
-        updateFlags['updateIsArchived'] = true;
+        updateFields.add(ChatUpdateField.isArchived);
       }
     }
 
@@ -333,10 +339,10 @@ class ChatInterface {
       final wantUnread = !(message.isFromMe ?? false);
       if (chat.hasUnreadMessage != wantUnread) {
         chat.hasUnreadMessage = wantUnread;
-        updateFlags['updateHasUnreadMessage'] = true;
+        updateFields.add(ChatUpdateField.hasUnreadMessage);
       }
       if (!wantUnread && clearNotificationsIfFromMe) {
-        if (kIsDesktop) {
+        if (Capabilities.isDesktopOs) {
           NotificationsSvc.clearDesktopNotificationsForChat(chat.guid);
         } else if (chat.id != null) {
           try {
@@ -348,8 +354,8 @@ class ChatInterface {
       }
     }
 
-    if (updateFlags.isNotEmpty) {
-      await ChatRepo.upsertChat(chat, updateFlags: updateFlags);
+    if (updateFields.isNotEmpty) {
+      await ChatRepo.upsertChat(chat, updateFields: updateFields);
     }
 
     if (message.isParticipantEvent && checkForMessageText) {

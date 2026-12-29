@@ -1,5 +1,6 @@
 import 'package:bluebubbles/database/drift/app_database.dart';
 import 'package:bluebubbles/database/drift/converters/json_converters.dart';
+import 'package:bluebubbles/database/drift/fts/messages_fts.dart';
 import 'package:bluebubbles/database/repositories/interfaces/stats_repository.dart';
 import 'package:drift/drift.dart';
 
@@ -23,15 +24,13 @@ class DriftStatsRepository implements StatsRepository {
     AND (
       m.associated_message_guid IS NULL
       OR m.associated_message_type IS NULL
-      OR m.associated_message_type NOT IN (
-        'love', 'like', 'dislike', 'laugh', 'emphasize', 'question',
-        '-love', '-like', '-dislike', '-laugh', '-emphasize', '-question',
-        '2000', '2001', '2002', '2003', '2004', '2005', '2006', '2007',
-        '3000', '3001', '3002', '3003', '3004', '3005', '3006', '3007',
-        'sticker', '1000', '4000', '4001'
-      )
+      OR m.associated_message_type NOT IN ($reactionAssociatedTypesSqlList)
     )
   ''';
+
+  static const String _activeAttachmentJoinSql =
+      'FROM attachments a LEFT JOIN messages m ON a.message_id = m.id '
+      'WHERE (m.id IS NULL OR m.date_deleted IS NULL)';
 
   static String _placeholders(int count) => List.filled(count, '?').join(', ');
 
@@ -43,12 +42,12 @@ class DriftStatsRepository implements StatsRepository {
       SELECT
         (SELECT COUNT(*) FROM messages WHERE date_deleted IS NULL) AS messages,
         (SELECT COUNT(*) FROM chats WHERE date_deleted IS NULL) AS chats,
-        (SELECT COUNT(*) FROM attachments) AS attachments,
+        (SELECT COUNT(*) $_activeAttachmentJoinSql) AS attachments,
         (SELECT COUNT(*) FROM handles) AS handles,
         (SELECT COUNT(*) FROM contacts_v2) AS contacts,
-        (SELECT COUNT(*) FROM attachments WHERE mime_type LIKE 'image/%') AS images,
-        (SELECT COUNT(*) FROM attachments WHERE mime_type LIKE 'video/%') AS videos,
-        (SELECT COUNT(*) FROM attachments WHERE mime_type = 'text/x-vlocation' OR uti = 'public.vlocation') AS locations
+        (SELECT COUNT(*) $_activeAttachmentJoinSql AND a.mime_type LIKE 'image/%') AS images,
+        (SELECT COUNT(*) $_activeAttachmentJoinSql AND a.mime_type LIKE 'video/%') AS videos,
+        (SELECT COUNT(*) $_activeAttachmentJoinSql AND (a.mime_type = 'text/x-vlocation' OR a.uti = 'public.vlocation')) AS locations
       ''',
           readsFrom: {_db.messagesTable, _db.chatsTable, _db.attachmentsTable, _db.handlesTable, _db.contactsV2Table},
         )

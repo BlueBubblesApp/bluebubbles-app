@@ -177,26 +177,80 @@ class DriftAttachmentRepository implements AttachmentRepository {
         }
       }
 
+      final updatesById = <int, AttachmentsTableCompanion>{};
+      final insertsByGuid = <String, AttachmentsTableCompanion>{};
+      final guidlessInserts = <Attachment>[];
+
       for (final attachment in attachments) {
-        final existing = attachment.guid == null ? null : existingByGuid[attachment.guid!];
+        final guid = attachment.guid;
+        if (guid == null) {
+          guidlessInserts.add(attachment);
+          continue;
+        }
+
+        final existing = existingByGuid[guid];
         if (existing != null) {
           final effectiveMessageId = attachment.messageId ?? attachment.message?.id ?? existing.messageId;
-          final companion = attachmentToCompanion(
+          updatesById[existing.id] = attachmentToCompanion(
             attachment,
             includeId: false,
           ).copyWith(messageId: Value(effectiveMessageId));
-          await (_db.update(_db.attachmentsTable)..where((t) => t.id.equals(existing.id))).write(companion);
           attachment.id = existing.id;
-          existingByGuid[attachment.guid!] = (id: existing.id, messageId: effectiveMessageId);
+          existingByGuid[guid] = (id: existing.id, messageId: effectiveMessageId);
         } else {
-          final newId = await _db
-              .into(_db.attachmentsTable)
-              .insert(attachmentToCompanion(attachment, includeId: false));
-          attachment.id = newId;
-          if (attachment.guid != null) {
-            existingByGuid[attachment.guid!] = (id: newId, messageId: attachment.messageId ?? attachment.message?.id);
+          final prevInsert = insertsByGuid[guid];
+          final effectiveMessageId = attachment.messageId ?? attachment.message?.id ?? prevInsert?.messageId.value;
+          insertsByGuid[guid] = attachmentToCompanion(
+            attachment,
+            includeId: false,
+          ).copyWith(messageId: Value(effectiveMessageId));
+        }
+      }
+
+      if (updatesById.isNotEmpty) {
+        final entries = updatesById.entries.toList();
+        for (final chunk in chunkList(entries)) {
+          await _db.batch((b) {
+            for (final entry in chunk) {
+              b.update(_db.attachmentsTable, entry.value, where: (t) => t.id.equals(entry.key));
+            }
+          });
+        }
+      }
+
+      if (insertsByGuid.isNotEmpty) {
+        final companions = insertsByGuid.values.toList();
+        for (final chunk in chunkList(companions)) {
+          await _db.batch((b) {
+            b.insertAll(_db.attachmentsTable, chunk);
+          });
+        }
+        final insertedIdsByGuid = <String, int>{};
+        for (final chunk in chunkList(insertsByGuid.keys.toList())) {
+          final query = _db.selectOnly(_db.attachmentsTable)
+            ..addColumns([_db.attachmentsTable.id, _db.attachmentsTable.guid])
+            ..where(_db.attachmentsTable.guid.isIn(chunk));
+          final rows = await query.get();
+          for (final row in rows) {
+            final id = row.read(_db.attachmentsTable.id);
+            final guid = row.read(_db.attachmentsTable.guid);
+            if (id != null && guid != null) {
+              insertedIdsByGuid[guid] = id;
+            }
           }
         }
+        for (final attachment in attachments) {
+          if (attachment.guid != null && insertedIdsByGuid.containsKey(attachment.guid)) {
+            attachment.id = insertedIdsByGuid[attachment.guid!];
+          }
+        }
+      }
+
+      for (final attachment in guidlessInserts) {
+        final newId = await _db
+            .into(_db.attachmentsTable)
+            .insert(attachmentToCompanion(attachment, includeId: false));
+        attachment.id = newId;
       }
     });
 

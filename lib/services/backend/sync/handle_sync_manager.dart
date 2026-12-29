@@ -7,7 +7,6 @@ import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:dio/dio.dart';
 import 'package:bluebubbles/models/models.dart' show HandleSyncPage;
-import 'package:universal_io/io.dart';
 import 'package:windows_taskbar/windows_taskbar.dart';
 
 class HandleSyncManager extends SyncManager {
@@ -47,7 +46,7 @@ class HandleSyncManager extends SyncManager {
     }
 
     super.start();
-    if (kIsDesktop && Platform.isWindows) {
+    if (Capabilities.isWindows) {
       await WindowsTaskbar.setProgressMode(TaskbarProgressMode.indeterminate);
     }
 
@@ -66,7 +65,7 @@ class HandleSyncManager extends SyncManager {
     }
 
     try {
-      if (kIsDesktop && Platform.isWindows) {
+      if (Capabilities.isWindows) {
         await WindowsTaskbar.setProgressMode(TaskbarProgressMode.normal);
       }
 
@@ -128,7 +127,7 @@ class HandleSyncManager extends SyncManager {
         if (handleProgress >= 1.0) {
           // When we've hit the last chunk, we're finished
           await complete();
-          if (kIsDesktop && Platform.isWindows) {
+          if (Capabilities.isWindows) {
             await WindowsTaskbar.setProgressMode(TaskbarProgressMode.noProgress);
             await WindowsTaskbar.setFlashTaskbarAppIcon(mode: TaskbarFlashMode.timernofg);
           }
@@ -141,7 +140,7 @@ class HandleSyncManager extends SyncManager {
             completer!.complete();
           }
 
-          if (kIsDesktop && Platform.isWindows) {
+          if (Capabilities.isWindows) {
             await WindowsTaskbar.setProgressMode(TaskbarProgressMode.noProgress);
             await WindowsTaskbar.setFlashTaskbarAppIcon(mode: TaskbarFlashMode.timernofg);
           }
@@ -151,7 +150,7 @@ class HandleSyncManager extends SyncManager {
       addToOutput('Failed to sync handles! Error: ${e.toString()}', level: LogLevel.ERROR);
       addToOutput(s.toString(), level: LogLevel.ERROR);
       completeWithError(e.toString());
-      if (kIsDesktop && Platform.isWindows) {
+      if (Capabilities.isWindows) {
         await WindowsTaskbar.setProgressMode(TaskbarProgressMode.error);
         await WindowsTaskbar.setFlashTaskbarAppIcon(mode: TaskbarFlashMode.timernofg);
       }

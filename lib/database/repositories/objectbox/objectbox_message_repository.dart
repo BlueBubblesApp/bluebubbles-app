@@ -4,6 +4,7 @@ import 'package:bluebubbles/database/io/chat.dart' as obx;
 import 'package:bluebubbles/database/io/message.dart' as obx;
 import 'package:bluebubbles/database/repositories/interfaces/message_repository.dart';
 import 'package:bluebubbles/database/repositories/objectbox/objectbox_mappers.dart';
+import 'package:bluebubbles/database/repositories/objectbox/objectbox_worker.dart';
 import 'package:bluebubbles/generated/objectbox.g.dart';
 
 /// Native ObjectBox repository for persisted [Message] rows, text search, and batched hydration.
@@ -18,6 +19,41 @@ class ObjectBoxMessageRepository implements MessageRepository {
 
   static final RegExp _whitespacePattern = RegExp(r'\s+');
 
+  static const Set<String> _reactionAssociatedTypes = {
+    'love',
+    'like',
+    'dislike',
+    'laugh',
+    'emphasize',
+    'question',
+    '-love',
+    '-like',
+    '-dislike',
+    '-laugh',
+    '-emphasize',
+    '-question',
+    '2000',
+    '2001',
+    '2002',
+    '2003',
+    '2004',
+    '2005',
+    '2006',
+    '2007',
+    '3000',
+    '3001',
+    '3002',
+    '3003',
+    '3004',
+    '3005',
+    '3006',
+    '3007',
+    'sticker',
+    '1000',
+    '4000',
+    '4001',
+  };
+
   @override
   Future<List<Message>> getMessagesForChat(
     int chatId, {
@@ -25,31 +61,46 @@ class ObjectBoxMessageRepository implements MessageRepository {
     int offset = 0,
     bool includeDeleted = false,
     bool includeSendLater = true,
-  }) async {
-    return _store.runInTransaction(TxMode.read, () {
-      Condition<obx.Message> cond = Message_.chat.equals(chatId);
-      if (!includeDeleted) {
-        cond = cond.and(Message_.dateDeleted.isNull());
-      }
-      if (!includeSendLater) {
-        cond = cond.and(
-          Message_.scheduleType.isNull().or(Message_.scheduleType.notEquals(Message.sendLaterType)),
-        );
-      }
+  }) {
+    return runObxReadOffMain(
+      _store,
+      _getMessagesForChatTx,
+      (
+        chatId: chatId,
+        limit: limit,
+        offset: offset,
+        includeDeleted: includeDeleted,
+        includeSendLater: includeSendLater,
+      ),
+    );
+  }
 
-      final builder = _messageBox.query(cond)
-        ..order(Message_.dateCreated, flags: Order.descending | Order.nullsLast);
-      final query = builder.build();
-      final List<obx.Message> rows;
-      try {
-        query.offset = offset;
-        query.limit = limit;
-        rows = query.find();
-      } finally {
-        query.close();
-      }
-      return hydrateObxMessages(_store, rows);
-    });
+  static List<Message> _getMessagesForChatTx(
+    Store store,
+    ({int chatId, int limit, int offset, bool includeDeleted, bool includeSendLater}) args,
+  ) {
+    Condition<obx.Message> cond = Message_.chat.equals(args.chatId);
+    if (!args.includeDeleted) {
+      cond = cond.and(Message_.dateDeleted.isNull());
+    }
+    if (!args.includeSendLater) {
+      cond = cond.and(
+        Message_.scheduleType.isNull().or(Message_.scheduleType.notEquals(Message.sendLaterType)),
+      );
+    }
+
+    final builder = store.box<obx.Message>().query(cond)
+      ..order(Message_.dateCreated, flags: Order.descending | Order.nullsLast);
+    final query = builder.build();
+    final List<obx.Message> rows;
+    try {
+      query.offset = args.offset;
+      query.limit = args.limit;
+      rows = query.find();
+    } finally {
+      query.close();
+    }
+    return hydrateObxMessages(store, rows);
   }
 
   @override
@@ -465,24 +516,26 @@ class ObjectBoxMessageRepository implements MessageRepository {
   }
 
   @override
-  Future<List<Message>> findBookmarked({int? chatId}) async {
-    return _store.runInTransaction(TxMode.read, () {
-      Condition<obx.Message> cond = Message_.isBookmarked.equals(true).and(Message_.dateDeleted.isNull());
-      if (chatId != null) {
-        cond = cond.and(Message_.chat.equals(chatId));
-      }
+  Future<List<Message>> findBookmarked({int? chatId}) {
+    return runObxReadOffMain(_store, _findBookmarkedTx, chatId);
+  }
 
-      final builder = _messageBox.query(cond)
-        ..order(Message_.dateCreated, flags: Order.descending | Order.nullsLast);
-      final query = builder.build();
-      final List<obx.Message> rows;
-      try {
-        rows = query.find();
-      } finally {
-        query.close();
-      }
-      return hydrateObxMessages(_store, rows);
-    });
+  static List<Message> _findBookmarkedTx(Store store, int? chatId) {
+    Condition<obx.Message> cond = Message_.isBookmarked.equals(true).and(Message_.dateDeleted.isNull());
+    if (chatId != null) {
+      cond = cond.and(Message_.chat.equals(chatId));
+    }
+
+    final builder = store.box<obx.Message>().query(cond)
+      ..order(Message_.dateCreated, flags: Order.descending | Order.nullsLast);
+    final query = builder.build();
+    final List<obx.Message> rows;
+    try {
+      rows = query.find();
+    } finally {
+      query.close();
+    }
+    return hydrateObxMessages(store, rows);
   }
 
   @override
@@ -506,67 +559,144 @@ class ObjectBoxMessageRepository implements MessageRepository {
   }
 
   @override
-  Future<List<Message>> findMessagesWithLinks(int chatId, {int limit = 50, int offset = 0}) async {
-    return _store.runInTransaction(TxMode.read, () {
-      final urlMatch = Message_.balloonBundleId
-          .contains('URLBalloonProvider', caseSensitive: false)
-          .or(
-            Message_.hasDdResults.equals(true).and(
-              Message_.text
-                  .contains('http://', caseSensitive: false)
-                  .or(Message_.text.contains('https://', caseSensitive: false)),
-            ),
-          );
+  Future<List<Message>> findMessagesWithLinks(int chatId, {int limit = 50, int offset = 0}) {
+    return runObxReadOffMain(_store, _findMessagesWithLinksTx, (chatId: chatId, limit: limit, offset: offset));
+  }
 
-      final builder = _messageBox.query(
-        Message_.chat.equals(chatId).and(Message_.dateDeleted.isNull()).and(urlMatch),
-      )..order(Message_.dateCreated, flags: Order.descending | Order.nullsLast);
-      final query = builder.build();
-      final List<obx.Message> rows;
-      try {
-        query.offset = offset;
-        query.limit = limit;
-        rows = query.find();
-      } finally {
-        query.close();
-      }
-      return hydrateObxMessages(_store, rows);
-    });
+  static List<Message> _findMessagesWithLinksTx(Store store, ({int chatId, int limit, int offset}) args) {
+    final urlMatch = Message_.balloonBundleId
+        .contains('URLBalloonProvider', caseSensitive: false)
+        .or(
+          Message_.hasDdResults.equals(true).and(
+            Message_.text
+                .contains('http://', caseSensitive: false)
+                .or(Message_.text.contains('https://', caseSensitive: false))
+                .or(Message_.text.contains('www.', caseSensitive: false)),
+          ),
+        );
+
+    final builder = store.box<obx.Message>().query(
+      Message_.chat.equals(args.chatId).and(Message_.dateDeleted.isNull()).and(urlMatch),
+    )..order(Message_.dateCreated, flags: Order.descending | Order.nullsLast);
+    final query = builder.build();
+    final List<obx.Message> rows;
+    try {
+      query.offset = args.offset;
+      query.limit = args.limit;
+      rows = query.find();
+    } finally {
+      query.close();
+    }
+    return hydrateObxMessages(store, rows);
   }
 
   @override
-  Future<List<Message>> searchMessages(String query, {int? chatId, int limit = 50, int offset = 0}) async {
+  Future<List<Message>> searchMessages(
+    String query, {
+    int? chatId,
+    bool excludeReactions = false,
+    bool? isFromMe,
+    int? handleFk,
+    int? handleId,
+    int? sinceMs,
+    int limit = 50,
+    int offset = 0,
+  }) async {
+    if (limit <= 0) return const [];
     final cleaned = query.replaceAll('"', ' ').replaceAll('\u0000', ' ').trim();
     if (cleaned.isEmpty) return const [];
     final tokens = cleaned.split(_whitespacePattern).where((t) => t.isNotEmpty).toList();
     if (tokens.isEmpty) return const [];
 
-    return _store.runInTransaction(TxMode.read, () {
-      Condition<obx.Message> cond = Message_.dateDeleted.isNull();
-      if (chatId != null) {
-        cond = cond.and(Message_.chat.equals(chatId));
-      }
-      for (final token in tokens) {
-        cond = cond.and(
-          Message_.text
-              .contains(token, caseSensitive: false)
-              .or(Message_.subject.contains(token, caseSensitive: false)),
-        );
-      }
+    return runObxReadOffMain(
+      _store,
+      _searchMessagesTx,
+      (
+        tokens: tokens,
+        chatId: chatId,
+        excludeReactions: excludeReactions,
+        isFromMe: isFromMe,
+        handleFk: handleFk,
+        handleId: handleId,
+        sinceMs: sinceMs,
+        limit: limit,
+        offset: offset,
+      ),
+    );
+  }
 
-      final builder = _messageBox.query(cond)
-        ..order(Message_.dateCreated, flags: Order.descending | Order.nullsLast);
-      final obxQuery = builder.build();
-      final List<obx.Message> rows;
-      try {
-        obxQuery.offset = offset;
-        obxQuery.limit = limit;
+  static List<Message> _searchMessagesTx(
+    Store store,
+    ({
+      List<String> tokens,
+      int? chatId,
+      bool excludeReactions,
+      bool? isFromMe,
+      int? handleFk,
+      int? handleId,
+      int? sinceMs,
+      int limit,
+      int offset,
+    })
+    args,
+  ) {
+    Condition<obx.Message> cond = Message_.dateDeleted.isNull();
+    if (args.chatId != null) {
+      cond = cond.and(Message_.chat.equals(args.chatId!));
+    }
+    if (args.isFromMe != null) {
+      cond = cond.and(Message_.isFromMe.equals(args.isFromMe!));
+    }
+    if (args.handleFk != null && args.handleId != null) {
+      cond = cond.and(Message_.handleRelation.equals(args.handleFk!).or(Message_.handleId.equals(args.handleId!)));
+    } else if (args.handleFk != null) {
+      cond = cond.and(Message_.handleRelation.equals(args.handleFk!));
+    } else if (args.handleId != null) {
+      cond = cond.and(Message_.handleId.equals(args.handleId!));
+    }
+    if (args.sinceMs != null) {
+      cond = cond.and(Message_.dateCreated.notNull().and(Message_.dateCreated.greaterOrEqual(args.sinceMs!)));
+    }
+    for (final token in args.tokens) {
+      cond = cond.and(
+        Message_.text
+            .contains(token, caseSensitive: false)
+            .or(Message_.subject.contains(token, caseSensitive: false)),
+      );
+    }
+
+    final builder = store.box<obx.Message>().query(cond)
+      ..order(Message_.dateCreated, flags: Order.descending | Order.nullsLast);
+    final obxQuery = builder.build();
+    final List<obx.Message> rows;
+    try {
+      if (!args.excludeReactions) {
+        obxQuery.offset = args.offset;
+        obxQuery.limit = args.limit;
         rows = obxQuery.find();
-      } finally {
-        obxQuery.close();
+      } else {
+        final candidates = obxQuery.find();
+        final filtered = <obx.Message>[];
+        var skipped = 0;
+        for (final row in candidates) {
+          final isReaction =
+              row.associatedMessageGuid != null &&
+              row.associatedMessageType != null &&
+              _reactionAssociatedTypes.contains(row.associatedMessageType);
+          if (isReaction) continue;
+          if (skipped < args.offset) {
+            skipped++;
+            continue;
+          }
+          filtered.add(row);
+          if (filtered.length >= args.limit) break;
+        }
+        rows = filtered;
       }
-      return hydrateObxMessages(_store, rows, includeChat: true);
-    });
+    } finally {
+      obxQuery.close();
+    }
+    return hydrateObxMessages(store, rows, includeChat: true);
   }
 
   @override
@@ -681,13 +811,16 @@ class ObjectBoxMessageRepository implements MessageRepository {
             _targetOrNull(existing.handleRelation.targetId);
         final stickyEffectPlayed =
             replacement.hasEffectPlayed || conflicting.hasEffectPlayed || existing.hasEffectPlayed;
+        final stickyBookmarked = replacement.isBookmarked || conflicting.isBookmarked || existing.isBookmarked;
 
         final updated = messageToObx(
           replacement,
           id: conflicting.id!,
           chatId: effectiveChatId,
           handleFk: effectiveHandleFk,
-        )..hasEffectPlayed = stickyEffectPlayed;
+        )
+          ..hasEffectPlayed = stickyEffectPlayed
+          ..isBookmarked = stickyBookmarked;
         _messageBox.put(updated);
 
         // Reparent attachments and chat latestMessage pointers from the stale temp row.
@@ -727,13 +860,16 @@ class ObjectBoxMessageRepository implements MessageRepository {
       final effectiveHandleFk =
           replacement.handleFk ?? replacement.handle?.id ?? _targetOrNull(existing.handleRelation.targetId);
       final stickyEffectPlayed = replacement.hasEffectPlayed || existing.hasEffectPlayed;
+      final stickyBookmarked = replacement.isBookmarked || existing.isBookmarked;
 
       final updated = messageToObx(
         replacement,
         id: existing.id!,
         chatId: effectiveChatId,
         handleFk: effectiveHandleFk,
-      )..hasEffectPlayed = stickyEffectPlayed;
+      )
+        ..hasEffectPlayed = stickyEffectPlayed
+        ..isBookmarked = stickyBookmarked;
       _messageBox.put(updated);
       return existing.id!;
     });

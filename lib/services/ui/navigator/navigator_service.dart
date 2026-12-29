@@ -4,10 +4,9 @@ import 'package:bluebubbles/app/layouts/findmy/findmy_page.dart';
 import 'package:bluebubbles/app/layouts/settings/settings_page.dart';
 import 'package:bluebubbles/app/wrappers/titlebar_wrapper.dart';
 import 'package:bluebubbles/app/wrappers/theme_switcher.dart';
-import 'package:bluebubbles/helpers/types/helpers/misc_helpers.dart';
+import 'package:bluebubbles/helpers/platform/platform_capabilities.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -112,7 +111,7 @@ class NavigatorService {
   double ratio(BuildContext context) => (_widthChatListLeft ?? context.width) / context.width;
 
   bool isAvatarOnly(BuildContext context) =>
-      (kIsDesktop || kIsWeb) && isTabletMode(context) && (_widthChatListLeft ?? context.width) < 300;
+      Capabilities.prefersDesktopInteractions && isTabletMode(context) && (_widthChatListLeft ?? context.width) < 300;
 
   static PageRoute _instantRoute(Widget widget) => PageRouteBuilder(
     pageBuilder: (_, _, _) => widget,

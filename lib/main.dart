@@ -76,7 +76,7 @@ Future<Null> initApp(bool bubble, List<String> arguments) async {
         initNativeMediaKit();
 
         /* ----- SPLASH SCREEN INITIALIZATION ----- */
-        if (!SettingsSvc.settings.finishedSetup.value && !kIsWeb && !kIsDesktop) {
+        if (!SettingsSvc.settings.finishedSetup.value && Capabilities.isMobileOs) {
           runApp(
             MaterialApp(
               home: const SplashScreen(shouldNavigate: false),
@@ -92,17 +92,17 @@ Future<Null> initApp(bool bubble, List<String> arguments) async {
         }
 
         /* ----- TIME ZONE INITIALIZATION ----- */
-        if (!kIsWeb) {
+        if (!Capabilities.isWeb) {
           await initNativeTimeZone();
         }
 
         /* ----- ANDROID SPECIFIC INITIALIZATION ----- */
-        if (!kIsWeb && !kIsDesktop) {
+        if (Capabilities.isMobileOs) {
           initMobileMlKit();
         }
 
         /* ----- DESKTOP SPECIFIC INITIALIZATION ----- */
-        if (kIsDesktop) {
+        if (Capabilities.isDesktopOs) {
           await initDesktopWindowAndServices(arguments: arguments, detachSplashStatus: detachSplashStatus);
         }
 
@@ -254,7 +254,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     SchedulerBinding.instance.addPostFrameCallback((_) async {
       StartupTasks.uiReady.complete();
 
-      if (!LifecycleSvc.isBubble && !kIsWeb && !kIsDesktop) {
+      if (!LifecycleSvc.isBubble && Capabilities.isMobileOs) {
         LifecycleSvc.createFakePort();
       }
 
@@ -262,20 +262,20 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         Logger.error("An unexpected error occurred when rendering.", error: error.exception, trace: error.stack);
         return CustomErrorWidget("An unexpected error occurred when rendering.");
       };
-      /* ----- SERVER VERSION CHECK ----- */
-      if (kIsWeb && SettingsSvc.settings.finishedSetup.value) {
-        final serverDetails = SettingsSvc.getServerDetails();
-        if (!serverDetails.minimumWebSupportedVersion) {
-          setState(() {
-            serverCompatible = false;
-          });
-        }
-
-        /* ----- CTRL-F OVERRIDE ----- */
+      /* ----- CTRL/CMD-F OVERRIDE & SERVER VERSION CHECK ----- */
+      if (Capabilities.isWeb) {
         registerWebFindShortcutBlocker();
+        if (SettingsSvc.settings.finishedSetup.value) {
+          final serverDetails = SettingsSvc.getServerDetails();
+          if (!serverDetails.minimumWebSupportedVersion) {
+            setState(() {
+              serverCompatible = false;
+            });
+          }
+        }
       }
 
-      if (kIsDesktop) {
+      if (Capabilities.isDesktopOs) {
         await initDesktopPostFrameServices(getContext: () => context, isMounted: () => mounted);
       }
 
@@ -336,7 +336,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           body: Builder(
             builder: (BuildContext context) {
               if (SettingsSvc.settings.finishedSetup.value) {
-                if (!serverCompatible && kIsWeb) {
+                if (!serverCompatible && Capabilities.isWeb) {
                   return const FailureToStart(
                     otherTitle: "Server version too low, please upgrade!",
                     e: "Required Server Version: v0.2.0",
@@ -349,7 +349,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 return PopScope(
                   canPop: false,
                   child: TitleBarWrapper(
-                    child: kIsWeb || kIsDesktop ? const SetupView() : SplashScreen(shouldNavigate: fullyLoaded),
+                    child: Capabilities.prefersDesktopInteractions
+                        ? const SetupView()
+                        : SplashScreen(shouldNavigate: fullyLoaded),
                   ),
                 );
               }

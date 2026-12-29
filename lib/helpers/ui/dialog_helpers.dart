@@ -1,8 +1,8 @@
 import 'package:bluebubbles/app/components/custom/custom_cupertino_alert_dialog.dart';
 import 'package:bluebubbles/database/global/platform_file.dart';
+import 'package:bluebubbles/helpers/platform/platform_capabilities.dart';
 import 'package:bluebubbles/helpers/types/constants.dart';
 import 'package:bluebubbles/helpers/types/extensions/extensions.dart';
-import 'package:bluebubbles/helpers/types/helpers/misc_helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/cupertino.dart' hide CupertinoAlertDialog, CupertinoDialogAction;
 import 'package:flutter/material.dart';
@@ -455,14 +455,18 @@ Future<DateTime?> showBBDateTimePicker({
     initialDate: initial,
     firstDate: first,
     lastDate: last,
-    initialEntryMode: kIsDesktop ? DatePickerEntryMode.input : DatePickerEntryMode.calendar,
+    initialEntryMode: Capabilities.prefersDesktopInteractions
+        ? DatePickerEntryMode.input
+        : DatePickerEntryMode.calendar,
   );
   if (date == null || !context.mounted) return null;
 
   final time = await showTimePicker(
     context: context,
     initialTime: TimeOfDay.fromDateTime(initial),
-    initialEntryMode: kIsDesktop ? TimePickerEntryMode.input : TimePickerEntryMode.dial,
+    initialEntryMode: Capabilities.prefersDesktopInteractions
+        ? TimePickerEntryMode.input
+        : TimePickerEntryMode.dial,
   );
   if (time == null) return null;
 

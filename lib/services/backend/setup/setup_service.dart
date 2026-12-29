@@ -32,6 +32,8 @@ class SetupService extends GetxService {
   Future<void> _finishSetup() async {
     SettingsSvc.settings.finishedSetup.value = true;
     await SettingsSvc.settings.saveOneAsync('finishedSetup');
+    StartupTasks.startFreshResyncOnly = false;
+    await PrefsSvc.database.setStartFreshResyncOnly(false);
     await StartupTasks.onStartup();
     await NetworkTasks.onConnect();
   }

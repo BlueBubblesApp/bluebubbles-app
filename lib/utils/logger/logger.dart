@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:bluebubbles/env.dart';
+import 'package:bluebubbles/helpers/platform/platform_capabilities.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/utils/logger/log_entry_utils.dart';
 import 'package:bluebubbles/utils/logger/log_export.dart';
@@ -63,7 +64,7 @@ class BaseLogger {
 
   LoggerFactory.LogOutput get defaultOutput {
     List<LogOutput> outputs = kDebugMode ? [DebugConsoleOutput()] : [];
-    if (!kIsWeb) outputs.add(fileOutput);
+    if (Capabilities.hasLocalFileSystem) outputs.add(fileOutput);
     return LoggerFactory.MultiOutput(outputs);
   }
 
@@ -189,7 +190,7 @@ class BaseLogger {
 
   void enableLiveLogging() {
     List<LogOutput> outputs = [DebugConsoleOutput(), LogStreamOutput()];
-    if (!kIsWeb) outputs.add(fileOutput);
+    if (Capabilities.hasLocalFileSystem) outputs.add(fileOutput);
     _currentOutput = LoggerFactory.MultiOutput(outputs);
     _showColors = false;
     _logger = createLogger();
@@ -215,7 +216,7 @@ class BaseLogger {
   }
 
   Future<List<String>> getLogs({int maxLines = 1000}) async {
-    if (kIsWeb) return [];
+    if (!Capabilities.hasLocalFileSystem) return [];
     try {
       final Directory logDir = Directory(Logger.logDir);
       if (!logDir.existsSync()) return [];
@@ -346,7 +347,7 @@ class BaseLogger {
   }
 
   void clearLogs() {
-    if (kIsWeb) return;
+    if (!Capabilities.hasLocalFileSystem) return;
     try {
       final Directory logDir = Directory(Logger.logDir);
       if (!logDir.existsSync()) return;

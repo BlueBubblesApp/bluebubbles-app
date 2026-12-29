@@ -1,10 +1,11 @@
 import 'package:bluebubbles/database/migration/migration_progress.dart';
+import 'package:bluebubbles/database/storage_engine.dart';
 import 'package:flutter/material.dart';
 
 enum _MigrationPhase { idle, migrating, startingFresh, failed }
 
-/// Startup screen shown when a legacy ObjectBox database is detected and needs
-/// to be upgraded to the unified Drift database.
+/// Full-screen migration flow used when upgrading or switching between storage
+/// engines (e.g., `ObjectBox (Legacy)` <-> `SQLite (Drift)`, or any future engine).
 ///
 /// Decoupled from all database implementations via callbacks so it can run
 /// before app services are initialized and be tested in isolation.
@@ -14,7 +15,15 @@ class DatabaseMigrationScreen extends StatefulWidget {
     required this.onMigrate,
     required this.onStartFresh,
     required this.onMigrationComplete,
+    this.sourceEngine = DatabaseStorageEngine.objectbox,
+    this.targetEngine = DatabaseStorageEngine.drift,
   });
+
+  /// Storage engine being migrated away from.
+  final DatabaseStorageEngine sourceEngine;
+
+  /// Target storage engine being migrated into.
+  final DatabaseStorageEngine targetEngine;
 
   /// Runs the database migration and reports incremental progress via the
   /// provided callback.
@@ -172,6 +181,15 @@ class _DatabaseMigrationScreenState extends State<DatabaseMigrationScreen> {
   Widget _buildIdleContent(ThemeData theme) {
     final colorScheme = theme.colorScheme;
     final textTheme = theme.textTheme;
+    final isUpgradeToDrift =
+        widget.sourceEngine == DatabaseStorageEngine.objectbox && widget.targetEngine == DatabaseStorageEngine.drift;
+    final title = isUpgradeToDrift ? 'Database Upgrade Required' : 'Switch to ${widget.targetEngine.displayName}';
+    final description = isUpgradeToDrift
+        ? 'BlueBubbles has upgraded to a faster, unified database. '
+              'Migrate your existing data to keep everything right where you left it — '
+              'your original database stays safely backed up.'
+        : 'Migrate your current ${widget.sourceEngine.displayName} data into ${widget.targetEngine.displayName} '
+              'and switch live. Your original database stays safely intact.';
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -180,15 +198,13 @@ class _DatabaseMigrationScreenState extends State<DatabaseMigrationScreen> {
         Center(child: _buildBadge(theme, icon: Icons.storage_rounded)),
         const SizedBox(height: 20),
         Text(
-          'Database Upgrade Required',
+          title,
           style: textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w600),
           textAlign: TextAlign.center,
         ),
         const SizedBox(height: 12),
         Text(
-          'BlueBubbles has upgraded to a faster, unified database. '
-          'Migrate your existing data to keep everything right where you left it — '
-          'your original database stays safely backed up.',
+          description,
           style: textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant, height: 1.45),
           textAlign: TextAlign.center,
         ),
@@ -249,7 +265,7 @@ class _DatabaseMigrationScreenState extends State<DatabaseMigrationScreen> {
         ),
         const SizedBox(height: 8),
         Text(
-          'Please keep BlueBubbles open until the database upgrade completes.',
+          'Please keep BlueBubbles open until migration to ${widget.targetEngine.displayName} completes.',
           style: textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant, height: 1.45),
           textAlign: TextAlign.center,
         ),
@@ -367,7 +383,7 @@ class _DatabaseMigrationScreenState extends State<DatabaseMigrationScreen> {
             const SizedBox(width: 10),
             Expanded(
               child: Text(
-                'Your original ObjectBox data was left untouched and remains safely backed up.',
+                'Your original ${widget.sourceEngine.shortName} data was left untouched and remains safely backed up.',
                 style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant, height: 1.4),
               ),
             ),

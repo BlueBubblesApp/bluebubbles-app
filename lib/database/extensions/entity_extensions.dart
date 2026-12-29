@@ -1,6 +1,6 @@
 import 'package:bluebubbles/database/entities/entities.dart';
+import 'package:bluebubbles/helpers/platform/platform_capabilities.dart';
 import 'package:bluebubbles/services/services.dart';
-import 'package:flutter/foundation.dart';
 import 'package:passkit/passkit.dart';
 import 'package:universal_io/io.dart';
 
@@ -16,16 +16,14 @@ extension AttachmentRuntimeExtensions on Attachment {
   String get directory => "${FilesystemSvc.attachmentsPath}/$guid";
 
   String get path {
-    if (kIsWeb) return "$directory/$transferName";
-    switch (Platform.operatingSystem) {
-      case "windows":
-        return "$directory/${"$transferName".replaceAll(RegExp(r'[<>:"/|?*]'), "_")}";
-      case "linux":
-      case "macos":
-        return "$directory/${"$transferName".replaceAll(RegExp(r'/'), "_")}";
-      default:
-        return "$directory/$transferName";
+    if (!Capabilities.hasLocalFileSystem) return "$directory/$transferName";
+    if (Capabilities.isWindows) {
+      return "$directory/${"$transferName".replaceAll(RegExp(r'[<>:"/|?*]'), "_")}";
     }
+    if (Capabilities.isLinux || Capabilities.isMacOS) {
+      return "$directory/${"$transferName".replaceAll(RegExp(r'/'), "_")}";
+    }
+    return "$directory/$transferName";
   }
 
   String get convertedPath => "$path.$convertedExtension";
@@ -34,12 +32,12 @@ extension AttachmentRuntimeExtensions on Attachment {
 
   String previewPathForQuality(int quality) => "$path.preview.q$quality.jpg";
 
-  bool get existsOnDisk => !kIsWeb && File(path).existsSync();
+  bool get existsOnDisk => Capabilities.hasLocalFileSystem && File(path).existsSync();
 
-  Future<bool> get existsOnDiskAsync async => !kIsWeb && await File(path).exists();
+  Future<bool> get existsOnDiskAsync async => Capabilities.hasLocalFileSystem && await File(path).exists();
 
   PkPass? get pkPass {
-    if (kIsWeb) return null;
+    if (!Capabilities.hasLocalFileSystem) return null;
     if (_pkPassParsedCache[this] == true) return _pkPassCache[this];
     if (!path.endsWith(".pkpass")) return null;
     final file = File(path);
@@ -69,7 +67,7 @@ extension MessageRuntimeExtensions on Message {
 
   /// Directory where interactive app media payloads are cached locally.
   String? get interactiveMediaPath {
-    if (kIsWeb || guid == null) return null;
+    if (!Capabilities.hasLocalFileSystem || guid == null) return null;
     final dir = "${FilesystemSvc.messagesPath}/$guid";
     return dir;
   }
@@ -89,27 +87,26 @@ extension ChatRuntimeExtensions on Chat {
       }
       return true;
     }
-    if (muteType == "mute") return true;
-    if (muteType == "mute_individuals") {
-      final individuals = muteArgs?.split(",") ?? const [];
-      return individuals.contains(message?.handle?.address);
-    }
-    if (muteType == "temporary_mute") {
-      final time = DateTime.tryParse(muteArgs ?? "");
-      if (time != null && DateTime.now().toLocal().isBefore(time)) {
+    switch (parsedMuteType) {
+      case ChatMuteType.mute:
         return true;
-      }
-    }
-    if (muteType == "text_detection") {
-      final keywords = muteArgs?.split(",").map((e) => e.trim()).toList() ?? const [];
-      final text = message?.fullText ?? "";
-      for (final keyword in keywords) {
-        if (keyword.isNotEmpty && text.toLowerCase().contains(keyword.toLowerCase())) {
-          return false;
+      case ChatMuteType.muteIndividuals:
+        final individuals = muteArgs?.split(",") ?? const [];
+        return individuals.contains(message?.handle?.address);
+      case ChatMuteType.temporaryMute:
+        final time = DateTime.tryParse(muteArgs ?? "");
+        return time != null && DateTime.now().toLocal().isBefore(time);
+      case ChatMuteType.textDetection:
+        final keywords = muteArgs?.split(",").map((e) => e.trim()).toList() ?? const [];
+        final text = message?.fullText ?? "";
+        for (final keyword in keywords) {
+          if (keyword.isNotEmpty && text.toLowerCase().contains(keyword.toLowerCase())) {
+            return false;
+          }
         }
-      }
-      return true;
+        return true;
+      case null:
+        return false;
     }
-    return false;
   }
 }

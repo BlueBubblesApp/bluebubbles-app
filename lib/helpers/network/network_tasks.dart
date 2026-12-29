@@ -9,7 +9,6 @@ import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:get_it/get_it.dart';
-import 'package:universal_io/io.dart';
 
 class NetworkTasks {
   /// Deduplicates concurrent detectLocalhost() calls — callers share one result.
@@ -31,13 +30,6 @@ class NetworkTasks {
     if (!SettingsSvc.settings.finishedSetup.value) return;
     Logger.info('[NetworkTasks] Handling onConnect tasks. Finished Setup: ${SettingsSvc.settings.finishedSetup.value}');
 
-    if (kIsWeb) {
-      if (ChatsSvc.isEmpty) {
-        ChatsSvc.reset();
-        await ChatsSvc.init();
-      }
-    }
-
     // When we re-connect, try an incremental sync. The sync's cooldown keeps it from running several times in quick
     // succession. Without pushes this one is a catch-up: a sync that started before the socket connected (the one on
     // resume) may have missed what reached the server in between, so it runs once the cooldown is over instead of
@@ -54,8 +46,7 @@ class NetworkTasks {
 
   /// Whether the server pushes this device every message (FCM or UnifiedPush), socket or not.
   static bool get _receivesPushes =>
-      !kIsWeb &&
-      Platform.isAndroid &&
+      Capabilities.hasFcmPush &&
       (SettingsSvc.settings.endpointUnifiedPush.value.isNotEmpty ||
           (!SettingsSvc.fcmData.isNull && SettingsSvc.settings.firstFcmRegisterDate.value != 0));
 
@@ -71,7 +62,7 @@ class NetworkTasks {
 
   static Future<void> _detectLocalhostImpl({bool createSnackbar = false}) async {
     final port = SettingsSvc.settings.localhostPort.value;
-    if (port == null || kIsWeb) {
+    if (port == null || !Capabilities.hasLocalNetworkScan) {
       setOriginOverride(null);
       return;
     }
@@ -156,7 +147,7 @@ class NetworkTasks {
   /// called with no argument — to every registered isolate that is currently
   /// running (dormant isolates with idleTimeout=zero are skipped).
   static void syncOriginOverrideToIsolate([GlobalIsolate? isolate]) {
-    if (kIsWeb) return;
+    if (!Capabilities.hasBackgroundIsolates) return;
     if (isolate != null) {
       isolate.broadcast(IsolateRequestType.setOriginOverride, HttpSvc.originOverride);
       return;

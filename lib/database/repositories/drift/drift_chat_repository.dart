@@ -1,11 +1,13 @@
 import 'package:bluebubbles/database/drift/app_database.dart';
 import 'package:bluebubbles/database/drift/converters/json_converters.dart';
+import 'package:bluebubbles/database/drift/fts/messages_fts.dart';
 import 'package:bluebubbles/database/entities/attachment_entity.dart';
 import 'package:bluebubbles/database/entities/chat_entity.dart';
 import 'package:bluebubbles/database/entities/contact_v2_entity.dart';
 import 'package:bluebubbles/database/entities/handle_entity.dart';
 import 'package:bluebubbles/database/repositories/interfaces/chat_repository.dart';
 import 'package:bluebubbles/database/repositories/mappers/messaging_mappers.dart';
+import 'package:bluebubbles/database/repositories/mappers/people_config_mappers.dart';
 import 'package:drift/drift.dart';
 
 /// Drift/SQLite repository for persisted [Chat] conversations and their participant handles.
@@ -16,8 +18,8 @@ class DriftChatRepository implements ChatRepository {
 
   List<OrderingTerm> _activeOrdering($ChatsTableTable t) => [
     OrderingTerm.desc(t.isPinned),
-    OrderingTerm.asc(t.pinIndex),
-    OrderingTerm.desc(t.latestMessageDate),
+    OrderingTerm(expression: t.pinIndex, mode: OrderingMode.asc, nulls: NullsOrder.last),
+    OrderingTerm(expression: t.latestMessageDate, mode: OrderingMode.desc, nulls: NullsOrder.last),
   ];
 
   @override
@@ -80,6 +82,16 @@ class DriftChatRepository implements ChatRepository {
       final hydrated = await _hydrateChats([row]);
       return hydrated.firstOrNull;
     });
+  }
+
+  @override
+  Future<List<Chat>> findActiveAfterId(int afterId) async {
+    final rows =
+        await (_db.select(_db.chatsTable)
+              ..where((t) => t.dateDeleted.isNull() & t.id.isBiggerThanValue(afterId))
+              ..orderBy([(t) => OrderingTerm.asc(t.id)]))
+            .get();
+    return _hydrateChats(rows);
   }
 
   @override
@@ -164,6 +176,12 @@ class DriftChatRepository implements ChatRepository {
     final row =
         await (_db.select(_db.chatsTable)
               ..where((t) => t.chatIdentifier.equals(identifier))
+              ..orderBy([
+                (t) => OrderingTerm(expression: t.dateDeleted, mode: OrderingMode.asc, nulls: NullsOrder.first),
+                (t) => OrderingTerm.desc(t.isPinned),
+                (t) => OrderingTerm(expression: t.latestMessageDate, mode: OrderingMode.desc, nulls: NullsOrder.last),
+                (t) => OrderingTerm.asc(t.id),
+              ])
               ..limit(1))
             .getSingleOrNull();
     if (row == null) return null;
@@ -195,8 +213,8 @@ class DriftChatRepository implements ChatRepository {
 
     joinQuery.orderBy([
       OrderingTerm.desc(_db.chatsTable.isPinned),
-      OrderingTerm.asc(_db.chatsTable.pinIndex),
-      OrderingTerm.desc(_db.chatsTable.latestMessageDate),
+      OrderingTerm(expression: _db.chatsTable.pinIndex, mode: OrderingMode.asc, nulls: NullsOrder.last),
+      OrderingTerm(expression: _db.chatsTable.latestMessageDate, mode: OrderingMode.desc, nulls: NullsOrder.last),
     ]);
 
     final joinedRows = await joinQuery.get();
@@ -212,7 +230,7 @@ class DriftChatRepository implements ChatRepository {
   }
 
   @override
-  Future<Chat> upsertChat(Chat chat, {Map<String, bool>? updateFlags, bool syncHandles = false}) async {
+  Future<Chat> upsertChat(Chat chat, {Set<ChatUpdateField>? updateFields, bool syncHandles = false}) async {
     final savedId = await _db.transaction(() async {
       final existing = await (_db.select(_db.chatsTable)..where((t) => t.guid.equals(chat.guid))).getSingleOrNull();
 
@@ -221,12 +239,12 @@ class DriftChatRepository implements ChatRepository {
         chatId = await _db.into(_db.chatsTable).insert(chatToCompanion(chat, includeId: false));
       } else {
         chatId = existing.id;
-        if (updateFlags == null) {
+        if (updateFields == null) {
           await (_db.update(
             _db.chatsTable,
           )..where((t) => t.id.equals(chatId))).write(chatToCompanion(chat, includeId: false));
         } else {
-          final partial = _companionFromUpdateFlags(chat, updateFlags);
+          final partial = _companionFromUpdateFields(chat, updateFields);
           if (partial != null) {
             await (_db.update(_db.chatsTable)..where((t) => t.id.equals(chatId))).write(partial);
           }
@@ -250,7 +268,13 @@ class DriftChatRepository implements ChatRepository {
     if (chats.isEmpty) return const [];
 
     await _db.transaction(() async {
-      final guids = chats.map((c) => c.guid).toSet().toList();
+      // Deduplicate by guid (last write wins) while keeping every input Chat for ID assignment.
+      final dedupedByGuid = <String, Chat>{};
+      for (final chat in chats) {
+        dedupedByGuid[chat.guid] = chat;
+      }
+
+      final guids = dedupedByGuid.keys.toList();
       final existingByGuid = <String, int>{};
 
       for (final chunk in chunkList(guids)) {
@@ -267,18 +291,54 @@ class DriftChatRepository implements ChatRepository {
         }
       }
 
-      for (final chat in chats) {
-        final existingId = existingByGuid[chat.guid];
+      final toUpdate = <(int, ChatsTableCompanion)>[];
+      final toInsert = <ChatsTableCompanion>[];
+      final insertedGuids = <String>[];
+
+      for (final entry in dedupedByGuid.entries) {
+        final existingId = existingByGuid[entry.key];
+        final companion = chatToCompanion(entry.value, includeId: false);
         if (existingId != null) {
-          await (_db.update(
-            _db.chatsTable,
-          )..where((t) => t.id.equals(existingId))).write(chatToCompanion(chat, includeId: false));
-          chat.id = existingId;
+          toUpdate.add((existingId, companion));
         } else {
-          final newId = await _db.into(_db.chatsTable).insert(chatToCompanion(chat, includeId: false));
-          existingByGuid[chat.guid] = newId;
-          chat.id = newId;
+          toInsert.add(companion);
+          insertedGuids.add(entry.key);
         }
+      }
+
+      if (toUpdate.isNotEmpty) {
+        for (final chunk in chunkList(toUpdate)) {
+          await _db.batch((b) {
+            for (final (id, companion) in chunk) {
+              b.update(_db.chatsTable, companion, where: (t) => t.id.equals(id));
+            }
+          });
+        }
+      }
+
+      if (toInsert.isNotEmpty) {
+        for (final chunk in chunkList(toInsert)) {
+          await _db.batch((b) {
+            b.insertAll(_db.chatsTable, chunk);
+          });
+        }
+        for (final chunk in chunkList(insertedGuids)) {
+          final query = _db.selectOnly(_db.chatsTable)
+            ..addColumns([_db.chatsTable.id, _db.chatsTable.guid])
+            ..where(_db.chatsTable.guid.isIn(chunk));
+          final rows = await query.get();
+          for (final row in rows) {
+            final id = row.read(_db.chatsTable.id);
+            final guid = row.read(_db.chatsTable.guid);
+            if (id != null && guid != null) {
+              existingByGuid[guid] = id;
+            }
+          }
+        }
+      }
+
+      for (final chat in chats) {
+        chat.id = existingByGuid[chat.guid];
       }
     });
 
@@ -367,9 +427,10 @@ class DriftChatRepository implements ChatRepository {
 
   @override
   Future<int> linkHandleToEmptyChats(int handleId, String address) async {
+    final escapedSuffix = escapeSqlLike(';-;$address');
     final matchingChatRows = await (_db.select(
       _db.chatsTable,
-    )..where((t) => t.guid.contains(';-;$address'))).get();
+    )..where((t) => t.chatIdentifier.equals(address) | t.guid.like('%$escapedSuffix', escapeChar: r'\'))).get();
     int updatedChatCount = 0;
     for (final row in matchingChatRows) {
       final existingLinks = await (_db.select(
@@ -454,59 +515,50 @@ class DriftChatRepository implements ChatRepository {
     return resolvedIds;
   }
 
-  ChatsTableCompanion? _companionFromUpdateFlags(Chat chat, Map<String, bool> flags) {
-    bool hasAny = false;
-    Value<T> pick<T>(String key, T value) {
-      if (flags[key] == true) {
-        hasAny = true;
-        return Value(value);
-      }
-      return const Value.absent();
-    }
+  ChatsTableCompanion? _companionFromUpdateFields(Chat chat, Set<ChatUpdateField> fields) {
+    if (fields.isEmpty) return null;
 
-    final updateThemes = flags['updateCustomThemes'] == true;
-    final updateWallpaper = flags['updateWallpaperSettings'] == true;
-    final updateText = flags['updateTextFieldText'] == true;
-    final updateLatest = flags['updateLatestMessage'] == true;
-    if (updateThemes || updateWallpaper || updateText || updateLatest) {
-      hasAny = true;
-    }
+    Value<T> pick<T>(ChatUpdateField field, T value) =>
+        fields.contains(field) ? Value(value) : const Value.absent();
+
+    final updateThemes = fields.contains(ChatUpdateField.customThemes);
+    final updateWallpaper = fields.contains(ChatUpdateField.wallpaperSettings);
+    final updateText = fields.contains(ChatUpdateField.textFieldText);
+    final updateLatest = fields.contains(ChatUpdateField.latestMessage);
 
     final resolvedLatestMessageId = chat.latestMessageId ?? chat.latestMessage?.id;
     final resolvedLatestDate = chat.latestMessageDate ?? chat.latestMessage?.dateCreated;
 
-    final companion = ChatsTableCompanion(
-      chatIdentifier: pick('updateChatIdentifier', chat.chatIdentifier),
-      displayName: pick('updateDisplayName', chat.displayName),
-      style: pick('updateStyle', chat.style),
-      isArchived: pick('updateIsArchived', chat.isArchived ?? false),
-      isPinned: pick('updateIsPinned', chat.isPinned ?? false),
-      pinIndex: pick('updatePinIndex', chat.pinIndex),
-      hasUnreadMessage: pick('updateHasUnreadMessage', chat.hasUnreadMessage ?? false),
-      muteType: pick('updateMuteType', chat.muteType),
-      muteArgs: pick('updateMuteArgs', chat.muteArgs),
-      autoSendReadReceipts: pick('updateAutoSendReadReceipts', chat.autoSendReadReceipts),
-      autoSendTypingIndicators: pick('updateAutoSendTypingIndicators', chat.autoSendTypingIndicators),
+    return ChatsTableCompanion(
+      chatIdentifier: pick(ChatUpdateField.chatIdentifier, chat.chatIdentifier),
+      displayName: pick(ChatUpdateField.displayName, chat.displayName),
+      style: pick(ChatUpdateField.style, chat.style),
+      isArchived: pick(ChatUpdateField.isArchived, chat.isArchived ?? false),
+      isPinned: pick(ChatUpdateField.isPinned, chat.isPinned ?? false),
+      pinIndex: pick(ChatUpdateField.pinIndex, chat.pinIndex),
+      hasUnreadMessage: pick(ChatUpdateField.hasUnreadMessage, chat.hasUnreadMessage ?? false),
+      muteType: pick(ChatUpdateField.muteType, chat.muteType),
+      muteArgs: pick(ChatUpdateField.muteArgs, chat.muteArgs),
+      autoSendReadReceipts: pick(ChatUpdateField.autoSendReadReceipts, chat.autoSendReadReceipts),
+      autoSendTypingIndicators: pick(ChatUpdateField.autoSendTypingIndicators, chat.autoSendTypingIndicators),
       textFieldText: updateText ? Value(chat.textFieldText) : const Value.absent(),
       textFieldRuns: updateText ? Value(chat.textFieldRuns) : const Value.absent(),
-      textFieldAttachmentsJson: pick('updateTextFieldAttachments', encodeStringList(chat.textFieldAttachments)),
+      textFieldAttachmentsJson: pick(ChatUpdateField.textFieldAttachments, encodeStringList(chat.textFieldAttachments)),
       latestMessageId: updateLatest ? Value(resolvedLatestMessageId) : const Value.absent(),
       latestMessageDate: updateLatest ? Value(dateTimeToEpochMillis(resolvedLatestDate)) : const Value.absent(),
-      dateDeleted: pick('updateDateDeleted', dateTimeToEpochMillis(chat.dateDeleted)),
-      lockChatName: pick('updateLockChatName', chat.lockChatName),
-      lockChatIcon: pick('updateLockChatIcon', chat.lockChatIcon),
-      lastReadMessageGuid: pick('updateLastReadMessageGuid', chat.lastReadMessageGuid),
+      dateDeleted: pick(ChatUpdateField.dateDeleted, dateTimeToEpochMillis(chat.dateDeleted)),
+      lockChatName: pick(ChatUpdateField.lockChatName, chat.lockChatName),
+      lockChatIcon: pick(ChatUpdateField.lockChatIcon, chat.lockChatIcon),
+      lastReadMessageGuid: pick(ChatUpdateField.lastReadMessageGuid, chat.lastReadMessageGuid),
       customThemeLight: updateThemes ? Value(chat.customThemeLight) : const Value.absent(),
       customThemeDark: updateThemes ? Value(chat.customThemeDark) : const Value.absent(),
-      customAvatarPath: pick('updateCustomAvatarPath', chat.customAvatarPath),
-      customBackgroundPath: pick('updateCustomBackgroundPath', chat.customBackgroundPath),
+      customAvatarPath: pick(ChatUpdateField.customAvatarPath, chat.customAvatarPath),
+      customBackgroundPath: pick(ChatUpdateField.customBackgroundPath, chat.customBackgroundPath),
       wallpaperType: updateWallpaper ? Value(chat.wallpaperType) : const Value.absent(),
       dynamicWallpaperId: updateWallpaper ? Value(chat.dynamicWallpaperId) : const Value.absent(),
       dynamicWallpaperConfig: updateWallpaper ? Value(chat.dynamicWallpaperConfig) : const Value.absent(),
-      knownGroupPhotoGuid: pick('updateKnownGroupPhotoGuid', chat.knownGroupPhotoGuid),
+      knownGroupPhotoGuid: pick(ChatUpdateField.knownGroupPhotoGuid, chat.knownGroupPhotoGuid),
     );
-
-    return hasAny ? companion : null;
   }
 
   /// Hydrates a batch of [ChatRow]s with `latestMessage`, ordered `handles` (and each handle's `contacts`),
@@ -578,25 +630,7 @@ class DriftChatRepository implements ChatRepository {
     }
 
     // 3. Batch-fetch contact_handles joined with contacts_v2 for all collected handles.
-    final contactsByHandleId = <int, List<ContactV2>>{};
-    final allHandleIds = handleRowById.keys.toList();
-    if (allHandleIds.isNotEmpty) {
-      for (final chunk in chunkList(allHandleIds)) {
-        final joinQuery =
-            _db.select(_db.contactHandlesTable).join([
-                innerJoin(_db.contactsV2Table, _db.contactsV2Table.id.equalsExp(_db.contactHandlesTable.contactId)),
-              ])
-              ..where(_db.contactHandlesTable.handleId.isIn(chunk))
-              ..orderBy([OrderingTerm.asc(_db.contactsV2Table.id)]);
-
-        final joined = await joinQuery.get();
-        for (final row in joined) {
-          final link = row.readTable(_db.contactHandlesTable);
-          final contactRow = row.readTable(_db.contactsV2Table);
-          (contactsByHandleId[link.handleId] ??= <ContactV2>[]).add(messagingContactFromRow(contactRow));
-        }
-      }
-    }
+    final contactsByHandleId = await hydrateContactsByHandleIds(_db, handleRowById.keys.toList());
 
     // 4. Batch-fetch custom_group_chats for all chats.
     final customGroupIdsByChatId = <int, List<int>>{};
@@ -608,7 +642,7 @@ class DriftChatRepository implements ChatRepository {
     }
 
     Handle buildHandle(HandleRow row) =>
-        messagingHandleFromRow(row, contacts: List<ContactV2>.of(contactsByHandleId[row.id] ?? const []));
+        handleFromRow(row, contacts: List<ContactV2>.of(contactsByHandleId[row.id] ?? const []));
 
     // 5. Assemble hydrated Chat entities in original query order.
     return [
@@ -620,11 +654,15 @@ class DriftChatRepository implements ChatRepository {
               : () {
                   final msgRow = latestMsgRowsById[row.latestMessageId!]!;
                   final senderRow = msgRow.handleFk == null ? null : handleRowById[msgRow.handleFk!];
-                  return messageFromRow(
+                  final latestMsg = messageFromRow(
                     msgRow,
                     handle: senderRow == null ? null : buildHandle(senderRow),
                     attachments: List<Attachment>.of(attachmentsByMsgId[msgRow.id] ?? const []),
                   );
+                  for (final att in latestMsg.attachments) {
+                    att.message = latestMsg;
+                  }
+                  return latestMsg;
                 }(),
           handles: [for (final hRow in handleRowsByChatId[row.id] ?? const <HandleRow>[]) buildHandle(hRow)],
           customGroupIds: customGroupIdsByChatId[row.id] ?? const [],

@@ -78,15 +78,7 @@ class _ImageViewerState extends State<ImageViewer> with AutomaticKeepAliveClient
 
   // Read bytes off the UI thread — a synchronous read of a multi-MB GIF during
   // build freezes the app, especially with several GIFs on screen at once.
-  Future<Uint8List?> _loadGifBytes() async {
-    if (file.bytes != null) return file.bytes;
-    final path = file.path;
-    if (path != null) {
-      final f = File(path);
-      if (await f.exists()) return f.readAsBytes();
-    }
-    return null;
-  }
+  Future<Uint8List?> _loadGifBytes() => MediaStoreSvc.readFileBytes(bytes: file.bytes, localPath: file.path);
 
   @override
   void dispose() {
@@ -146,10 +138,15 @@ class _ImageViewerState extends State<ImageViewer> with AutomaticKeepAliveClient
         Widget imageContent;
         if (needsBlur) {
           imageContent = ImageBlurCanvas(filePath: imagePath, bytes: imageBytes);
-        } else if (imagePath != null) {
-          imageContent = Image.file(File(imagePath), fit: BoxFit.contain);
         } else {
-          imageContent = Image.memory(imageBytes!, fit: BoxFit.contain);
+          final replyProvider = MediaStoreSvc.imageProviderFor(
+            bytes: imageBytes,
+            localPath: imagePath,
+            attachment: attachment,
+          );
+          imageContent = replyProvider != null
+              ? Image(image: replyProvider, fit: BoxFit.contain)
+              : const SizedBox.shrink();
         }
 
         return SizedBox(

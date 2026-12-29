@@ -84,7 +84,7 @@ class ChatState {
   /// so the displayed name stays consistent for the lifetime of this state.
   late final String _cachedFakeName;
 
-  ChatState(this.chat)
+  ChatState(this.chat, {String? resolvedBackgroundPath})
     : isPinned = (chat.isPinned ?? false).obs,
       pinIndex = RxnInt(chat.pinIndex),
       hasUnreadMessage = (chat.hasUnreadMessage ?? false).obs,
@@ -93,7 +93,7 @@ class ChatState {
       isArchived = (chat.isArchived ?? false).obs,
       displayName = RxnString(chat.displayName),
       customAvatarPath = RxnString(chat.customAvatarPath),
-      customBackgroundPath = RxnString(FilesystemSvc.getExistingChatBackgroundPath(chat.guid)),
+      customBackgroundPath = RxnString(resolvedBackgroundPath ?? chat.customBackgroundPath),
       // Placeholder; recomputed from live participant state once [participants]
       // is populated below, so a contact link resolved concurrently with chat
       // creation isn't missed by a one-shot snapshot of chat.getTitle().
@@ -123,7 +123,7 @@ class ChatState {
       customThemeDark = RxnString(chat.customThemeDark),
       themeVersion = 0.obs,
       wallpaperType = Rx<ChatWallpaperType>(
-        ChatWallpaperType.resolve(chat.wallpaperType, FilesystemSvc.getExistingChatBackgroundPath(chat.guid)),
+        ChatWallpaperType.resolve(chat.wallpaperType, resolvedBackgroundPath ?? chat.customBackgroundPath),
       ),
       dynamicWallpaperId = RxnString(chat.dynamicWallpaperId),
       dynamicWallpaperConfig = Rx<Map<String, dynamic>?>(WallpaperConfigCodec.decode(chat.dynamicWallpaperConfig)),
@@ -132,16 +132,9 @@ class ChatState {
       shouldHideAttachments =
           (SettingsSvc.settings.redactedMode.value && SettingsSvc.settings.hideAttachments.value).obs {
     // Populate participants from handles and wire up ever() listeners so the
-    // chatCreatorSubtitle stays live when contacts sync.
+    // chatCreatorSubtitle and title stay live when contacts sync or redaction toggles.
     participants.addAll(chat.people.map((h) => HandleSvc.getOrCreateHandleState(h)));
-    for (final hs in participants) {
-      _participantWorkers.add(
-        ever(hs.displayName, (_) {
-          updateChatCreatorSubtitleInternal(_computeCreatorSubtitle());
-          updateTitleInternal(_computeTitle());
-        }),
-      );
-    }
+    _bindParticipantWorkers();
 
     // Now that participants are populated, compute the real title from live
     // state rather than the one-shot chat.getTitle() snapshot.
@@ -160,80 +153,32 @@ class ChatState {
   // These are called by ChatsService after DB operations complete
   // Do NOT call these directly - use ChatsService methods instead
 
-  void updateIsPinnedInternal(bool value) {
-    if (isPinned.value != value) {
-      isPinned.value = value;
-    }
-  }
+  void updateIsPinnedInternal(bool value) => isPinned.setIfChanged(value);
 
-  void updatePinIndexInternal(int? value) {
-    if (pinIndex.value != value) {
-      pinIndex.value = value;
-    }
-  }
+  void updatePinIndexInternal(int? value) => pinIndex.setIfChanged(value);
 
-  void updateHasUnreadInternal(bool value) {
-    if (hasUnreadMessage.value != value) {
-      hasUnreadMessage.value = value;
-    }
-  }
+  void updateHasUnreadInternal(bool value) => hasUnreadMessage.setIfChanged(value);
 
   void updateMutedInternal(String? muteType, String? muteArgs) {
-    if (this.muteType.value != muteType) {
-      this.muteType.value = muteType;
-    }
-    if (this.muteArgs.value != muteArgs) {
-      this.muteArgs.value = muteArgs;
-    }
+    this.muteType.setIfChanged(muteType);
+    this.muteArgs.setIfChanged(muteArgs);
   }
 
-  void updateArchivedInternal(bool value) {
-    if (isArchived.value != value) {
-      isArchived.value = value;
-    }
-  }
+  void updateArchivedInternal(bool value) => isArchived.setIfChanged(value);
 
-  void updateAutoSendReadReceiptsInternal(bool? value) {
-    if (autoSendReadReceipts.value != value) {
-      autoSendReadReceipts.value = value;
-    }
-  }
+  void updateAutoSendReadReceiptsInternal(bool? value) => autoSendReadReceipts.setIfChanged(value);
 
-  void updateAutoSendTypingIndicatorsInternal(bool? value) {
-    if (autoSendTypingIndicators.value != value) {
-      autoSendTypingIndicators.value = value;
-    }
-  }
+  void updateAutoSendTypingIndicatorsInternal(bool? value) => autoSendTypingIndicators.setIfChanged(value);
 
-  void updateLockChatNameInternal(bool value) {
-    if (lockChatName.value != value) {
-      lockChatName.value = value;
-    }
-  }
+  void updateLockChatNameInternal(bool value) => lockChatName.setIfChanged(value);
 
-  void updateDateDeletedInternal(DateTime? value) {
-    if (dateDeleted.value != value) {
-      dateDeleted.value = value;
-    }
-  }
+  void updateDateDeletedInternal(DateTime? value) => dateDeleted.setIfChanged(value);
 
-  void updateLockChatIconInternal(bool value) {
-    if (lockChatIcon.value != value) {
-      lockChatIcon.value = value;
-    }
-  }
+  void updateLockChatIconInternal(bool value) => lockChatIcon.setIfChanged(value);
 
-  void updateDisplayNameInternal(String? value) {
-    if (displayName.value != value) {
-      displayName.value = value;
-    }
-  }
+  void updateDisplayNameInternal(String? value) => displayName.setIfChanged(value);
 
-  void updateCustomAvatarPathInternal(String? value) {
-    if (customAvatarPath.value != value) {
-      customAvatarPath.value = value;
-    }
-  }
+  void updateCustomAvatarPathInternal(String? value) => customAvatarPath.setIfChanged(value);
 
   void updateCustomBackgroundPathInternal(String? value) {
     final oldPath = customBackgroundPath.value;
@@ -249,35 +194,26 @@ class ChatState {
   }
 
   void updateCustomThemeLightInternal(String? value) {
-    if (customThemeLight.value != value) {
-      customThemeLight.value = value;
-      bumpThemeVersion();
-    }
+    if (customThemeLight.setIfChanged(value)) bumpThemeVersion();
   }
 
   void updateCustomThemeDarkInternal(String? value) {
-    if (customThemeDark.value != value) {
-      customThemeDark.value = value;
-      bumpThemeVersion();
-    }
+    if (customThemeDark.setIfChanged(value)) bumpThemeVersion();
   }
 
   void bumpThemeVersion() {
     themeVersion.value++;
   }
 
-  void updateWallpaperTypeInternal(ChatWallpaperType value) {
-    if (wallpaperType.value != value) {
-      wallpaperType.value = value;
-    }
-  }
+  void updateWallpaperTypeInternal(ChatWallpaperType value) => wallpaperType.setIfChanged(value);
 
   void updateDynamicWallpaperInternal(String? id, Map<String, dynamic>? config) {
-    if (dynamicWallpaperId.value != id) {
-      dynamicWallpaperId.value = id;
-    }
+    dynamicWallpaperId.setIfChanged(id);
     dynamicWallpaperConfig.value = config;
   }
+
+  /// Whether all notifications for this chat are completely muted.
+  bool get isMuted => ChatMuteType.fromKey(muteType.value) == ChatMuteType.mute;
 
   /// True whenever the chat background isn't the default app-wide
   /// background — a custom image or an animated dynamic wallpaper. Widgets
@@ -291,11 +227,7 @@ class ChatState {
     bumpThemeVersion();
   }
 
-  void updateTitleInternal(String? value) {
-    if (title.value != value) {
-      title.value = value;
-    }
-  }
+  void updateTitleInternal(String? value) => title.setIfChanged(value);
 
   String? _computeTitle() {
     if (!isNullOrEmpty(displayName.value)) return displayName.value;
@@ -308,11 +240,7 @@ class ChatState {
     return chatCreatorSubtitle.value;
   }
 
-  void updateChatCreatorSubtitleInternal(String? value) {
-    if (chatCreatorSubtitle.value != value) {
-      chatCreatorSubtitle.value = value;
-    }
-  }
+  void updateChatCreatorSubtitleInternal(String? value) => chatCreatorSubtitle.setIfChanged(value);
 
   /// Compute the current chat creator subtitle from [participants] state.
   /// Mirrors [Chat.getChatCreatorSubtitle] but reads reactive [HandleState] values.
@@ -342,13 +270,28 @@ class ChatState {
     }
   }
 
-  /// Short label for a participant in a multi-person subtitle. Only takes the
-  /// first word (e.g. "First" from "First Last") when the handle has a linked
-  /// contact — otherwise the value is a formatted address/phone number, which
-  /// must be shown in full. Mirrors [Handle.shortName].
-  String _shortNameFor(HandleState p) {
-    final name = p.reactionDisplayName.value ?? '';
-    return p.handle.contacts.isNotEmpty ? name.firstWord : name;
+  /// Short label for a participant in a multi-person subtitle. Uses [HandleState.shortName]
+  /// so it stays independent of [Settings.hideNamesForReactions] and updates reactively.
+  String _shortNameFor(HandleState p) => p.shortName.value ?? '';
+
+  void _onParticipantNameChanged() {
+    // Keep redacted placeholders intact while contact-info redaction is active.
+    if (SettingsSvc.settings.redactedMode.value && SettingsSvc.settings.hideContactInfo.value) {
+      return;
+    }
+    updateChatCreatorSubtitleInternal(_computeCreatorSubtitle());
+    updateTitleInternal(_computeTitle());
+  }
+
+  void _bindParticipantWorkers() {
+    for (final w in _participantWorkers) {
+      w.dispose();
+    }
+    _participantWorkers.clear();
+    for (final hs in participants) {
+      _participantWorkers.add(ever(hs.displayName, (_) => _onParticipantNameChanged()));
+      _participantWorkers.add(ever(hs.shortName, (_) => _onParticipantNameChanged()));
+    }
   }
 
   /// Compute the subtitle for [message] respecting the current redacted-mode settings.
@@ -378,23 +321,15 @@ class ChatState {
         participants.length == newHandles.length &&
         listEquals(participants.map((hs) => hs.handle.id).toList(), newHandles.map((h) => h.id).toList());
     if (unchanged) {
-      updateChatCreatorSubtitleInternal(_computeCreatorSubtitle());
+      _onParticipantNameChanged();
       return;
     }
 
-    for (final w in _participantWorkers) {
-      w.dispose();
-    }
-    _participantWorkers.clear();
     participants
       ..clear()
       ..addAll(newHandles.map((h) => HandleSvc.getOrCreateHandleState(h)));
-    for (final hs in participants) {
-      _participantWorkers.add(
-        ever(hs.displayName, (_) => updateChatCreatorSubtitleInternal(_computeCreatorSubtitle())),
-      );
-    }
-    updateChatCreatorSubtitleInternal(_computeCreatorSubtitle());
+    _bindParticipantWorkers();
+    _onParticipantNameChanged();
   }
 
   /// Release [ever()] workers for participants. Call when this [ChatState] is no longer needed.
@@ -405,11 +340,7 @@ class ChatState {
     _participantWorkers.clear();
   }
 
-  void updateSubtitleInternal(String? value) {
-    if (subtitle.value != value) {
-      subtitle.value = value;
-    }
-  }
+  void updateSubtitleInternal(String? value) => subtitle.setIfChanged(value);
 
   void updateLatestMessageInternal(Message? value) {
     // Don't GUID-guard
@@ -420,15 +351,11 @@ class ChatState {
     updateLatestMessageStatusInternal(value?.indicatorToShow ?? MessageStatusIndicator.NONE);
   }
 
-  void updateLatestMessageStatusInternal(MessageStatusIndicator value) {
-    if (latestMessageStatus.value != value) latestMessageStatus.value = value;
-  }
+  void updateLatestMessageStatusInternal(MessageStatusIndicator value) => latestMessageStatus.setIfChanged(value);
 
   void updateTextFieldTextInternal(String? value, [String? runs]) {
-    if (textFieldRuns.value != runs) textFieldRuns.value = runs;
-    if (textFieldText.value != value) {
-      textFieldText.value = value;
-    }
+    textFieldRuns.setIfChanged(runs);
+    textFieldText.setIfChanged(value);
   }
 
   void updateTextFieldAttachmentsInternal(List<String> value) {
@@ -438,7 +365,7 @@ class ChatState {
   }
 
   /// Update the state from a chat object (useful when chat is updated from DB)
-  void updateFromChat(Chat updatedChat) {
+  void updateFromChat(Chat updatedChat, {String? resolvedBackgroundPath}) {
     // Update observables using internal methods
     updateIsPinnedInternal(updatedChat.isPinned ?? false);
     updatePinIndexInternal(updatedChat.pinIndex);
@@ -447,15 +374,12 @@ class ChatState {
     updateArchivedInternal(updatedChat.isArchived ?? false);
     updateDisplayNameInternal(updatedChat.displayName);
     updateCustomAvatarPathInternal(updatedChat.customAvatarPath);
-    updateCustomBackgroundPathInternal(FilesystemSvc.getExistingChatBackgroundPath(updatedChat.guid));
+    final effectiveBackgroundPath =
+        resolvedBackgroundPath ?? updatedChat.customBackgroundPath ?? customBackgroundPath.value;
+    updateCustomBackgroundPathInternal(effectiveBackgroundPath);
     updateCustomThemeLightInternal(updatedChat.customThemeLight);
     updateCustomThemeDarkInternal(updatedChat.customThemeDark);
-    updateWallpaperTypeInternal(
-      ChatWallpaperType.resolve(
-        updatedChat.wallpaperType,
-        FilesystemSvc.getExistingChatBackgroundPath(updatedChat.guid),
-      ),
-    );
+    updateWallpaperTypeInternal(ChatWallpaperType.resolve(updatedChat.wallpaperType, effectiveBackgroundPath));
     updateDynamicWallpaperInternal(
       updatedChat.dynamicWallpaperId,
       WallpaperConfigCodec.decode(updatedChat.dynamicWallpaperConfig),
@@ -536,38 +460,20 @@ class ChatState {
   /// Check if this chat is currently active and alive
   bool get isChatActive => isActive.value && isAlive.value && !isCovered.value;
 
-  void updateActiveInternal(bool value) {
-    if (isActive.value != value) {
-      isActive.value = value;
-    }
-  }
+  void updateActiveInternal(bool value) => isActive.setIfChanged(value);
 
-  void updateAliveInternal(bool value) {
-    if (isAlive.value != value) {
-      isAlive.value = value;
-    }
-  }
+  void updateAliveInternal(bool value) => isAlive.setIfChanged(value);
 
-  void updateCoveredInternal(bool value) {
-    if (isCovered.value != value) isCovered.value = value;
-  }
+  void updateCoveredInternal(bool value) => isCovered.setIfChanged(value);
 
   void updateActiveAndAliveInternal(bool value) {
-    if (isActive.value != value) {
-      isActive.value = value;
-    }
-    if (isAlive.value != value) {
-      isAlive.value = value;
-    }
+    isActive.setIfChanged(value);
+    isAlive.setIfChanged(value);
   }
 
-  void updateShouldHideAttachmentsInternal(bool value) {
-    if (shouldHideAttachments.value != value) shouldHideAttachments.value = value;
-  }
+  void updateShouldHideAttachmentsInternal(bool value) => shouldHideAttachments.setIfChanged(value);
 
-  void updateSendProgressInternal(double value) {
-    if (sendProgress.value != value) sendProgress.value = value;
-  }
+  void updateSendProgressInternal(double value) => sendProgress.setIfChanged(value);
 
   // ========== Redaction Methods ==========
   // These are called when redacted mode is toggled on/off
@@ -592,8 +498,10 @@ class ChatState {
   /// Restore contact information to original values from the underlying DB model.
   void unredactContactInfo() {
     updateDisplayNameInternal(chat.displayName);
-    updateTitleInternal(_computeTitle());
+    // Recompute chatCreatorSubtitle BEFORE title so _computeTitle() reads the
+    // restored group-member subtitle rather than the empty redacted placeholder.
     updateChatCreatorSubtitleInternal(_computeCreatorSubtitle());
+    updateTitleInternal(_computeTitle());
     // Recompute subtitle — hideMessageContent may still be active even after
     // contact-info redaction is lifted, so use _computeSubtitle to stay correct.
     if (latestMessage.value != null) {

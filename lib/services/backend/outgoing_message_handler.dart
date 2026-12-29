@@ -206,6 +206,14 @@ class OutgoingMessageHandler {
   /// tempGuid → what lets the chat's queue go on to the next item while this one's send is still unresolved.
   final Map<String, Completer<void>> _queueReleases = {};
 
+  /// Waits until all per-chat outgoing send queues are idle (or [timeout] elapses).
+  Future<void> waitForIdle({Duration timeout = const Duration(seconds: 15)}) async {
+    final deadline = DateTime.now().add(timeout);
+    while (_queues.isNotEmpty && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+  }
+
   /// Reacts to [part] of [selected] with the sticker in [bytes], or with [remove] takes your sticker tapback back.
   /// Shown while sending like any tapback: the temp reaction carries the sticker.
   Future<void> queueStickerTapback({
@@ -807,7 +815,7 @@ class OutgoingMessageHandler {
     for (final message in messages) {
       final existing = message.guid != null ? await MessageRepo.findByGuid(message.guid!) : null;
       // A sticker tapback's image is on disk before its reaction is saved, so the reaction draws it at once
-      if (existing == null && sticker?.bytes != null && !kIsWeb) {
+      if (existing == null && sticker?.bytes != null && Capabilities.hasLocalFileSystem) {
         await (await File(sticker!.path).create(recursive: true)).writeAsBytes(sticker.bytes!);
       }
       final Message hydrated =
@@ -878,7 +886,7 @@ class OutgoingMessageHandler {
     final progress = AttachmentUploadProgress(attachment.guid!, 0.0.obs);
     attachmentProgress.add(progress);
 
-    if (!kIsWeb) {
+    if (Capabilities.hasLocalFileSystem) {
       final sourcePath = attachment.metadata?['source_path'] as String?;
       if (sourcePath == null && attachment.bytes == null) {
         throw Exception('Attachment has no source_path in metadata or bytes');
@@ -935,6 +943,8 @@ class OutgoingMessageHandler {
       }
 
       attachment.isDownloaded = true;
+    } else if (attachment.bytes != null && attachment.mimeType == 'image/gif') {
+      attachment.bytes = await fixSpeedyGifs(attachment.bytes!);
     }
   }
 
@@ -1076,14 +1086,20 @@ class OutgoingMessageHandler {
   /// attachment, which also carries a placed sticker's placement.
   Future<Map<String, dynamic>> _sendSticker(Chat c, Message m, Message selected, String r) async {
     final sticker = m.attachments.firstOrNull;
-    final file = sticker == null || kIsWeb ? null : File(sticker.path);
-    if (file == null || !await file.exists()) throw Exception('This sticker has no image to send');
+    Uint8List? bytes = sticker?.bytes;
+    if (bytes == null && sticker != null && Capabilities.hasLocalFileSystem) {
+      final file = File(sticker.path);
+      if (await file.exists()) {
+        bytes = await file.readAsBytes();
+      }
+    }
+    if (bytes == null) throw Exception('This sticker has no image to send');
     final response = await HttpSvc.sticker.send(
       chatGuid: c.guid,
       tempGuid: m.guid!,
       messageGuid: selected.guid!,
       partIndex: m.associatedMessagePart ?? 0,
-      bytes: await file.readAsBytes(),
+      bytes: bytes,
       fileName: sticker!.transferName ?? 'sticker.png',
       tapback: ReactionTypes.isStickerTapback(r),
       remove: r == ReactionTypes.REMOVED_STICKER,
@@ -1172,14 +1188,19 @@ class OutgoingMessageHandler {
       ChatsSvc.updateChatLatestMessage(c.guid, m);
     }
 
-    // On web the isolate path is not supported (web is deprecated).
-    if (kIsWeb) return;
-
     // A file prepAttachments didn't stage fails the send through the race, so the bubble shows the error and a retry
     // instead of staying "sending"
-    final file = File(attachment.path);
-    final staged = file.existsSync();
-    final fileSize = staged ? file.lengthSync() : 0;
+    final Uint8List? webBytes = !Capabilities.hasLocalFileSystem ? attachment.bytes : null;
+    final bool staged;
+    final int fileSize;
+    if (Capabilities.hasLocalFileSystem) {
+      final file = File(attachment.path);
+      staged = file.existsSync();
+      fileSize = staged ? file.lengthSync() : 0;
+    } else {
+      staged = webBytes != null && webBytes.isNotEmpty;
+      fileSize = webBytes?.length ?? 0;
+    }
 
     return _sendWithRace(
       tempGuid: tempGuid,
@@ -1189,7 +1210,8 @@ class OutgoingMessageHandler {
           : SendMessageInterface.sendAttachmentMessage(
               chatGuid: c.guid,
               tempGuid: attachment.guid!,
-              filePath: attachment.path,
+              filePath: Capabilities.hasLocalFileSystem ? attachment.path : null,
+              fileBytes: webBytes,
               fileName: attachment.transferName!,
               fileSize: fileSize,
               method: _resolveMethod(m, forAttachment: true),
@@ -1250,7 +1272,6 @@ class OutgoingMessageHandler {
   /// Sends [m] as an iMessage app balloon from its app payload, with [image] (already staged) as its picture.
   Future<void> sendAppMessage(Chat c, Message m, Attachment? image) async {
     final tempGuid = m.guid!;
-    if (kIsWeb) return;
     final app = m.payloadData?.appData?.firstOrNull;
     void clearProgress() => attachmentProgress.removeWhere((e) => e.guid == tempGuid);
 
@@ -1272,7 +1293,10 @@ class OutgoingMessageHandler {
               appId: AppSessionTypes.isGame(m) ? AppSessionTypes.gamePigeonAppId : null,
               summary: app.ldText,
               caption: app.userInfo?.caption,
-              imagePath: image != null && File(image.path).existsSync() ? image.path : null,
+              imagePath: Capabilities.hasLocalFileSystem && image != null && File(image.path).existsSync()
+                  ? image.path
+                  : null,
+              imageBytes: !Capabilities.hasLocalFileSystem ? image?.bytes : null,
               // Every message a current GamePigeon sends is live; without it the recipient sees the caption and icon
               liveLayout: AppSessionTypes.isGame(m),
             ),
@@ -1316,9 +1340,12 @@ class OutgoingMessageHandler {
       ChatsSvc.updateChatLatestMessage(c.guid, m);
     }
 
-    if (kIsWeb) return;
-
-    final missing = attachments.where((a) => !File(a.path).existsSync()).map((a) => a.path).toList();
+    final missing = Capabilities.hasLocalFileSystem
+        ? attachments.where((a) => !File(a.path).existsSync()).map((a) => a.path).toList()
+        : attachments
+              .where((a) => a.bytes == null || a.bytes!.isEmpty)
+              .map((a) => a.transferName ?? a.guid ?? 'attachment')
+              .toList();
     // A retry can come after the server or the Private API setting changed
     final unsendable = missing.isNotEmpty
         ? 'Attachment files not found: ${missing.join(', ')}'
@@ -1336,7 +1363,16 @@ class OutgoingMessageHandler {
           : SendMessageInterface.sendMultiAttachmentMessage(
               chatGuid: c.guid,
               tempGuid: tempGuid,
-              files: attachments.map((a) => {'guid': a.guid, 'path': a.path, 'name': a.transferName}).toList(),
+              files: attachments
+                  .map(
+                    (a) => {
+                      'guid': a.guid,
+                      'path': Capabilities.hasLocalFileSystem ? a.path : null,
+                      'bytes': !Capabilities.hasLocalFileSystem ? a.bytes : null,
+                      'name': a.transferName,
+                    },
+                  )
+                  .toList(),
               subject: m.subject,
               selectedMessageGuid: m.threadOriginatorGuid,
               effectId: m.expressiveSendStyleId,
@@ -1455,7 +1491,7 @@ class OutgoingMessageHandler {
 
     try {
       // Replace may fail, meaning it's already been replaced (likely by a socket event)
-      final errorMsg = await MessageInterface.replaceMessage(oldGuid: tempGuid, newMessageData: m.toMap());
+      final errorMsg = await MessageInterface.replaceMessage(oldGuid: tempGuid, newMessage: m);
       if (Get.isRegistered<MessagesService>(tag: c.guid)) {
         MessagesSvc(c.guid).updateMessage(errorMsg, oldGuid: tempGuid);
       }
@@ -1498,7 +1534,7 @@ class OutgoingMessageHandler {
       final isNewer = replacement.isNewerThan(alreadyPresent);
       if (isNewer) {
         try {
-          await MessageInterface.replaceMessage(oldGuid: replacement.guid, newMessageData: replacement.toMap());
+          await MessageInterface.replaceMessage(oldGuid: replacement.guid, newMessage: replacement);
         } catch (ex, st) {
           Logger.warn(
             'Unable to replace message with GUID, "${replacement.guid}". The socket likely confirmed the message first.',
@@ -1528,7 +1564,7 @@ class OutgoingMessageHandler {
       // Normal path: rename the temp record to the real GUID.
       try {
         // Capture the return value — it is fetched from the DB and has a valid id.
-        final saved = await MessageInterface.replaceMessage(oldGuid: existingGuid, newMessageData: replacement.toMap());
+        final saved = await MessageInterface.replaceMessage(oldGuid: existingGuid, newMessage: replacement);
         _confirmedMessage = saved;
         if (Get.isRegistered<MessagesService>(tag: chat.guid)) {
           MessagesSvc(chat.guid).updateMessage(saved, oldGuid: existingGuid);
@@ -1561,7 +1597,7 @@ class OutgoingMessageHandler {
     // messages) from the temp-GUID path to the real-GUID path so that
     // EmbeddedMedia.getContent finds the pre-staged local file immediately
     // instead of falling back to a server download.
-    if (!kIsWeb && existingGuid != replacement.guid && existingGuid.startsWith('temp')) {
+    if (Capabilities.hasLocalFileSystem && existingGuid != replacement.guid && existingGuid.startsWith('temp')) {
       try {
         final oldMessageDir = Directory(join(FilesystemSvc.messagesPath, existingGuid));
         final newMessageDir = Directory(join(FilesystemSvc.messagesPath, replacement.guid!));
@@ -1604,7 +1640,7 @@ class OutgoingMessageHandler {
 
     // Move the file directory from the temp-GUID path to the real-GUID path so that
     // getContent finds the local file immediately without triggering a server download.
-    if (!kIsWeb && existingGuid != replacement.guid && existingGuid.startsWith('temp')) {
+    if (Capabilities.hasLocalFileSystem && existingGuid != replacement.guid && existingGuid.startsWith('temp')) {
       try {
         final oldDir = Directory('${FilesystemSvc.attachmentsPath}/$existingGuid');
         final newDir = Directory(replacement.directory);

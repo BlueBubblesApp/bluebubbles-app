@@ -175,17 +175,17 @@ class _MaterialHeaderState extends CustomState<MaterialHeader, void, Conversatio
                             if (([
                               0,
                               controller.selectedChats.length,
-                            ]).contains(controller.selectedChats.where((element) => element.muteType == "mute").length))
+                            ]).contains(controller.selectedChats.where((element) => element.isMuted).length))
                               IconButton(
                                 onPressed: () {
                                   for (Chat element in controller.selectedChats) {
                                     final chatState = ChatsSvc.getChatState(element.guid);
-                                    ChatsSvc.setChatMuted(chatState?.chat ?? element, element.muteType != "mute");
+                                    ChatsSvc.setChatMuted(chatState?.chat ?? element, !element.isMuted);
                                   }
                                   controller.clearSelectedChats();
                                 },
                                 icon: Icon(
-                                  controller.selectedChats[0].muteType == "mute"
+                                  controller.selectedChats[0].isMuted
                                       ? Icons.notifications_active_outlined
                                       : Icons.notifications_off_outlined,
                                   color: context.theme.colorScheme.primary,

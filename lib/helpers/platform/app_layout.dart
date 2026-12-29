@@ -47,3 +47,15 @@ class AppLayout {
   /// context menus) should be enabled on the active platform.
   static bool get prefersDesktopInteractions => Capabilities.prefersDesktopInteractions;
 }
+
+/// Convenience [BuildContext] shortcuts mirroring [AppLayout] static helpers.
+extension AppLayoutContext on BuildContext {
+  /// Whether this context should render the compact (single-pane) layout.
+  bool get isCompactLayout => AppLayout.isCompactLayout(this);
+
+  /// Whether this context should render the wide (multi-pane / tablet) layout.
+  bool get isWideLayout => AppLayout.isWideLayout(this);
+
+  /// Whether this context should render the unified Desktop UI.
+  bool get usesDesktopUi => AppLayout.usesDesktopUi(this);
+}

@@ -265,7 +265,7 @@ extension LastChars on String {
 }
 
 extension UrlParsing on String {
-  bool get hasUrl => urlRegex.hasMatch(this) && !kIsWeb;
+  bool get hasUrl => urlRegex.hasMatch(this);
 }
 
 /// Bidirectional formatting characters. A string carrying an RTL override
@@ -704,5 +704,17 @@ extension MessageNotificationExtension on Message {
       return faker.lorem.words(result.split(" ").length).join(" ");
     }
     return result;
+  }
+}
+
+/// Convenience extension on GetX observables to avoid redundant rebuild
+/// notifications when assigning an unchanged value.
+extension RxSetIfChanged<T> on Rx<T> {
+  /// Updates [value] only when [next] differs from the current [value].
+  /// Returns `true` if the value changed.
+  bool setIfChanged(T next) {
+    if (value == next) return false;
+    value = next;
+    return true;
   }
 }

@@ -430,44 +430,6 @@ void main() {
       expect(runner.driftIsolateConnectPort, isNull);
     });
 
-    test('NativeTaskRunner dispatches to onNativeIsolate when provided and falls back to inlineWork', () async {
-      final runner = NativeTaskRunner();
-      var inlineCalls = 0;
-      var isolateCalls = 0;
-
-      final res1 = await runner.runHeavy<String>(
-        'sync',
-        () async {
-          inlineCalls++;
-          return 'inline';
-        },
-        onNativeIsolate: () async {
-          isolateCalls++;
-          return 'isolate';
-        },
-      );
-      expect(res1, 'isolate');
-      expect(isolateCalls, 1);
-      expect(inlineCalls, 0);
-
-      final res2 = await runner.runHeavy<String>('inline-only', () async {
-        inlineCalls++;
-        return 'inline';
-      });
-      expect(res2, 'inline');
-      expect(inlineCalls, 1);
-
-      // When isolates are explicitly disabled, falls back to inlineWork even if onNativeIsolate is supplied
-      final inlineRunner = NativeTaskRunner(usesBackgroundIsolates: false);
-      expect(inlineRunner.usesBackgroundIsolates, isFalse);
-      final res3 = await inlineRunner.runHeavy<String>(
-        'disabled-isolate',
-        () async => 'inline-fallback',
-        onNativeIsolate: () async => 'should-not-run',
-      );
-      expect(res3, 'inline-fallback');
-    });
-
     test(
       'NativeTaskRunner stores/validates driftIsolateConnectPort, runs compute in isolate, and yields cleanly',
       () async {
@@ -487,11 +449,14 @@ void main() {
         final sum = await runner.compute(() => 21 + 21);
         expect(sum, 42);
 
+        final inlineRunner = NativeTaskRunner(usesBackgroundIsolates: false);
+        expect(await inlineRunner.compute(() => 10 + 5), 15);
+
         await runner.yieldIfNeeded();
       },
     );
 
-    test('WebTaskRunner always runs inline, ignores isolate callbacks/ports, and yields to event loop', () async {
+    test('WebTaskRunner ignores isolate ports, runs compute inline, and yields to event loop', () async {
       const runner = WebTaskRunner();
       expect(runner.usesBackgroundIsolates, isFalse);
       expect(runner.driftIsolateConnectPort, isNull);
@@ -499,18 +464,6 @@ void main() {
       // Setting driftIsolateConnectPort is a safe no-op on web
       runner.driftIsolateConnectPort = 'ignored';
       expect(runner.driftIsolateConnectPort, isNull);
-
-      var isolateCalled = false;
-      final res = await runner.runHeavy<String>(
-        'web-sync',
-        () async => 'web-inline',
-        onNativeIsolate: () async {
-          isolateCalled = true;
-          return 'native-isolate';
-        },
-      );
-      expect(res, 'web-inline');
-      expect(isolateCalled, isFalse);
 
       // compute yields and executes inline
       final computed = await runner.compute(() => 6 * 7);

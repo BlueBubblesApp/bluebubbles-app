@@ -1,8 +1,35 @@
 import 'package:bluebubbles/database/entities/chat_entity.dart';
 
+/// Typed field selectors for partial updates in [ChatRepository.upsertChat].
+enum ChatUpdateField {
+  chatIdentifier,
+  displayName,
+  style,
+  isArchived,
+  isPinned,
+  pinIndex,
+  hasUnreadMessage,
+  muteType,
+  muteArgs,
+  autoSendReadReceipts,
+  autoSendTypingIndicators,
+  textFieldText,
+  textFieldAttachments,
+  latestMessage,
+  dateDeleted,
+  lockChatName,
+  lockChatIcon,
+  lastReadMessageGuid,
+  customThemes,
+  customAvatarPath,
+  customBackgroundPath,
+  wallpaperSettings,
+  knownGroupPhotoGuid,
+}
+
 /// Persistence contract for [Chat] conversations and their participant handles.
 abstract interface class ChatRepository {
-  /// Returns non-deleted chats ordered by `isPinned DESC, pinIndex ASC, latestMessageDate DESC`,
+  /// Returns non-deleted chats ordered by `isPinned DESC, pinIndex ASC NULLS LAST, latestMessageDate DESC`,
   /// batch-hydrated with [Chat.latestMessage], ordered [Chat.handles] (with each handle's [Handle.contacts]),
   /// and [Chat.customGroupIds].
   Future<List<Chat>> getActiveChats({int? limit, int? offset});
@@ -21,6 +48,9 @@ abstract interface class ChatRepository {
 
   /// Streams the most recently created active chat (highest `id` where `dateDeleted IS NULL`), hydrated.
   Stream<Chat?> watchNewestActiveChat();
+
+  /// Returns all non-deleted chats with `id > afterId`, ordered by `id ASC`, hydrated.
+  Future<List<Chat>> findActiveAfterId(int afterId);
 
   /// Looks up a single hydrated chat by primary key [id].
   Future<Chat?> findById(int id);
@@ -49,10 +79,10 @@ abstract interface class ChatRepository {
 
   /// Inserts or updates [chat] by `guid` and returns the saved hydrated [Chat] with its assigned `id`.
   ///
-  /// When [updateFlags] is provided and an existing row is found, only fields whose corresponding flag is `true`
+  /// When [updateFields] is provided and an existing row is found, only the specified fields
   /// are updated on the existing row; all other columns are preserved.
   /// When [syncHandles] is `true`, replaces participant handle links with [chat.handles] in order.
-  Future<Chat> upsertChat(Chat chat, {Map<String, bool>? updateFlags, bool syncHandles = false});
+  Future<Chat> upsertChat(Chat chat, {Set<ChatUpdateField>? updateFields, bool syncHandles = false});
 
   /// Upserts [chats] in a single transaction, assigning each chat's persisted `id`.
   Future<List<Chat>> bulkUpsertChats(List<Chat> chats);
@@ -85,7 +115,8 @@ abstract interface class ChatRepository {
   /// Replaces the participant handle links for [chatId] with [handleIds], preserving order.
   Future<void> setHandles(int chatId, List<int> handleIds);
 
-  /// Links [handleId] to any chat whose `guid` contains `';-;$address'` and currently has no
-  /// participant handles linked, returning the number of updated chats.
+  /// Links [handleId] to any chat whose `chatIdentifier` equals [address] or whose `guid`
+  /// ends with `';-;$address'` and currently has no participant handles linked, returning
+  /// the number of updated chats.
   Future<int> linkHandleToEmptyChats(int handleId, String address);
 }

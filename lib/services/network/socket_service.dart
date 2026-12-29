@@ -7,7 +7,6 @@ import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'package:socket_io_client/socket_io_client.dart';
 import 'package:universal_io/io.dart';
@@ -194,7 +193,7 @@ class SocketService {
     if (event.every((result) => result == ConnectivityResult.none)) {
       // Windows reports `none` whenever NCSI finds no internet, even with the server reachable on the LAN,
       // so desktop leaves it to socket.io's retries.
-      if (kIsDesktop || !_networkAvailable) return;
+      if (Capabilities.isDesktopOs || !_networkAvailable) return;
       _networkAvailable = false;
       Logger.info(tag: _tag, "Network lost — closing socket until it's back");
       closeSocket();
@@ -317,7 +316,7 @@ class SocketService {
         .setReconnectionDelayMax(_reconnectDelayMax.inMilliseconds);
     // WebsocketAdapter allows socket io client to trust user certificates on Android
     // and self-signed certs on native; on web, socket_io_client uses the browser WebSocket.
-    if (!kIsWeb) {
+    if (Capabilities.hasCustomCertificates) {
       // ignore: deprecated_member_use
       options.setHttpClientAdapter(WebsocketAdapter());
     }
@@ -347,8 +346,8 @@ class SocketService {
     ]);
 
     // custom events
-    // only listen to these events from socket on web/desktop (FCM handles on Android)
-    if (kIsWeb || kIsDesktop) {
+    // only listen to these events from socket on platforms without FCM push (web/desktop)
+    if (!Capabilities.hasFcmPush) {
       _eventUnsubscribers.addAll([
         s.on("group-name-change", (data) => MessageHandlerSvc.handleEvent("group-name-change", data, 'DartSocket')),
         s.on("participant-removed", (data) => MessageHandlerSvc.handleEvent("participant-removed", data, 'DartSocket')),

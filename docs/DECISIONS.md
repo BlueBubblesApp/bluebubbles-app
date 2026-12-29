@@ -316,65 +316,64 @@ Web is now a first-class unified target alongside Android and Desktop (Windows, 
 
 ---
 
-## ADR-014: Unified Persistence on Drift (SQLite WAL on Native, `sqlite3.wasm` OPFS/IndexedDB on Web) with Plain Dart Domain Entities
+## ADR-014: Dual-Engine Persistence (Drift SQLite + Legacy ObjectBox) with Plain Dart Domain Entities
 
-**Decision:** Replace ObjectBox with Drift (`AppDatabase`) backed by SQLite across all platforms — native SQLite in WAL mode (`busy_timeout = 5000`) on Android and Desktop, and `sqlite3.wasm` + `drift_worker.js` (OPFS/IndexedDB) on Web — while separating persistence rows from pure-Dart domain entities in `lib/database/entities/`.
+**Decision:** Introduce Drift (`AppDatabase`) backed by SQLite across all platforms — native SQLite in WAL mode (`busy_timeout = 5000`) on Android and Desktop, and `sqlite3.wasm` + `drift_worker.js` (OPFS/IndexedDB) on Web — while retaining a side-by-side native ObjectBox adapter behind the same 9 repository contracts (`lib/database/repositories/interfaces/`) and plain Dart domain entities (`lib/database/entities/`).
 
-**Context:** ObjectBox lacked Web support, forcing a duplicated `io/` vs. `html/` model split, ubiquitous `if (kIsWeb)` guards, ORM-coupled lazy `ToOne`/`ToMany` proxies that could not cross isolate boundaries, and brittle full-text search workarounds.
+**Context:** ObjectBox lacked Web support and tied callers to synchronous, ORM-coupled lazy `ToOne`/`ToMany` proxies. At the same time, existing native installs benefit from keeping their existing ObjectBox database working with zero forced startup migration until users opt in to upgrade to SQLite (Drift).
 
 **Rationale:**
-- One SQLite schema (`AppDatabase`: 11 tables, 17 secondary indexes, and external-content `messages_fts` FTS5 virtual table with sync triggers) runs identically across Android, Windows, Linux, and Web.
-- Plain Dart entities in `lib/database/entities/` have zero DB annotations, zero `Rx*` fields, and explicit hydrated relation fields, making them trivial to pass across layers, test in isolation, and serialize.
-- SQLite FTS5 (`messages_fts` + `sanitizeFts5Query()`) delivers fast indexed message search on every platform, and SQLite aggregate queries power `StatsRepository` directly.
-- Native WAL mode inside a persistent `DriftIsolate` lets background isolates (`GlobalIsolate`, `IncrementalSyncIsolate`) share one database isolate via `SendPort` without blocking the UI thread or hitting lock contention.
+- One SQLite schema (`AppDatabase`: 11 tables, 17 secondary indexes, and external-content `messages_fts` FTS5 virtual table with sync triggers + parameterized `LIKE` substring fallback) runs identically across Android, Windows, Linux, and Web.
+- Plain Dart entities in `lib/database/entities/` have zero DB annotations, zero `Rx*` fields, and explicit hydrated relation fields, making them trivial to pass across isolate boundaries, test in isolation, and swap cleanly between Drift and ObjectBox adapters.
+- Native WAL mode inside a persistent `DriftIsolate` lets background isolates (`GlobalIsolate`, `IncrementalSyncIsolate`) share one database isolate via `SendPort` without blocking the UI thread; on the ObjectBox adapter, heavy read/search/stats queries offload off the UI thread via `runObxReadOffMain` (`Store.runInTransactionAsync`).
 
 **Consequences:**
-- All active data access goes through the 9 async repositories in `lib/database/repositories/` (`ChatRepo`, `MessageRepo`, `AttachmentRepo`, `HandleRepo`, `ContactRepo`, `CustomGroupRepo`, `ThemeRepo`, `FcmRepo`, `StatsRepo`).
+- All active data access goes through the 9 async repositories in `lib/database/repositories/` (`ChatRepo`, `MessageRepo`, `AttachmentRepo`, `HandleRepo`, `ContactRepo`, `CustomGroupRepo`, `ThemeRepo`, `FcmRepo`, `StatsRepo`). Neither `AppDatabase` nor ObjectBox `Store` is ever referenced outside `lib/database/`.
 - Schema changes require updating `lib/database/drift/tables/` + `app_database.dart` (`schemaVersion` / `MigrationStrategy`) and running `dart run build_runner build --delete-conflicting-outputs`.
 - Deprecated `ThemeObject` and `ThemeEntry` are dropped from Drift and `lib/database/entities/`.
-- Legacy ObjectBox entity definitions in `lib/database/io/` are frozen and read-only, imported solely by `lib/database/migration/objectbox/objectbox_reader_io.dart`.
+- Legacy ObjectBox entity definitions in `lib/database/io/` are frozen and read-only, imported solely by `lib/database/repositories/objectbox/` and `lib/database/migration/objectbox/objectbox_reader_io.dart`.
 
 **Key files:** `lib/database/drift/app_database.dart`, `lib/database/drift/connection/`, `lib/database/drift/fts/messages_fts.dart`, `lib/database/entities/`, `lib/database/repositories/`
 
 ---
 
-## ADR-015: Hybrid Execution Model — Direct Async Drift Repositories + `TaskRunner` for Heavy Dart Orchestration
+## ADR-015: Hybrid Execution Model — Direct Async Repositories + `GlobalIsolate` / `TaskRunner`
 
-**Decision:** Execute standard database reads and writes directly through async Drift repositories on every platform, and route heavy multi-step Dart orchestration (sync, contact matching, image/EXIF processing, storage analysis) through a platform-aware `TaskRunner` (`NativeTaskRunner` / `WebTaskRunner`).
+**Decision:** Execute standard database reads and writes directly through async repositories on every platform, route stateful multi-step Dart orchestration (sync, contact matching, outgoing sends, image/EXIF processing, storage analysis) directly through `GlobalIsolate` / `IncrementalSyncIsolate` (inline on Web via `global_isolate_web.dart`), and use `TaskRunner` (`NativeTaskRunner` / `WebTaskRunner`) for stateless `compute()`, cooperative Web event-loop yielding (`yieldIfNeeded()`), and sharing `driftIsolateConnectPort`.
 
-**Context:** Under ObjectBox, even simple queries were synchronous and had to be wrapped in `GlobalIsolate` actions returning primitive IDs (ADR-002). On Web, `dart:isolate` is unavailable, so routing every DB call through an isolate abstraction added ceremony without working on browsers.
+**Context:** Under legacy ObjectBox, even simple queries were synchronous and had to be wrapped in `GlobalIsolate` actions returning primitive IDs (ADR-002). With async Drift repositories (`DriftIsolate` / `drift_worker.js`) and off-main ObjectBox reads (`runObxReadOffMain`), direct repository calls are non-blocking everywhere without needing a separate `TaskRunner.runHeavy` wrapper around `GlobalIsolate`.
 
 **Rationale:**
-- Drift already executes SQLite statements off the UI thread on both native (`DriftIsolate`) and Web (`drift_worker.js` Web Worker), so calling `ChatRepo` / `MessageRepo` directly is non-blocking everywhere.
-- Heavy Dart CPU/network orchestration still benefits from background isolates on native (`GlobalIsolate`, `IncrementalSyncIsolate`, `Isolate.run`), while Web runs the exact same pipeline inline and cooperatively yields via `TaskRunner.yieldIfNeeded()` between chunks to preserve 60 fps rendering.
+- Drift executes SQLite statements off the UI thread on both native (`DriftIsolate`) and Web (`drift_worker.js` Web Worker), and ObjectBox offloads heavy reads via `Store.runInTransactionAsync`.
+- Stateful pipelines dispatch directly to `GlobalIsolate` / `IncrementalSyncIsolate` on native (while `global_isolate_web.dart` executes the exact same action table inline on Web) and call `TaskRunnerSvc.yieldIfNeeded()` inside tight sync/contact loops so browser frames stay smooth.
 - `NativeTaskRunner` shares `driftIsolateConnectPort` so spawned native isolates attach to the main `DriftIsolate` rather than opening competing connections.
 
 **Consequences:**
-- New CRUD and query logic should be added to Drift repositories and called directly from services — do not invent new ID-only `GlobalIsolate` actions for ordinary DB access.
-- Heavy multi-step pipelines should use `TaskRunnerSvc.runHeavy()` / `compute()` and call `TaskRunnerSvc.yieldIfNeeded()` inside tight loops so Web stays jank-free.
-- `GlobalIsolate` and `IncrementalSyncIsolate` remain active on native (with a pure-Dart inline implementation in `global_isolate_web.dart` on Web) for existing orchestrated workflows.
+- New CRUD and query logic should be added to repository interfaces (implemented in both Drift and ObjectBox adapters) and called directly from services — do not invent new ID-only `GlobalIsolate` actions for ordinary DB access.
+- Heavy multi-step pipelines dispatch via `GlobalIsolate` / `IncrementalSyncIsolate` (checking `isIsolate` first) and call `TaskRunnerSvc.yieldIfNeeded()` inside tight loops.
 
 **Key files:** `lib/services/execution/task_runner.dart`, `task_runner_native.dart`, `task_runner_web.dart`, `lib/services/isolates/`
 
 ---
 
-## ADR-016: First-Launch ObjectBox-to-Drift Migration & "Start Fresh" Resync Flow
+## ADR-016: Pluggable Storage Migration System & Live Engine Switching
 
-**Decision:** Detect pre-existing native ObjectBox stores (`objectbox/data.mdb`) on startup before opening Drift, pause normal initialization to present `DatabaseMigrationScreen`, and offer users two safe paths: streaming in-place migration into Drift or a "Start Fresh" server resync that preserves server connection and settings.
+**Decision:** Build a backend-agnostic streaming migration framework (`StorageMigrationService`, `StorageMigrationBackend`, `StorageMigrationReader`, `StorageMigrationWriter`, `StorageMigrationPipeline`) that supports bidirectional migration between any pair of registered `DatabaseStorageEngine` backends, wired into Settings → Developer Tools (`DatabaseMigrationScreen`) alongside the "Start Fresh" server resync option.
 
-**Context:** Existing Android and Desktop installs hold gigabytes of chat history, custom themes, and settings in ObjectBox. A silent or unrecoverable upgrade could block startup indefinitely, corrupt data on crash, or trap users with a corrupted legacy store.
+**Context:** Existing Android and Desktop installs hold gigabytes of chat history, custom themes, and settings in ObjectBox, while developers and testers also need to switch back and forth (`ObjectBox ⇄ SQLite (Drift)`) to benchmark performance and future storage engines must plug into migration without writing N×(N−1) pairwise migrators.
 
 **Rationale:**
-- Running `ObjectBoxToDriftMigrator.needsMigration()` before `Database.init()` avoids creating an empty `bluebubbles.sqlite` that would mask a pending migration.
-- Streaming migration writes into `bluebubbles.sqlite.tmp`, drops FTS5 triggers for bulk throughput, migrates all 8 active entity types and 3 join tables in FK order (skipping deprecated `ThemeObject`/`ThemeEntry`) while preserving primary keys, rebuilds `messages_fts`, verifies row counts, checkpoints WAL, atomically renames `bluebubbles.sqlite.tmp` → `bluebubbles.sqlite`, and archives `objectbox/` → `objectbox.bak`.
-- Any failure cleans up temp files and leaves `objectbox/` untouched so users can retry or choose "Start Fresh".
-- "Start Fresh" archives `objectbox/` → `objectbox.bak`, preserves server URL/credentials/settings, and routes directly into `SetupView(resyncOnly: true)` for a clean server sync.
+- Each storage engine implements a single `StorageMigrationBackend` (`exists`, `openReader`, `openWriter`, `cleanupStaging`, `onMigratedAway`) speaking plain Dart domain entities (`lib/database/entities/`). `StorageMigrationPipeline` owns the shared 11-stage streaming transfer (FCM, Themes, Handles, Contacts + links, Chats + links, chunked Messages, chunked Attachments, `latestMessage` backfill, CustomGroups + links, index finalization, count verification, atomic commit / rollback).
+- Built-in migrations run inside a dedicated background `Isolate.spawn` worker on native (`storage_migration_runner_io.dart`) or inline on Web (`storage_migration_runner_web.dart`), streaming `MigrationProgress` updates without blocking the UI thread.
+- Live hot-swap (`Database.switchStorageEngine(target)`) quiesces `IncomingMessageHandler`, `OutgoingMessageHandler`, and `SyncService`, closes the source database, runs `StorageMigrationService.migrate(from:, to:)`, swaps the active engine, clears stale in-memory service caches, reloads chats/handles/groups/themes, and resumes live traffic + catch-up sync.
+- Any failure cleans up target staging artifacts (`writer.rollback()` or `targetBackend.cleanupStaging()`), re-opens the original source engine, and leaves the original store untouched so users can retry or choose "Start Fresh".
 
 **Consequences:**
-- Users retain `objectbox.bak` as a safety net until they explicitly delete it via Settings to reclaim disk space (`ObjectBoxToDriftMigrator.deleteLegacyBackup()`).
-- ObjectBox dependencies remain in the native build only until the legacy migration window is retired, strictly isolated behind `lib/database/migration/objectbox/objectbox_reader_io.dart` (stubbed on Web).
+- Adding a new storage engine only requires implementing one `StorageMigrationBackend` and registering it — it immediately gains bidirectional migration to/from every existing engine and appears automatically as a target in Developer Tools (`StorageMigrationService.migrationTargetsFrom(currentEngine)`).
+- Migrating away from ObjectBox archives `objectbox/` → `objectbox.bak` as a safety net until the user explicitly deletes it via Settings (`ObjectBoxToDriftMigrator.deleteLegacyBackup()`).
+- ObjectBox dependencies remain strictly isolated behind conditional native-only files (`lib/database/repositories/objectbox/`, `lib/database/migration/backends/objectbox_migration_backend_io.dart`, and `lib/database/migration/objectbox/objectbox_reader_io.dart`).
 
-**Key files:** `lib/database/migration/objectbox_to_drift_migrator.dart`, `lib/database/migration/objectbox/objectbox_reader_io.dart`, `lib/app/layouts/startup/database_migration_screen.dart`, `lib/helpers/backend/startup_tasks.dart`, `lib/main.dart`
+**Key files:** `lib/database/migration/storage_migration_service.dart`, `lib/database/migration/storage_migration_adapter.dart`, `lib/database/migration/backends/`, `lib/database/migration/objectbox_to_drift_migrator.dart`, `lib/app/layouts/startup/database_migration_screen.dart`, `lib/app/layouts/settings/pages/misc/troubleshoot_panel.dart`
 
 ---
 

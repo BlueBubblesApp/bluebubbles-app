@@ -14,7 +14,6 @@ import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart' hide Response;
 import 'package:get_it/get_it.dart';
-import 'package:universal_io/io.dart';
 
 // ─── Enums ───────────────────────────────────────────────────────────────────
 
@@ -199,6 +198,35 @@ class IncomingMessageHandler {
   /// Number of payloads that are currently executing (occupying a slot).
   int _activeSlots = 0;
 
+  /// When `true`, [_drain] does not dispatch queued entries until [resume] is called
+  /// (used during database engine hot-swap / migration).
+  bool _paused = false;
+
+  Completer<void>? _idleCompleter;
+
+  /// Pauses dispatch of newly queued payloads and waits until all currently executing
+  /// payloads finish writing to the database.
+  Future<void> pauseAndDrain({Duration timeout = const Duration(seconds: 15)}) async {
+    _paused = true;
+    _catchUpTimer?.cancel();
+    _catchUpTimer = null;
+    if (_activeSlots == 0 && _inflightByGuid.isEmpty) return;
+
+    final completer = _idleCompleter ??= Completer<void>();
+    try {
+      await completer.future.timeout(timeout);
+    } on TimeoutException {
+      Logger.warn('Timed out waiting for IncomingMessageHandler to drain ($_activeSlots active)', tag: _tag);
+    }
+  }
+
+  /// Resumes draining queued payloads after [pauseAndDrain].
+  void resume() {
+    if (!_paused) return;
+    _paused = false;
+    _drain();
+  }
+
   /// Observable queue depth — useful for debug UIs or diagnostic logging.
   final RxInt queueDepth = 0.obs;
 
@@ -244,6 +272,7 @@ class IncomingMessageHandler {
 
   /// Starts as many queued entries as concurrency slots allow.
   void _drain() {
+    if (_paused) return;
     while (_activeSlots < maxConcurrency && _incomingQueue.isNotEmpty) {
       final entry = _incomingQueue.removeFirst();
       queueDepth.value = _incomingQueue.length;
@@ -284,6 +313,10 @@ class IncomingMessageHandler {
       () {
         _activeSlots--;
         activeConcurrency.value = _activeSlots;
+        if (_activeSlots == 0 && _inflightByGuid.isEmpty && _idleCompleter != null && !_idleCompleter!.isCompleted) {
+          _idleCompleter!.complete();
+          _idleCompleter = null;
+        }
         _drain();
       },
     );
@@ -381,7 +414,7 @@ class IncomingMessageHandler {
     // The photo this event showed is now the known one, so a later resend of it is recognised.
     if (groupPhoto != null && groupPhoto != c.knownGroupPhotoGuid) {
       c.knownGroupPhotoGuid = groupPhoto;
-      await ChatRepo.upsertChat(c, updateFlags: const {'updateKnownGroupPhotoGuid': true});
+      await ChatRepo.upsertChat(c, updateFields: const {ChatUpdateField.knownGroupPhotoGuid});
     }
 
     // 4. Persist to DB.
@@ -472,7 +505,7 @@ class IncomingMessageHandler {
           unawaited(ChatsSvc.setChatCustomAvatarPath(c, null));
         } else {
           c.customAvatarPath = null;
-          unawaited(ChatRepo.upsertChat(c, updateFlags: const {'updateCustomAvatarPath': true}));
+          unawaited(ChatRepo.upsertChat(c, updateFields: const {ChatUpdateField.customAvatarPath}));
         }
       } else {
         // Photo added or changed — pull from server.
@@ -681,7 +714,7 @@ class IncomingMessageHandler {
               relinkedType != alreadyPresent.associatedMessageType ||
               (relinkedType == replacement.associatedMessageType &&
                   replacement.associatedMessageGuid != alreadyPresent.associatedMessageGuid))) {
-        await MessageInterface.replaceMessage(oldGuid: replacement.guid, newMessageData: replacement.toMap());
+        await MessageInterface.replaceMessage(oldGuid: replacement.guid, newMessage: replacement);
         written = true;
       }
 
@@ -692,7 +725,7 @@ class IncomingMessageHandler {
       }
     } else {
       try {
-        await MessageInterface.replaceMessage(oldGuid: existingGuid, newMessageData: replacement.toMap());
+        await MessageInterface.replaceMessage(oldGuid: existingGuid, newMessage: replacement);
         written = true;
       } catch (ex, st) {
         Logger.warn('[_replaceMessage] failed: $existingGuid → ${replacement.guid}', error: ex, trace: st, tag: _tag);
@@ -1040,16 +1073,16 @@ class IncomingMessageHandler {
   Future<void> _playReceiveSound() async {
     if (SettingsSvc.settings.receiveSoundPath.value == null) return;
     if (SettingsSvc.settings.soundVolume.value == 0) return;
-    if (Platform.isAndroid && !LifecycleSvc.isAlive) return;
+    if (Capabilities.isAndroid && !LifecycleSvc.isAlive) return;
 
-    if (kIsDesktop) {
+    if (Capabilities.isDesktopOs) {
       final player = Player();
       player.stream.completed
           .firstWhere((done) => done)
           .then((_) => Future.delayed(const Duration(milliseconds: 500), player.dispose));
       await player.setVolume(SettingsSvc.settings.soundVolume.value.toDouble());
       await player.open(Media(SettingsSvc.settings.receiveSoundPath.value!));
-    } else if (!kIsWeb) {
+    } else if (Capabilities.isMobileOs) {
       final controller = PlayerController();
       await controller.preparePlayer(
         path: SettingsSvc.settings.receiveSoundPath.value!,

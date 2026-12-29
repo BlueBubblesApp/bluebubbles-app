@@ -219,7 +219,10 @@ class _PickedAttachmentState extends State<PickedAttachment> with AutomaticKeepA
                   if (widget.controller != null) {
                     widget.controller!.pickedAttachments.removeAt(widget.pickedAttachmentIndex);
                     widget.controller!.chat.textFieldAttachments.removeWhere((e) => e == widget.data.path);
-                    ChatRepo.upsertChat(widget.controller!.chat, updateFlags: {'updateTextFieldAttachments': true});
+                    ChatRepo.upsertChat(
+                      widget.controller!.chat,
+                      updateFields: const {ChatUpdateField.textFieldAttachments},
+                    );
                     // Don't request focus if attachment picker is open
                     if (!widget.controller!.showAttachmentPicker.value) {
                       widget.controller!.lastFocusedNode.requestFocus();

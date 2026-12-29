@@ -74,7 +74,7 @@ class ContactServiceV2 {
 
   /// Check if we can access contacts
   Future<bool> _canAccessContacts() async {
-    if (kIsWeb || kIsDesktop) {
+    if (!Capabilities.hasNativeContacts) {
       return SettingsSvc.getServerDetails().supportsContactsApi;
     } else {
       final status = await Permission.contacts.status;
@@ -85,7 +85,7 @@ class ContactServiceV2 {
 
   /// Request contact permission from the user
   Future<bool> requestContactPermission() async {
-    if (kIsWeb || kIsDesktop) return false;
+    if (!Capabilities.hasNativeContacts) return false;
 
     final status = await Permission.contacts.request();
     _lastKnownPermissionStatus = status;
@@ -110,7 +110,7 @@ class ContactServiceV2 {
   /// are unlikely to have changed since the last check, so those are throttled
   /// via a persisted last-checked timestamp (survives app restarts).
   Future<void> refreshPermissionStatusOnResume() async {
-    if (kIsWeb || kIsDesktop) return;
+    if (!Capabilities.hasNativeContacts) return;
 
     final lastStatus = _lastKnownPermissionStatus;
     if (lastStatus == null || lastStatus == PermissionStatus.denied) {
@@ -192,7 +192,7 @@ class ContactServiceV2 {
       if (Capabilities.hasNativeContacts) await syncContactsToHandles(wait: false);
 
       // Subscribe to device contact change events (mobile only)
-      if (!kIsDesktop && !kIsWeb) {
+      if (Capabilities.hasNativeContacts) {
         _contactChangeListener = (_) => _onContactsDbChanged();
         _contactChangeSubscription = fc.FlutterContacts.onDatabaseChange.listen(_contactChangeListener!);
       }
@@ -412,7 +412,7 @@ class ContactServiceV2 {
   /// Sets [photo] as the photo of the device contact [nativeContactId], then links contacts to handles again so the
   /// new avatar shows. Android only: desktop has no address book to write to.
   Future<ContactPhotoUpdate> setNativeContactPhoto(String nativeContactId, Uint8List photo) async {
-    if (kIsWeb || kIsDesktop) throw UnsupportedError('Device contacts are only writable on Android');
+    if (!Capabilities.hasNativeContacts) throw UnsupportedError('Device contacts are only writable on mobile');
     try {
       if (await fc.FlutterContacts.permissions.request(fc.PermissionType.readWrite) != fc.PermissionStatus.granted) {
         return ContactPhotoUpdate.noPermission;
@@ -469,14 +469,20 @@ class ContactServiceV2 {
           if (!isNullOrEmpty(map['avatar'])) {
             try {
               final bytes = base64Decode(map['avatar'].toString());
-              final avatarsDir = Directory(FilesystemSvc.contactAvatarsPath);
-              if (!avatarsDir.existsSync()) avatarsDir.createSync(recursive: true);
-              // Sanitized — the ID comes from the server (macOS IDs look like
-              // `<uuid>:ABPerson`) and may carry characters that are reserved in a
-              // file name. Must match the naming in ContactV2Actions._saveContactAvatar.
-              final file = File('${avatarsDir.path}/${sanitizeFileName(c.nativeContactId)}.jpg');
-              await file.writeAsBytes(bytes);
-              c.avatarPath = file.path;
+              final fileName = '${sanitizeFileName(c.nativeContactId)}.jpg';
+              if (!Capabilities.hasLocalFileSystem) {
+                await MediaStoreSvc.writeCachedAsset(MediaCacheNamespace.contactAvatars, fileName, bytes);
+                c.avatarPath = CachedAssetImageProvider.formatUri(MediaCacheNamespace.contactAvatars, fileName);
+              } else {
+                final avatarsDir = Directory(FilesystemSvc.contactAvatarsPath);
+                if (!avatarsDir.existsSync()) avatarsDir.createSync(recursive: true);
+                // Sanitized — the ID comes from the server (macOS IDs look like
+                // `<uuid>:ABPerson`) and may carry characters that are reserved in a
+                // file name. Must match the naming in ContactV2Actions._saveContactAvatar.
+                final file = File('${avatarsDir.path}/$fileName');
+                await file.writeAsBytes(bytes);
+                c.avatarPath = file.path;
+              }
             } catch (_) {}
           }
 

@@ -360,18 +360,18 @@ class _ConversationPeekViewState extends State<ConversationPeekView>
         child: InkWell(
           onTap: () async {
             final chatState = ChatsSvc.getChatState(widget.chat.guid);
-            await ChatsSvc.setChatMuted(chatState?.chat ?? widget.chat, widget.chat.muteType != "mute");
+            await ChatsSvc.setChatMuted(chatState?.chat ?? widget.chat, !widget.chat.isMuted);
             popPeekView();
           },
           child: ListTile(
             mouseCursor: MouseCursor.defer,
             dense: !Capabilities.prefersDesktopInteractions,
             title: Text(
-              widget.chat.muteType == "mute" ? 'Show Alerts' : 'Hide Alerts',
+              widget.chat.isMuted ? 'Show Alerts' : 'Hide Alerts',
               style: context.theme.textTheme.bodyLarge!.copyWith(color: context.theme.colorScheme.onSurfaceVariant),
             ),
             trailing: Icon(
-              widget.chat.muteType == "mute"
+              widget.chat.isMuted
                   ? (ios ? cupertino.CupertinoIcons.bell : Icons.notifications_active)
                   : (ios ? cupertino.CupertinoIcons.bell_slash : Icons.notifications_off),
               color: context.theme.colorScheme.onSurfaceVariant,

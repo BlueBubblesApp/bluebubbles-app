@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:ui' show Size;
 
 import 'package:bluebubbles/app/state/attachment_state.dart';
@@ -264,14 +263,18 @@ class MessageState extends StatefulController {
   /// Parent conversation view controller (set by the message's rows in initState)
   ConversationViewController? cvController;
 
-  StreamSubscription? _sub;
   bool built = false;
   bool _partsCached = false;
 
+  /// Optional persistence hook injected by [MessagesService] so [MessageState]
+  /// stays free of direct repository/database writes.
+  final void Function(String guid)? _onEffectPlayed;
+
   // ========== End Widget Controller Fields ==========
 
-  MessageState(this.message)
-    : guid = RxnString(message.guid),
+  MessageState(this.message, {void Function(String guid)? onEffectPlayed})
+    : _onEffectPlayed = onEffectPlayed,
+      guid = RxnString(message.guid),
       text = RxnString(message.text),
       subject = RxnString(message.subject),
       isFromMe = (message.isFromMe ?? true).obs,
@@ -318,15 +321,6 @@ class MessageState extends StatefulController {
     buildMessageParts();
     // Apply initial redaction after parts are built.
     if (SettingsSvc.settings.redactedMode.value) redactFields();
-    if (kIsWeb) {
-      _sub = WebListeners.messageUpdate.listen((tuple) {
-        final msg = tuple.message;
-        final tempGuid = tuple.tempGuid;
-        if (msg.guid == message.guid || tempGuid == message.guid) {
-          updateMessage(msg);
-        }
-      });
-    }
   }
 
   /// Signals that the bubble animation for [part] should play.
@@ -354,15 +348,15 @@ class MessageState extends StatefulController {
     }
   }
 
-  /// Marks this message's send effect as having been played once.
-  /// Persists the flag to the database so it survives app restarts.
+  /// Marks this message's send effect as having been played once and notifies
+  /// the owning [MessagesService] persistence callback so it survives restarts.
   /// Called when an auto-played bubble effect finishes, and when a screen effect starts, auto-played or replayed.
   void markEffectPlayed() {
     if (hasEffectPlayed.value) return;
     hasEffectPlayed.value = true;
     message.hasEffectPlayed = true;
     if (message.guid != null) {
-      unawaited(MessageRepo.setEffectPlayed(message.guid!));
+      _onEffectPlayed?.call(message.guid!);
     }
   }
 
@@ -439,7 +433,6 @@ class MessageState extends StatefulController {
 
   @override
   void onClose() {
-    _sub?.cancel();
     for (final state in attachmentStates.values) {
       state.dispose();
     }
@@ -481,32 +474,25 @@ class MessageState extends StatefulController {
 
   /// Update message subject
   void updateSubjectInternal(String? value) {
-    if (subject.value != value) {
-      subject.value = value;
-      message.subject = value;
-    }
+    if (subject.setIfChanged(value)) message.subject = value;
   }
 
   /// Update creation timestamp
   void updateDateCreatedInternal(DateTime? value) {
-    if (dateCreated.value != value) {
-      dateCreated.value = value;
-      message.dateCreated = value;
-    }
+    if (dateCreated.setIfChanged(value)) message.dateCreated = value;
   }
 
   /// Update the Send Later schedule. Null for both once the message is sent.
   void updateScheduleInternal(int? type, int? state) {
     message.scheduleType = type;
     message.scheduleState = state;
-    if (scheduleType.value != type) scheduleType.value = type;
-    if (scheduleState.value != state) scheduleState.value = state;
+    scheduleType.setIfChanged(type);
+    scheduleState.setIfChanged(state);
   }
 
   /// Update delivery timestamp
   void updateDateDeliveredInternal(DateTime? value) {
-    if (dateDelivered.value != value) {
-      dateDelivered.value = value;
+    if (dateDelivered.setIfChanged(value)) {
       message.dateDelivered = value;
       // Auto-update isDelivered flag
       isDelivered.value = value != null;
@@ -515,24 +501,17 @@ class MessageState extends StatefulController {
 
   /// Update read timestamp
   void updateDateReadInternal(DateTime? value) {
-    if (dateRead.value != value) {
-      dateRead.value = value;
-      message.dateRead = value;
-    }
+    if (dateRead.setIfChanged(value)) message.dateRead = value;
   }
 
   /// Update edited timestamp
   void updateDateEditedInternal(DateTime? value) {
-    if (dateEdited.value != value) {
-      dateEdited.value = value;
-      message.dateEdited = value;
-    }
+    if (dateEdited.setIfChanged(value)) message.dateEdited = value;
   }
 
   /// Update error code
   void updateErrorInternal(int value) {
-    if (error.value != value) {
-      error.value = value;
+    if (error.setIfChanged(value)) {
       message.error = value;
       // Auto-update hasError flag
       hasError.value = isMessageFailure(value, isFromMe: message.isFromMe);
@@ -543,18 +522,12 @@ class MessageState extends StatefulController {
 
   /// Update the client-side error message
   void updateErrorMessageInternal(String? value) {
-    if (errorMessage.value != value) {
-      errorMessage.value = value;
-      message.errorMessage = value;
-    }
+    if (errorMessage.setIfChanged(value)) message.errorMessage = value;
   }
 
   /// Update isDelivered flag directly (for cases without timestamp)
   void updateIsDeliveredInternal(bool value) {
-    if (isDelivered.value != value) {
-      isDelivered.value = value;
-      message.isDelivered = value;
-    }
+    if (isDelivered.setIfChanged(value)) message.isDelivered = value;
   }
 
   /// Replace all associated messages (reactions/edits)
@@ -638,59 +611,36 @@ class MessageState extends StatefulController {
 
   /// Update recipient notification flag
   void updateDidNotifyRecipientInternal(bool value) {
-    if (didNotifyRecipient.value != value) {
-      didNotifyRecipient.value = value;
-      message.didNotifyRecipient = value;
-    }
+    if (didNotifyRecipient.setIfChanged(value)) message.didNotifyRecipient = value;
   }
 
   /// Update quiet delivery flag
   void updateWasDeliveredQuietlyInternal(bool value) {
-    if (wasDeliveredQuietly.value != value) {
-      wasDeliveredQuietly.value = value;
-      message.wasDeliveredQuietly = value;
-    }
+    if (wasDeliveredQuietly.setIfChanged(value)) message.wasDeliveredQuietly = value;
   }
 
   /// Update bookmark status
   void updateIsBookmarkedInternal(bool value) {
-    if (isBookmarked.value != value) {
-      isBookmarked.value = value;
-      message.isBookmarked = value;
-    }
+    if (isBookmarked.setIfChanged(value)) message.isBookmarked = value;
   }
 
   /// Called by [MessagesService] — do not invoke from UI code.
-  void updateShowReadIndicatorInternal(bool value) {
-    if (showReadIndicator.value != value) showReadIndicator.value = value;
-  }
+  void updateShowReadIndicatorInternal(bool value) => showReadIndicator.setIfChanged(value);
 
   /// Called by [MessagesService] — do not invoke from UI code.
-  void updateShowDeliveredIndicatorInternal(bool value) {
-    if (showDeliveredIndicator.value != value) showDeliveredIndicator.value = value;
-  }
+  void updateShowDeliveredIndicatorInternal(bool value) => showDeliveredIndicator.setIfChanged(value);
 
   /// Update thread reply count (computed from thread messages)
-  void updateThreadReplyCountInternal(int count) {
-    if (threadReplyCount.value != count) {
-      threadReplyCount.value = count;
-    }
-  }
+  void updateThreadReplyCountInternal(int count) => threadReplyCount.setIfChanged(count);
 
   /// Update thread originator GUID
   void updateThreadOriginatorGuidInternal(String? value) {
-    if (threadOriginatorGuid.value != value) {
-      threadOriginatorGuid.value = value;
-      message.threadOriginatorGuid = value;
-    }
+    if (threadOriginatorGuid.setIfChanged(value)) message.threadOriginatorGuid = value;
   }
 
   /// Update hasAttachments flag
   void updateHasAttachmentsInternal(bool value) {
-    if (hasAttachments.value != value) {
-      hasAttachments.value = value;
-      message.hasAttachments = value;
-    }
+    if (hasAttachments.setIfChanged(value)) message.hasAttachments = value;
   }
 
   /// Update hasReactions flag directly (in addition to auto-update from associatedMessages)
@@ -788,7 +738,7 @@ class MessageState extends StatefulController {
     message.metadata = updatedMessage.metadata;
     message.bigEmoji = updatedMessage.bigEmoji;
     message.hasApplePayloadData = updatedMessage.hasApplePayloadData;
-    message.isBookmarked = updatedMessage.isBookmarked;
+    updateIsBookmarkedInternal(updatedMessage.isBookmarked);
 
     // Keep AttachmentState as the UI source of truth, synchronized from attachments.
     _syncAttachmentStates(updatedMessage.attachments);

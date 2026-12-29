@@ -130,7 +130,10 @@ void main() {
       expect(indicator.value, 1.0);
 
       // Complete migration.
-      const successResult = MigrationResult(success: true, migratedCounts: {'chats': 10, 'messages': 1000});
+      const successResult = MigrationResult(
+        success: true,
+        migratedCounts: {MigrationTable.chats: 10, MigrationTable.messages: 1000},
+      );
       completer.complete(successResult);
       await tester.pumpAndSettle();
 
@@ -162,7 +165,7 @@ void main() {
                 overallFraction: 1.0,
               ),
             );
-            return const MigrationResult(success: true, migratedCounts: {'chats': 25});
+            return const MigrationResult(success: true, migratedCounts: {MigrationTable.chats: 25});
           },
           onStartFresh: () async {},
           onMigrationComplete: (result) async {
@@ -191,7 +194,7 @@ void main() {
       expect(attempts, 2);
       expect(completedResult, isNotNull);
       expect(completedResult!.success, isTrue);
-      expect(completedResult!.migratedCounts, {'chats': 25});
+      expect(completedResult!.migratedCounts, {MigrationTable.chats: 25});
     });
 
     testWidgets('thrown exception from onMigrate transitions to failed state', (tester) async {
