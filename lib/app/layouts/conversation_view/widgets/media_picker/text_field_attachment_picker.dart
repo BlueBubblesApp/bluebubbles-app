@@ -16,7 +16,6 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:universal_io/io.dart';
@@ -36,7 +35,15 @@ class AttachmentPicker extends StatefulWidget {
 }
 
 class _AttachmentPickerState extends State<AttachmentPicker> with ThemeHelpers {
+  static const int _pageSize = 24;
+  AssetPathEntity? _album;
   List<AssetEntity> _images = <AssetEntity>[];
+
+  /// Where the next page starts in [_album]. Not the length of [_images], since a page leaves out photos whose files
+  /// are gone.
+  int _nextStart = 0;
+  bool _noMoreImages = false;
+  bool _isLoadingMore = false;
   bool _isLoadingImages = false;
   bool _permissionDenied = false;
 
@@ -80,8 +87,8 @@ class _AttachmentPickerState extends State<AttachmentPicker> with ThemeHelpers {
     });
 
     try {
-      // Wait for opening animation to complete
-      await Future.delayed(const Duration(milliseconds: 250));
+      // Let the picker paint its first frame before the permission check and the gallery query
+      await WidgetsBinding.instance.endOfFrame;
 
       final PermissionState ps = await PhotoManager.requestPermissionExtend();
       if (!ps.hasAccess) {
@@ -102,7 +109,12 @@ class _AttachmentPickerState extends State<AttachmentPicker> with ThemeHelpers {
         ),
       );
       if (list.isNotEmpty) {
-        _images = await list.first.getAssetListRange(start: 0, end: 24);
+        final album = list.first;
+        final images = await album.getAssetListRange(start: 0, end: _pageSize);
+        _album = album;
+        _images = images;
+        _nextStart = _pageSize;
+        _noMoreImages = false;
 
         // See if there is a recent attachment
         if (_images.isNotEmpty && DateTime.now().toLocal().isWithin(_images.first.modifiedDateTime, minutes: 2)) {
@@ -132,36 +144,32 @@ class _AttachmentPickerState extends State<AttachmentPicker> with ThemeHelpers {
     }
   }
 
-  Future<void> openFullCamera({String type = 'camera'}) async {
-    bool granted = (await Permission.camera.request()).isGranted;
-    if (!granted) {
-      showSnackbar("Error", "Camera access was denied!", type: SnackbarType.error);
-      return;
-    }
+  /// Adds the next page of photos to the end of the grid.
+  Future<void> _loadMore() async {
+    final album = _album;
+    if (album == null || _isLoadingMore || _isLoadingImages || _noMoreImages) return;
+    _isLoadingMore = true;
 
-    if (type == 'video') {
-      final micGranted = (await Permission.microphone.request()).isGranted;
-      if (!micGranted) {
-        showSnackbar("Error", "Microphone access was denied!", type: SnackbarType.error);
-        return;
-      }
-    }
+    try {
+      final start = _nextStart;
+      final count = await album.assetCountAsync;
+      final page = start < count
+          ? await album.getAssetListRange(start: start, end: start + _pageSize)
+          : const <AssetEntity>[];
+      // The photos were loaded again in the meantime
+      if (!mounted || !identical(album, _album)) return;
 
-    final XFile? file;
-    if (type == 'video') {
-      file = await ImagePicker().pickVideo(source: ImageSource.camera);
-    } else {
-      file = await ImagePicker().pickImage(source: ImageSource.camera);
-    }
-
-    if (file != null) {
-      // Don't preload bytes - only store the path
-      controller.pickedAttachments.add(PlatformFile(
-        path: file.path,
-        name: file.path.split('/').last,
-        size: await file.length(),
-        bytes: null, // Will be loaded when actually sending
-      ));
+      // A photo saved since the last page moves the rest down, so this page can start with ones already shown
+      final shown = {for (final image in _images) image.id};
+      setState(() {
+        _images = [..._images, ...page.where((image) => !shown.contains(image.id))];
+        _nextStart = start + _pageSize;
+        _noMoreImages = _nextStart >= count;
+      });
+    } catch (e, s) {
+      Logger.error("Failed to load more photos", error: e, trace: s);
+    } finally {
+      _isLoadingMore = false;
     }
   }
 
@@ -242,19 +250,19 @@ class _AttachmentPickerState extends State<AttachmentPicker> with ThemeHelpers {
                 icon: Icons.camera_alt_rounded,
                 label: 'Photo',
                 color: const Color(0xFF34C759),
-                onTap: () => openFullCamera(type: 'camera'),
+                onTap: () => AttachmentActions.openCamera(controller),
               ),
               _QuickActionItem(
                 icon: Icons.videocam_rounded,
                 label: 'Video',
                 color: const Color(0xFFFF3B30),
-                onTap: () => openFullCamera(type: 'video'),
+                onTap: () => AttachmentActions.openCamera(controller, video: true),
               ),
               _QuickActionItem(
                 icon: Icons.photo_library_rounded,
                 label: 'Gallery',
                 color: const Color(0xFF5856D6),
-                onTap: _handleGallery,
+                onTap: () => AttachmentActions.pickFromGallery(controller),
               ),
               _QuickActionItem(
                 icon: Icons.folder_rounded,
@@ -317,24 +325,6 @@ class _AttachmentPickerState extends State<AttachmentPicker> with ThemeHelpers {
         ),
       ),
     );
-  }
-
-  Future<void> _handleGallery() async {
-    if (kIsDesktop || kIsWeb) return;
-    final List<XFile> files = await ImagePicker().pickMultiImage();
-    for (final file in files) {
-      final size = await file.length();
-      if (size / 1024000 > 1000) {
-        showSnackbar("Error", "This file is over 1 GB! Please compress it before sending.", type: SnackbarType.error);
-        continue;
-      }
-      controller.pickedAttachments.add(PlatformFile(
-        path: file.path,
-        name: file.path.split('/').last,
-        size: size,
-        bytes: null,
-      ));
-    }
   }
 
   void _toggleGenmoji() {
@@ -467,6 +457,8 @@ class _AttachmentPickerState extends State<AttachmentPicker> with ThemeHelpers {
       ),
       delegate: SliverChildBuilderDelegate(
         (context, index) {
+          // Half a page early, so scrolling doesn't stop at the end of each one
+          if (index >= _images.length - _pageSize ~/ 2) unawaited(_loadMore());
           final element = _images[index];
           return AttachmentPickerFile(
             key: Key("AttachmentPickerFile-${element.id}"),
@@ -476,22 +468,10 @@ class _AttachmentPickerState extends State<AttachmentPicker> with ThemeHelpers {
               final file = await element.file;
               if (file == null) return;
 
-              if ((await file.length()) / 1024000 > 1000) {
-                showSnackbar("Error", "This file is over 1 GB! Please compress it before sending.",
-                    type: SnackbarType.error);
-                return;
-              }
-
               if (controller.pickedAttachments.firstWhereOrNull((e) => e.path == file.path) != null) {
                 controller.pickedAttachments.removeWhere((e) => e.path == file.path);
               } else {
-                // Don't preload bytes - only store the path
-                controller.pickedAttachments.add(PlatformFile(
-                  path: file.path,
-                  name: file.path.split('/').last,
-                  size: await file.length(),
-                  bytes: null, // Will be loaded when actually sending
-                ));
+                await AttachmentActions.addPath(controller, file.path);
               }
             },
           );

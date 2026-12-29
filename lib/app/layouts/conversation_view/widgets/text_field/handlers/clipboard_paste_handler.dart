@@ -25,6 +25,7 @@ class ClipboardPasteHandler {
   /// Handle Ctrl+V (or Cmd+V) paste key event; [plain] (Ctrl+Shift+V) drops the text's formatting.
   /// Returns true if the event was handled.
   Future<bool> handlePasteEvent({bool plain = false}) async {
+    final tc = controller?.subjectFocusNode.hasFocus ?? false ? controller!.subjectTextController : textController;
     try {
       if (await _pasteAttachments(controller)) return true;
 
@@ -32,7 +33,6 @@ class ClipboardPasteHandler {
       // and therefore must handle text insertion manually (Windows and Linux).
       final data = await Clipboard.getData('text/plain');
       if (data?.text != null) {
-        final tc = textController;
         if (tc is MentionTextEditingController) {
           final html = plain ? null : await clipboardHtml();
           tc.pasteText(data!.text!, plain: plain, htmlRuns: html == null ? const [] : htmlRuns(html, data.text!));

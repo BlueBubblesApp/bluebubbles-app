@@ -5,9 +5,8 @@ import 'package:flutter/foundation.dart';
 class ChatSyncPage {
   final double progress;
   final List<Chat> chats;
-  final int filteredCount;
 
-  const ChatSyncPage(this.progress, this.chats, [this.filteredCount = 0]);
+  const ChatSyncPage(this.progress, this.chats);
 }
 
 @immutable

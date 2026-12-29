@@ -6,10 +6,15 @@ import 'package:bluebubbles/models/models.dart' show PollOption, PollPayload;
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:collection/collection.dart';
 import 'package:faker/faker.dart';
 import 'package:get/get.dart';
+
+extension EnterKeyHelper on LogicalKeyboardKey {
+  bool get isEnter => this == LogicalKeyboardKey.enter || this == LogicalKeyboardKey.numpadEnter;
+}
 
 extension DateHelpers on DateTime {
   bool isToday() {

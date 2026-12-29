@@ -95,7 +95,7 @@ class _AnalyzePrompt extends StatelessWidget {
             ),
             const SizedBox(height: 8.0),
             Text(
-              "Reads message text on this device to surface top words, emoji, and reaction "
+              "Reads message text on this device to surface top words, emoji, and tapback "
               "breakdowns. Nothing leaves your device.${isLarge ? ' Limited to the most recent messages on large chats.' : ''}",
               style: context.theme.textTheme.bodySmall?.copyWith(color: context.theme.colorScheme.outline),
               textAlign: TextAlign.center,
@@ -172,7 +172,7 @@ class _ContentBody extends StatelessWidget {
         const SizedBox(height: 10.0),
         _WordsSection(content: content),
         const SizedBox(height: 28.0),
-        Text("Reactions by Type", style: context.theme.textTheme.titleMedium),
+        Text("Tapbacks by Type", style: context.theme.textTheme.titleMedium),
         const SizedBox(height: 10.0),
         _ReactionsSection(content: content, comparisonLabel: _comparisonLabel),
         const SizedBox(height: 28.0),
@@ -475,7 +475,7 @@ class _ReactionsSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final types = ReactionTypes.toList();
     final anyData = types.any((t) => (content.reactionsGivenByType[t] ?? 0) > 0 || (content.reactionsReceivedByType[t] ?? 0) > 0);
-    if (!anyData) return _emptyText(context, "No reactions yet.");
+    if (!anyData) return _emptyText(context, "No tapbacks yet.");
 
     final givenColor = context.theme.colorScheme.primary;
     final receivedColor = context.theme.colorScheme.outline;

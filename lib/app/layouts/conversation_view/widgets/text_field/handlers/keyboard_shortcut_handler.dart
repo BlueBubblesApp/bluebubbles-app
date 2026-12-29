@@ -1,4 +1,5 @@
 import 'package:bluebubbles/app/components/custom_text_editing_controllers.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/message_action_rules.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:collection/collection.dart';
@@ -34,7 +35,7 @@ class KeyboardShortcutHandler {
     // Chat creator: Enter sends message
     if (isChatCreator) {
       if ((kIsDesktop || kIsWeb) &&
-          ev.logicalKey == LogicalKeyboardKey.enter &&
+          ev.logicalKey.isEnter &&
           !HardwareKeyboard.instance.isShiftPressed) {
         sendMessage();
         return KeyEventResult.handled;
@@ -44,29 +45,22 @@ class KeyboardShortcutHandler {
 
     // Regular conversation: Up arrow edits last sent message (if empty)
     if (ev.logicalKey == LogicalKeyboardKey.arrowUp) {
-      if (messageTextController.text.isEmpty &&
-          SettingsSvc.settings.editLastSentMessageOnUpArrow.value &&
-          SettingsSvc.serverDetails.isMinVentura &&
-          SettingsSvc.serverDetails.supportsEditAndUnsend) {
+      if (messageTextController.text.isEmpty && SettingsSvc.settings.editLastSentMessageOnUpArrow.value) {
         final chat = controller.chat;
         final service = maybeFindMessagesSvc(chat.guid);
         final message = service?.mostRecentSent;
         if (message != null) {
-          final messageController = service!.getOrCreateState(message);
-          final isSending = messageController.isSending.value;
-          if (!isSending) {
-            final parts = messageController.parts;
-            final part = parts.where((p) => p.text?.isNotEmpty ?? false).lastOrNull;
-            if (part != null && part.canEditAsPlainText) {
-              final FocusNode? node = kIsDesktop || kIsWeb ? FocusNode() : null;
-              controller.editing.add(MessageEditEntry(
-                message: message,
-                part: part,
-                controller: SpellCheckTextEditingController(text: part.text!, focusNode: node),
-              ));
-              node?.requestFocus();
-              return KeyEventResult.handled;
-            }
+          final state = service!.getOrCreateState(message);
+          final part = state.parts.where((p) => p.text?.isNotEmpty ?? false).lastOrNull;
+          if (part != null && state.isEditable(part) && state.isRecentEnoughToEdit) {
+            final FocusNode? node = kIsDesktop || kIsWeb ? FocusNode() : null;
+            controller.editing.add(MessageEditEntry(
+              message: message,
+              part: part,
+              controller: SpellCheckTextEditingController(text: part.text!, focusNode: node),
+            ));
+            node?.requestFocus();
+            return KeyEventResult.handled;
           }
         }
       }
@@ -86,7 +80,7 @@ class KeyboardShortcutHandler {
 
     // Desktop/Web: Enter (without modifier) sends message
     if ((kIsDesktop || kIsWeb) &&
-        ev.logicalKey == LogicalKeyboardKey.enter &&
+        ev.logicalKey.isEnter &&
         !HardwareKeyboard.instance.isShiftPressed) {
       sendMessage();
       controller.focusNode.requestFocus();

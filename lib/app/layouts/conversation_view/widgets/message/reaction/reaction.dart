@@ -112,8 +112,8 @@ class ReactionWidgetState extends State<ReactionWidget> with ThemeHelpers {
 
   /// Around the glyph in the iOS bubble. The SVGs are drawn inset; emoji and stickers would look shrunken with the
   /// same padding.
-  static EdgeInsetsGeometry _glyphPadding(String type) => ReactionTypes.toList().contains(type)
-      ? const EdgeInsets.all(6.5).add(EdgeInsets.only(right: type == "emphasize" ? 1 : 0))
+  static EdgeInsets _glyphPadding(String type) => ReactionTypes.toList().contains(type)
+      ? const EdgeInsets.all(6.5)
       : const EdgeInsets.all(3);
 
   // Named tapbacks are their icons on every skin, so they don't look like the same emoji sent as an emoji tapback
@@ -314,7 +314,7 @@ class ReactionWidgetState extends State<ReactionWidget> with ThemeHelpers {
                           ),
                           removeLabel: ReactionTypes.isRemoval(reaction.associatedMessageType) ? "OK" : "Remove",
                           title: ReactionTypes.isRemoval(reaction.associatedMessageType)
-                              ? "Couldn't Remove Reaction"
+                              ? "Couldn't Remove Tapback"
                               : null,
                         ),
                       );
