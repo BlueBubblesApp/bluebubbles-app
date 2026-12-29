@@ -70,7 +70,7 @@ class MessagesViewState extends State<MessagesView>
   final List<String> _rowKeys = <String>[];
 
   /// Each row's widget and what it was built from. Editing the list rebuilds every row it has shown, and one that gets
-  /// the same widget back is skipped.
+  /// the same widget back is skipped. So anything a row reads that isn't reactive has to be one of its inputs.
   final _builtRows = <String, ({List<Object?> inputs, Widget widget})>{};
 
   /// Each message's displayed part ids (empty: drawn whole), by message key, so [_setRows] only reads the parts of
@@ -1098,6 +1098,7 @@ class MessagesViewState extends State<MessagesView>
                                           ? TranscriptSpacing.above(message, olderMessage, threadLines: iOS)
                                           : 0.0;
                                       final animating = animationOrchestrator.isMessageAnimating(message);
+                                      final quoted = messageService.quotedBy(message);
                                       final inputs = [
                                         index,
                                         row.partId,
@@ -1109,6 +1110,9 @@ class MessagesViewState extends State<MessagesView>
                                         messageService.getMessageStateIfExists(message.guid!),
                                         olderMessage,
                                         newerMessage,
+                                        quoted,
+                                        // A quoted message is only shown while it has a state
+                                        quoted == null ? null : messageService.getMessageStateIfExists(quoted.guid!),
                                         SettingsSvc.settings.skin.value,
                                       ];
                                       final built = _builtRows[row.key];

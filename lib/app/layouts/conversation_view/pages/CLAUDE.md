@@ -45,8 +45,9 @@ without animation, past `_maxEdits` (100), or if the list isn't mounted.
   changing (`ScrollMetricsNotification`, which also covers a chat too short to scroll) and fling starts
   (`_FlingTargetPhysics`) all check; the loader row at the end only shows that a load is pending. Don't start loads
   from an item builder.
-- Structural edits rebuild the visible rows (the animated list does that itself), which is how neighbours of an
-  inserted / removed row pick up their new `oldMessage` / `newMessage`.
+- Structural edits run the item builder for every row shown so far, but a row only rebuilds when one of its `inputs`
+  (in the builder) changed, such as its `oldMessage` / `newMessage`. Anything a row reads that isn't reactive has to be
+  listed there, or the row keeps showing the old value.
 
 ## Relationship
 `ConversationView` renders `MessagesView` as its body. `MessagesView` does **not** create the controller — it receives it from the parent via `ConversationViewController`.
