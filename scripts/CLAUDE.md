@@ -54,3 +54,15 @@ silently skipping.
 `pubspec.yaml`'s `version:` (Flutter version+build) is bumped separately, by hand. The flatpak
 `<url>` and screenshots key off *that* value, not the 4-digit desktop version, so bump
 pubspec first and this script will pick it up — or pass `--tag` when the desktop release has its own.
+
+## run_db_benchmark.sh & generate_benchmark_report.py
+Standardized runner and SVG/Markdown report generator for comparing the Drift (SQLite WAL) and ObjectBox (LMDB) database backends across BlueBubbles' real repository workloads (`25k`, `100k`, and `1,000,000` message archives).
+
+```bash
+./scripts/run_db_benchmark.sh --native                  # Host Drift vs ObjectBox (25k, 100k, 1M)
+./scripts/run_db_benchmark.sh --android <device-id>     # Real Android arm64-v8a AOT Profile (25k)
+./scripts/run_db_benchmark.sh --web                     # Real Browser Release WASM opfsLocks (25k)
+./scripts/run_db_benchmark.sh --report-only             # Re-render report & SVGs from existing JSON
+```
+
+Raw machine-readable results are written to `build/benchmarks/{native,android,web}_results.json` (gitignored). `generate_benchmark_report.py` (zero third-party Python dependencies) ingests those JSON files and emits `docs/benchmarks/drift_vs_objectbox_report.md` plus 6 SVG charts in `docs/benchmarks/charts/`.

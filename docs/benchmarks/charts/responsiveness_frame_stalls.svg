@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 344" width="960" height="344" role="img" aria-label="UI Isolate Responsiveness: Max Event-Loop Stall During Heavy DB Work (1M Archive)">
+  <rect x="0" y="0" width="960" height="344" rx="12" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="24" y="34" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="18" font-weight="700" fill="#0F172A">UI Isolate Responsiveness: Max Event-Loop Stall During Heavy DB Work (1M Archive)</text>
+  <text x="24" y="54" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" fill="#475569">Max main/UI-isolate event-loop stall (ms) measured by 125Hz heartbeat during live DB operations</text>
+  <rect x="24" y="66" width="12" height="12" rx="3" fill="#2563EB"/>
+  <text x="42" y="76" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#0F172A">Drift (Background Isolate)</text>
+  <rect x="248" y="66" width="12" height="12" rx="3" fill="#EA580C"/>
+  <text x="266" y="76" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#0F172A">ObjectBox (Synchronous FFI)</text>
+  <rect x="479" y="66" width="12" height="12" rx="3" fill="#DC2626"/>
+  <text x="497" y="76" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#0F172A">60Hz Frame Budget (16.67ms)</text>
+  <line x1="250.0" y1="86" x2="250.0" y2="296" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="4,3"/>
+  <text x="250.0" y="314" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="400" fill="#475569">0ms</text>
+  <line x1="484.9" y1="86" x2="484.9" y2="296" stroke="#F59E0B" stroke-width="1" stroke-dasharray="4,3"/>
+  <text x="484.9" y="314" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#F59E0B">120Hz</text>
+  <line x1="552.1" y1="86" x2="552.1" y2="296" stroke="#DC2626" stroke-width="2" stroke-dasharray="4,3"/>
+  <text x="552.1" y="314" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#DC2626">60Hz</text>
+  <line x1="621.8" y1="86" x2="621.8" y2="296" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="4,3"/>
+  <text x="621.8" y="314" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="400" fill="#475569">33ms</text>
+  <line x1="663.5" y1="86" x2="663.5" y2="296" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="4,3"/>
+  <text x="663.5" y="314" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="400" fill="#475569">50ms</text>
+  <line x1="735.4" y1="86" x2="735.4" y2="296" stroke="#E2E8F0" stroke-width="1" stroke-dasharray="4,3"/>
+  <text x="735.4" y="314" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="400" fill="#475569">100ms</text>
+  <text x="238" y="120" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#0F172A">500-Msg Incremental Sync Batch</text>
+  <rect x="250" y="100" width="243.3" height="18" rx="4" fill="#2563EB"/>
+  <text x="501.3" y="113" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#2563EB">9.1 ms (0 dropped 60Hz)</text>
+  <rect x="250" y="124" width="238.3" height="18" rx="4" fill="#EA580C"/>
+  <text x="496.3" y="137" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#EA580C">8.6 ms (0 dropped 60Hz)</text>
+  <rect x="16" y="156" width="928" height="62" rx="6" fill="#F8FAFC"/>
+  <text x="238" y="188" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#0F172A">5× Search + 5× Chat Stats Burst</text>
+  <rect x="250" y="168" width="243.8" height="18" rx="4" fill="#2563EB"/>
+  <text x="501.8" y="181" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#2563EB">9.2 ms (0 dropped 60Hz)</text>
+  <rect x="250" y="192" width="387.0" height="18" rx="4" fill="#EA580C"/>
+  <text x="645.0" y="205" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#EA580C">38.6 ms (2 dropped 60Hz)</text>
+  <text x="238" y="256" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#0F172A">20-Msg Live Socket Burst</text>
+  <rect x="250" y="236" width="247.9" height="18" rx="4" fill="#2563EB"/>
+  <text x="505.9" y="249" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#2563EB">9.6 ms (0 dropped 60Hz)</text>
+  <rect x="250" y="260" width="560.0" height="18" rx="4" fill="#EA580C"/>
+  <text x="818.0" y="273" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#EA580C">204.3 ms (12 dropped 60Hz)</text>
+  <text x="936" y="334" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10" fill="#475569">Red line = 16.67ms (60 FPS frame budget). Stalls below 16.67ms produce zero jank.</text>
+</svg>
