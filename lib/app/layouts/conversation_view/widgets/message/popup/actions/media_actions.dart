@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:ui' show ImageByteFormat;
+import 'dart:ui' show ImageByteFormat, PictureRecorder;
 
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/message_popup_action_context.dart';
 import 'package:bluebubbles/database/models.dart';
@@ -84,12 +84,17 @@ Future<void> copyAttachment(MessagePopupActionContext ctx) async {
   ctx.popDetails();
   try {
     if (Platform.isWindows) {
+      // Prepared before emptying the clipboard, which a large picture would otherwise leave empty for a while
+      final picture = plural ? null : await _pictureForClipboard(attachments.first);
       // Pasteboard's writeFiles adds to what's on the clipboard, so an older picture would stay next to the new files
-      if (OpenClipboard(null).value) {
-        EmptyClipboard();
-        CloseClipboard();
+      await _emptyWindowsClipboard();
+      if (picture != null) {
+        try {
+          await Pasteboard.writeImage(picture);
+        } catch (e, s) {
+          Logger.warn("Failed to copy as a picture, copying only the file", error: e, trace: s);
+        }
       }
-      if (!plural) await _copyPicture(attachments.first);
     }
     if (!await Pasteboard.writeFiles(attachments.map((e) => e.path).toList())) {
       throw Exception("Couldn't write to the clipboard");
@@ -101,21 +106,44 @@ Future<void> copyAttachment(MessagePopupActionContext ctx) async {
   }
 }
 
-/// Puts [attachment] on the Windows clipboard as a picture, for apps that can't paste a file. Not GIFs: only the first
-/// frame would go on, and apps that take either could pick it over the file.
-Future<void> _copyPicture(Attachment attachment) async {
-  if (attachment.mimeStart != "image" || attachment.mimeType == "image/gif") return;
+/// Another app can have the clipboard open for a moment, so this tries a few times, as Pasteboard does.
+Future<void> _emptyWindowsClipboard() async {
+  for (int attempt = 0; attempt < 5; attempt++) {
+    if (OpenClipboard(null).value) {
+      EmptyClipboard();
+      CloseClipboard();
+      return;
+    }
+    await Future.delayed(const Duration(milliseconds: 5));
+  }
+  Logger.warn("Couldn't empty the clipboard, what was on it may stay next to the new files");
+}
+
+/// [attachment] as a PNG to put on the Windows clipboard, for apps that can't paste a file. Null if it isn't a picture
+/// or can't be read, and for GIFs: only the first frame would go on, and apps that take either could pick it over the
+/// file.
+Future<Uint8List?> _pictureForClipboard(Attachment attachment) async {
+  if (attachment.mimeStart != "image" || attachment.mimeType == "image/gif") return null;
   try {
-    final file = [attachment.convertedPath, attachment.legacyConvertedPath, attachment.path]
-        .map(File.new)
-        .firstWhere((f) => f.existsSync());
+    final content = AttachmentsSvc.getContent(attachment, autoDownload: false);
+    if (content is! PlatformFile || isNullOrEmptyString(content.path)) return null;
     // Pasteboard ignores EXIF rotation, so decode here, which applies it
-    final image = await decodeImageFromList(await file.readAsBytes());
-    final png = await image.toByteData(format: ImageByteFormat.png);
+    final image = await decodeImageFromList(await File(content.path!).readAsBytes());
+    // Pasteboard makes transparent areas black, so draw the picture on white
+    final recorder = PictureRecorder();
+    Canvas(recorder)
+      ..drawColor(Colors.white, BlendMode.src)
+      ..drawImage(image, Offset.zero, Paint());
+    final drawing = recorder.endRecording();
+    final flattened = await drawing.toImage(image.width, image.height);
+    drawing.dispose();
     image.dispose();
-    await Pasteboard.writeImage(png!.buffer.asUint8List());
+    final png = await flattened.toByteData(format: ImageByteFormat.png);
+    flattened.dispose();
+    return png!.buffer.asUint8List();
   } catch (e, s) {
-    Logger.warn("Failed to copy as a picture, copying only the file", error: e, trace: s);
+    Logger.warn("Failed to read the picture, copying only the file", error: e, trace: s);
+    return null;
   }
 }
 
