@@ -326,12 +326,17 @@ class CupertinoOverflowMenu extends StatelessWidget {
     void onPointer(PointerEvent event) {
       if (event is! PointerDownEvent) return;
       final pane = navigator.context.findRenderObject() as RenderBox;
-      if (!pane.size.contains(pane.globalToLocal(event.position))) navigator.pop();
+      if (pane.size.contains(pane.globalToLocal(event.position))) return;
+      // Only closes the menu, not a page opened over it since
+      navigator.popUntil((route) => route is! PopupRoute);
     }
 
     GestureBinding.instance.pointerRouter.addGlobalRoute(onPointer);
-    await showMenu();
-    GestureBinding.instance.pointerRouter.removeGlobalRoute(onPointer);
+    try {
+      await showMenu();
+    } finally {
+      GestureBinding.instance.pointerRouter.removeGlobalRoute(onPointer);
+    }
   }
 
   @override

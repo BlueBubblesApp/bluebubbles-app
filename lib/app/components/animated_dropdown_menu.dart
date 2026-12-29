@@ -83,12 +83,14 @@ class _AnimatedDropdownMenuState extends State<AnimatedDropdownMenu> with Single
 
   /// Picks which corner of the trigger the menu grows from, based on the
   /// space actually available around the trigger on-screen.
-  void _computeAnchors(OverlayState overlay) {
+  void _computeAnchors() {
     final renderBox = context.findRenderObject() as RenderBox?;
     if (renderBox == null || !renderBox.hasSize) return;
 
     final triggerSize = renderBox.size;
-    final overlayBox = overlay.context.findRenderObject() as RenderBox?;
+    // Measured within the overlay the menu is drawn in, not the window: on desktop that can be a settings pane, and
+    // the menu is clipped at its edges
+    final overlayBox = Overlay.of(context).context.findRenderObject() as RenderBox?;
     final triggerTopLeft = renderBox.localToGlobal(Offset.zero, ancestor: overlayBox);
     final screenSize = overlayBox?.size ?? MediaQuery.sizeOf(context);
 
@@ -112,11 +114,9 @@ class _AnimatedDropdownMenuState extends State<AnimatedDropdownMenu> with Single
       _hideMenu();
       return;
     }
-    // So a click in the other pane closes it too
-    final overlay = Overlay.of(context, rootOverlay: true);
-    _computeAnchors(overlay);
-    _overlayEntry = _buildOverlayEntry(InheritedTheme.capture(from: context, to: overlay.context));
-    overlay.insert(_overlayEntry!);
+    _computeAnchors();
+    _overlayEntry = _buildOverlayEntry();
+    Overlay.of(context).insert(_overlayEntry!);
     _animationController.forward();
   }
 
@@ -126,35 +126,41 @@ class _AnimatedDropdownMenuState extends State<AnimatedDropdownMenu> with Single
     _overlayEntry = null;
   }
 
-  OverlayEntry _buildOverlayEntry(CapturedThemes themes) {
+  OverlayEntry _buildOverlayEntry() {
     return OverlayEntry(
-      builder: (_) => themes.wrap(Builder(builder: (overlayContext) {
-        return Stack(
-          children: [
-            Positioned.fill(
-              child: GestureDetector(
-                behavior: HitTestBehavior.translucent,
-                onTap: _hideMenu,
-                child: const SizedBox.expand(),
-              ),
-            ),
-            CompositedTransformFollower(
-              link: _layerLink,
-              targetAnchor: _targetAnchor,
-              followerAnchor: _followerAnchor,
-              offset: _offset,
-              child: ScaleTransition(
-                scale: _scaleAnimation,
-                alignment: _followerAnchor,
-                child: FadeTransition(
-                  opacity: _fadeAnimation,
-                  child: widget.menuBuilder(overlayContext, _hideMenu),
+      builder: (overlayContext) {
+        // The overlay only covers the pane the menu is in; the region also closes it on a click in the other pane
+        return TapRegion(
+          behavior: HitTestBehavior.translucent,
+          consumeOutsideTaps: true,
+          onTapOutside: (_) => _hideMenu(),
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onTap: _hideMenu,
+                  child: const SizedBox.expand(),
                 ),
               ),
-            ),
-          ],
+              CompositedTransformFollower(
+                link: _layerLink,
+                targetAnchor: _targetAnchor,
+                followerAnchor: _followerAnchor,
+                offset: _offset,
+                child: ScaleTransition(
+                  scale: _scaleAnimation,
+                  alignment: _followerAnchor,
+                  child: FadeTransition(
+                    opacity: _fadeAnimation,
+                    child: widget.menuBuilder(overlayContext, _hideMenu),
+                  ),
+                ),
+              ),
+            ],
+          ),
         );
-      })),
+      },
     );
   }
 
