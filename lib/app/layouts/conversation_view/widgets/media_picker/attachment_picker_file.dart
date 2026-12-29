@@ -9,7 +9,7 @@ import 'package:get/get.dart';
 import 'package:mime_type/mime_type.dart';
 import 'package:photo_manager/photo_manager.dart';
 
-/// One photo or video in the attachment picker, shown with the thumbnail the phone already has
+/// One photo or video in the attachment picker, shown with a small thumbnail made from the original
 class AttachmentPickerFile extends StatefulWidget {
   const AttachmentPickerFile({
     super.key,
