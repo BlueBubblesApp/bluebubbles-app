@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bluebubbles/app/components/subscription_required.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/widgets/emoji_tapback_picker.dart';
 import 'package:bluebubbles/app/state/message_state.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
@@ -119,6 +120,20 @@ class PartTapbacks {
       send(removing ? ReactionTypes.REMOVED_EMOJI : ReactionTypes.EMOJI, part, item);
     }
     close();
+  }
+
+  /// Opens the emoji and sticker picker, then sends what's picked. [close] closes what it was opened from.
+  Future<void> pick(BuildContext context, {required VoidCallback close}) async {
+    final picked = await showEmojiTapbackPicker(context, stickers: SettingsSvc.serverDetails.supportsStickerTapbacks);
+    if (!context.mounted) return;
+    switch (picked) {
+      case EmojiTapbackPick(:final emoji):
+        await toggle(emoji, context: context, close: close);
+      case StickerTapbackPick(:final sticker):
+        await sendSticker(sticker, close: close);
+      case null:
+        break;
+    }
   }
 
   /// Reacts with [sticker], replacing your current tapback, and shows it while sending like any tapback.
