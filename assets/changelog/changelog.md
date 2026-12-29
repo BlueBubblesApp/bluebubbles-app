@@ -113,6 +113,7 @@ This update brings polls, text effects, hover actions on Desktop, better bubbles
 - Fixes Reset App skipping setup and showing no chats
 - Fixes restoring a settings backup overwriting settings specific to this device, such as the server address and sync progress
 - Fixes the Private API prompt never showing after setup
+- Fixes notifications and shares sometimes opening the wrong chat or the chat list
 - Fixes tapping a FaceTime notification sometimes opening the chat list or an older call (@franklinho)
 - Fixes missing video thumbnails in the photo picker
 - Fixes `.mov` videos and Live Photos not saving or not showing in the gallery (@brndn-do)
