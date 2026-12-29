@@ -5,6 +5,7 @@ import 'package:bluebubbles/app/layouts/settings/widgets/content/settings_tile.d
 import 'package:bluebubbles/app/layouts/settings/widgets/layout/settings_divider.dart';
 import 'package:bluebubbles/app/layouts/settings/widgets/layout/settings_section.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -76,24 +77,21 @@ class SliverSettingsActionOrder extends StatelessWidget {
     itemBuilder: _row,
   );
 
-  /// Whether a row drags from anywhere at once. Touch has to hold it or use the handle, as dragging scrolls.
-  static bool get _dragsAtOnce => kIsDesktop;
-
   Widget _row(BuildContext context, int index) {
     final action = actions[index];
     final isLast = index == actions.length - 1;
-    final handle = Icon(Icons.drag_handle, color: context.theme.colorScheme.outline);
     final row = SettingsTile(
       leading: Icon(
         CurrentSkin.iOS ? action.iosIcon : action.nonIosIcon,
         color: context.theme.colorScheme.onSurfaceVariant,
       ),
       title: titles[action] ?? action.text,
-      trailing: _dragsAtOnce ? handle : ReorderableDragStartListener(index: index, child: handle),
+      trailing: ReorderableDragStartListener(
+        index: index,
+        child: Icon(Icons.drag_handle, color: context.theme.colorScheme.outline),
+      ),
     );
-    final tile = _dragsAtOnce
-        ? ReorderableDragStartListener(index: index, child: row)
-        : ReorderableDelayedDragStartListener(index: index, child: row);
+    final tile = _RowDragListener(index: index, child: row);
     if (CurrentSkin.iOS) {
       return Column(key: ValueKey(action), children: [tile, if (!isLast) const SettingsDivider()]);
     }
@@ -106,4 +104,28 @@ class SliverSettingsActionOrder extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Drags a row from anywhere on it: at once with a mouse, and after a hold with anything else, as dragging scrolls. The
+/// gesture follows the pointer, not the platform, since desktop has both.
+class _RowDragListener extends StatelessWidget {
+  const _RowDragListener({required this.index, required this.child});
+
+  final int index;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    onPointerDown: (event) {
+      final MultiDragGestureRecognizer recognizer = event.kind == PointerDeviceKind.mouse
+          ? ImmediateMultiDragGestureRecognizer(debugOwner: this)
+          : DelayedMultiDragGestureRecognizer(debugOwner: this);
+      SliverReorderableList.maybeOf(context)?.startItemDragReorder(
+        index: index,
+        event: event,
+        recognizer: recognizer..gestureSettings = MediaQuery.maybeGestureSettingsOf(context),
+      );
+    },
+    child: child,
+  );
 }
