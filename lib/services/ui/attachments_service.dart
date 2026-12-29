@@ -266,7 +266,10 @@ class AttachmentsService extends GetxService {
     }
   }
 
-  final Set<String> _pendingSaves = {};
+  final RxSet<String> _pendingSaves = <String>{}.obs;
+
+  /// Whether a [saveAllToDisk] for any of [attachments] is still running. Reactive inside an `Obx`.
+  bool isSavePending(Iterable<Attachment> attachments) => attachments.any((a) => _pendingSaves.contains(a.guid));
 
   Future<void> _saveAll(List<Attachment> list, {VoidCallback? onSaved}) async {
     if (list.length == 1 || kIsWeb) {

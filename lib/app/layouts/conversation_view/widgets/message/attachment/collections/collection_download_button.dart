@@ -5,7 +5,7 @@ import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
-/// Circular download control for incoming iOS media collections. Hides once everything is saved.
+/// Circular download control for incoming iOS media collections. Hides during a save and once everything is saved.
 class CollectionDownloadButton extends StatefulWidget {
   const CollectionDownloadButton({
     super.key,
@@ -87,7 +87,7 @@ class _CollectionDownloadButtonState extends State<CollectionDownloadButton> {
     if (_saved) return const SizedBox.shrink();
     final primary = context.theme.colorScheme.primary;
     final outline = context.theme.colorScheme.outline.withValues(alpha: 0.25);
-    return Material(
+    final button = Material(
       color: Colors.transparent,
       shape: CircleBorder(side: BorderSide(color: outline)),
       child: InkWell(
@@ -113,5 +113,6 @@ class _CollectionDownloadButtonState extends State<CollectionDownloadButton> {
         ),
       ),
     );
+    return Obx(() => AttachmentsSvc.isSavePending(widget.attachments) ? const SizedBox.shrink() : button);
   }
 }
