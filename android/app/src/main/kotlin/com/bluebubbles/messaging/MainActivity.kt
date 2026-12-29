@@ -65,12 +65,15 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
-    // Workaround for stale IME insets leaving half the screen blank on resume (#3377).
-    // Remove once https://github.com/flutter/flutter/pull/191453 lands in our Flutter version.
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Android recreates a killed activity with the intent that first launched it. It was handled back then, so
+        // clear it before plugins read it. A new tap or share still arrives, through onNewIntent.
+        if (savedInstanceState != null) intent = Intent(Intent.ACTION_MAIN)
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
 
+        // Workaround for stale IME insets leaving half the screen blank on resume (#3377).
+        // Remove once https://github.com/flutter/flutter/pull/191453 lands in our Flutter version.
         window.decorView.setWindowInsetsAnimationCallback(
             object : WindowInsetsAnimation.Callback(DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
                 override fun onProgress(

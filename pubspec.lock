@@ -2552,10 +2552,11 @@ packages:
   receive_intent:
     dependency: "direct main"
     description:
-      name: receive_intent
-      sha256: "0fdb0bf57e6759f586803c4a42e35fbe9e49ee948298c6d2ae75bf99c06be005"
-      url: "https://pub.dev"
-    source: hosted
+      path: "."
+      ref: "09ff5a9794b681a575f74f87e54ff436ec9909d8"
+      resolved-ref: "09ff5a9794b681a575f74f87e54ff436ec9909d8"
+      url: "https://github.com/BlueBubblesApp/receive_intent.git"
+    source: git
     version: "0.2.8"
   record:
     dependency: "direct main"
