@@ -1,7 +1,8 @@
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
-import 'package:flutter/cupertino.dart';
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
+import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 /// Circular download control for incoming iOS media collections.
@@ -78,23 +79,26 @@ class CollectionDownloadButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final primary = context.theme.colorScheme.primary;
     final outline = context.theme.colorScheme.outline.withValues(alpha: 0.25);
-    return GestureDetector(
-      onTap: () => download(context, attachments),
-      child: Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          border: Border.all(color: outline),
-        ),
-        alignment: Alignment.center,
-        child: Padding(
-          // Optical center: the glyph sits low in its box; shift up slightly.
-          padding: const EdgeInsets.only(bottom: 1.5),
-          child: Icon(
-            CupertinoIcons.square_arrow_down,
-            size: 17,
-            color: primary,
+    return Material(
+      color: Colors.transparent,
+      shape: CircleBorder(side: BorderSide(color: outline)),
+      child: InkWell(
+        onTap: () => download(context, attachments),
+        customBorder: const CircleBorder(),
+        canRequestFocus: false,
+        hoverColor: primary.withValues(alpha: 0.12),
+        child: SizedBox.square(
+          dimension: size,
+          child: Center(
+            child: Padding(
+              // Optical center: the glyph sits low in its box; shift up slightly.
+              padding: const EdgeInsets.only(bottom: 1.5),
+              child: Icon(
+                CupertinoIcons.square_arrow_down,
+                size: 17,
+                color: primary,
+              ),
+            ),
           ),
         ),
       ),

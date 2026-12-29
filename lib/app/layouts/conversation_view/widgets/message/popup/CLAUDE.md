@@ -7,7 +7,9 @@ Handles the action sheet / context menu shown when the user long-presses (or rig
 | File | Purpose |
 |------|---------|
 | `message_popup_holder.dart` | `GestureDetector` wrapper inside message bubbles; triggers popup presentation |
-| `message_popup.dart` | Core popup composition and action availability rules |
+| `message_popup.dart` | Core popup composition: which actions show, and in what order |
+| `message_action_rules.dart` | `MessageActionRules`: when a message can be tapped back, replied to, saved, edited or unsent. Used outside the popup too, so these rules go here, not in `message_popup.dart` |
+| `part_tapbacks.dart` | `PartTapbacks`: the tapbacks on one part, which is yours, and sending or taking one back |
 | `popup_layout.dart` | `IosPopupLayout` — places the iOS popup's pieces in one layout pass; `splitMenuActions` — which actions a menu shows and which go behind "More..." |
 | `message_popup_action_context.dart` | Shared typed context passed to extracted action functions |
 | `details_menu_action.dart` | Individual menu action row widget |
@@ -34,7 +36,8 @@ Handles the action sheet / context menu shown when the user long-presses (or rig
 1. `MessagePopupHolder` triggers `showMessagePopup(...)` from a message bubble.
 2. `MessagePopup` computes action availability and ordering in `_allActions`.
 3. Each menu action callback builds a `MessagePopupActionContext` and dispatches into `actions/*.dart`.
-4. Action functions own behavior; `message_popup.dart` owns visibility conditions and layout.
+4. Action functions own behavior; `message_popup.dart` owns layout and the conditions only it needs; the rest are in
+   `message_action_rules.dart`.
 
 ## Layout (iOS skin)
 
@@ -54,7 +57,8 @@ split by the same `splitMenuActions`.
 1. Add/confirm enum + icon entry in `details_menu_action.dart`.
 2. Add a reusable function in the appropriate `actions/*.dart` file (or add a new category file if needed).
 3. Wire the callback in `message_popup.dart` using `_buildActionContext(...)`.
-4. Add action visibility condition in `_allActions` and ensure ordering via `SettingsSvc.settings.detailsMenuActions`.
+4. Add action visibility condition in `_allActions` (in `message_action_rules.dart` if anything outside the popup
+   offers the action too) and ensure ordering via `SettingsSvc.settings.detailsMenuActions`.
 5. Verify desktop and mobile behavior (availability + navigation/pop semantics).
 
 ## Desktop Behavior

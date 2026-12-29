@@ -314,7 +314,7 @@ class ReactionWidgetState extends State<ReactionWidget> with ThemeHelpers {
                           ),
                           removeLabel: ReactionTypes.isRemoval(reaction.associatedMessageType) ? "OK" : "Remove",
                           title: ReactionTypes.isRemoval(reaction.associatedMessageType)
-                              ? "Couldn't Remove Reaction"
+                              ? "Couldn't Remove Tapback"
                               : null,
                         ),
                       );
