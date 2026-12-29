@@ -66,7 +66,7 @@
   </screenshots>
 
   <releases>
-    <release date="2026-12-28" version="2.2.0.0">
+    <release date="2026-12-29" version="2.2.0.0">
       <url type="details">https://github.com/BlueBubblesApp/bluebubbles-app/releases/tag/v2.2.0%2B97</url>
       <description>
         <p>This update brings polls, text effects, hover actions, and lots of fixes.</p>
