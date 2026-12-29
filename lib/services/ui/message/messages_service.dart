@@ -71,6 +71,13 @@ class MessagesService extends GetxController {
   late Chat chat;
   StreamSubscription? _webMessageSub;
   StreamSubscription? _savedMessagesSub;
+
+  /// The [refreshFromDb] that's running, if any, and whether something was saved since it started.
+  Future<void>? _refresh;
+  bool _refreshAgain = false;
+
+  /// Goes up when the loaded messages are dropped, so a refresh that's still running stops.
+  int _loadGeneration = 0;
   final ChatMessages struct = ChatMessages();
   late Function(Message) newFunc;
   late Function(Message, {String? oldGuid, bool moved}) updateFunc;
@@ -804,6 +811,7 @@ class MessagesService extends GetxController {
 
   @override
   void onClose() {
+    _loadGeneration++;
     _effectTimer?.cancel();
     _scheduledEffectState = null;
     if (_init) {
@@ -824,6 +832,7 @@ class MessagesService extends GetxController {
   }
 
   void close({bool force = false}) {
+    _loadGeneration++;
     String? lastChat = lastReloadedChat();
     if (force || lastChat != tag) {
       Get.delete<MessagesService>(tag: tag, force: true);
@@ -871,9 +880,27 @@ class MessagesService extends GetxController {
   }
 
   /// Takes in what another engine saved since the oldest message showing: new messages (which can be older than some
-  /// already showing), changes to the ones showing, and deletions.
-  Future<void> refreshFromDb() async {
+  /// already showing), changes to the ones showing, and deletions. One runs at a time: a call during one has it go
+  /// over everything once more.
+  Future<void> refreshFromDb() {
+    _refreshAgain = true;
+    return _refresh ??= _runRefreshes();
+  }
+
+  Future<void> _runRefreshes() async {
+    try {
+      while (_refreshAgain) {
+        _refreshAgain = false;
+        await _refreshOnce();
+      }
+    } finally {
+      _refresh = null;
+    }
+  }
+
+  Future<void> _refreshOnce() async {
     if (chat.id == null) return;
+    final generation = _loadGeneration;
     final oldest = _loadedDates.fold<DateTime?>(null, (o, d) => o == null || d.isBefore(o) ? d : o);
     if (oldest == null) return;
     final ids = await ChatInterface.getMessageIds(
@@ -883,6 +910,7 @@ class MessagesService extends GetxController {
       since: oldest.millisecondsSinceEpoch,
     );
     for (final batch in ids.reversed.slices(25)) {
+      if (generation != _loadGeneration) return;
       final showing = {for (final m in struct.messages.followedBy(struct.reactions)) ?m.id: m};
       for (final saved in Database.messages.getMany(batch).whereType<Message>()) {
         final shown = showing[saved.id];
@@ -891,17 +919,36 @@ class MessagesService extends GetxController {
         } else if (shown.guid != saved.guid) {
           // Sent from here, but the main app saved the server's copy first
           updateMessage(saved, oldGuid: shown.guid);
-        } else if (saved.isNewerThan(shown) || saved.error != shown.error) {
+        } else if (_hasChanged(shown, saved)) {
           updateMessage(saved);
         }
       }
       // Lets frames run between batches
       await Future<void>.delayed(Duration.zero);
     }
+    if (generation != _loadGeneration) return;
     final found = ids.toSet();
     for (final shown in struct.messages.where((m) => m.id != null && !m.isSending && !found.contains(m.id))) {
       if (Database.messages.get(shown.id!)?.dateDeleted != null) await _removeDeletedMessage(shown);
     }
+  }
+
+  /// Whether [saved], the stored copy of [shown], has anything new.
+  static bool _hasChanged(Message shown, Message saved) {
+    // [Message.shouldTake] takes every copy of a pending Send Later message, changed or not
+    if (shown.isSendLater && saved.isSendLater) {
+      return saved.text != shown.text ||
+          saved.dateCreated != shown.dateCreated ||
+          saved.scheduleType != shown.scheduleType ||
+          saved.scheduleState != shown.scheduleState;
+    }
+    if (saved.error != shown.error) {
+      // A failed edit or unsend is only noted in memory, so the stored message never has it
+      final onlyInMemory = shown.error == ClientMessageError.editFailed.code ||
+          shown.error == ClientMessageError.unsendFailed.code;
+      if (saved.error != 0 || !onlyInMemory) return true;
+    }
+    return shown.shouldTake(saved);
   }
 
   /// The on-screen half of [MessageActions.retireEarlierTurns]: a turn that arrives while this chat is open, live, by
@@ -1019,6 +1066,10 @@ class MessagesService extends GetxController {
     final previousDateEdited = toUpdate.dateEdited;
     final previousDateDeleted = toUpdate.dateDeleted;
     final previousDateCreated = toUpdate.dateCreated;
+    // A push copy lacks these, and the full copy that brings them changes no date
+    final fillsContent = (updated.attributedBody.isNotEmpty && toUpdate.attributedBody.isEmpty) ||
+        (updated.messageSummaryInfo.isNotEmpty && toUpdate.messageSummaryInfo.isEmpty) ||
+        (updated.payloadData != null && toUpdate.payloadData == null);
 
     // Preserve authoritative fields before merging — Message.merge is written for
     // existing(older).merge(newMessage(newer)), but here we call it inverted:
@@ -1063,6 +1114,7 @@ class MessagesService extends GetxController {
       // A Send Later message's text changes without an edit date.
       if (updated.dateEdited != previousDateEdited ||
           updated.dateDeleted != previousDateDeleted ||
+          fillsContent ||
           scheduleUpdate == ScheduleUpdate.apply) {
         messageState.buildMessageParts(force: true);
       }

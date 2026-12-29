@@ -1148,6 +1148,21 @@ class Message {
       (datePlayed != null && stored.datePlayed == null) ||
       (country != null && stored.country == null);
 
+  /// Whether [incoming], another copy of this message, should replace it. The dates [isNewerThan] compares aren't
+  /// enough:
+  /// - A Send Later message is moved, canceled or sent without any date getting later, so its schedule decides alone.
+  /// - An equally recent copy can have fields this one lacks (a push copy saved first).
+  /// - An iMessage app turn becomes type 3 when a newer turn replaces it. A stale copy that would take a replaced turn
+  ///   back to type 2 doesn't count.
+  bool shouldTake(Message incoming) {
+    final scheduleUpdate = scheduleUpdateFrom(incoming);
+    if (scheduleUpdate != ScheduleUpdate.none) return scheduleUpdate == ScheduleUpdate.apply;
+    if (incoming.isNewerThan(this) || (!isNewerThan(incoming) && incoming.fillsGapsIn(this))) return true;
+    final type = AppSessionTypes.mergedType(balloonBundleId, associatedMessageType, incoming.associatedMessageType);
+    return type != associatedMessageType ||
+        (type == incoming.associatedMessageType && incoming.associatedMessageGuid != associatedMessageGuid);
+  }
+
   Map<String, dynamic> toMap() {
     return {
       "ROWID": id,
