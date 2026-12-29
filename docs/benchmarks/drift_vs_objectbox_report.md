@@ -1,6 +1,6 @@
 # BlueBubbles Database Benchmark Report: Drift (SQLite WAL) vs. ObjectBox (LMDB)
 
-> **Generated:** 2026-12-29 16:20 UTC · **Commit:** `af2e2e0f1` · **Generator:** `scripts/run_db_benchmark.sh` + `scripts/generate_benchmark_report.py`
+> **Generated:** 2026-12-29 16:28 UTC · **Commit:** `9e24fa8f5` · **Generator:** `scripts/run_db_benchmark.sh` + `scripts/generate_benchmark_report.py`
 >
 > Every workload below executes **BlueBubbles' actual repository interfaces** (`ChatRepository`, `MessageRepository`, `AttachmentRepository`, `HandleRepository`, `ContactRepository`, `StatsRepository`, and `DatabaseTransactionRunner`) on identical deterministic datasets (`Random(42)`), measuring **latency (P50/P95/P99)**, **archive scaling (25k → 100k → 1M)**, **UI isolate frame responsiveness**, **memory & disk footprint**, and **platform nuances across Android, Web, and Desktop**.
 

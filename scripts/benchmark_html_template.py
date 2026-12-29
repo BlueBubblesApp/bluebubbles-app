@@ -144,6 +144,8 @@ def build_interactive_html(
 
     * {{ box-sizing: border-box; }}
 
+    [hidden]:not([hidden="until-found"]) {{ display: none !important; }}
+
     body {{
       margin: 0;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
@@ -1851,6 +1853,7 @@ def build_interactive_html(
       btnDet.setAttribute("aria-pressed", String(!isWt));
       viewWt.hidden = !isWt;
       viewDet.hidden = isWt;
+      window.scrollTo(0, 0);
       requestAnimationFrame(() => active3DStages.forEach((s) => s.resize()));
     }};
     btnWt.addEventListener("click", () => setMode("walkthrough"));
