@@ -54,13 +54,13 @@ class CreateIncomingFaceTimeNotification: MethodCallHandlerImpl() {
         // intent to open the app
         val openSummaryIntent = PendingIntent.getActivity(
             context,
-            0,
+            notificationId + Constants.pendingIntentOpenFaceTimeOffset,
             Intent(context, MainActivity::class.java)
                 .putExtras(extras)
                 .putExtra("answer", false)
                 .putExtra("caller", callerName)
                 .setType("OpenSummary"),
-            PendingIntent.FLAG_IMMUTABLE
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
         // Create intent for answering and opening the facetime link
