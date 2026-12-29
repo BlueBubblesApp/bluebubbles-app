@@ -35,7 +35,15 @@ class AttachmentPicker extends StatefulWidget {
 }
 
 class _AttachmentPickerState extends State<AttachmentPicker> with ThemeHelpers {
+  static const int _pageSize = 24;
+  AssetPathEntity? _album;
   List<AssetEntity> _images = <AssetEntity>[];
+
+  /// Where the next page starts in [_album]. Not the length of [_images], since a page leaves out photos whose files
+  /// are gone.
+  int _nextStart = 0;
+  bool _noMoreImages = false;
+  bool _isLoadingMore = false;
   bool _isLoadingImages = false;
   bool _permissionDenied = false;
 
@@ -101,7 +109,12 @@ class _AttachmentPickerState extends State<AttachmentPicker> with ThemeHelpers {
         ),
       );
       if (list.isNotEmpty) {
-        _images = await list.first.getAssetListRange(start: 0, end: 24);
+        final album = list.first;
+        final images = await album.getAssetListRange(start: 0, end: _pageSize);
+        _album = album;
+        _images = images;
+        _nextStart = _pageSize;
+        _noMoreImages = false;
 
         // See if there is a recent attachment
         if (_images.isNotEmpty && DateTime.now().toLocal().isWithin(_images.first.modifiedDateTime, minutes: 2)) {
@@ -128,6 +141,35 @@ class _AttachmentPickerState extends State<AttachmentPicker> with ThemeHelpers {
           _isLoadingImages = false;
         });
       }
+    }
+  }
+
+  /// Adds the next page of photos to the end of the grid.
+  Future<void> _loadMore() async {
+    final album = _album;
+    if (album == null || _isLoadingMore || _isLoadingImages || _noMoreImages) return;
+    _isLoadingMore = true;
+
+    try {
+      final start = _nextStart;
+      final count = await album.assetCountAsync;
+      final page = start < count
+          ? await album.getAssetListRange(start: start, end: start + _pageSize)
+          : const <AssetEntity>[];
+      // The photos were loaded again in the meantime
+      if (!mounted || !identical(album, _album)) return;
+
+      // A photo saved since the last page moves the rest down, so this page can start with ones already shown
+      final shown = {for (final image in _images) image.id};
+      setState(() {
+        _images = [..._images, ...page.where((image) => !shown.contains(image.id))];
+        _nextStart = start + _pageSize;
+        _noMoreImages = _nextStart >= count;
+      });
+    } catch (e, s) {
+      Logger.error("Failed to load more photos", error: e, trace: s);
+    } finally {
+      _isLoadingMore = false;
     }
   }
 
@@ -415,6 +457,8 @@ class _AttachmentPickerState extends State<AttachmentPicker> with ThemeHelpers {
       ),
       delegate: SliverChildBuilderDelegate(
         (context, index) {
+          // Half a page early, so scrolling doesn't stop at the end of each one
+          if (index >= _images.length - _pageSize ~/ 2) unawaited(_loadMore());
           final element = _images[index];
           return AttachmentPickerFile(
             key: Key("AttachmentPickerFile-${element.id}"),
