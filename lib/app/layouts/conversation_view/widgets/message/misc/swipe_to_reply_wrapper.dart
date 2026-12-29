@@ -22,9 +22,13 @@ class SwipeToReplyWrapper extends StatefulWidget {
     required this.cvController,
     required this.child,
     this.attachmentGuid,
+    this.hasHoverBar = true,
   });
 
   final bool enabled;
+
+  /// Whether the message gets a hover bar on desktop, whose Reply button stands in for dragging with a mouse.
+  final bool hasHoverBar;
 
   /// Message-part id being replied to
   final int partIndex;
@@ -58,13 +62,18 @@ class _SwipeToReplyWrapperState extends State<SwipeToReplyWrapper> {
       return widget.child;
     }
 
+    if (!kIsDesktop || !widget.hasHoverBar) return _detector(context, null);
+    // Everything but the mouse, which has the hover bar, or the message menu where the window is too narrow for the bar
+    return Obx(() => _detector(context, SettingsSvc.settings.hoverBar.value ? _notMouse : null));
+  }
+
+  static final Set<PointerDeviceKind> _notMouse = PointerDeviceKind.values.toSet()..remove(PointerDeviceKind.mouse);
+
+  Widget _detector(BuildContext context, Set<PointerDeviceKind>? devices) {
     final message = MessageStateScope.messageOf(context);
     return GestureDetector(
       behavior: HitTestBehavior.deferToChild,
-      // A mouse has the hover bar's reply button
-      supportedDevices: kIsDesktop && SettingsSvc.settings.hoverBar.value
-          ? const {PointerDeviceKind.touch, PointerDeviceKind.stylus}
-          : null,
+      supportedDevices: devices,
       onHorizontalDragUpdate: (details) {
         if (ReplyScope.maybeOf(context) != null) return;
 
@@ -144,6 +153,8 @@ class _SwipeToReplyRowState extends State<SwipeToReplyRow> {
             attachmentGuid: widget.attachmentGuid,
             replyOffset: _replyOffset,
             cvController: widget.cvController,
+            // Collections don't get one
+            hasHoverBar: false,
             child: widget.child,
           ),
           AnimatedPadding(

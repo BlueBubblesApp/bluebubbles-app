@@ -35,6 +35,30 @@ class HoverBarSurface extends StatelessWidget {
   }
 }
 
+/// What the hover bar shows before More: this many quick tapbacks and Add Tapback, or null for neither, then the
+/// actions.
+typedef HoverBarItems = ({int? tapbacks, List<DetailsMenuAction> actions});
+
+/// The hover bar's buttons for [items], in order. The callbacks are null in the previews.
+List<Widget> hoverBarButtons(
+  HoverBarItems items, {
+  required Iterable<Widget> Function(int count) tapbacks,
+  required Widget Function(DetailsMenuAction action) action,
+  VoidCallback? onAddTapback,
+  VoidCallback? onMore,
+}) => [
+  if (items.tapbacks case final count?) ...[
+    ...tapbacks(count),
+    HoverBarButton.icon(
+      Icons.add_reaction_outlined,
+      tooltip: count == 0 ? 'Add Tapback' : 'More Tapbacks',
+      onTap: onAddTapback,
+    ),
+  ],
+  for (final e in items.actions) action(e),
+  HoverBarButton.icon(Icons.more_horiz, tooltip: 'More', onTap: onMore),
+];
+
 /// What the hover bar has room for.
 abstract final class HoverBarFit {
   /// Between the bubble and the bar.
@@ -71,9 +95,29 @@ abstract final class HoverBarFit {
 
   /// The [offered] actions for the bar without Shift: Edit stands in for Reply, so it's laid out the same on every
   /// message.
-  static List<DetailsMenuAction> withoutShift(List<DetailsMenuAction> offered) => offered
+  static List<DetailsMenuAction> _withoutShift(List<DetailsMenuAction> offered) => offered
       .where((action) => action != DetailsMenuAction.Reply || !offered.contains(DetailsMenuAction.Edit))
       .toList();
+
+  /// What the bar shows of the [offered] actions in [limit] buttons, or null when that's too few. With [shift], it's
+  /// the ones left out, up to [shiftLimit] buttons.
+  static HoverBarItems? items(
+    List<DetailsMenuAction> offered, {
+    required int limit,
+    required int shiftLimit,
+    required bool canTapback,
+    required bool shift,
+  }) {
+    final actions = _withoutShift(offered);
+    final fit = split(limit, canTapback: canTapback, actions: actions.length);
+    if (fit == null) return null;
+    final shown = actions.take(fit.actions).toList();
+    if (shift) {
+      final rest = offered.where((e) => !shown.contains(e)).take(shiftLimit - 1).toList();
+      if (rest.isNotEmpty) return (tapbacks: null, actions: rest);
+    }
+    return (tapbacks: canTapback ? fit.tapbacks : null, actions: shown);
+  }
 
   /// How many quick tapbacks and [actions] go in [limit] buttons with Add Tapback and More, dropping tapbacks before
   /// the last action, or null when that's too few.

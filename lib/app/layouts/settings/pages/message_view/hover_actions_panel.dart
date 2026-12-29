@@ -149,7 +149,6 @@ class _HoverActionsPanelState extends State<HoverActionsPanel> with ThemeHelpers
   Widget _previews(double width) {
     final canTapback = SettingsSvc.settings.enablePrivateAPI.value;
     final limit = _limit(width);
-    final more = HoverBarButton.icon(Icons.more_horiz, tooltip: 'More');
 
     /// The bar's buttons, or null when there's no room for it
     List<Widget>? bar({required bool isFromMe}) {
@@ -161,24 +160,23 @@ class _HoverActionsPanelState extends State<HoverActionsPanel> with ThemeHelpers
             e != DetailsMenuAction.Save &&
             (isFromMe || (e != DetailsMenuAction.Edit && e != DetailsMenuAction.UndoSend)),
       );
-      final actions = HoverBarFit.withoutShift(offered);
-      final split = HoverBarFit.split(limit, canTapback: canTapback, actions: actions.length);
-      if (split == null) return null;
-      final shown = actions.take(split.actions).toList();
-      final rest = offered.where((e) => !shown.contains(e)).take(HoverBarFit.across(width) - 1);
-      if (_shift.value && rest.isNotEmpty) return [for (final e in rest) HoverBarButton.action(context, e), more];
-      return [
-        if (canTapback) ...[
-          for (final e in const [ReactionTypes.LOVE, ReactionTypes.LIKE, ReactionTypes.LAUGH].take(split.tapbacks))
-            HoverBarTapback(e),
-          HoverBarButton.icon(
-            Icons.add_reaction_outlined,
-            tooltip: split.tapbacks == 0 ? 'Add Tapback' : 'More Tapbacks',
-          ),
-        ],
-        for (final e in shown) HoverBarButton.action(context, e),
-        more,
-      ];
+      final items = HoverBarFit.items(
+        offered,
+        limit: limit,
+        shiftLimit: HoverBarFit.across(width),
+        canTapback: canTapback,
+        shift: _shift.value,
+      );
+      if (items == null) return null;
+      return hoverBarButtons(
+        items,
+        tapbacks: (count) => const [
+          ReactionTypes.LOVE,
+          ReactionTypes.LIKE,
+          ReactionTypes.LAUGH,
+        ].take(count).map(HoverBarTapback.new),
+        action: (action) => HoverBarButton.action(context, action),
+      );
     }
 
     final received = bar(isFromMe: false);

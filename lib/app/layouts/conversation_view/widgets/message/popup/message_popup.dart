@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math';
 import 'dart:ui';
 
@@ -15,7 +14,6 @@ import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/part_tapbacks.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/popup_layout.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/reaction_picker_clipper.dart';
-import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/widgets/emoji_tapback_picker.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/widgets/reaction_details.dart';
 import 'package:bluebubbles/app/layouts/findmy/findmy_pin_clipper.dart';
 import 'package:bluebubbles/app/wrappers/bb_app_bar.dart';
@@ -199,19 +197,6 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
     return max(_minMenuRowHeight, line + 16);
   }
 
-  Future<void> _pickEmojiTapback() async {
-    final picked = await showEmojiTapbackPicker(context, stickers: widget.serverDetails.supportsStickerTapbacks);
-    if (!mounted) return;
-    switch (picked) {
-      case EmojiTapbackPick(:final emoji):
-        await _tapbacks.toggle(emoji, context: context, close: popDetails);
-      case StickerTapbackPick(:final sticker):
-        await _tapbacks.sendSticker(sticker, close: popDetails);
-      case null:
-        break;
-    }
-  }
-
   /// Recent emoji, and recent stickers the library still has, apart from your current sticker tapback, which the row
   /// already shows first
   bool _showRecent(String recent) =>
@@ -289,7 +274,7 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
         child: Material(
           color: _tapbackPanelColor(context),
           child: InkWell(
-            onTap: _pickEmojiTapback,
+            onTap: () => _tapbacks.pick(context, close: popDetails),
             child: SizedBox.square(
               dimension: _addEmojiCircleSize,
               child: Icon(iOS ? cupertino.CupertinoIcons.add : Icons.add,
@@ -672,7 +657,7 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
           onTap: () => popup_media_actions.openAttachmentWeb(_buildActionContext(DetailsMenuAction.OpenInNewTab)),
           action: DetailsMenuAction.OpenInNewTab,
         ),
-      if (!isNullOrEmptyString(part.fullText))
+      if (widget.controller.canCopyText(part))
         DetailsMenuActionWidget(
           onTap: () {
             final ctx = _buildActionContext(DetailsMenuAction.CopyText);
@@ -761,7 +746,7 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
           shouldDisableBtn: !canEdit,
           action: DetailsMenuAction.Edit,
         ),
-      if (!LifecycleSvc.isBubble && !message.isInteractive)
+      if (widget.controller.canForward)
         DetailsMenuActionWidget(
           onTap: () => popup_navigation_actions.forward(_buildActionContext(DetailsMenuAction.Forward)),
           action: DetailsMenuAction.Forward,

@@ -15,7 +15,6 @@ import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/message_popup_action_context.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/message_popup_holder.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/part_tapbacks.dart';
-import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/widgets/emoji_tapback_picker.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/widgets/hover_bar_parts.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/reaction/sticker_tapback_image.dart';
 import 'package:bluebubbles/app/state/message_state.dart';
@@ -365,21 +364,12 @@ class _MessageHoverBarState extends State<MessageHoverBar> with ThemeHelpers {
 
   bool get _canSendStickers => SettingsSvc.serverDetails.supportsStickerTapbacks;
 
-  Future<void> _pickTapback() async {
+  void _pickTapback() {
     _hide();
-    final picked = await showEmojiTapbackPicker(context, stickers: _canSendStickers);
-    if (!mounted) return;
-    switch (picked) {
-      case EmojiTapbackPick(:final emoji):
-        _react(emoji);
-      case StickerTapbackPick(:final sticker):
-        await _tapbacks.sendSticker(sticker, close: _hide);
-      case null:
-        break;
-    }
+    unawaited(_tapbacks.pick(context, close: _hide));
   }
 
-  bool get _hasText => !isNullOrEmptyString(widget.part.fullText);
+  bool get _hasText => _state.canCopyText(widget.part);
 
   bool get _hasFile => !_message.isInteractive && _state.canSave(widget.part);
 
@@ -387,7 +377,7 @@ class _MessageHoverBarState extends State<MessageHoverBar> with ThemeHelpers {
   void Function(MessagePopupActionContext)? _handler(DetailsMenuAction action) => switch (action) {
     DetailsMenuAction.Edit when _state.isEditable(widget.part) && _state.isRecentEnoughToEdit => _edit,
     DetailsMenuAction.Reply when _state.canReply(_chat) => navigation_actions.reply,
-    DetailsMenuAction.Forward when !_message.isInteractive => navigation_actions.forward,
+    DetailsMenuAction.Forward when _state.canForward => navigation_actions.forward,
     DetailsMenuAction.CopyText when _hasText => text_actions.copyText,
     DetailsMenuAction.CopyText when _hasFile => media_actions.copyAttachment,
     DetailsMenuAction.Save when _hasFile => media_actions.downloadAttachment,
@@ -398,10 +388,36 @@ class _MessageHoverBarState extends State<MessageHoverBar> with ThemeHelpers {
       if (!iOS) widget.cvController.selected.add(_message);
       message_actions.selectMultiple(ctx);
     },
-    DetailsMenuAction.UndoSend when _state.isUnsendable && _state.isRecentEnoughToUnsend => message_actions.unsend,
-    DetailsMenuAction.Delete => message_actions.delete,
+    DetailsMenuAction.UndoSend when _state.isUnsendable && _state.isRecentEnoughToUnsend => (ctx) => _confirm(
+      'Undo sending this message?',
+      yesText: action.text,
+      onYes: () => message_actions.unsend(ctx),
+    ),
+    DetailsMenuAction.Delete => (ctx) => _confirm(
+      'Delete this message?',
+      yesText: action.text,
+      onYes: () => message_actions.delete(ctx),
+    ),
     _ => null,
   };
+
+  /// Asks first, as these can't be undone and are one click away here, where Shift swaps the buttons under the mouse.
+  void _confirm(String title, {required String yesText, required VoidCallback onYes}) {
+    final navigator = Navigator.of(context, rootNavigator: true);
+    showAreYouSure(
+      context,
+      title: title,
+      noText: 'Cancel',
+      yesText: yesText,
+      yesIsDestructive: true,
+      yesColor: context.theme.colorScheme.error,
+      onNo: navigator.pop,
+      onYes: () {
+        navigator.pop();
+        onYes();
+      },
+    );
+  }
 
   void _edit(MessagePopupActionContext ctx) {
     message_actions.edit(ctx);
@@ -411,8 +427,11 @@ class _MessageHoverBarState extends State<MessageHoverBar> with ThemeHelpers {
     );
   }
 
-  void _run(DetailsMenuAction action, void Function(MessagePopupActionContext) handler) {
+  void _run(DetailsMenuAction action) {
     _hide();
+    // It may be too late to edit or unsend by now
+    final handler = _handler(action);
+    if (handler == null) return;
     final server = SettingsSvc.serverDetails;
     handler(
       MessagePopupActionContext(
@@ -449,16 +468,20 @@ class _MessageHoverBarState extends State<MessageHoverBar> with ThemeHelpers {
       selectedColor: _tapbacks.isOwn(e) ? context.theme.colorScheme.bubble(context, _chat.isIMessage) : null,
       onTap: () => _react(e),
     );
-    final offered = HoverBarFit.offered(SettingsSvc.settings.hoverActions, (e) => _handler(e) != null);
-    final actions = HoverBarFit.withoutShift(offered);
-    final split = HoverBarFit.split(limit, canTapback: canTapback, actions: actions.length);
-    if (split == null) return [];
-    final quickTapbacks = _quickTapbacks(split.tapbacks);
-    final shown = actions.take(split.actions).toList();
-    if (_pickingTapback && canTapback) {
+    final picking = _pickingTapback && canTapback;
+    final items = HoverBarFit.items(
+      HoverBarFit.offered(SettingsSvc.settings.hoverActions, (e) => _handler(e) != null),
+      limit: limit,
+      shiftLimit: shiftLimit,
+      canTapback: canTapback,
+      shift: _shift && !picking,
+    );
+    if (items == null) return [];
+    if (picking) {
       // In the space the bar already has
+      final quickTapbacks = _quickTapbacks(items.tapbacks ?? 0);
       final more = _moreTapbacks(quickTapbacks);
-      final room = quickTapbacks.length + shown.length + 1;
+      final room = quickTapbacks.length + items.actions.length + 1;
       return [
         for (final e in more.take(room)) tapback(e),
         if (SettingsSvc.serverDetails.supportsEmojiTapbacks)
@@ -471,33 +494,25 @@ class _MessageHoverBarState extends State<MessageHoverBar> with ThemeHelpers {
           HoverBarButton.icon(Icons.add, tooltip: 'More Tapbacks', onTap: _openPopup),
       ];
     }
-    final rest = _shift ? offered.where((e) => !shown.contains(e)).take(shiftLimit - 1) : const <DetailsMenuAction>[];
-    return [
-      if (canTapback && rest.isEmpty) ...[
-        for (final e in quickTapbacks) tapback(e),
-        HoverBarButton.icon(
-          Icons.add_reaction_outlined,
-          tooltip: quickTapbacks.isEmpty ? 'Add Tapback' : 'More Tapbacks',
-          onTap: () {
-            _pickingTapback = true;
-            _entry?.markNeedsBuild();
-          },
-        ),
-      ],
-      for (final action in rest.isEmpty ? shown : rest)
-        if (_handler(action) case final handler?)
-          HoverBarButton.action(
-            context,
-            action,
-            tooltip: switch (action) {
-              DetailsMenuAction.Bookmark => _message.isBookmarked ? 'Remove Bookmark' : 'Add Bookmark',
-              DetailsMenuAction.CopyText when !_hasText => DetailsMenuAction.CopyAttachment.text,
-              _ => null,
-            },
-            onTap: () => _run(action, handler),
-          ),
-      HoverBarButton.icon(Icons.more_horiz, tooltip: 'More', onTap: _openPopup),
-    ];
+    return hoverBarButtons(
+      items,
+      tapbacks: (count) => _quickTapbacks(count).map(tapback),
+      onAddTapback: () {
+        _pickingTapback = true;
+        _entry?.markNeedsBuild();
+      },
+      action: (action) => HoverBarButton.action(
+        context,
+        action,
+        tooltip: switch (action) {
+          DetailsMenuAction.Bookmark => _message.isBookmarked ? 'Remove Bookmark' : 'Add Bookmark',
+          DetailsMenuAction.CopyText when !_hasText => DetailsMenuAction.CopyAttachment.text,
+          _ => null,
+        },
+        onTap: () => _run(action),
+      ),
+      onMore: _openPopup,
+    );
   }
 
   /// Scrolls the messages with the wheel over the bar, which is on top of them.
@@ -548,7 +563,15 @@ class _MessageHoverBarState extends State<MessageHoverBar> with ThemeHelpers {
       // A shorter bar keeps the space, or the mouse could end up off it
       final space = max(width, _fullWidth);
       const height = _buttonSize + 2 * _padding;
-      final slack = max(0.0, min(_verticalSlack, (bubble.height - height) / 2));
+      // Centered on what shows of the bubble. The messages go on behind the header, whose height is in the top padding
+      final header = MediaQuery.paddingOf(context).top;
+      final visibleTop = max(bubble.top, header);
+      final visibleBottom = min(bubble.bottom, overlayBox.size.height);
+      final top = ((visibleTop + visibleBottom - height) / 2).clamp(
+        header,
+        max(header, overlayBox.size.height - height),
+      );
+      final slack = max(0.0, min(_verticalSlack, (visibleBottom - visibleTop - height) / 2));
       return Stack(
         children: [
           Positioned(
@@ -556,7 +579,7 @@ class _MessageHoverBarState extends State<MessageHoverBar> with ThemeHelpers {
             left: _isFromMe
                 ? max(HoverBarFit.margin, bubble.left - gap - space)
                 : min(bubble.right, overlayBox.size.width - HoverBarFit.margin - space - gap),
-            top: bubble.center.dy - height / 2 - slack,
+            top: top - slack,
             width: space + gap,
             child: Listener(
               onPointerSignal: _onPointerSignal,
