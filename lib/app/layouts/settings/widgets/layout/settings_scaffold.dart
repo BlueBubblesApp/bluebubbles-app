@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:bluebubbles/app/components/m3e/m3e_motion.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/app/wrappers/bb_app_bar.dart';
@@ -229,21 +231,19 @@ class SettingsScaffold extends StatelessWidget {
                                           : materialSubtitle),
                                 )),
                           ),
-                        if (SettingsSvc.settings.skin.value != Skins.Samsung) ...bodySlivers,
+                        ...bodySlivers,
                         if (SettingsSvc.settings.skin.value == Skins.Samsung)
-                          SliverToBoxAdapter(
-                            child: ConstrainedBox(
-                              constraints: BoxConstraints(
-                                  minHeight: context.height -
-                                      50 -
-                                      context.mediaQueryPadding.top -
-                                      context.mediaQueryViewPadding.top),
-                              child: CustomScrollView(
-                                physics: const NeverScrollableScrollPhysics(),
-                                shrinkWrap: true,
-                                slivers: bodySlivers,
-                              ),
-                            ),
+                          // Fills out a short page, so the header can still collapse
+                          SliverLayoutBuilder(
+                            builder: (sliverContext, constraints) {
+                              final header = context.height / 3 + MediaQuery.paddingOf(sliverContext).top;
+                              final body = constraints.precedingScrollExtent - header;
+                              final minBody = context.height -
+                                  50 -
+                                  context.mediaQueryPadding.top -
+                                  context.mediaQueryViewPadding.top;
+                              return SliverToBoxAdapter(child: SizedBox(height: max(0, minBody - body)));
+                            },
                           ),
                         SliverToBoxAdapter(
                           child: Container(
