@@ -1,8 +1,16 @@
+---
+paths:
+  - "lib/services/**"
+  - "lib/helpers/backend/**"
+  - "lib/app/**"
+  - "android/app/src/main/kotlin/**"
+---
+
 # Services Rules — Service Layer, Events & Platform Bridges
 
 ## Service Registration & Access
 
-All services are GetX singletons. Shortcuts are defined in `lib/services/services.dart`.
+Services are GetIt singletons, except a few older ones still on GetX (e.g. `NavigationSvc`). Shortcuts are defined in `lib/services/services.dart`.
 
 **Access pattern:**
 ```dart
@@ -15,16 +23,13 @@ EventDispatcherSvc.emit('type', data)
 GetIt.I<HttpService>()
 GetIt.I<GlobalIsolate>()
 
-// Via Get.find for GetX-registered services
+// Via Get.find for the older GetX-registered services
 Get.find<MyService>()
 ```
 
 **Registering a new service:**
 ```dart
-// Check before registering to avoid duplicate registration
-final svc = Get.isRegistered<MyService>()
-    ? Get.find<MyService>()
-    : Get.put(MyService());
+GetIt.I.registerSingleton<MyService>(MyService());
 ```
 
 Add the shorthand getter to `lib/services/services.dart`.

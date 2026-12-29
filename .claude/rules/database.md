@@ -1,3 +1,9 @@
+---
+paths:
+  - "lib/database/**"
+  - "lib/services/backend/actions/**"
+---
+
 # Database Rules — Dual-Engine Persistence (Drift SQLite + Legacy ObjectBox)
 
 All platforms (Android, Desktop, and Web) share plain Dart domain entities (`lib/database/entities/`) and 9 backend-agnostic async repository contracts (`lib/database/repositories/interfaces/`), backed by:
