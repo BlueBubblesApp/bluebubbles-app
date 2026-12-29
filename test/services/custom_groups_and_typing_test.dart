@@ -2,7 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:bluebubbles/app/layouts/chat_selector_view/chat_selector_view.dart';
 import 'package:bluebubbles/app/layouts/conversation_list/widgets/filters/chat_list_filters.dart';
+import 'package:bluebubbles/app/layouts/settings/pages/custom_groups/custom_groups_controller.dart';
+import 'package:bluebubbles/app/layouts/settings/pages/server/custom_groups_backup.dart';
+import 'package:flutter/material.dart';
 import 'package:bluebubbles/database/database.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/backend/actions/custom_group_actions.dart';
@@ -245,6 +249,129 @@ void main() {
       expect(removed, 1);
       expect(await CustomGroupRepo.removeChat(id, chat.id!), 0);
       expect((await CustomGroupRepo.findById(id))!.chatIds, isEmpty);
+    });
+
+    test('CustomGroupInterface, CustomGroupsController, and CustomGroupsBackup always hydrate group.chats after create & updateChats', () async {
+      final c1 = await ChatRepo.upsertChat(
+        Chat(guid: 'iMessage;-;cg-1', chatIdentifier: 'cg-1', displayName: 'Work Team'),
+      );
+      final c2 = await ChatRepo.upsertChat(
+        Chat(guid: 'iMessage;-;cg-2', chatIdentifier: 'cg-2', displayName: 'Family Chat'),
+      );
+      await chatsSvc.addChat(c1, immediate: true);
+      await chatsSvc.addChat(c2, immediate: true);
+
+      // Creating an empty group then adding chats via updateChats must populate group.chats
+      final created = await CustomGroupInterface.create(name: 'Favorites', chatGuids: const []);
+      expect(created.chats, isEmpty);
+
+      final updated = await CustomGroupInterface.updateChats(id: created.id!, chatGuids: [c1.guid, c2.guid]);
+      expect(updated.chatIds, unorderedEquals([c1.id, c2.id]));
+      expect(updated.chats.map((c) => c.guid), unorderedEquals([c1.guid, c2.guid]));
+
+      // CustomGroupsController.loadGroups() (used by Material/Cupertino/Samsung panels) sees hydrated chats
+      final ctrl = CustomGroupsController();
+      await ctrl.loadGroups();
+      expect(ctrl.groups, hasLength(1));
+      expect(ctrl.groups.single.chats.map((c) => c.guid), unorderedEquals([c1.guid, c2.guid]));
+
+      // Updating through controller reloads hydrated chats cleanly
+      await ctrl.updateGroupChats(ctrl.groups.single, [c2.guid]);
+      await ctrl.loadGroups();
+      expect(ctrl.groups.single.chats.map((c) => c.guid), [c2.guid]);
+
+      // CustomGroupsBackup.exportList() exports the hydrated chats (not empty)
+      final exported = await CustomGroupsBackup.exportList();
+      expect(exported, hasLength(1));
+      expect(exported.single['chats'] as List, hasLength(1));
+
+      ctrl.onClose();
+    });
+
+    testWidgets('ChatSelectorView multiSelect Done preserves selected chats outside the active search filter', (
+      tester,
+    ) async {
+      final registeredFs = !GetIt.I.isRegistered<FilesystemService>();
+      if (registeredFs) {
+        GetIt.I.registerSingleton<FilesystemService>(FilesystemService());
+      }
+      final registeredThemes = !GetIt.I.isRegistered<ThemesService>();
+      if (registeredThemes) {
+        GetIt.I.registerSingleton<ThemesService>(ThemesService());
+      }
+      final registeredHandles = !GetIt.I.isRegistered<HandleService>();
+      if (registeredHandles) {
+        GetIt.I.registerSingleton<HandleService>(HandleService());
+      }
+      addTearDown(() {
+        if (registeredHandles && GetIt.I.isRegistered<HandleService>()) {
+          GetIt.I.unregister<HandleService>();
+        }
+        if (registeredThemes && GetIt.I.isRegistered<ThemesService>()) {
+          GetIt.I.unregister<ThemesService>();
+        }
+        if (registeredFs && GetIt.I.isRegistered<FilesystemService>()) {
+          GetIt.I.unregister<FilesystemService>();
+        }
+      });
+      final c1 = await ChatRepo.upsertChat(
+        Chat(guid: 'iMessage;-;sel-alpha', chatIdentifier: 'sel-alpha', displayName: 'Alpha Friends'),
+      );
+      final c2 = await ChatRepo.upsertChat(
+        Chat(guid: 'iMessage;-;sel-beta', chatIdentifier: 'sel-beta', displayName: 'Beta Squad'),
+      );
+      await chatsSvc.addChat(c1, immediate: true);
+      await chatsSvc.addChat(c2, immediate: true);
+      if (!chatsSvc.loadedAllChats.isCompleted) {
+        chatsSvc.loadedAllChats.complete();
+      }
+
+      List<Chat>? callbackResult;
+      List<Chat>? poppedResult;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: ElevatedButton(
+                onPressed: () async {
+                  poppedResult = await Navigator.of(context).push<List<Chat>>(
+                    MaterialPageRoute(
+                      builder: (_) => ChatSelectorView(
+                        multiSelect: true,
+                        onMultiSelect: (chats) => callbackResult = chats,
+                      ),
+                    ),
+                  );
+                },
+                child: const Text('Open Picker'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open Picker'));
+      await tester.pumpAndSettle();
+
+      // 1. Select Alpha Friends
+      await tester.tap(find.byKey(ValueKey(c1.guid)));
+      await tester.pump();
+
+      // 2. Search for "Beta" so Alpha Friends is no longer in filteredChats
+      await tester.enterText(find.byType(TextField), 'Beta');
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(find.byKey(ValueKey(c1.guid)), findsNothing);
+      expect(find.byKey(ValueKey(c2.guid)), findsOneWidget);
+
+      // 3. Select Beta Squad and tap Done while search filter is still active
+      await tester.tap(find.byKey(ValueKey(c2.guid)));
+      await tester.pump();
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+
+      expect(callbackResult?.map((c) => c.guid), unorderedEquals([c1.guid, c2.guid]));
+      expect(poppedResult?.map((c) => c.guid), unorderedEquals([c1.guid, c2.guid]));
     });
   });
 
