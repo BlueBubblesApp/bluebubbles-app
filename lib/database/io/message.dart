@@ -70,7 +70,16 @@ class Message {
 
   Map<String, dynamic>? get metadata {
     if (!_metadataDecoded) {
-      _metadata = _rawMetadata == null ? null : jsonDecode(_rawMetadata!) as Map<String, dynamic>;
+      if (_rawMetadata == null) {
+        _metadata = null;
+      } else {
+        try {
+          final decoded = jsonDecode(_rawMetadata!);
+          _metadata = decoded is Map ? Map<String, dynamic>.from(decoded) : null;
+        } catch (_) {
+          _metadata = null;
+        }
+      }
       _metadataDecoded = true;
     }
     return _metadata;
@@ -97,9 +106,18 @@ class Message {
 
   List<AttributedBody> get attributedBody {
     if (!_attributedBodyDecoded) {
-      _attributedBody = (_rawAttributedBody == null || _rawAttributedBody == '[]')
-          ? <AttributedBody>[]
-          : (jsonDecode(_rawAttributedBody!) as List).map((e) => AttributedBody.fromMap(e)).toList();
+      if (_rawAttributedBody == null || _rawAttributedBody == '[]') {
+        _attributedBody = <AttributedBody>[];
+      } else {
+        try {
+          final decoded = jsonDecode(_rawAttributedBody!);
+          _attributedBody = decoded is List
+              ? decoded.whereType<Map>().map((e) => AttributedBody.fromMap(Map<String, dynamic>.from(e))).toList()
+              : <AttributedBody>[];
+        } catch (_) {
+          _attributedBody = <AttributedBody>[];
+        }
+      }
       _attributedBodyDecoded = true;
     }
     return _attributedBody;
@@ -120,9 +138,18 @@ class Message {
 
   List<MessageSummaryInfo> get messageSummaryInfo {
     if (!_messageSummaryInfoDecoded) {
-      _messageSummaryInfo = (_rawMessageSummaryInfo == null || _rawMessageSummaryInfo == '[]')
-          ? <MessageSummaryInfo>[]
-          : (jsonDecode(_rawMessageSummaryInfo!) as List).map((e) => MessageSummaryInfo.fromJson(e)).toList();
+      if (_rawMessageSummaryInfo == null || _rawMessageSummaryInfo == '[]') {
+        _messageSummaryInfo = <MessageSummaryInfo>[];
+      } else {
+        try {
+          final decoded = jsonDecode(_rawMessageSummaryInfo!);
+          _messageSummaryInfo = decoded is List
+              ? decoded.whereType<Map>().map((e) => MessageSummaryInfo.fromJson(Map<String, dynamic>.from(e))).toList()
+              : <MessageSummaryInfo>[];
+        } catch (_) {
+          _messageSummaryInfo = <MessageSummaryInfo>[];
+        }
+      }
       _messageSummaryInfoDecoded = true;
     }
     return _messageSummaryInfo;
@@ -143,7 +170,16 @@ class Message {
 
   PayloadData? get payloadData {
     if (!_payloadDataDecoded) {
-      _payloadData = _rawPayloadData == null ? null : PayloadData.fromJson(jsonDecode(_rawPayloadData!));
+      if (_rawPayloadData == null) {
+        _payloadData = null;
+      } else {
+        try {
+          final decoded = jsonDecode(_rawPayloadData!);
+          _payloadData = decoded is Map ? PayloadData.fromJson(Map<String, dynamic>.from(decoded)) : null;
+        } catch (_) {
+          _payloadData = null;
+        }
+      }
       _payloadDataDecoded = true;
     }
     return _payloadData;

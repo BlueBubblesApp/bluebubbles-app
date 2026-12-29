@@ -308,8 +308,9 @@ class ChatsService {
 
   /// Search chats by title
   List<Chat> searchChats(String query) {
+    final normalizedQuery = query.toLowerCase().replaceAll(" ", "");
     return allChats
-        .where((element) => element.getTitle().toLowerCase().replaceAll(" ", "").contains(query.toLowerCase()))
+        .where((element) => element.getTitle().toLowerCase().replaceAll(" ", "").contains(normalizedQuery))
         .toList();
   }
 
@@ -1014,7 +1015,7 @@ class ChatsService {
       Map<String, dynamic> chatData = response.data["data"];
 
       Logger.info("Got updated chat metadata from server. Saving.", tag: "Fetch-Chat");
-      return (await ChatInterface.bulkSyncChats(chatsData: [chatData])).chats.first;
+      return (await ChatInterface.bulkSyncChats(chatsData: [chatData])).chats.firstOrNull;
     }
 
     return null;

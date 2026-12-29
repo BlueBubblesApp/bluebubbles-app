@@ -32,6 +32,8 @@ class ChatStatsCache {
     if (_entries.length > 10) _entries.clear(); // crude bound; these are not tiny
     _entries[cacheKey] = stats;
   }
+
+  static void clear() => _entries.clear();
 }
 
 /// Orchestrates per-section lazy loading for the Chat Stats page: staged
@@ -116,7 +118,7 @@ class ChatStatsController extends GetxController {
     if (comparisonParticipantId.value == id) return;
     comparisonParticipantId.value = id;
     if (stats.value?.content != null) {
-      await ensureSection(StatsStage.computingContent, force: true);
+      await ensureSection(StatsStage.computingContent, force: true, useContentCache: true);
     }
   }
 
@@ -153,15 +155,22 @@ class ChatStatsController extends GetxController {
   /// Computes [stage] if not already cached or in flight. Each tab calls this
   /// from its `initState` — nothing computes until its tab is actually opened.
   /// Pass `force: true` (from a refresh action) to recompute even if cached.
-  Future<void> ensureSection(StatsStage stage, {bool force = false}) async {
+  Future<void> ensureSection(StatsStage stage, {bool force = false, bool useContentCache = false}) async {
+    if (isClosed) return;
     if (_inFlight.contains(stage)) return;
     if (!force && _isComputed(stage)) return;
     _inFlight.add(stage);
+    final requestedTimeframe = timeframe.value;
+    final entryKey = _cacheEntryKey;
     // Tabs call this from `initState`, which runs mid-build — yield to a
     // microtask first so the Rx writes below land after the current build
     // phase finishes, not during it (otherwise Obx.setState fires while the
     // framework is still building this exact subtree).
     await Future<void>.value();
+    if (isClosed || timeframe.value != requestedTimeframe) {
+      _inFlight.remove(stage);
+      return;
+    }
     try {
       error.value = null;
       progress.value = const ChatStatsProgress(StatsStage.loadingMessages);
@@ -170,18 +179,21 @@ class ChatStatsController extends GetxController {
       // `initState`, or `init()`'s small-tier kickoff) reaches it first, and
       // never clobbers data another in-flight call already produced.
       _cacheKey ??= await ChatStatsQueries.cacheKey(chat);
-      stats.value ??= ChatStatsCache.get(_cacheEntryKey, _cacheKey!);
-      final currentTimeframe = timeframe.value;
-      if (_byParticipant == null || _byParticipantTimeframe != currentTimeframe) {
+      if (isClosed || timeframe.value != requestedTimeframe) return;
+      stats.value ??= ChatStatsCache.get(entryKey, _cacheKey!);
+      if (!force && _isComputed(stage)) return;
+      if (_byParticipant == null || _byParticipantTimeframe != requestedTimeframe) {
         final fetchWatch = Stopwatch()..start();
-        _byParticipant = await ChatStatsQueries.timestampsByParticipant(
+        final fetched = await ChatStatsQueries.timestampsByParticipant(
           chat,
           _resolver,
-          sinceMillis: currentTimeframe.cutoffMillis(),
+          sinceMillis: requestedTimeframe.cutoffMillis(),
         );
-        _byParticipantTimeframe = currentTimeframe;
+        if (isClosed || timeframe.value != requestedTimeframe) return;
+        _byParticipant = fetched;
+        _byParticipantTimeframe = requestedTimeframe;
         Logger.debug(
-          'Fetched timestampsByParticipant for ${chat.guid} (${currentTimeframe.label}, ${_byParticipant!.values.fold<int>(0, (a, b) => a + b.length)} messages) in ${fetchWatch.elapsedMilliseconds}ms',
+          'Fetched timestampsByParticipant for ${chat.guid} (${requestedTimeframe.label}, ${fetched.values.fold<int>(0, (a, b) => a + b.length)} messages) in ${fetchWatch.elapsedMilliseconds}ms',
           tag: 'ChatStats',
         );
       }
@@ -198,29 +210,37 @@ class ChatStatsController extends GetxController {
       switch (stage) {
         case StatsStage.computingOverview:
           final overview = await _computeOverview();
+          if (isClosed || timeframe.value != requestedTimeframe) return;
           stats.value = _base().copyWith(overview: overview);
         case StatsStage.computingActivity:
           final activity = await _computeActivity();
+          if (isClosed || timeframe.value != requestedTimeframe) return;
           stats.value = _base().copyWith(activity: activity);
         case StatsStage.computingEngagement:
           final engagement = await _computeEngagement();
+          if (isClosed || timeframe.value != requestedTimeframe) return;
           stats.value = _base().copyWith(engagement: engagement);
         case StatsStage.computingContent:
-          final contentCacheKey = '$_cacheEntryKey:${comparisonParticipantId.value}';
-          final content = (force ? null : _contentByComparison[contentCacheKey]) ?? await _computeContent();
+          final contentCacheKey = '$entryKey:${comparisonParticipantId.value}';
+          final content =
+              ((!force || useContentCache) ? _contentByComparison[contentCacheKey] : null) ?? await _computeContent();
+          if (isClosed || timeframe.value != requestedTimeframe) return;
           _contentByComparison[contentCacheKey] = content;
           stats.value = _base().copyWith(content: content);
         default:
           break;
       }
       Logger.debug('Computed $stage for ${chat.guid} in ${computeWatch.elapsedMilliseconds}ms', tag: 'ChatStats');
-      ChatStatsCache.put(_cacheEntryKey, stats.value!);
+      ChatStatsCache.put(entryKey, stats.value!);
     } catch (e, s) {
+      if (isClosed || timeframe.value != requestedTimeframe) return;
       Logger.error('Failed to compute $stage', error: e, trace: s, tag: 'ChatStats');
       error.value = 'Could not load these stats.';
     } finally {
       _inFlight.remove(stage);
-      progress.value = ChatStatsProgress.idle;
+      if (!isClosed) {
+        progress.value = ChatStatsProgress.idle;
+      }
     }
   }
 
@@ -293,6 +313,11 @@ class ChatStatsController extends GetxController {
     stats.value = _cacheKey == null
         ? null
         : ChatStats(sourceMessageCount: _cacheKey!.count, sourceLatestMillis: _cacheKey!.latestMillis);
+
+    // Previous timeframe's in-flight computations will discard their results
+    // when they observe `timeframe.value != requestedTimeframe`, so clear the
+    // set so the new timeframe can start immediately.
+    _inFlight.clear();
 
     for (final stage in toRecompute) {
       await ensureSection(stage, force: true);

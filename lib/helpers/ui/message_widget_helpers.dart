@@ -209,10 +209,13 @@ List<InlineSpan> _renderMessageSpans(
   final textStyle = style;
   final spans = <InlineSpan>[];
   if (!isNullOrEmpty(part.subject)) {
+    final subjectStyle = textStyle.fontWeight != null
+        ? textStyle.apply(fontWeightDelta: 2)
+        : textStyle.copyWith(fontWeight: FontWeight.bold);
     spans.addAll(
       MessageHelper.buildEmojiText(
         '${part.displaySubject}${!hideBodyText ? "\n" : ""}',
-        textStyle.apply(fontWeightDelta: 2),
+        subjectStyle,
       ),
     );
   }

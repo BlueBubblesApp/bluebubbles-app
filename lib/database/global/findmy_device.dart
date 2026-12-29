@@ -180,7 +180,7 @@ class FindMyDevice {
     "lostDevice": lostDevice,
     "lostModeEnabled": lostModeEnabled,
     "deviceDisplayName": deviceDisplayName,
-    "safeLocations": safeLocations,
+    "safeLocations": safeLocations.map((x) => x.toJson()).toList(),
     "name": name,
     "canWipeAfterLock": canWipeAfterLock,
     "isMac": isMac,
@@ -234,7 +234,7 @@ class Address {
   final String? locality;
   final String? country;
 
-  String get uniqueValue => (label ?? mapItemFullAddress)!;
+  String get uniqueValue => label ?? mapItemFullAddress ?? '';
 
   factory Address.fromJson(Map<String, dynamic> json) => Address(
     subAdministrativeArea: json["subAdministrativeArea"],
@@ -298,15 +298,15 @@ class Location {
 
   factory Location.fromJson(Map<String, dynamic> json) => Location(
     positionType: json["positionType"],
-    verticalAccuracy: json["verticalAccuracy"],
-    longitude: json["longitude"]?.toDouble(),
-    floorLevel: json["floorLevel"],
+    verticalAccuracy: (json["verticalAccuracy"] as num?)?.toInt(),
+    longitude: (json["longitude"] as num?)?.toDouble(),
+    floorLevel: (json["floorLevel"] as num?)?.toInt(),
     isInaccurate: json["isInaccurate"],
     isOld: json["isOld"],
-    horizontalAccuracy: json["horizontalAccuracy"]?.toDouble(),
-    latitude: json["latitude"]?.toDouble(),
-    timeStamp: json["timeStamp"],
-    altitude: json["altitude"],
+    horizontalAccuracy: (json["horizontalAccuracy"] as num?)?.toDouble(),
+    latitude: (json["latitude"] as num?)?.toDouble(),
+    timeStamp: (json["timeStamp"] as num?)?.toInt(),
+    altitude: (json["altitude"] as num?)?.toInt(),
     locationFinished: json["locationFinished"],
   );
 

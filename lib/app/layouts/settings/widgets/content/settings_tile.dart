@@ -91,23 +91,21 @@ class SettingsTile extends StatelessWidget {
                   ? null
                   : ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 160),
-                      child: Padding(
-                        padding: EdgeInsets.only(bottom: isThreeLine ? 10 : 0.0),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            // trailing widgets (status text, caret) bake their colors in at the
-                            // call site, so recolor what they paint rather than the theme
-                            // they read — alpha survives, hue doesn't
-                            if (active)
-                              ColorFiltered(
-                                colorFilter: ColorFilter.mode(context.theme.colorScheme.onPrimary, BlendMode.srcATop),
-                                child: trailing!,
-                              )
-                            else
-                              trailing!,
-                          ],
-                        ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          // trailing widgets (status text, caret) bake their colors in at the
+                          // call site, so recolor what they paint rather than the theme
+                          // they read — alpha survives, hue doesn't
+                          if (active)
+                            ColorFiltered(
+                              colorFilter: ColorFilter.mode(context.theme.colorScheme.onPrimary, BlendMode.srcATop),
+                              child: trailing!,
+                            )
+                          else
+                            trailing!,
+                        ],
                       ),
                     ),
               subtitle: subtitle != null

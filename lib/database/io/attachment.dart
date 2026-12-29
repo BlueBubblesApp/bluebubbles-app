@@ -42,7 +42,16 @@ class Attachment {
 
   Map<String, dynamic>? get metadata {
     if (!_metadataDecoded) {
-      _metadata = _rawMetadata == null ? null : jsonDecode(_rawMetadata!) as Map<String, dynamic>;
+      if (_rawMetadata == null) {
+        _metadata = null;
+      } else {
+        try {
+          final decoded = jsonDecode(_rawMetadata!);
+          _metadata = decoded is Map ? Map<String, dynamic>.from(decoded) : null;
+        } catch (_) {
+          _metadata = null;
+        }
+      }
       _metadataDecoded = true;
     }
     return _metadata;

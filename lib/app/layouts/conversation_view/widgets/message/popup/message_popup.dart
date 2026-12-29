@@ -730,7 +730,7 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
           onTap: () => popup_message_actions.createContact(_buildActionContext(DetailsMenuAction.CreateContact)),
           action: DetailsMenuAction.CreateContact,
         ),
-      if (widget.controller.isUnsendable)
+      if (widget.controller.isUnsendable(chat, part))
         DetailsMenuActionWidget(
           onTap: () => popup_message_actions.unsend(_buildActionContext(DetailsMenuAction.UndoSend)),
           customTitle: canUnsend ? 'Undo Send' : 'Undo Send (too old)',
@@ -742,7 +742,7 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
           onTap: () => popup_message_actions.cancelSend(_buildActionContext(DetailsMenuAction.CancelSend)),
           action: DetailsMenuAction.CancelSend,
         ),
-      if (widget.controller.isEditable(part))
+      if (widget.controller.isEditable(chat, part))
         DetailsMenuActionWidget(
           onTap: () => popup_message_actions.edit(_buildActionContext(DetailsMenuAction.Edit)),
           customTitle: canEdit ? 'Edit' : 'Edit (too old)',

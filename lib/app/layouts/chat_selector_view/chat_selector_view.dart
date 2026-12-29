@@ -63,6 +63,7 @@ class ChatSelectorViewState extends State<ChatSelectorView> with ThemeHelpers {
         }, Priority.animation);
 
         _debounce = null;
+        if (!mounted) return;
         setState(() {
           filteredChats = List<Chat>.from(searchChats);
         });
@@ -87,6 +88,15 @@ class ChatSelectorViewState extends State<ChatSelectorView> with ThemeHelpers {
   }
 
   @override
+  void dispose() {
+    _debounce?.cancel();
+    searchController.dispose();
+    searchNode.dispose();
+    addressScrollController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return BBScaffold(
       safeAreaTop: true,
@@ -99,7 +109,10 @@ class ChatSelectorViewState extends State<ChatSelectorView> with ThemeHelpers {
             ? [
                 TextButton(
                   onPressed: () {
-                    final selected = filteredChats.where((c) => selectedGuids.contains(c.guid)).toList();
+                    // Resolve against allChats (not filteredChats) so chats selected
+                    // before applying a search query aren't dropped when tapping Done.
+                    final source = ChatsSvc.allChats.isNotEmpty ? ChatsSvc.allChats : filteredChats;
+                    final selected = source.where((c) => selectedGuids.contains(c.guid)).toList();
                     widget.onMultiSelect!(selected);
                     Navigator.of(context).pop(selected);
                   },

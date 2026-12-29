@@ -51,7 +51,7 @@ class KeyboardShortcutHandler {
         if (message != null) {
           final state = service!.getOrCreateState(message);
           final part = state.parts.where((p) => p.text?.isNotEmpty ?? false).lastOrNull;
-          if (part != null && state.isEditable(part) && state.isRecentEnoughToEdit) {
+          if (part != null && state.isEditable(chat, part) && state.isRecentEnoughToEdit) {
             final FocusNode? node = Capabilities.prefersDesktopInteractions ? FocusNode() : null;
             controller.editing.add(MessageEditEntry(
               message: message,
@@ -77,11 +77,19 @@ class KeyboardShortcutHandler {
       }
     }
 
+    final hasSendableContent =
+        !isNullOrEmpty(messageTextController.text) ||
+        !isNullOrEmpty(controller.subjectTextController.text) ||
+        controller.pickedAttachments.isNotEmpty ||
+        controller.pendingGame.value != null;
+
     // Desktop/Web: Enter (without modifier) sends message
     if (Capabilities.prefersDesktopInteractions &&
         ev.logicalKey.isEnter &&
         !HardwareKeyboard.instance.isShiftPressed) {
-      sendMessage();
+      if (hasSendableContent) {
+        sendMessage();
+      }
       controller.focusNode.requestFocus();
       return KeyEventResult.handled;
     }
@@ -90,7 +98,7 @@ class KeyboardShortcutHandler {
     if (Capabilities.prefersDesktopInteractions) return KeyEventResult.ignored;
     if ((ev.physicalKey == PhysicalKeyboardKey.enter || ev.physicalKey == PhysicalKeyboardKey.numpadEnter) &&
         SettingsSvc.settings.sendWithReturn.value) {
-      if (!isNullOrEmpty(messageTextController.text) || !isNullOrEmpty(controller.subjectTextController.text)) {
+      if (hasSendableContent) {
         sendMessage();
       } else {
         controller.subjectTextController.text = "";

@@ -68,8 +68,8 @@ class TextFieldComponent extends StatefulWidget {
 
 class TextFieldComponentState extends State<TextFieldComponent> {
   late ConversationViewController? controller;
-  late final FocusNode? focusNode;
-  late final RecorderController? recorderController;
+  FocusNode? focusNode;
+  RecorderController? recorderController;
   late final List<PlatformFile> initialAttachments;
   late final MentionTextEditingController textController;
   late final SpellCheckTextEditingController? subjectTextController;
@@ -95,9 +95,7 @@ class TextFieldComponentState extends State<TextFieldComponent> {
     sendMessage = widget.sendMessage;
 
     // add a listener to recorderController to update isRecordingNotifier
-    recorderController?.addListener(() {
-      isRecordingNotifier.value = recorderController?.isRecording ?? false;
-    });
+    recorderController?.addListener(_onRecorderChanged);
 
     _configureHandlers();
     _fieldFocusNode = controller?.focusNode ?? focusNode;
@@ -114,6 +112,11 @@ class TextFieldComponentState extends State<TextFieldComponent> {
 
   FocusNode? _fieldFocusNode;
 
+  void _onRecorderChanged() {
+    if (!mounted) return;
+    isRecordingNotifier.value = recorderController?.isRecording ?? false;
+  }
+
   /// The formatting panel and the chat creator's attachment picker both stand in for the keyboard: the panel goes
   /// when the field loses focus, and focusing the field closes the picker
   void _onFieldFocusChange() {
@@ -123,6 +126,7 @@ class TextFieldComponentState extends State<TextFieldComponent> {
 
   @override
   void dispose() {
+    recorderController?.removeListener(_onRecorderChanged);
     _fieldFocusNode?.removeListener(_onFieldFocusChange);
     // dispose of the ValueNotifier when the state is disposed
     isRecordingNotifier.dispose();
@@ -132,8 +136,17 @@ class TextFieldComponentState extends State<TextFieldComponent> {
   @override
   void didUpdateWidget(TextFieldComponent oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.controller != oldWidget.controller) {
+    if (widget.recorderController != oldWidget.recorderController) {
+      recorderController?.removeListener(_onRecorderChanged);
+      recorderController = widget.recorderController;
+      recorderController?.addListener(_onRecorderChanged);
+    }
+    if (widget.controller != oldWidget.controller || widget.focusNode != oldWidget.focusNode) {
+      _fieldFocusNode?.removeListener(_onFieldFocusChange);
       controller = widget.controller;
+      focusNode = widget.focusNode;
+      _fieldFocusNode = controller?.focusNode ?? focusNode;
+      _fieldFocusNode?.addListener(_onFieldFocusChange);
       _configureHandlers();
     }
   }
@@ -313,7 +326,7 @@ class TextFieldComponentState extends State<TextFieldComponent> {
                           HapticFeedback.selectionClick();
                         },
                         onSubmitted: (String value) {
-                          controller?.subjectFocusNode.requestFocus();
+                          controller?.focusNode.requestFocus();
                         },
                         contentInsertionConfiguration: ContentInsertionConfiguration(
                           onContentInserted: onContentCommit,

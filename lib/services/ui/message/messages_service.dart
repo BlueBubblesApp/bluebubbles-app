@@ -731,7 +731,7 @@ class MessagesService extends GetxController {
     List<Message> messagesRef,
   ) {
     chat = c;
-    Get.put<String>(tag, tag: 'lastReloadedChat');
+    _setLastReloadedChat(tag);
 
     updateFunc = onUpdatedMessage;
     removeFunc = onDeletedMessage;
@@ -834,8 +834,15 @@ class MessagesService extends GetxController {
 
   void reload() {
     messagesLoaded = false;
-    Get.put<String>(tag, tag: 'lastReloadedChat');
+    _setLastReloadedChat(tag);
     Get.reload<MessagesService>(tag: tag, force: true);
+  }
+
+  static void _setLastReloadedChat(String guid) {
+    if (Get.isRegistered<String>(tag: 'lastReloadedChat')) {
+      Get.delete<String>(tag: 'lastReloadedChat', force: true);
+    }
+    Get.put<String>(guid, tag: 'lastReloadedChat');
   }
 
   /// Adds [message] to the active chat view if it is not already present.

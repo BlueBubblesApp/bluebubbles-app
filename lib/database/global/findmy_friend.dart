@@ -39,17 +39,21 @@ class FindMyFriend {
   String? get stableId => handle?.uniqueAddressAndService ?? handleAddress;
 
   factory FindMyFriend.fromJson(Map<String, dynamic> json, {Handle? handle}) {
-    final rawAddress = (json["handle"] ?? json["title"]) as String?;
+    final rawAddress = (json["handle"] is String ? json["handle"] : null) ?? (json["title"] as String?);
+    final coords = json["coordinates"] is List ? json["coordinates"] as List : null;
+    final rawLat = (coords != null && coords.isNotEmpty) ? coords[0] : null;
+    final rawLng = (coords != null && coords.length > 1) ? coords[1] : null;
+    final rawUpdated = json["last_updated"];
     return FindMyFriend(
-      latitude: json["coordinates"]?[0].toDouble(),
-      longitude: json["coordinates"]?[1].toDouble(),
+      latitude: rawLat is num ? rawLat.toDouble() : null,
+      longitude: rawLng is num ? rawLng.toDouble() : null,
       longAddress: json["long_address"],
       shortAddress: json["short_address"],
       title: json["title"],
       subtitle: json["subtitle"],
       handleAddress: rawAddress,
       handle: handle ?? _findCachedHandle(rawAddress),
-      lastUpdated: (json["last_updated"] ?? 0) == 0 ? null : DateTime.fromMillisecondsSinceEpoch(json["last_updated"]),
+      lastUpdated: (rawUpdated is int && rawUpdated != 0) ? DateTime.fromMillisecondsSinceEpoch(rawUpdated) : null,
       status: LocationStatus.values.firstWhereOrNull((e) => e.name == json["status"]),
       locatingInProgress: json["is_locating_in_progress"] ?? false,
     );

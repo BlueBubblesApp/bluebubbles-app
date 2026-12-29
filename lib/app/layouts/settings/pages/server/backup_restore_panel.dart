@@ -357,9 +357,17 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
       onYes: () async {
         Navigator.of(context, rootNavigator: true).pop();
         try {
+          final rawPinned = item["pinnedChats"];
+          if (rawPinned != null && rawPinned is! List) {
+            throw const FormatException("Invalid pinnedChats format in settings backup");
+          }
+          final rawGroups = item["customGroups"];
+          if (rawGroups != null && rawGroups is! List) {
+            throw const FormatException("Invalid customGroups format in settings backup");
+          }
+          final pinnedChats = rawPinned as List<dynamic>?;
+          final customGroups = rawGroups as List<dynamic>?;
           Settings.updateFromMap(item, includeAll: false);
-          showSnackbar("Success", "Settings restored successfully", type: SnackbarType.success);
-          final pinnedChats = item["pinnedChats"] as List<dynamic>?;
           if (pinnedChats != null) {
             final result = await PinnedChatsBackup.restore(pinnedChats);
             if (result.skipped.isNotEmpty && context.mounted) {
@@ -370,7 +378,6 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
               );
             }
           }
-          final customGroups = item["customGroups"] as List<dynamic>?;
           if (customGroups != null) {
             final result = await CustomGroupsBackup.restore(customGroups);
             if (result.skipped.isNotEmpty && context.mounted) {
@@ -381,6 +388,7 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
               );
             }
           }
+          showSnackbar("Success", "Settings restored successfully", type: SnackbarType.success);
         } catch (e, s) {
           Logger.error("Failed to restore settings backup!", error: e, trace: s);
           showSnackbar("Error", "Failed to restore settings backup! Error: ${e.toString()}", type: SnackbarType.error);
@@ -565,9 +573,17 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
         try {
           String jsonString = const Utf8Decoder().convert(bytes);
           Map<String, dynamic> json = jsonDecode(jsonString);
+          final rawPinned = json["pinnedChats"];
+          if (rawPinned != null && rawPinned is! List) {
+            throw const FormatException("Invalid pinnedChats format in settings backup");
+          }
+          final rawGroups = json["customGroups"];
+          if (rawGroups != null && rawGroups is! List) {
+            throw const FormatException("Invalid customGroups format in settings backup");
+          }
+          final pinnedChats = rawPinned as List<dynamic>?;
+          final customGroups = rawGroups as List<dynamic>?;
           Settings.updateFromMap(json, includeAll: false);
-          showSnackbar("Success", "Settings restored successfully", type: SnackbarType.success);
-          final pinnedChats = json["pinnedChats"] as List<dynamic>?;
           if (pinnedChats != null) {
             final result = await PinnedChatsBackup.restore(pinnedChats);
             if (result.skipped.isNotEmpty && context.mounted) {
@@ -578,7 +594,6 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
               );
             }
           }
-          final customGroups = json["customGroups"] as List<dynamic>?;
           if (customGroups != null) {
             final result = await CustomGroupsBackup.restore(customGroups);
             if (result.skipped.isNotEmpty && context.mounted) {
@@ -589,6 +604,7 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
               );
             }
           }
+          showSnackbar("Success", "Settings restored successfully", type: SnackbarType.success);
         } catch (e, s) {
           Logger.error("Failed to restore settings backup!", error: e, trace: s);
           showSnackbar("Error", "Failed to restore settings backup! Error: ${e.toString()}", type: SnackbarType.error);

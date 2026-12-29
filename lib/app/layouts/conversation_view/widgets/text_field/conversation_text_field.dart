@@ -366,7 +366,7 @@ class ConversationTextFieldState extends CustomState<ConversationTextField, void
       if (!await confirmLargeAttachments(context, controller.pickedAttachments)) return;
       await controller.send(
         SendData(
-          attachments: controller.pickedAttachments,
+          attachments: List.of(controller.pickedAttachments),
           text: text,
           runs: controller.textController.sendableRuns,
           subject: controller.subjectTextController.text,

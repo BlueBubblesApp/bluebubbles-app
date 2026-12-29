@@ -239,15 +239,19 @@ Future<List<Map>> fetchFirebaseProjects(String token) async {
   try {
     // query firebase projects
     final response = await HttpSvc.firebase.getFirebaseProjects(token);
-    final projects = response.data['results'];
+    final projects = response.data is Map ? (response.data['results'] as List<dynamic>? ?? const []) : const [];
     List<Object> errors = [];
     // find projects with RTDB or cloud firestore
     if (projects.isNotEmpty) {
-      for (Map e in projects) {
-        if (e['resources']['realtimeDatabaseInstance'] != null) {
+      for (final raw in projects) {
+        if (raw is! Map) continue;
+        final Map e = raw;
+        final resources = e['resources'];
+        final rtdbInstance = resources is Map ? resources['realtimeDatabaseInstance'] : null;
+        if (rtdbInstance != null) {
           try {
             final serverUrlResponse = await HttpSvc.firebase.getServerUrlRTDB(
-              e['resources']['realtimeDatabaseInstance'],
+              rtdbInstance,
               token,
             );
             e['serverUrl'] = serverUrlResponse.data['serverUrl'];

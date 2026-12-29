@@ -97,6 +97,10 @@ Future<void> _migrationIsolateEntry((String, String, String, int, SendPort, Root
     sendPort.send(MigrationResult(success: false, error: 'Unknown storage engine ($fromKey -> $toKey)'));
     return;
   }
+  if (from == to) {
+    sendPort.send(MigrationResult(success: false, error: 'Source and target storage engines are identical ($fromKey)'));
+    return;
+  }
 
   final sourceBackend = createBuiltInMigrationBackend(from);
   final targetBackend = createBuiltInMigrationBackend(to);

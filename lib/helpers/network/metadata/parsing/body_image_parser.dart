@@ -117,7 +117,8 @@ class BodyImageParser extends MetadataDocumentParser {
     }
 
     // `srcset` as a last resort: take the first candidate.
-    final srcset = attributes['srcset']?.trim() ?? attributes['data-srcset']?.trim();
+    final rawSrcset = attributes['srcset']?.trim();
+    final srcset = (rawSrcset != null && rawSrcset.isNotEmpty) ? rawSrcset : attributes['data-srcset']?.trim();
     if (srcset != null && srcset.isNotEmpty) {
       final first = srcset.split(',').first.trim().split(RegExp(r'\s+')).first;
       if (first.isNotEmpty && !first.startsWith('data:')) return first;
