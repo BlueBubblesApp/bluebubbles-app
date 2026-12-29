@@ -784,6 +784,92 @@ void main() {
       expect(() => navSvc.openFindMy(), returnsNormally);
       expect(() => navSvc.back(), returnsNormally);
     });
+
+    testWidgets('nested panes with onDidRemovePage bubble maybePop and keep initial page intact on back/pop', (
+      tester,
+    ) async {
+      final removedPages = <Page<Object?>>[];
+      late BuildContext rightRootCtx;
+      BuildContext? pushedCtx;
+
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(size: Size(1200, 800)),
+          child: GetMaterialApp(
+            navigatorKey: navSvc.key,
+            navigatorObservers: [navSvc.sectionObserver],
+            home: Scaffold(
+              body: Row(
+                children: [
+                  Expanded(
+                    child: Navigator(
+                      key: Get.nestedKey(1),
+                      onDidRemovePage: removedPages.add,
+                      pages: const [MaterialPage<void>(name: 'initial', child: Text('LeftInitial'))],
+                    ),
+                  ),
+                  Expanded(
+                    child: Navigator(
+                      key: Get.nestedKey(2),
+                      observers: [navSvc.chatPaneObserver, navSvc.paneRouteObserver],
+                      onDidRemovePage: removedPages.add,
+                      pages: [
+                        MaterialPage<void>(
+                          name: 'initial',
+                          child: Builder(
+                            builder: (ctx) {
+                              rightRootCtx = ctx;
+                              return const Text('RightInitial');
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final rightNav = Get.keys[2]!.currentState!;
+      expect(rightNav.canPop(), isFalse);
+      expect(await rightNav.maybePop(), isFalse);
+      expect(navSvc.back(), isFalse);
+      // Duplicate/stray NavigationSvc.pop on the root page must not pop the initial page.
+      navSvc.pop(rightRootCtx);
+      await tester.pumpAndSettle();
+      expect(find.text('RightInitial'), findsOneWidget);
+      expect(removedPages, isEmpty);
+
+      // Pushing a route and popping it returns cleanly to the initial page.
+      unawaited(
+        navSvc.push(
+          rightRootCtx,
+          Builder(
+            builder: (ctx) {
+              pushedCtx = ctx;
+              return const Text('PushedPage');
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('PushedPage'), findsOneWidget);
+      expect(navSvc.chatPaneOpen.value, isTrue);
+
+      navSvc.pop(pushedCtx!);
+      await tester.pumpAndSettle();
+      expect(find.text('RightInitial'), findsOneWidget);
+      expect(navSvc.chatPaneOpen.value, isFalse);
+
+      // A second pop after returning to initial still preserves the initial page.
+      navSvc.pop(rightRootCtx);
+      await tester.pumpAndSettle();
+      expect(find.text('RightInitial'), findsOneWidget);
+      expect(removedPages, isEmpty);
+    });
   });
 
   // ===========================================================================

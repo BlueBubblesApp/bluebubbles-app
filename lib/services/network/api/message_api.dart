@@ -78,7 +78,7 @@ class MessageApi {
           "sort": sort,
           "before": before,
           "after": after,
-          if (dateField != null) "dateField": dateField,
+          "dateField": ?dateField,
           "chatGuid": chatGuid,
           "offset": offset,
           "limit": limit,

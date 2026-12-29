@@ -31,11 +31,11 @@ class FullSyncManager extends SyncManager {
     int? endTimestamp,
     this.messageCount = 25,
     this.skipEmptyChats = true,
-    bool saveLogs = false,
+    super.saveLogs,
     this.syncGroupChatIcons = false,
     this.syncTimeFilter,
     this.origin,
-  }) : super("Full", saveLogs: saveLogs) {
+  }) : super("Full") {
     if (endTimestamp != null) {
       this.endTimestamp = endTimestamp;
     }

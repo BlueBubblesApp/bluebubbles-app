@@ -1,5 +1,4 @@
 import 'package:bluebubbles/database/database.dart';
-import 'package:bluebubbles/database/drift/app_database.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/backend/actions/chat_actions.dart';
 import 'package:bluebubbles/services/backend/actions/sync_actions.dart';

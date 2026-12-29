@@ -325,7 +325,7 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
         json["pinnedChats"] = PinnedChatsBackup.exportList();
         json["customGroups"] = await CustomGroupsBackup.exportList();
         Response response = await HttpSvc.backup.setSettings(item["name"], json);
-        if (!context.mounted) return;
+        if (!mounted) return;
         Navigator.of(context, rootNavigator: true).pop();
         if (response.statusCode != 200) {
           showSnackbar("Error", "Something went wrong", type: SnackbarType.error);
@@ -370,7 +370,7 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
           Settings.updateFromMap(item, includeAll: false);
           if (pinnedChats != null) {
             final result = await PinnedChatsBackup.restore(pinnedChats);
-            if (result.skipped.isNotEmpty && context.mounted) {
+            if (result.skipped.isNotEmpty && mounted) {
               BackupRestoreDialogs.showRestoreSummary(
                 context: context,
                 title: "Some Pinned Chats Couldn't Be Restored",
@@ -380,7 +380,7 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
           }
           if (customGroups != null) {
             final result = await CustomGroupsBackup.restore(customGroups);
-            if (result.skipped.isNotEmpty && context.mounted) {
+            if (result.skipped.isNotEmpty && mounted) {
               BackupRestoreDialogs.showRestoreSummary(
                 context: context,
                 title: "Some Custom Group Chats Couldn't Be Restored",
@@ -399,7 +399,7 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
 
   Future<void> _createSettingsBackup() async {
     final destination = await showMethodDialog();
-    if (destination == null || !context.mounted) return;
+    if (destination == null || !mounted) return;
     final deviceName = await defaultName();
     final TextEditingController nameController = TextEditingController(text: deviceName);
     final TextEditingController descController = TextEditingController();
@@ -427,7 +427,9 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
       // Dismiss the name-entry dialog (also on the root navigator) before
       // performing the backup. Using the non-root navigator here would pop
       // the settings page instead, leaving the dialog stuck open.
-      Navigator.of(_context, rootNavigator: true).pop();
+      if (_context.mounted) {
+        Navigator.of(_context, rootNavigator: true).pop();
+      }
       Map<String, dynamic> json = SettingsSvc.settings.toMap(includeAll: false);
       if (desc.isNotEmpty) {
         json["description"] = desc;
@@ -482,7 +484,7 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
       if (destination.isCloud) refresh();
     }
 
-    if (!context.mounted) return;
+    if (!mounted) return;
     showBBDialog(
       context: context,
       title: "Settings Backup Creation",
@@ -563,7 +565,7 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
     final res = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: ["json"]);
     if (res == null) return;
     final bytes = await res.readAsBytes();
-    if (!context.mounted) return;
+    if (!mounted) return;
     BackupRestoreDialogs.showConfirmation(
       context: context,
       title: "Restore Settings?",
@@ -586,7 +588,7 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
           Settings.updateFromMap(json, includeAll: false);
           if (pinnedChats != null) {
             final result = await PinnedChatsBackup.restore(pinnedChats);
-            if (result.skipped.isNotEmpty && context.mounted) {
+            if (result.skipped.isNotEmpty && mounted) {
               BackupRestoreDialogs.showRestoreSummary(
                 context: context,
                 title: "Some Pinned Chats Couldn't Be Restored",
@@ -596,7 +598,7 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
           }
           if (customGroups != null) {
             final result = await CustomGroupsBackup.restore(customGroups);
-            if (result.skipped.isNotEmpty && context.mounted) {
+            if (result.skipped.isNotEmpty && mounted) {
               BackupRestoreDialogs.showRestoreSummary(
                 context: context,
                 title: "Some Custom Group Chats Couldn't Be Restored",
@@ -659,7 +661,7 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
 
   Future<void> _createThemeBackup() async {
     final destination = await showMethodDialog();
-    if (destination == null || !context.mounted) return;
+    if (destination == null || !mounted) return;
     List<ThemeStruct> allThemes = ThemeSvc.getThemes().where((element) => !_isPresetTheme(element)).toList();
     if (allThemes.isEmpty) {
       return showSnackbar("Notice", "No custom themes found!", type: SnackbarType.error);
@@ -723,7 +725,7 @@ class _BackupRestorePanelState extends State<BackupRestorePanel> with ThemeHelpe
     final res = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: ["json"]);
     if (res == null) return;
     final bytes = await res.readAsBytes();
-    if (!context.mounted) return;
+    if (!mounted) return;
 
     BackupRestoreDialogs.showConfirmation(
       context: context,

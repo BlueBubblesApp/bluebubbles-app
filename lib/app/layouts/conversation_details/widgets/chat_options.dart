@@ -507,7 +507,8 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
           ),
           onTap: () async {
             final date = await showTimeframePicker("Select Timeframe", context, additionalTimeframes: {"6 Hours": 6});
-            if (date == null) return;
+            if (date == null || !context.mounted) return;
+            final rootNavigator = Navigator.of(context, rootNavigator: true);
             showDialog(
               context: context,
               builder: (context) => AlertDialog(
@@ -528,7 +529,7 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
                     .reversed
                     .where((e) => e.dateCreated != null && e.dateCreated!.isAfter(date));
             if (messages.isEmpty) {
-              Navigator.of(context, rootNavigator: true).pop();
+              rootNavigator.pop();
               showSnackbar("Error", "No messages found!", type: SnackbarType.error);
               return;
             }
@@ -549,12 +550,13 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
             File file = File(filePath);
             await file.create(recursive: true);
             await file.writeAsString(lines.join('\n'));
-            Navigator.of(context, rootNavigator: true).pop();
+            rootNavigator.pop();
             showSnackbar("Success", "Saved transcript to the downloads folder", type: SnackbarType.success);
           },
           onLongPress: () async {
             final date = await showTimeframePicker("Select Timeframe", context, additionalTimeframes: {"6 Hours": 6});
-            if (date == null) return;
+            if (date == null || !context.mounted) return;
+            final rootNavigator = Navigator.of(context, rootNavigator: true);
             showDialog(
               context: context,
               builder: (context) => AlertDialog(
@@ -575,7 +577,7 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
                     .reversed
                     .where((e) => e.dateCreated != null && e.dateCreated!.isAfter(date));
             if (messages.isEmpty) {
-              Navigator.of(context, rootNavigator: true).pop();
+              rootNavigator.pop();
               showSnackbar("Error", "No messages found!", type: SnackbarType.error);
               return;
             }
@@ -670,7 +672,7 @@ class _ChatOptionsState extends State<ChatOptions> with ThemeHelpers {
             File file = File(filePath);
             await file.create(recursive: true);
             await file.writeAsBytes(await doc.save());
-            Navigator.of(context, rootNavigator: true).pop();
+            rootNavigator.pop();
             showSnackbar("Success", "Saved transcript to the downloads folder", type: SnackbarType.success);
           },
         ),

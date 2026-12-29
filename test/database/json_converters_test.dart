@@ -56,11 +56,11 @@ void main() {
       expect(decodedPd?.appData?.first.appName, 'GamePigeon');
       expect(decodePayloadData('invalid'), isNull);
 
-      final phones = [ContactPhone(number: '+15551234567', label: 'mobile')];
+      final phones = [const ContactPhone(number: '+15551234567', label: 'mobile')];
       expect(decodeContactPhones(encodeContactPhones(phones)).first.number, '+15551234567');
       expect(decodeContactPhones('{"bad":true}'), isEmpty);
 
-      final emails = [ContactEmail(address: 'a@b.com', label: 'work')];
+      final emails = [const ContactEmail(address: 'a@b.com', label: 'work')];
       expect(decodeContactEmails(encodeContactEmails(emails)).first.address, 'a@b.com');
       expect(decodeContactEmails('{bad'), isEmpty);
     });

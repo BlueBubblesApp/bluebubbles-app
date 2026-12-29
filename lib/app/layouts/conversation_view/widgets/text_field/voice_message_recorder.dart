@@ -22,7 +22,7 @@ class VoiceMessageRecorder extends StatefulWidget {
   final bool samsung;
 
   @override
-  _VoiceMessageRecorderState createState() => _VoiceMessageRecorderState();
+  State<VoiceMessageRecorder> createState() => _VoiceMessageRecorderState();
 }
 
 class _VoiceMessageRecorderState extends State<VoiceMessageRecorder> {

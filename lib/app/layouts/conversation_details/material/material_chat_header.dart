@@ -79,7 +79,9 @@ class ExpressiveChatHeader extends StatelessWidget {
                             MenuItemRow(
                               icon: Icons.photo_outlined,
                               label: "Change photo",
-                              onTap: () => hideMenu().then((_) => photo_actions.updatePhoto(overlayContext, chat)),
+                              onTap: () => hideMenu().then((_) {
+                                if (context.mounted) photo_actions.updatePhoto(context, chat);
+                              }),
                             ),
                             Obx(
                               () => chatState.customAvatarPath.value != null
@@ -87,8 +89,9 @@ class ExpressiveChatHeader extends StatelessWidget {
                                       icon: Icons.close,
                                       label: "Remove photo",
                                       iconColor: colorScheme.primary,
-                                      onTap: () =>
-                                          hideMenu().then((_) => photo_actions.deletePhoto(overlayContext, chat)),
+                                      onTap: () => hideMenu().then((_) {
+                                        if (context.mounted) photo_actions.deletePhoto(context, chat);
+                                      }),
                                     )
                                   : const SizedBox.shrink(),
                             ),

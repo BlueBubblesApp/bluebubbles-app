@@ -67,9 +67,9 @@ class SliverSettingsActionOrder extends StatelessWidget {
 
   Widget _list() => SliverReorderableList(
     itemCount: actions.length,
-    onReorder: (from, to) {
+    onReorderItem: (from, to) {
       final moved = [...actions];
-      moved.insert(to > from ? to - 1 : to, moved.removeAt(from));
+      moved.insert(to, moved.removeAt(from));
       onReorder(moved);
     },
     proxyDecorator: (child, _, _) =>

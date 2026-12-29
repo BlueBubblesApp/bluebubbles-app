@@ -233,7 +233,7 @@ class ThemeManagementSection extends StatelessWidget {
 
   Future<void> _generateFromSeed(BuildContext context) async {
     final picked = await showColorPickerDialog(context, context.theme.colorScheme.primary);
-    if (picked != null) {
+    if (picked != null && context.mounted) {
       controller.generateFromSeed(context, picked);
     }
   }
@@ -241,10 +241,12 @@ class ThemeManagementSection extends StatelessWidget {
   Future<void> _toggleGradient(BuildContext context, bool value) async {
     controller.activeTheme.gradientBg = value;
     await ThemeSvc.saveTheme(controller.activeTheme);
-    if (controller.isDark.value) {
-      await ThemeSvc.changeTheme(context, dark: controller.activeTheme);
-    } else {
-      await ThemeSvc.changeTheme(context, light: controller.activeTheme);
+    if (context.mounted) {
+      if (controller.isDark.value) {
+        await ThemeSvc.changeTheme(context, dark: controller.activeTheme);
+      } else {
+        await ThemeSvc.changeTheme(context, light: controller.activeTheme);
+      }
     }
     controller.bump();
   }
@@ -304,7 +306,7 @@ class _ExportDialog extends StatelessWidget {
             Container(
               constraints: const BoxConstraints(maxHeight: 200),
               decoration: BoxDecoration(
-                color: context.theme.colorScheme.surfaceVariant.withValues(alpha: 0.5),
+                color: context.theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: context.theme.colorScheme.outline.withValues(alpha: 0.3)),
               ),

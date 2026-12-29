@@ -141,6 +141,7 @@ class NotificationSettingsDialog extends StatelessWidget {
                 chat.muteArgs = null;
                 ChatRepo.upsertChat(chat, updateFields: const {ChatUpdateField.muteType, ChatUpdateField.muteArgs});
               } else {
+                final rootNavigator = Navigator.of(context, rootNavigator: true);
                 final messageDate = await showDatePicker(
                   context: context,
                   initialDate: DateTime.now().toLocal(),
@@ -150,7 +151,7 @@ class NotificationSettingsDialog extends StatelessWidget {
                       ? DatePickerEntryMode.input
                       : DatePickerEntryMode.calendar,
                 );
-                if (messageDate != null) {
+                if (messageDate != null && context.mounted) {
                   final messageTime = await showTimePicker(
                     context: context,
                     initialTime: TimeOfDay.now(),
@@ -174,6 +175,8 @@ class NotificationSettingsDialog extends StatelessWidget {
                     EventDispatcherSvc.emit("refresh", null);
                   }
                 }
+                rootNavigator.pop();
+                return;
               }
               Navigator.of(context, rootNavigator: true).pop();
             },
@@ -190,6 +193,7 @@ class NotificationSettingsDialog extends StatelessWidget {
               if (chat.parsedMuteType == ChatMuteType.textDetection) {
                 controller.text = chat.muteArgs!;
               }
+              final rootNavigator = Navigator.of(context, rootNavigator: true);
               await showDialog(context: context, builder: (context) => TextDetectionDialog(controller));
               ChatsSvc.setChatMuted(chat, false);
               chat.muteType = ChatMuteType.textDetection.key;
@@ -197,7 +201,7 @@ class NotificationSettingsDialog extends StatelessWidget {
               ChatRepo.upsertChat(chat, updateFields: const {ChatUpdateField.muteType, ChatUpdateField.muteArgs});
               updateParent.call();
               EventDispatcherSvc.emit("refresh", null);
-              Navigator.of(context, rootNavigator: true).pop();
+              rootNavigator.pop();
             },
           ),
           ListTile(

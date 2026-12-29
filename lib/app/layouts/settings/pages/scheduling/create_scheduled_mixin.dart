@@ -92,6 +92,7 @@ mixin CreateScheduledMixin<T extends StatefulWidget> on State<T> {
         ? {"type": "once"}
         : {"type": "recurring", "interval": repeatInterval.value, "intervalType": frequency.value};
 
+    final navigator = Navigator.of(context);
     Response response;
     if (existingMessage != null) {
       response = await HttpSvc.message.updateScheduled(
@@ -113,7 +114,7 @@ mixin CreateScheduledMixin<T extends StatefulWidget> on State<T> {
     if (Capabilities.prefersDesktopInteractions) {
       Get.close(1);
     } else {
-      Navigator.of(context).pop();
+      navigator.pop();
     }
 
     if (response.statusCode == 200 && response.data != null) {
@@ -124,7 +125,7 @@ mixin CreateScheduledMixin<T extends StatefulWidget> on State<T> {
         }
       }
       final message = ScheduledMessage.fromJson(data);
-      Navigator.of(context).pop(message);
+      navigator.pop(message);
     } else {
       Logger.error("Scheduled message error: ${response.statusCode}");
       Logger.error(response.data);

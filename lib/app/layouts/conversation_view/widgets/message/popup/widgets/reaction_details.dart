@@ -50,7 +50,7 @@ class ReactionDetails extends StatelessWidget {
                 shrinkWrap: true,
                 physics: ThemeSwitcher.getScrollPhysics(),
                 scrollDirection: Axis.horizontal,
-                findChildIndexCallback: (key) => findChildIndexByKey(reactions, key, (item) => item.guid),
+                findItemIndexCallback: (key) => findChildIndexByKey(reactions, key, (item) => item.guid),
                 separatorBuilder: (context, index) => const SizedBox(width: 10),
                 itemBuilder: (context, index) {
                   final message = reactions[index];

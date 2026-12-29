@@ -173,7 +173,12 @@ class Video extends StatefulWidget {
   });
 
   @override
-  State<Video> createState() => throw Exception();
+  State<Video> createState() => _StubVideoState();
+}
+
+class _StubVideoState extends State<Video> {
+  @override
+  Widget build(BuildContext context) => throw UnimplementedError('Video widget is not supported on web');
 }
 
 class Media {

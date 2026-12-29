@@ -294,7 +294,7 @@ Future<AppDbBenchmarkHarness> createNativeObjectBoxHarness(Directory tempDir, St
         final attMessageIndexes = <int>{for (final a in dataset.attachments) a.messageIndex};
         final latestMessageIndexes = <int>{
           for (final idx in dataset.chatLatestMessageIndex)
-            if (idx != null) idx,
+            ?idx,
         };
         final retainedMsgs = <int, obx_io.Message>{};
         const msgChunk = 50000;

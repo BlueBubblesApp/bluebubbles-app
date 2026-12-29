@@ -2,9 +2,6 @@ import 'dart:convert';
 
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
-import 'package:bluebubbles/helpers/network/network_error_handler.dart';
-import 'package:bluebubbles/helpers/network/network_helpers.dart';
-import 'package:bluebubbles/helpers/network/url_utils.dart';
 import 'package:bluebubbles/services/network/server_refusal.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';

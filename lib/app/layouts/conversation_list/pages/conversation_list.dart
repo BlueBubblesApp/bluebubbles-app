@@ -28,7 +28,6 @@ import 'package:bluebubbles/app/layouts/conversation_list/pages/cupertino_conver
 import 'package:bluebubbles/app/layouts/conversation_list/pages/material_conversation_list.dart';
 import 'package:bluebubbles/app/layouts/conversation_list/pages/samsung_conversation_list.dart';
 import 'package:bluebubbles/app/wrappers/theme_switcher.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 
@@ -96,14 +95,18 @@ class ConversationListController extends StatefulController {
     final XFile? file = await ImagePicker().pickImage(source: ImageSource.camera);
     if (file == null) return;
 
+    final bytes = await file.readAsBytes();
+    final size = await file.length();
+    if (!context.mounted) return;
+
     openNewChatCreator(
       context,
       existing: [
         PlatformFile(
           name: basename(file.path),
           path: file.path,
-          bytes: await file.readAsBytes(),
-          size: await file.length(),
+          bytes: bytes,
+          size: size,
         ),
       ],
     );
@@ -313,9 +316,7 @@ class _ConversationListState extends CustomState<ConversationList, void, Convers
               child: Navigator(
                 key: Get.nestedKey(1),
                 requestFocus: false,
-                onPopPage: (route, _) {
-                  return false;
-                },
+                onDidRemovePage: (_) {},
                 pages: [MaterialPage(name: "initial", child: chatList)],
               ),
             );
@@ -328,10 +329,8 @@ class _ConversationListState extends CustomState<ConversationList, void, Convers
             return Navigator(
               key: Get.nestedKey(2),
               observers: [NavigationSvc.chatPaneObserver, NavigationSvc.paneRouteObserver],
-              onPopPage: (route, _) {
-                return false;
-              },
-              pages: [const MaterialPage(name: "initial", child: InitialWidgetRight())],
+              onDidRemovePage: (_) {},
+              pages: const [MaterialPage(name: "initial", child: InitialWidgetRight())],
             );
           },
         ),

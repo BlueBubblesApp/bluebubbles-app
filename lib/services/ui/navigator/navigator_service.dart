@@ -315,7 +315,10 @@ class NavigatorService {
 
   void backConversationView(BuildContext context) => back();
 
-  void pop(BuildContext context, [Object? result]) => Navigator.of(context).pop(result);
+  void pop(BuildContext context, [Object? result]) {
+    final nav = Navigator.of(context);
+    if (nav.canPop()) nav.pop(result);
+  }
 
   /// Remember to call `await ChatsSvc.setAllInactive()` after calling this function
   void closeAllConversationView(BuildContext context) => _right?.popUntil((route) => route.isFirst);

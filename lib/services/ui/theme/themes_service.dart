@@ -519,7 +519,6 @@ class ThemesService {
         surface: surface,
         onSurface: onSurface,
         surfaceContainerHighest: surfaceVariant,
-        surfaceVariant: surfaceVariant,
         onSurfaceVariant: onSurfaceVariant,
         outline: outline,
         outlineVariant: outlineVariant,
@@ -735,7 +734,7 @@ class ThemesService {
 
     // Build a CorePalette from the dominant seed color so we can reuse all 9
     // existing variant algorithms in materialYouTheme().
-    final corePalette = mui_utils.CorePalette.of(lightScheme.primary.value);
+    final corePalette = mui_utils.CorePalette.of(lightScheme.primary.toARGB32());
 
     final result = <MaterialYouVariant, ({ThemeData light, ThemeData dark})>{};
     for (final variant in MaterialYouVariant.values) {
@@ -846,7 +845,7 @@ class ThemesService {
       return ThemePair(light: light, dark: dark);
     }
 
-    CorePalette palette = CorePalette.of(desktopAccentColor!.value);
+    CorePalette palette = CorePalette.of(desktopAccentColor!.toARGB32());
 
     light = light.copyWith(
       colorScheme: light.colorScheme.copyWith(
@@ -868,7 +867,9 @@ class ThemesService {
         onErrorContainer: light.colorScheme.onErrorContainer.harmonizeWith(Color(palette.error.get(10))),
         surface: light.colorScheme.surface.harmonizeWith(Color(palette.neutral.get(99))),
         onSurface: light.colorScheme.onSurface.harmonizeWith(Color(palette.neutral.get(10))),
-        surfaceVariant: light.colorScheme.surfaceVariant.harmonizeWith(Color(palette.neutralVariant.get(90))),
+        surfaceContainerHighest: light.colorScheme.surfaceContainerHighest.harmonizeWith(
+          Color(palette.neutralVariant.get(90)),
+        ),
         onSurfaceVariant: light.colorScheme.onSurfaceVariant.harmonizeWith(Color(palette.neutralVariant.get(30))),
         outline: light.colorScheme.outline.harmonizeWith(Color(palette.neutralVariant.get(50))),
         outlineVariant: light.colorScheme.outlineVariant.harmonizeWith(Color(palette.neutralVariant.get(80))),
@@ -899,7 +900,9 @@ class ThemesService {
         onErrorContainer: dark.colorScheme.onErrorContainer.harmonizeWith(Color(palette.error.get(80))),
         surface: dark.colorScheme.surface.harmonizeWith(Color(palette.neutral.get(10))),
         onSurface: dark.colorScheme.onSurface.harmonizeWith(Color(palette.neutral.get(90))),
-        surfaceVariant: dark.colorScheme.surfaceVariant.harmonizeWith(Color(palette.neutralVariant.get(30))),
+        surfaceContainerHighest: dark.colorScheme.surfaceContainerHighest.harmonizeWith(
+          Color(palette.neutralVariant.get(30)),
+        ),
         onSurfaceVariant: dark.colorScheme.onSurfaceVariant.harmonizeWith(Color(palette.neutralVariant.get(80))),
         outline: dark.colorScheme.outline.harmonizeWith(Color(palette.neutralVariant.get(60))),
         outlineVariant: dark.colorScheme.outlineVariant.harmonizeWith(Color(palette.neutralVariant.get(30))),

@@ -34,7 +34,7 @@ void main() {
 
     test('sanitizeForMlKit preserves valid surrogate pairs, repairs lone surrogates, drops bidi/control, and bounds length', () {
       // Valid emoji (surrogate pair) + newline preserved; C0 control, bidi override, BOM dropped
-      final input = 'Hi\n\u{1F600}\x00\u202E\uFEFFworld';
+      const input = 'Hi\n\u{1F600}\x00\u202E\uFEFFworld';
       expect(sanitizeForMlKit(input), 'Hi\n\u{1F600}world');
 
       // Lone high surrogate and lone low surrogate replaced with U+FFFD

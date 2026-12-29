@@ -308,6 +308,7 @@ class _RecordingButton extends StatelessWidget {
               );
             }
 
+            if (!context.mounted) return;
             await showBBDialog(
               context: context,
               barrierDismissible: false,
@@ -336,9 +337,10 @@ class _RecordingButton extends StatelessWidget {
                   text: "Send",
                   isDefault: true,
                   onPressed: () async {
+                    final rootNavigator = Navigator.of(context, rootNavigator: true);
                     await controller!.send(SendData(attachments: [file], text: "", subject: "", isAudioMessage: true));
                     onDeleteRecording(file.path!);
-                    Navigator.of(context, rootNavigator: true).pop();
+                    rootNavigator.pop();
                   },
                 ),
               ],

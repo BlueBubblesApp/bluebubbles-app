@@ -128,7 +128,7 @@ class _ReplyBubbleState extends State<ReplyBubble> with ThemeHelpers {
       padding: const EdgeInsets.all(ReplyBubble.iosPreviewPadding),
       child: SizeTransition(
         sizeFactor: const AlwaysStoppedAnimation<double>(0.8),
-        axisAlignment: 0,
+        alignment: AlignmentDirectional.centerStart,
         child: Align(
           alignment: message.isFromMe! ? Alignment.centerRight : Alignment.centerLeft,
           child: Transform.scale(

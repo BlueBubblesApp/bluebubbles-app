@@ -563,13 +563,14 @@ class MentionTextEditingController extends SpellCheckTextEditingController {
     for (final run in runs) {
       final attrs = Map<String, dynamic>.of(run.attributes?.rawAttributes ?? const {})
         ..removeWhere((k, _) => !_pastableAttributes.contains(k));
-      if (attrs.isNotEmpty)
+      if (attrs.isNotEmpty) {
         kept.add(
           Run(
             range: run.range,
             attributes: Attributes(rawAttributes: attrs),
           ),
         );
+      }
     }
     richClipboard = (text: text, runs: kept);
   }

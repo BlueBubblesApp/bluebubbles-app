@@ -439,8 +439,9 @@ class TextFieldComponentState extends State<TextFieldComponent> {
                                         r.attributes?.mention == mention.attributes?.mention &&
                                         txtController.text.substring(r.range[0], r.range[0] + r.range[1]) == current,
                                   );
-                                  if (!isNullOrEmpty(changed) && live != null)
+                                  if (!isNullOrEmpty(changed) && live != null) {
                                     txtController.renameMention(live, changed!);
+                                  }
                                 },
                                 label: "Custom Mention",
                               ),

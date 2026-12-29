@@ -12,7 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:get/get.dart';
 
-class AudioPlayer extends StatefulWidget {
+class AudioPlayer extends StatelessWidget {
   final PlatformFile file;
   final Attachment? attachment;
   final String? transcript;
@@ -21,16 +21,30 @@ class AudioPlayer extends StatefulWidget {
   const AudioPlayer({super.key, required this.file, required this.attachment, this.transcript, this.controller});
 
   @override
-  State<StatefulWidget> createState() => _createState();
-
-  State<StatefulWidget> _createState() {
-    if (!Capabilities.hasNativeMediaKit) return _WebAudioPlayerState();
-    if (Capabilities.isDesktopOs) return _DesktopAudioPlayerState();
-    return _AudioPlayerState();
+  Widget build(BuildContext context) {
+    if (!Capabilities.hasNativeMediaKit) {
+      return _WebAudioPlayer(file: file, attachment: attachment, transcript: transcript);
+    }
+    if (Capabilities.isDesktopOs) {
+      return _DesktopAudioPlayer(file: file, attachment: attachment, transcript: transcript, controller: controller);
+    }
+    return _MobileAudioPlayer(file: file, attachment: attachment, transcript: transcript, controller: controller);
   }
 }
 
-class _AudioPlayerState extends State<AudioPlayer> with AutomaticKeepAliveClientMixin, SingleTickerProviderStateMixin {
+class _MobileAudioPlayer extends StatefulWidget {
+  final PlatformFile file;
+  final Attachment? attachment;
+  final String? transcript;
+  final ConversationViewController? controller;
+
+  const _MobileAudioPlayer({required this.file, required this.attachment, this.transcript, this.controller});
+
+  @override
+  State<_MobileAudioPlayer> createState() => _AudioPlayerState();
+}
+
+class _AudioPlayerState extends State<_MobileAudioPlayer> with AutomaticKeepAliveClientMixin, SingleTickerProviderStateMixin {
   Attachment? get attachment => widget.attachment;
 
   PlatformFile get file => widget.file;
@@ -152,7 +166,19 @@ class _AudioPlayerState extends State<AudioPlayer> with AutomaticKeepAliveClient
   bool get wantKeepAlive => true;
 }
 
-class _DesktopAudioPlayerState extends State<AudioPlayer>
+class _DesktopAudioPlayer extends StatefulWidget {
+  final PlatformFile file;
+  final Attachment? attachment;
+  final String? transcript;
+  final ConversationViewController? controller;
+
+  const _DesktopAudioPlayer({required this.file, required this.attachment, this.transcript, this.controller});
+
+  @override
+  State<_DesktopAudioPlayer> createState() => _DesktopAudioPlayerState();
+}
+
+class _DesktopAudioPlayerState extends State<_DesktopAudioPlayer>
     with AutomaticKeepAliveClientMixin, SingleTickerProviderStateMixin {
   Attachment? get attachment => widget.attachment;
 
@@ -272,7 +298,18 @@ class _DesktopAudioPlayerState extends State<AudioPlayer>
   bool get wantKeepAlive => true;
 }
 
-class _WebAudioPlayerState extends State<AudioPlayer>
+class _WebAudioPlayer extends StatefulWidget {
+  final PlatformFile file;
+  final Attachment? attachment;
+  final String? transcript;
+
+  const _WebAudioPlayer({required this.file, required this.attachment, this.transcript});
+
+  @override
+  State<_WebAudioPlayer> createState() => _WebAudioPlayerState();
+}
+
+class _WebAudioPlayerState extends State<_WebAudioPlayer>
     with AutomaticKeepAliveClientMixin, SingleTickerProviderStateMixin {
   Attachment? get attachment => widget.attachment;
 

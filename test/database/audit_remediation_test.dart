@@ -23,7 +23,6 @@ import 'package:bluebubbles/generated/objectbox.g.dart' as obx;
 import 'package:bluebubbles/helpers/types/extensions/extensions.dart';
 import 'package:bluebubbles/helpers/ui/reaction_helpers.dart';
 import 'package:bluebubbles/services/media/media_store.dart';
-import 'package:bluebubbles/services/media/media_store_native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 

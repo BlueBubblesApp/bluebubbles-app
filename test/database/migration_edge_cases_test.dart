@@ -134,7 +134,7 @@ void main() {
     test('aliases duplicate handle/chat/message IDs into surviving Drift rows without orphaning FKs', () async {
       final dir = await Directory.systemTemp.createTemp('bb_mig_alias_');
       try {
-        final backend = DriftMigrationBackend();
+        const backend = DriftMigrationBackend();
         final writer = await backend.openWriter(dir.path);
 
         final result = await StorageMigrationPipeline.run(reader: _DuplicateSourceReader(), writer: writer);
@@ -184,7 +184,7 @@ void main() {
       final started = Completer<void>();
       final release = Completer<void>();
       StorageMigrationService.registerBackend(_BlockingBackend(DatabaseStorageEngine.objectbox, started, release));
-      StorageMigrationService.registerBackend(DriftMigrationBackend());
+      StorageMigrationService.registerBackend(const DriftMigrationBackend());
 
       try {
         final firstFuture = StorageMigrationService.migrate(

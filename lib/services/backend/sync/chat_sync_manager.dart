@@ -16,7 +16,7 @@ class ChatSyncManager extends SyncManager {
 
   bool simulateError;
 
-  ChatSyncManager({bool saveLogs = false, this.simulateError = false}) : super("Chat", saveLogs: saveLogs);
+  ChatSyncManager({super.saveLogs, this.simulateError = false}) : super("Chat");
 
   void flush() {
     chatsSynced = 0;

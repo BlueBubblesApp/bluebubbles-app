@@ -31,7 +31,7 @@ class TimestampSeparator extends StatelessWidget {
     return a.year != b.year || a.month != b.month || a.day != b.day;
   }
 
-  _TimestampParts? buildTimeStamp(Message message) {
+  _TimestampParts? _buildTimeStamp(Message message) {
     if (SettingsSvc.settings.skin.value == Skins.Samsung &&
         _isDifferentDay(message.dateCreated, olderMessage?.dateCreated)) {
       return _TimestampParts(time: buildSeparatorDateSamsung(message.dateCreated!));
@@ -53,7 +53,7 @@ class TimestampSeparator extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final message = MessageStateScope.messageOf(context);
-    final timestamp = buildTimeStamp(message);
+    final timestamp = _buildTimeStamp(message);
     final hasBackground = ChatStateScope.maybeOf(context)?.hasCustomWallpaper ?? false;
 
     if (timestamp == null) return const SizedBox.shrink();

@@ -235,14 +235,16 @@ class AttachmentActions {
 
     if (!result || !context.mounted) return;
     final control = HandSignatureControl();
+    final drawer = ShapeSignatureDrawer(
+      color: selectedColor,
+      width: 1.0,
+      maxWidth: 10.0,
+    );
     Widget canvas = Container(
       constraints: const BoxConstraints.expand(),
       child: HandSignature(
         control: control,
-        color: selectedColor,
-        width: 1.0,
-        maxWidth: 10.0,
-        type: SignatureDrawType.shape,
+        drawer: drawer,
       ),
     );
     canvas = AppLayout.usesDesktopUi(context)
@@ -272,7 +274,7 @@ class AttachmentActions {
               ),
               onPressed: () async {
                 Navigator.of(context).pop();
-                final bytes = await control.toImage(height: 512, fit: false);
+                final bytes = await control.toImage(height: 512, fit: false, drawer: drawer);
                 if (bytes != null) {
                   final uint8 = bytes.buffer.asUint8List();
                   controller.pickedAttachments.add(

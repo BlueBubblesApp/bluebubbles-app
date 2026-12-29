@@ -81,6 +81,9 @@ class _AvatarCropState extends State<AvatarCrop> with ThemeHelpers {
         return;
     }
 
+    final rootNavigator = Navigator.of(context, rootNavigator: true);
+    final navigator = Navigator.of(context);
+
     if (widget.index == null && widget.chat == null) {
       File file = File(p.join(FilesystemSvc.avatarsPath, "you", "avatar-${croppedData.length}.jpg"));
       if (!(await file.exists())) {
@@ -92,8 +95,8 @@ class _AvatarCropState extends State<AvatarCrop> with ThemeHelpers {
       await file.writeAsBytes(croppedData);
       SettingsSvc.settings.userAvatarPath.value = file.path;
       await SettingsSvc.settings.saveOneAsync("userAvatarPath");
-      Navigator.of(context, rootNavigator: true).pop();
-      Navigator.of(context).pop();
+      rootNavigator.pop();
+      navigator.pop();
     } else if (widget.chat != null) {
       File file = File(
         p.join(
@@ -107,11 +110,11 @@ class _AvatarCropState extends State<AvatarCrop> with ThemeHelpers {
       }
       await file.writeAsBytes(croppedData);
 
-      Navigator.of(context, rootNavigator: true).pop();
-      Navigator.of(context).pop(file.path);
+      rootNavigator.pop();
+      navigator.pop(file.path);
     } else {
-      Navigator.of(context, rootNavigator: true).pop();
-      Navigator.of(context).pop();
+      rootNavigator.pop();
+      navigator.pop();
     }
   }
 

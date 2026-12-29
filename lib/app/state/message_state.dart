@@ -272,9 +272,8 @@ class MessageState extends StatefulController {
 
   // ========== End Widget Controller Fields ==========
 
-  MessageState(this.message, {void Function(String guid)? onEffectPlayed})
-    : _onEffectPlayed = onEffectPlayed,
-      guid = RxnString(message.guid),
+  MessageState(this.message, {this._onEffectPlayed})
+    : guid = RxnString(message.guid),
       text = RxnString(message.text),
       subject = RxnString(message.subject),
       isFromMe = (message.isFromMe ?? true).obs,

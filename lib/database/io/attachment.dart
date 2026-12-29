@@ -98,7 +98,7 @@ class Attachment {
     this.totalBytes,
     this.height,
     this.width,
-    Map<String, dynamic>? metadata,
+    this._metadata,
     this.stickerPlacement,
     this.originalGuid,
     this.exif,
@@ -106,5 +106,5 @@ class Attachment {
     this.webUrl,
     this.hasLivePhoto = false,
     this.isDownloaded = false,
-  }) : _metadata = metadata;
+  });
 }

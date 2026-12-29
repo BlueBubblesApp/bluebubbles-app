@@ -105,24 +105,22 @@ Future<DateTime?> showTimeframePicker(
       selections.add(
         InkWell(
           onTap: () async {
+            final usesDesktopUi = AppLayout.usesDesktopUi(context);
             DateTime? finalDate = await showDatePicker(
               context: dialogContext,
               initialDate: DateTime.now().toLocal(),
               firstDate: DateTime.now().toLocal().subtract(const Duration(days: 365)),
               lastDate: DateTime.now().toLocal().add(const Duration(days: 365)),
-              initialEntryMode: AppLayout.usesDesktopUi(context)
-                  ? DatePickerEntryMode.input
-                  : DatePickerEntryMode.calendar,
+              initialEntryMode: usesDesktopUi ? DatePickerEntryMode.input : DatePickerEntryMode.calendar,
             );
 
+            if (!dialogContext.mounted) return;
             // If the user selected a date and the time picker is enabled, show the time picker
             if (showHourPicker && finalDate != null) {
               final messageTime = await showTimePicker(
                 context: dialogContext,
                 initialTime: TimeOfDay.now(),
-                initialEntryMode: AppLayout.usesDesktopUi(context)
-                    ? TimePickerEntryMode.input
-                    : TimePickerEntryMode.dial,
+                initialEntryMode: usesDesktopUi ? TimePickerEntryMode.input : TimePickerEntryMode.dial,
               );
               if (messageTime != null) {
                 finalDate = DateTime(
@@ -147,7 +145,7 @@ Future<DateTime?> showTimeframePicker(
                 finalDate = null;
               }
 
-              if (finalDate != null) {
+              if (finalDate != null && dialogContext.mounted) {
                 Navigator.of(dialogContext).pop(finalDate);
               }
             } else if (finalDate != null) {

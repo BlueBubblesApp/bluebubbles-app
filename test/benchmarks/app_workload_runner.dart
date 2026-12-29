@@ -361,9 +361,9 @@ class GeneratedDataset {
     final chats = List<SeedChatSpec>.generate(profile.chatCount, (c) {
       final isGroup = c == 0 || c % 6 == 0;
       final participantCount = c == 0 ? 6 : (isGroup ? 3 + (c % 4) : 1);
-      final participants = <int>[
+      final participants = <int>{
         for (var p = 0; p < participantCount; p++) (c * 3 + p) % profile.handleCount,
-      ].toSet().toList();
+      }.toList();
       final isDeleted = c >= profile.chatCount - profile.deletedChatCount;
       final isPinned = !isDeleted && c < profile.pinnedChatCount;
       final service = handles[participants.first].service;
@@ -1036,7 +1036,7 @@ Future<Map<String, dynamic>> runAppBenchmarkSuite({
         final hourly = await harness.stats.getChatHourlyActivity(seeded.heavyChatId);
         final timestamps = await harness.stats.getRealMessageTimestamps(seeded.heavyChatId);
         final reactions = await harness.stats.getRawReactionRows(seeded.heavyChatId);
-        if (senders.isEmpty || timestamps.isEmpty || hourly.isEmpty || media.totalCount < 0 || reactions.length < 0) {
+        if (senders.isEmpty || timestamps.isEmpty || hourly.isEmpty || media.totalCount < 0 || reactions.isEmpty) {
           throw StateError('Unexpected empty stats');
         }
       },

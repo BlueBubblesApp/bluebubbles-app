@@ -82,8 +82,9 @@ class ConversationTextFieldState extends CustomState<ConversationTextField, void
   void _matchDraft() {
     final text = controller.textController;
     if (text.text.contains(":")) TextFieldMatchHelper.processEmojiMatches(controller, text, false);
-    if (SettingsSvc.settings.enablePrivateAPI.value)
+    if (SettingsSvc.settings.enablePrivateAPI.value) {
       TextFieldMatchHelper.processMentionMatches(controller, text, false);
+    }
   }
 
   void getDrafts() async {
@@ -295,6 +296,7 @@ class ConversationTextFieldState extends CustomState<ConversationTextField, void
       if (controller.textController.sendableRuns.isNotEmpty) {
         return showSnackbar("Error", "Formatting is not allowed in scheduled messages!", type: SnackbarType.error);
       }
+      final navigator = Navigator.of(context);
       showDialog(
         context: context,
         builder: (BuildContext context) {
@@ -314,7 +316,7 @@ class ConversationTextFieldState extends CustomState<ConversationTextField, void
         },
       );
       final response = await HttpSvc.message.createScheduled(chat.guid, text, date.toUtc(), {"type": "once"});
-      Navigator.of(context).pop();
+      navigator.pop();
       if (response.statusCode == 200 && response.data != null) {
         showSnackbar("Notice", "Message scheduled successfully for ${buildFullDate(date)}");
       } else {

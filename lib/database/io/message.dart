@@ -312,12 +312,12 @@ class Message {
     this.hasReactions = false,
     this.associatedMessages = const [],
     this.dateDeleted,
-    Map<String, dynamic>? metadata,
+    this._metadata,
     this.threadOriginatorGuid,
     this.threadOriginatorPart,
     List<AttributedBody> attributedBody = const [],
     List<MessageSummaryInfo> messageSummaryInfo = const [],
-    PayloadData? payloadData,
+    this._payloadData,
     this.hasApplePayloadData = false,
     this.dateEdited,
     this.wasDeliveredQuietly = false,
@@ -325,10 +325,8 @@ class Message {
     this.isBookmarked = false,
   })  : error = error ?? 0,
         _isDelivered = isDelievered ?? false,
-        _metadata = metadata,
         _attributedBody = attributedBody.isEmpty ? <AttributedBody>[] : attributedBody,
-        _messageSummaryInfo = messageSummaryInfo.isEmpty ? <MessageSummaryInfo>[] : messageSummaryInfo,
-        _payloadData = payloadData {
+        _messageSummaryInfo = messageSummaryInfo.isEmpty ? <MessageSummaryInfo>[] : messageSummaryInfo {
     if (associatedMessages.isEmpty) associatedMessages = [];
   }
 }

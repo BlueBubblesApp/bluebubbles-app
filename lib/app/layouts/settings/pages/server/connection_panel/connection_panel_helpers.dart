@@ -405,7 +405,8 @@ mixin ConnectionPanelHelpersMixin {
                       );
                     } else {
                       final date = await showTimeframePicker("How Far Back?", context, showHourPicker: false);
-                      if (date == null) return;
+                      if (date == null || !context.mounted) return;
+                      final rootNavigator = Navigator.of(context, rootNavigator: true);
                       try {
                         SyncSvc.isIncrementalSyncing.value = true;
                         final newMgr = IncrementalSyncManager(startTimestamp: date.millisecondsSinceEpoch);
@@ -418,7 +419,7 @@ mixin ConnectionPanelHelpersMixin {
                       } catch (e, s) {
                         Logger.warn("Incremental sync failed", error: e, trace: s, tag: 'ConnectionPanel');
                       }
-                      Navigator.of(context, rootNavigator: true).pop();
+                      rootNavigator.pop();
                       setManager(null);
                       SyncSvc.isIncrementalSyncing.value = false;
                     }
@@ -775,7 +776,7 @@ mixin ConnectionPanelHelpersMixin {
                       color: tileColor,
                       child: Padding(
                         padding: const EdgeInsets.only(left: 62.0),
-                        child: SettingsDivider(color: context.theme.colorScheme.surfaceVariant),
+                        child: SettingsDivider(color: context.theme.colorScheme.surfaceContainerHighest),
                       ),
                     ),
                   ],

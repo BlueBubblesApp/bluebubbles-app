@@ -593,6 +593,7 @@ class _ServerCredentialsState extends State<ServerCredentials> with ThemeHelpers
     }
 
     // Open the QR Scanner and get the result
+    if (!mounted) return;
     try {
       final response = await Navigator.of(context).push(
         CupertinoPageRoute(
@@ -622,6 +623,7 @@ class _ServerCredentialsState extends State<ServerCredentials> with ThemeHelpers
         connect(serverURL, password);
       }
     } catch (e) {
+      if (!mounted) return;
       showDialog(
         context: context,
         builder: (BuildContext context) {
@@ -652,7 +654,9 @@ class _ServerCredentialsState extends State<ServerCredentials> with ThemeHelpers
 
     SettingsSvc.settings.guidAuthKey.value = password;
     await saveNewServerUrl(addr, saveAdditionalSettings: ["guidAuthKey"]);
+    if (!mounted) return;
 
+    final rootNavigator = Navigator.of(context, rootNavigator: true);
     // Request data from the API
     showDialog(
       context: context,
@@ -695,7 +699,7 @@ class _ServerCredentialsState extends State<ServerCredentials> with ThemeHelpers
           }
         });
 
-    Navigator.of(context, rootNavigator: true).pop();
+    rootNavigator.pop();
     FocusManager.instance.primaryFocus?.unfocus();
 
     // Unauthorized request

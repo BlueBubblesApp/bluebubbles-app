@@ -239,7 +239,7 @@ class _OauthPanelState extends State<OauthPanel> with ThemeHelpers {
                                                   usableProjects[index]['serverUrl'],
                                                   connect,
                                                 );
-                                                if (error.value == "") {
+                                                if (error.value == "" && context.mounted) {
                                                   Navigator.of(context).pop();
                                                 }
                                               },

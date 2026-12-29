@@ -14,7 +14,7 @@ import 'native_harnesses.dart';
 /// Standalone Android AOT benchmark entrypoint.
 ///
 /// Run on a connected Android device or emulator with:
-///   flutter run --profile --flavor beta -d <device-id> -t test/benchmarks/android_benchmark_main.dart
+///   `flutter run --profile --flavor beta -d <device-id> -t test/benchmarks/android_benchmark_main.dart`
 ///
 /// Executes the exact same Drift (SQLite WAL) vs ObjectBox (LMDB JNI) app workloads
 /// on real Android storage + ART/AOT runtime and prints chunked JSON to logcat/stdout.

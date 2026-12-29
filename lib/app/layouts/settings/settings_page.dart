@@ -240,10 +240,7 @@ class _SettingsPageState extends State<SettingsPage> with ThemeHelpers {
                     child: Navigator(
                       key: Get.nestedKey(3),
                       observers: [_paneObserver],
-                      onPopPage: (route, _) {
-                        route.didPop(false);
-                        return false;
-                      },
+                      onDidRemovePage: (_) {},
                       pages: const [MaterialPage(name: "initial", child: SettingsPlaceholder())],
                     ),
                   );

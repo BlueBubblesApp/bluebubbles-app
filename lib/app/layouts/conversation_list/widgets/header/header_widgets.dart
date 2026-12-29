@@ -186,7 +186,9 @@ class MaterialAvatarMenu extends StatelessWidget {
             // Profile header
             InkWell(
               borderRadius: const BorderRadius.only(topLeft: Radius.circular(16), topRight: Radius.circular(16)),
-              onTap: () => hideMenu().then((_) => goToProfile(overlayContext)),
+              onTap: () => hideMenu().then((_) {
+                if (context.mounted) goToProfile(context);
+              }),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                 child: Row(
@@ -246,53 +248,71 @@ class MaterialAvatarMenu extends StatelessWidget {
             MenuItemRow(
               icon: Icons.done_all_outlined,
               label: 'Mark All As Read',
-              onTap: () => hideMenu().then((_) => markAllAsReadRespectingFilter(overlayContext, controller)),
+              onTap: () => hideMenu().then((_) {
+                if (context.mounted) markAllAsReadRespectingFilter(context, controller);
+              }),
             ),
             MenuItemRow(
               icon: Icons.archive_outlined,
               label: 'Archived',
-              onTap: () => hideMenu().then((_) => goToArchived(overlayContext)),
+              onTap: () => hideMenu().then((_) {
+                if (context.mounted) goToArchived(context);
+              }),
             ),
             MenuItemRow(
               icon: hasActiveChatFilter ? Icons.filter_list : Icons.filter_list_outlined,
               iconColor: hasActiveChatFilter ? overlayContext.theme.colorScheme.primary : null,
               label: 'Filter Chats',
-              onTap: () => hideMenu().then((_) => openChatListFilterSheet(overlayContext)),
+              onTap: () => hideMenu().then((_) {
+                if (context.mounted) openChatListFilterSheet(context);
+              }),
             ),
             if (filterUnknownSenders)
               MenuItemRow(
                 icon: Icons.person_off_outlined,
                 label: 'Unknown Senders',
-                onTap: () => hideMenu().then((_) => goToUnknownSenders(overlayContext)),
+                onTap: () => hideMenu().then((_) {
+                  if (context.mounted) goToUnknownSenders(context);
+                }),
               ),
             if (SettingsSvc.serverDetails.isMinCatalina)
               MenuItemRow(
                 icon: Icons.location_on_outlined,
                 label: 'Find My',
-                onTap: () => hideMenu().then((_) => goToFindMy(overlayContext)),
+                onTap: () => hideMenu().then((_) {
+                  if (context.mounted) goToFindMy(context);
+                }),
               ),
             if (extraItems)
               MenuItemRow(
                 icon: Icons.search,
                 label: 'Search',
-                onTap: () => hideMenu().then((_) => goToSearch(overlayContext)),
+                onTap: () => hideMenu().then((_) {
+                  if (context.mounted) goToSearch(context);
+                }),
               ),
             if (extraItems && moveChatCreatorToHeader)
               MenuItemRow(
                 icon: Icons.edit_outlined,
                 label: 'New Chat',
-                onTap: () => hideMenu().then((_) => controller?.openNewChatCreator(overlayContext)),
+                onTap: () => hideMenu().then((_) {
+                  if (context.mounted) controller?.openNewChatCreator(context);
+                }),
               ),
             MenuItemRow(
               icon: Icons.settings_outlined,
               label: 'Settings',
-              onTap: () => hideMenu().then((_) => goToSettings(overlayContext)),
+              onTap: () => hideMenu().then((_) {
+                if (context.mounted) goToSettings(context);
+              }),
             ),
             if (Capabilities.isWeb)
               MenuItemRow(
                 icon: Icons.logout,
                 label: 'Logout',
-                onTap: () => hideMenu().then((_) => logout(overlayContext)),
+                onTap: () => hideMenu().then((_) {
+                  if (context.mounted) logout(context);
+                }),
               ),
             const SizedBox(height: 4),
           ],

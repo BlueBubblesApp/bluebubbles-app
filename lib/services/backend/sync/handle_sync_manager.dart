@@ -22,7 +22,7 @@ class HandleSyncManager extends SyncManager {
 
   bool simulateError;
 
-  HandleSyncManager({bool saveLogs = false, this.simulateError = false}) : super("Handle", saveLogs: saveLogs);
+  HandleSyncManager({super.saveLogs, this.simulateError = false}) : super("Handle");
 
   void flush() {
     chatHandleCache = {};

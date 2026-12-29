@@ -113,7 +113,7 @@ Future<Null> initApp(bool bubble, List<String> arguments) async {
         /* ----- EMOJI FONT INITIALIZATION ----- */
         Future.microtask(() => FilesystemSvc.checkFont());
       } catch (e, s) {
-        print(s.toString());
+        debugPrint(s.toString());
         Logger.error("Failure during app initialization!", error: e, trace: s);
         exception = e;
         stacktrace = s;
@@ -140,8 +140,8 @@ Future<Null> initApp(bool bubble, List<String> arguments) async {
       }
     },
     (dynamic error, StackTrace stackTrace) {
-      print("Failure during app initialization: $error");
-      print(stackTrace);
+      debugPrint("Failure during app initialization: $error");
+      debugPrint(stackTrace.toString());
       Logger.error("Unhandled Exception", trace: stackTrace, error: error);
     },
   );

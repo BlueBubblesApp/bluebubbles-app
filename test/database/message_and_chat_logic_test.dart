@@ -1,4 +1,3 @@
-import 'package:bluebubbles/database/extensions/entity_extensions.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/ui/reaction_helpers.dart';
 import 'package:flutter_test/flutter_test.dart';

@@ -111,6 +111,7 @@ class _AboutPanelState extends State<AboutPanel> with ThemeHelpers {
                   title: "Changelog",
                   onTap: () async {
                     String changelog = await DefaultAssetBundle.of(context).loadString('assets/changelog/changelog.md');
+                    if (!context.mounted) return;
                     Navigator.of(context).push(
                       ThemeSwitcher.buildPageRoute(
                         builder: (context) => Scaffold(

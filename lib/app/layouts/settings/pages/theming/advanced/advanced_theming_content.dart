@@ -48,16 +48,17 @@ class _AdvancedThemingContentState extends State<AdvancedThemingContent> with Th
     editable.value = !ThemesService.isPresetThemeName(currentTheme.name);
 
     widget.controller.stream.listen((event) {
-      BuildContext _context = context;
+      if (!mounted) return;
       showDialog(
         context: context,
-        builder: (context) => CreateNewThemeDialog(_context, widget.isDarkMode, currentTheme, (newTheme) async {
+        builder: (dialogContext) => CreateNewThemeDialog(context, widget.isDarkMode, currentTheme, (newTheme) async {
           allThemes.add(newTheme);
           currentTheme = newTheme;
+          if (!mounted) return;
           if (widget.isDarkMode) {
-            await ThemeSvc.changeTheme(_context, dark: currentTheme);
+            await ThemeSvc.changeTheme(context, dark: currentTheme);
           } else {
-            await ThemeSvc.changeTheme(_context, light: currentTheme);
+            await ThemeSvc.changeTheme(context, light: currentTheme);
           }
         }),
       );
@@ -217,23 +218,33 @@ class _AdvancedThemingContentState extends State<AdvancedThemingContent> with Th
                         lightTheme: currentLight.name,
                         darkTheme: currentDark.name,
                       );
-                      await ThemeSvc.changeTheme(
-                        context,
-                        light: allThemes.firstWhere((element) => element.name == "Music Theme ☀"),
-                        dark: allThemes.firstWhere((element) => element.name == "Music Theme 🌙"),
-                      );
+                      if (context.mounted) {
+                        await ThemeSvc.changeTheme(
+                          context,
+                          light: allThemes.firstWhere((element) => element.name == "Music Theme ☀"),
+                          dark: allThemes.firstWhere((element) => element.name == "Music Theme 🌙"),
+                        );
+                      }
                     } else if (currentTheme.name == "Music Theme ☀" || currentTheme.name == "Music Theme 🌙") {
                       if (!widget.isDarkMode) {
                         ThemeStruct previousDark = await ThemeSvc.revertToPreviousDarkTheme();
-                        await ThemeSvc.changeTheme(context, light: value, dark: previousDark);
+                        if (context.mounted) {
+                          await ThemeSvc.changeTheme(context, light: value, dark: previousDark);
+                        }
                       } else {
                         ThemeStruct previousLight = await ThemeSvc.revertToPreviousLightTheme();
-                        await ThemeSvc.changeTheme(context, light: previousLight, dark: value);
+                        if (context.mounted) {
+                          await ThemeSvc.changeTheme(context, light: previousLight, dark: value);
+                        }
                       }
                     } else if (widget.isDarkMode) {
-                      await ThemeSvc.changeTheme(context, dark: value);
+                      if (context.mounted) {
+                        await ThemeSvc.changeTheme(context, dark: value);
+                      }
                     } else {
-                      await ThemeSvc.changeTheme(context, light: value);
+                      if (context.mounted) {
+                        await ThemeSvc.changeTheme(context, light: value);
+                      }
                     }
                     currentTheme = value;
                     editable.value = !ThemesService.isPresetThemeName(currentTheme.name);
@@ -245,6 +256,7 @@ class _AdvancedThemingContentState extends State<AdvancedThemingContent> with Th
                   onChanged: (bool val) async {
                     currentTheme.gradientBg = val;
                     await ThemeSvc.saveTheme(currentTheme);
+                    if (!context.mounted) return;
                     if (widget.isDarkMode) {
                       await ThemeSvc.changeTheme(context, dark: currentTheme);
                     } else {
@@ -268,7 +280,7 @@ class _AdvancedThemingContentState extends State<AdvancedThemingContent> with Th
                           color: tileColor,
                           child: Padding(
                             padding: const EdgeInsets.only(left: 15.0),
-                            child: SettingsDivider(color: context.theme.colorScheme.surfaceVariant),
+                            child: SettingsDivider(color: context.theme.colorScheme.surfaceContainerHighest),
                           ),
                         ),
                         SettingsTile(
@@ -289,6 +301,7 @@ class _AdvancedThemingContentState extends State<AdvancedThemingContent> with Th
                             oldData.value = currentTheme.data;
                             currentTheme.data = currentTheme.data.copyWith(colorScheme: swatch);
                             await ThemeSvc.saveTheme(currentTheme);
+                            if (!context.mounted) return;
                             if (widget.isDarkMode) {
                               await ThemeSvc.changeTheme(context, dark: currentTheme);
                             } else {
@@ -303,6 +316,7 @@ class _AdvancedThemingContentState extends State<AdvancedThemingContent> with Th
                                     currentTheme.data = oldData.value!;
                                     oldData.value = null;
                                     await ThemeSvc.saveTheme(currentTheme);
+                                    if (!context.mounted) return;
                                     if (widget.isDarkMode) {
                                       await ThemeSvc.changeTheme(context, dark: currentTheme);
                                     } else {
@@ -407,6 +421,7 @@ class _AdvancedThemingContentState extends State<AdvancedThemingContent> with Th
                     map["data"]["textTheme"]["font"] = value;
                     currentTheme.data = ThemeStruct.fromMap(map).data;
                     await ThemeSvc.saveTheme(currentTheme);
+                    if (!context.mounted) return;
                     if (currentTheme.name == PrefsSvc.theme.getSelectedDarkTheme()) {
                       await ThemeSvc.changeTheme(context, dark: currentTheme);
                     } else if (currentTheme.name == PrefsSvc.theme.getSelectedLightTheme()) {
@@ -448,6 +463,7 @@ class _AdvancedThemingContentState extends State<AdvancedThemingContent> with Th
                       }
                       currentTheme.data = ThemeStruct.fromMap(map).data;
                       await ThemeSvc.saveTheme(currentTheme);
+                      if (!context.mounted) return;
                       if (currentTheme.name == PrefsSvc.theme.getSelectedDarkTheme()) {
                         await ThemeSvc.changeTheme(context, dark: currentTheme);
                       } else if (currentTheme.name == PrefsSvc.theme.getSelectedLightTheme()) {
@@ -480,6 +496,7 @@ class _AdvancedThemingContentState extends State<AdvancedThemingContent> with Th
                       ThemeStruct.defaultTextSizes.values.toList()[index] * val;
                   currentTheme.data = ThemeStruct.fromMap(map).data;
                   await ThemeSvc.saveTheme(currentTheme);
+                  if (!context.mounted) return;
                   if (currentTheme.name == PrefsSvc.theme.getSelectedDarkTheme()) {
                     await ThemeSvc.changeTheme(context, dark: currentTheme);
                   } else if (currentTheme.name == PrefsSvc.theme.getSelectedLightTheme()) {
@@ -508,10 +525,12 @@ class _AdvancedThemingContentState extends State<AdvancedThemingContent> with Th
                         ? ThemeSvc.revertToPreviousDarkTheme()
                         : ThemeSvc.revertToPreviousLightTheme());
                     allThemes = ThemeSvc.getThemes();
-                    if (widget.isDarkMode) {
-                      await ThemeSvc.changeTheme(context, dark: currentTheme);
-                    } else {
-                      await ThemeSvc.changeTheme(context, light: currentTheme);
+                    if (context.mounted) {
+                      if (widget.isDarkMode) {
+                        await ThemeSvc.changeTheme(context, dark: currentTheme);
+                      } else {
+                        await ThemeSvc.changeTheme(context, light: currentTheme);
+                      }
                     }
                     editable.value = !ThemesService.isPresetThemeName(currentTheme.name);
                   },

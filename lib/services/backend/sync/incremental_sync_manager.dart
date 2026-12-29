@@ -8,7 +8,6 @@ import 'package:bluebubbles/services/backend/sync/sync_manager_impl.dart';
 import 'package:bluebubbles/services/backend/sync/message_sync_deduplicator.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/services/backend/interfaces/sync_interface.dart';
-import 'package:bluebubbles/services/isolates/global_isolate.dart';
 import 'package:dio/dio.dart' as dio;
 import 'package:get_it/get_it.dart';
 
@@ -101,8 +100,8 @@ class IncrementalSyncManager extends SyncManager {
     this.changeMessageGuids,
     this.onProgress,
     this.onComplete,
-    bool saveLogs = false,
-  }) : super("Incremental", saveLogs: saveLogs) {
+    super.saveLogs,
+  }) : super("Incremental") {
     if (startRowId == null && startTimestamp == null) {
       throw Exception("Must provide either a startRowId or startTimestamp");
     }

@@ -71,7 +71,8 @@ Future<void> peekChat(BuildContext context, Chat c, Offset offset) async {
     opaque: false,
     transitionDuration: Duration.zero,
   );
-  final overlay = Overlay.of(Get.context!, rootOverlay: true);
+  final overlay = Overlay.of(context, rootOverlay: true);
+  if (!overlay.mounted) return;
   // An overlay entry only inherits what's above the root overlay, so bring the caller's themes along, as dialogs do.
   final themes = InheritedTheme.capture(from: context, to: overlay.context);
   final entry = OverlayEntry(

@@ -25,11 +25,11 @@ class HexColor extends Color {
     if (other.runtimeType != runtimeType) {
       return false;
     }
-    return other is HexColor && other.value == value;
+    return other is HexColor && other.toARGB32() == toARGB32();
   }
 
   @override
-  int get hashCode => value.hashCode;
+  int get hashCode => toARGB32().hashCode;
 }
 
 @immutable
@@ -256,21 +256,31 @@ extension ColorSchemeHelpers on ColorScheme {
       : (context.theme.extensions[BubbleColors] as BubbleColors?)?.onSmsBubbleColor ?? onSmsBubble;
 }
 
+int _colorChannel(double component) => (component * 255.0).round().clamp(0, 255);
+
 extension ColorHelpers on Color {
   Color darkenPercent([double percent = 10]) {
     assert(1 <= percent && percent <= 100);
     var f = 1 - percent / 100;
-    return Color.fromARGB(alpha, (red * f).round(), (green * f).round(), (blue * f).round());
+    return Color.fromARGB(
+      _colorChannel(a),
+      (_colorChannel(r) * f).round(),
+      (_colorChannel(g) * f).round(),
+      (_colorChannel(b) * f).round(),
+    );
   }
 
   Color lightenPercent([double percent = 10]) {
     assert(1 <= percent && percent <= 100);
     var p = percent / 100;
+    final r8 = _colorChannel(r);
+    final g8 = _colorChannel(g);
+    final b8 = _colorChannel(b);
     return Color.fromARGB(
-      alpha,
-      red + ((255 - red) * p).round(),
-      green + ((255 - green) * p).round(),
-      blue + ((255 - blue) * p).round(),
+      _colorChannel(a),
+      r8 + ((255 - r8) * p).round(),
+      g8 + ((255 - g8) * p).round(),
+      b8 + ((255 - b8) * p).round(),
     );
   }
 
@@ -332,12 +342,12 @@ extension ColorHelpers on Color {
 
   double computeDifference(Color? other) {
     if (other == null) return 100;
-    final r1 = red;
-    final g1 = green;
-    final b1 = blue;
-    final r2 = other.red;
-    final g2 = other.green;
-    final b2 = other.blue;
+    final r1 = _colorChannel(r);
+    final g1 = _colorChannel(g);
+    final b1 = _colorChannel(b);
+    final r2 = _colorChannel(other.r);
+    final g2 = _colorChannel(other.g);
+    final b2 = _colorChannel(other.b);
     final d = sqrt(pow(r2 - r1, 2) + pow(g2 - g1, 2) + pow(b2 - b1, 2));
     return d / sqrt(pow(255, 2) + pow(255, 2) + pow(255, 2)) * 100;
   }
@@ -380,7 +390,7 @@ extension SystemUiOverlayStyleHelpers on BuildContext {
 MaterialColor createMaterialColor(Color color) {
   List<double> strengths = <double>[.05];
   Map<int, Color> swatch = <int, Color>{};
-  final int r = color.red, g = color.green, b = color.blue;
+  final int r = _colorChannel(color.r), g = _colorChannel(color.g), b = _colorChannel(color.b);
 
   for (int i = 1; i < 10; i++) {
     strengths.add(0.1 * i);
@@ -394,7 +404,7 @@ MaterialColor createMaterialColor(Color color) {
       1,
     );
   }
-  return MaterialColor(color.value, swatch);
+  return MaterialColor(color.toARGB32(), swatch);
 }
 
 List<Color> toColorGradient(String? str) {
