@@ -158,10 +158,6 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
           message.balloonBundleId == "com.apple.DigitalTouchBalloonProvider") &&
       File(message.interactiveMediaPath!).existsSync();
 
-  bool get minSierra => widget.serverDetails.minSierra;
-
-  bool get minBigSur => widget.serverDetails.minBigSur;
-
   bool get supportsOriginalDownload => widget.serverDetails.supportsOriginalDownload;
 
   BuildContext get widthContext => widget.widthContext.call() ?? context;
