@@ -125,6 +125,10 @@ class _AboutPanelState extends State<AboutPanel> with ThemeHelpers {
                                   h1: context.theme.textTheme.titleLarge!.copyWith(fontWeight: FontWeight.bold),
                                   h2: context.theme.textTheme.titleMedium!.copyWith(fontWeight: FontWeight.bold),
                                   h3: context.theme.textTheme.titleSmall!.copyWith(fontWeight: FontWeight.bold),
+                                  h4: context.theme.textTheme.titleSmall!.copyWith(
+                                    fontWeight: FontWeight.bold,
+                                    color: context.theme.colorScheme.outline,
+                                  ),
                                 ),
                           ),
                           backgroundColor: context.headerColor,

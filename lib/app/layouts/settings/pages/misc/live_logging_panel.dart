@@ -86,6 +86,7 @@ class _LiveLoggingPanel extends State<LiveLoggingPanel> {
                 actions: [
                   // Menu button with 2 options, Play/Pause and Clear
                   PopupMenuButton(
+                    useRootNavigator: true,
                     icon: const Icon(Icons.more_vert),
                     itemBuilder: (context) => [
                       PopupMenuItem(

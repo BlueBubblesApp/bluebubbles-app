@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bluebubbles/database/drift/app_database.dart';
 import 'package:bluebubbles/database/drift/converters/json_converters.dart';
 import 'package:bluebubbles/database/drift/fts/messages_fts.dart';
@@ -10,6 +12,9 @@ import 'package:bluebubbles/database/repositories/interfaces/message_repository.
 import 'package:bluebubbles/database/repositories/mappers/messaging_mappers.dart';
 import 'package:bluebubbles/database/repositories/mappers/people_config_mappers.dart';
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:path/path.dart' as p;
+import 'package:universal_io/io.dart';
 
 /// Drift/SQLite repository for persisted [Message] rows, full-text search (`messages_fts`),
 /// and batched hydration of sender handles, attachments, and chats.
@@ -971,5 +976,56 @@ class DriftMessageRepository implements MessageRepository {
           return msg;
         }(),
     ];
+  }
+
+  @override
+  Stream<void> watchMessageChanges() {
+    final localUpdates = _db.tableUpdates(TableUpdateQuery.onTable(_db.messagesTable)).map((_) {});
+    final dbPath = _db.connectionInfo?.dbPath;
+    if (kIsWeb || dbPath == null || dbPath.isEmpty || dbPath == ':memory:') {
+      return localUpdates;
+    }
+
+    // Merge local Drift table notifications with OS filesystem notifications on the SQLite
+    // DB / WAL sidecars so a separate Android FlutterEngine (e.g. a Bubble) notices writes
+    // committed by the main or background worker engine.
+    late final StreamController<void> controller;
+    StreamSubscription<void>? localSub;
+    StreamSubscription<FileSystemEvent>? fsSub;
+    final dbFileName = p.basename(dbPath);
+
+    controller = StreamController<void>(
+      onListen: () {
+        localSub = localUpdates.listen(
+          (_) {
+            if (!controller.isClosed) controller.add(null);
+          },
+          onError: (Object e, StackTrace s) {
+            if (!controller.isClosed) controller.addError(e, s);
+          },
+        );
+        try {
+          final parentDir = Directory(p.dirname(dbPath));
+          if (parentDir.existsSync()) {
+            fsSub = parentDir
+                .watch(events: FileSystemEvent.modify | FileSystemEvent.create)
+                .where((event) => p.basename(event.path).startsWith(dbFileName))
+                .listen(
+                  (_) {
+                    if (!controller.isClosed) controller.add(null);
+                  },
+                  onError: (_) {},
+                );
+          }
+        } catch (_) {
+          // Directory watching may be unsupported in restricted environments; localUpdates still fires.
+        }
+      },
+      onCancel: () async {
+        await localSub?.cancel();
+        await fsSub?.cancel();
+      },
+    );
+    return controller.stream;
   }
 }

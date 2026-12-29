@@ -49,6 +49,7 @@ Future<DriftConnectionResult> openDriftConnection({
       backendDescription: 'native-sqlite-wal',
       isolateConnectPort: isolate.connectPort,
       shutdown: () => isolate.shutdownAll(),
+      dbPath: dbPath,
     );
   }
 
@@ -57,7 +58,7 @@ Future<DriftConnectionResult> openDriftConnection({
     setup: applyNativePragmas,
     logStatements: logStatements,
   );
-  return DriftConnectionResult(executor: executor, backendDescription: 'native-sqlite-wal');
+  return DriftConnectionResult(executor: executor, backendDescription: 'native-sqlite-wal', dbPath: dbPath);
 }
 
 /// Attaches a background isolate (such as `GlobalIsolate` or `IncrementalSyncIsolate`)

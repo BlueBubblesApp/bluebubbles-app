@@ -1,5 +1,6 @@
 import 'package:universal_io/io.dart' as dart_io;
 
+import 'package:bluebubbles/app/components/bb_switch.dart';
 import 'package:bluebubbles/app/layouts/settings/pages/theming/theme_studio/theme_studio_panel.dart';
 import 'package:bluebubbles/app/layouts/settings/pages/theming/theme_studio/widgets/color_editor_tile.dart';
 import 'package:bluebubbles/app/layouts/settings/widgets/content/next_button.dart';
@@ -96,7 +97,7 @@ class ThemeManagementSection extends StatelessWidget {
                         materialIcon: Icons.gradient_outlined,
                         containerColor: controller.activeTheme.gradientBg ? context.theme.colorScheme.primary : null,
                       ),
-                      trailing: Switch(
+                      trailing: BBSwitch(
                         value: controller.activeTheme.gradientBg,
                         onChanged: (v) async => await _toggleGradient(context, v),
                       ),

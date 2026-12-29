@@ -13,16 +13,20 @@ import 'package:bluebubbles/app/wrappers/theme_switcher.dart';
 import 'package:bluebubbles/database/global/platform_file.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:photo_manager/photo_manager.dart';
+import 'package:universal_io/io.dart';
 
 /// Optimized attachment picker that avoids loading bytes until absolutely necessary
 /// This significantly improves performance and reduces memory usage
 class AttachmentPicker extends StatefulWidget {
-  const AttachmentPicker({super.key, required this.controller});
+  const AttachmentPicker({
+    super.key,
+    required this.controller,
+  });
 
   final ConversationViewController controller;
 
@@ -31,7 +35,15 @@ class AttachmentPicker extends StatefulWidget {
 }
 
 class _AttachmentPickerState extends State<AttachmentPicker> with ThemeHelpers {
+  static const int _pageSize = 24;
+  AssetPathEntity? _album;
   List<AssetEntity> _images = <AssetEntity>[];
+
+  /// Where the next page starts in [_album]. Not the length of [_images], since a page leaves out photos whose files
+  /// are gone.
+  int _nextStart = 0;
+  bool _noMoreImages = false;
+  bool _isLoadingMore = false;
   bool _isLoadingImages = false;
   bool _permissionDenied = false;
 
@@ -75,8 +87,8 @@ class _AttachmentPickerState extends State<AttachmentPicker> with ThemeHelpers {
     });
 
     try {
-      // Wait for opening animation to complete
-      await Future.delayed(const Duration(milliseconds: 250));
+      // Let the picker paint its first frame before the permission check and the gallery query
+      await WidgetsBinding.instance.endOfFrame;
 
       final PermissionState ps = await PhotoManager.requestPermissionExtend();
       if (!ps.hasAccess) {
@@ -97,7 +109,12 @@ class _AttachmentPickerState extends State<AttachmentPicker> with ThemeHelpers {
         ),
       );
       if (list.isNotEmpty) {
-        _images = await list.first.getAssetListRange(start: 0, end: 24);
+        final album = list.first;
+        final images = await album.getAssetListRange(start: 0, end: _pageSize);
+        _album = album;
+        _images = images;
+        _nextStart = _pageSize;
+        _noMoreImages = false;
 
         // See if there is a recent attachment
         if (_images.isNotEmpty && DateTime.now().toLocal().isWithin(_images.first.modifiedDateTime, minutes: 2)) {
@@ -105,14 +122,13 @@ class _AttachmentPickerState extends State<AttachmentPicker> with ThemeHelpers {
           if (file != null) {
             // Don't load bytes here - let the attachment service handle it when needed
             EventDispatcherSvc.emit(
-              'offer-recent-photo',
-              PlatformFile(
-                path: file.path,
-                name: file.path.split('/').last,
-                size: await file.length(),
-                bytes: null, // Don't preload bytes
-              ),
-            );
+                'offer-recent-photo',
+                PlatformFile(
+                  path: file.path,
+                  name: file.path.split('/').last,
+                  size: await file.length(),
+                  bytes: null, // Don't preload bytes
+                ));
           }
         }
       }
@@ -128,38 +144,32 @@ class _AttachmentPickerState extends State<AttachmentPicker> with ThemeHelpers {
     }
   }
 
-  Future<void> openFullCamera({String type = 'camera'}) async {
-    bool granted = (await Permission.camera.request()).isGranted;
-    if (!granted) {
-      showSnackbar("Error", "Camera access was denied!", type: SnackbarType.error);
-      return;
-    }
+  /// Adds the next page of photos to the end of the grid.
+  Future<void> _loadMore() async {
+    final album = _album;
+    if (album == null || _isLoadingMore || _isLoadingImages || _noMoreImages) return;
+    _isLoadingMore = true;
 
-    if (type == 'video') {
-      final micGranted = (await Permission.microphone.request()).isGranted;
-      if (!micGranted) {
-        showSnackbar("Error", "Microphone access was denied!", type: SnackbarType.error);
-        return;
-      }
-    }
+    try {
+      final start = _nextStart;
+      final count = await album.assetCountAsync;
+      final page = start < count
+          ? await album.getAssetListRange(start: start, end: start + _pageSize)
+          : const <AssetEntity>[];
+      // The photos were loaded again in the meantime
+      if (!mounted || !identical(album, _album)) return;
 
-    final XFile? file;
-    if (type == 'video') {
-      file = await ImagePicker().pickVideo(source: ImageSource.camera);
-    } else {
-      file = await ImagePicker().pickImage(source: ImageSource.camera);
-    }
-
-    if (file != null) {
-      // Don't preload bytes - only store the path
-      controller.pickedAttachments.add(
-        PlatformFile(
-          path: file.path,
-          name: file.path.split('/').last,
-          size: await file.length(),
-          bytes: null, // Will be loaded when actually sending
-        ),
-      );
+      // A photo saved since the last page moves the rest down, so this page can start with ones already shown
+      final shown = {for (final image in _images) image.id};
+      setState(() {
+        _images = [..._images, ...page.where((image) => !shown.contains(image.id))];
+        _nextStart = start + _pageSize;
+        _noMoreImages = _nextStart >= count;
+      });
+    } catch (e, s) {
+      Logger.error("Failed to load more photos", error: e, trace: s);
+    } finally {
+      _isLoadingMore = false;
     }
   }
 
@@ -196,11 +206,17 @@ class _AttachmentPickerState extends State<AttachmentPicker> with ThemeHelpers {
                     scrollDirection: Axis.horizontal,
                     slivers: <Widget>[
                       // Quick action list
-                      SliverPadding(padding: const EdgeInsets.only(bottom: 5), sliver: _buildActionList()),
+                      SliverPadding(
+                        padding: const EdgeInsets.only(bottom: 5),
+                        sliver: _buildActionList(),
+                      ),
                       // Image grid
                       const SliverPadding(padding: EdgeInsets.only(left: 5, right: 5)),
                       // Image grid
-                      SliverPadding(padding: const EdgeInsets.only(bottom: 5), sliver: _buildImageGrid()),
+                      SliverPadding(
+                        padding: const EdgeInsets.only(bottom: 5),
+                        sliver: _buildImageGrid(),
+                      ),
                     ],
                   ),
                 ),
@@ -234,19 +250,19 @@ class _AttachmentPickerState extends State<AttachmentPicker> with ThemeHelpers {
                 icon: Icons.camera_alt_rounded,
                 label: 'Photo',
                 color: const Color(0xFF34C759),
-                onTap: () => openFullCamera(type: 'camera'),
+                onTap: () => AttachmentActions.openCamera(controller),
               ),
               _QuickActionItem(
                 icon: Icons.videocam_rounded,
                 label: 'Video',
                 color: const Color(0xFFFF3B30),
-                onTap: () => openFullCamera(type: 'video'),
+                onTap: () => AttachmentActions.openCamera(controller, video: true),
               ),
               _QuickActionItem(
                 icon: Icons.photo_library_rounded,
                 label: 'Gallery',
                 color: const Color(0xFF5856D6),
-                onTap: _handleGallery,
+                onTap: () => AttachmentActions.pickFromGallery(controller),
               ),
               _QuickActionItem(
                 icon: Icons.folder_rounded,
@@ -311,21 +327,6 @@ class _AttachmentPickerState extends State<AttachmentPicker> with ThemeHelpers {
     );
   }
 
-  Future<void> _handleGallery() async {
-    if (!Capabilities.isMobileOs) return;
-    final List<XFile> files = await ImagePicker().pickMultiImage();
-    for (final file in files) {
-      final size = await file.length();
-      if (size / 1024000 > 1000) {
-        showSnackbar("Error", "This file is over 1 GB! Please compress it before sending.", type: SnackbarType.error);
-        continue;
-      }
-      controller.pickedAttachments.add(
-        PlatformFile(path: file.path, name: file.path.split('/').last, size: size, bytes: null),
-      );
-    }
-  }
-
   void _toggleGenmoji() {
     controller.showStickerLibrary.value = false;
     controller.showGenmojiLibrary.value = !_showGenmoji;
@@ -368,7 +369,9 @@ class _AttachmentPickerState extends State<AttachmentPicker> with ThemeHelpers {
                 Text(
                   message,
                   textAlign: TextAlign.center,
-                  style: context.theme.textTheme.bodySmall!.copyWith(color: context.theme.colorScheme.outline),
+                  style: context.theme.textTheme.bodySmall!.copyWith(
+                    color: context.theme.colorScheme.outline,
+                  ),
                 ),
                 const SizedBox(height: 12),
                 ElevatedButton(
@@ -395,7 +398,10 @@ class _AttachmentPickerState extends State<AttachmentPicker> with ThemeHelpers {
     if (_isLoadingImages) {
       return const SliverToBoxAdapter(
         // Explicit width so the item occupies space in the horizontal CustomScrollView.
-        child: SizedBox(width: 280, child: Center(child: CupertinoActivityIndicator())),
+        child: SizedBox(
+          width: 280,
+          child: Center(child: CupertinoActivityIndicator()),
+        ),
       );
     }
 
@@ -449,41 +455,29 @@ class _AttachmentPickerState extends State<AttachmentPicker> with ThemeHelpers {
         crossAxisSpacing: 10,
         mainAxisSpacing: 10,
       ),
-      delegate: SliverChildBuilderDelegate((context, index) {
-        final element = _images[index];
-        return AttachmentPickerFile(
-          key: Key("AttachmentPickerFile-${element.id}"),
-          data: element,
-          controller: controller,
-          onTap: () async {
-            final file = await element.file;
-            if (file == null) return;
+      delegate: SliverChildBuilderDelegate(
+        (context, index) {
+          // Half a page early, so scrolling doesn't stop at the end of each one
+          if (index >= _images.length - _pageSize ~/ 2) unawaited(_loadMore());
+          final element = _images[index];
+          return AttachmentPickerFile(
+            key: Key("AttachmentPickerFile-${element.id}"),
+            data: element,
+            controller: controller,
+            onTap: () async {
+              final file = await element.file;
+              if (file == null) return;
 
-            if ((await file.length()) / 1024000 > 1000) {
-              showSnackbar(
-                "Error",
-                "This file is over 1 GB! Please compress it before sending.",
-                type: SnackbarType.error,
-              );
-              return;
-            }
-
-            if (controller.pickedAttachments.firstWhereOrNull((e) => e.path == file.path) != null) {
-              controller.pickedAttachments.removeWhere((e) => e.path == file.path);
-            } else {
-              // Don't preload bytes - only store the path
-              controller.pickedAttachments.add(
-                PlatformFile(
-                  path: file.path,
-                  name: file.path.split('/').last,
-                  size: await file.length(),
-                  bytes: null, // Will be loaded when actually sending
-                ),
-              );
-            }
-          },
-        );
-      }, childCount: _images.length),
+              if (controller.pickedAttachments.firstWhereOrNull((e) => e.path == file.path) != null) {
+                controller.pickedAttachments.removeWhere((e) => e.path == file.path);
+              } else {
+                await AttachmentActions.addPath(controller, file.path);
+              }
+            },
+          );
+        },
+        childCount: _images.length,
+      ),
     );
   }
 
@@ -493,9 +487,9 @@ class _AttachmentPickerState extends State<AttachmentPicker> with ThemeHelpers {
   /// "Photos" (back to the photo grid) and "New", in that order: the first column of the
   /// Genmoji grid, sized like its tiles.
   List<Widget> get _genmojiLeadingTiles => [
-    _BackToPhotosTile(onTap: () => controller.showGenmojiLibrary.value = false),
-    GenmojiCreateTile(onTap: () => AttachmentActions.createGenmoji(context, controller)),
-  ];
+        _BackToPhotosTile(onTap: () => controller.showGenmojiLibrary.value = false),
+        GenmojiCreateTile(onTap: () => AttachmentActions.createGenmoji(context, controller)),
+      ];
 
   /// The Mac's Genmoji library in the photo grid's place, newest first. The first column
   /// starts with "Photos" and "New", so both are always a tap away. Tap attaches (or
@@ -518,42 +512,43 @@ class _AttachmentPickerState extends State<AttachmentPicker> with ThemeHelpers {
         crossAxisSpacing: _genmojiSpacing,
         mainAxisSpacing: _genmojiSpacing,
       ),
-      delegate: SliverChildBuilderDelegate((context, index) {
-        if (index < leading.length) return leading[index];
-        final entry = entries[index - leading.length];
-        return GenmojiLibraryTile(
-          key: ValueKey("genmoji-${entry.identifier}"),
-          entry: entry,
-          controller: controller,
-          onTap: () => AttachmentActions.toggleLibraryGenmoji(controller, entry),
-          // Deleting needs the server's Private API, as removing a sticker does
-          onLongPress: AttachmentActions.canRemoveFromLibrary
-              ? () => AttachmentActions.deleteGenmoji(context, controller, entry)
-              : null,
-        );
-      }, childCount: leading.length + entries.length),
+      delegate: SliverChildBuilderDelegate(
+        (context, index) {
+          if (index < leading.length) return leading[index];
+          final entry = entries[index - leading.length];
+          return GenmojiLibraryTile(
+            key: ValueKey("genmoji-${entry.identifier}"),
+            entry: entry,
+            controller: controller,
+            onTap: () => AttachmentActions.toggleLibraryGenmoji(controller, entry),
+            // Deleting needs the server's Private API, as removing a sticker does
+            onLongPress: AttachmentActions.canRemoveFromLibrary
+                ? () => AttachmentActions.deleteGenmoji(context, controller, entry)
+                : null,
+          );
+        },
+        childCount: leading.length + entries.length,
+      ),
     );
   }
 
   /// The column a library grid starts with, at the size the grid would give it, for when the grid itself is empty.
   Widget _leadingColumn(List<Widget> leading) => SliverToBoxAdapter(
-    child: LayoutBuilder(
-      builder: (context, constraints) {
-        final extent = (constraints.maxHeight - _genmojiSpacing * (_genmojiRows - 1)) / _genmojiRows;
-        return SizedBox(
-          width: extent,
-          child: Column(
-            children: [
-              for (final (i, tile) in leading.indexed) ...[
-                if (i > 0) const SizedBox(height: _genmojiSpacing),
-                SizedBox.square(dimension: extent, child: tile),
+        child: LayoutBuilder(builder: (context, constraints) {
+          final extent = (constraints.maxHeight - _genmojiSpacing * (_genmojiRows - 1)) / _genmojiRows;
+          return SizedBox(
+            width: extent,
+            child: Column(
+              children: [
+                for (final (i, tile) in leading.indexed) ...[
+                  if (i > 0) const SizedBox(height: _genmojiSpacing),
+                  SizedBox.square(dimension: extent, child: tile),
+                ],
               ],
-            ],
-          ),
-        );
-      },
-    ),
-  );
+            ),
+          );
+        }),
+      );
 
   /// A library grid on a server without the subscription: Photos, and the feature's [SubscriptionRequiredPanel].
   Widget _subscriptionRequired(ProFeature feature) {
@@ -581,33 +576,40 @@ class _AttachmentPickerState extends State<AttachmentPicker> with ThemeHelpers {
   }
 
   List<Widget> get _stickerLeadingTiles => [
-    _BackToPhotosTile(onTap: () => controller.showStickerLibrary.value = false),
-    if (SettingsSvc.settings.enablePrivateAPI.value) const StickerAddTile(),
-  ];
+        _BackToPhotosTile(onTap: () => controller.showStickerLibrary.value = false),
+        if (SettingsSvc.settings.enablePrivateAPI.value) const StickerAddTile(),
+      ];
 
   /// The Mac's sticker library in the photo grid's place, laid out like the Genmoji grid: saved stickers, then
   /// recents.
   Widget _buildStickerGrid() => Obx(() {
-    if (SubscriptionSvc.locked) return _subscriptionRequired(ProFeature.stickers);
-    final svc = StickerLibrarySvc;
-    final entries = [...svc.entries.where((e) => e.isSaved), ...svc.entries.where((e) => !e.isSaved)];
-    final leading = _stickerLeadingTiles;
-    if (entries.isEmpty) {
-      return SliverMainAxisGroup(slivers: [_leadingColumn(leading), _buildStickerStatus(svc)]);
-    }
-    return SliverGrid(
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: _genmojiRows,
-        crossAxisSpacing: _genmojiSpacing,
-        mainAxisSpacing: _genmojiSpacing,
-      ),
-      delegate: SliverChildBuilderDelegate((context, index) {
-        if (index < leading.length) return leading[index];
-        final sticker = entries[index - leading.length];
-        return StickerLibraryTile(key: ValueKey("sticker-${sticker.identifier}"), sticker: sticker, draggable: true);
-      }, childCount: leading.length + entries.length),
-    );
-  });
+        if (SubscriptionSvc.locked) return _subscriptionRequired(ProFeature.stickers);
+        final svc = StickerLibrarySvc;
+        final entries = [...svc.entries.where((e) => e.isSaved), ...svc.entries.where((e) => !e.isSaved)];
+        final leading = _stickerLeadingTiles;
+        if (entries.isEmpty) {
+          return SliverMainAxisGroup(slivers: [_leadingColumn(leading), _buildStickerStatus(svc)]);
+        }
+        return SliverGrid(
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: _genmojiRows,
+            crossAxisSpacing: _genmojiSpacing,
+            mainAxisSpacing: _genmojiSpacing,
+          ),
+          delegate: SliverChildBuilderDelegate(
+            (context, index) {
+              if (index < leading.length) return leading[index];
+              final sticker = entries[index - leading.length];
+              return StickerLibraryTile(
+                key: ValueKey("sticker-${sticker.identifier}"),
+                sticker: sticker,
+                draggable: true,
+              );
+            },
+            childCount: leading.length + entries.length,
+          ),
+        );
+      });
 
   Widget _buildStickerStatus(StickerLibraryService svc) {
     if (!svc.loaded.value || svc.syncing.value) {
@@ -746,7 +748,11 @@ class _QuickActionItem extends StatelessWidget {
               Icon(icon, color: color, size: 26),
               const SizedBox(width: 10),
               Expanded(
-                child: Text(label, style: context.theme.textTheme.bodyMedium, overflow: TextOverflow.ellipsis),
+                child: Text(
+                  label,
+                  style: context.theme.textTheme.bodyMedium,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
               // The active mode reads as dismissible: tapping it again goes back to photos.
               if (selected) Icon(Icons.close_rounded, size: 18, color: color),

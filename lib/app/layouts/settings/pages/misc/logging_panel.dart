@@ -225,6 +225,7 @@ class _LoggingPanel extends State<LoggingPanel> {
                 title: Text('Logs', style: context.theme.textTheme.titleLarge),
                 actions: [
                   PopupMenuButton<_LogFilterAction>(
+                    useRootNavigator: true,
                     icon: const Icon(Icons.more_vert),
                     onSelected: _handleFilterAction,
                     itemBuilder: (context) => [

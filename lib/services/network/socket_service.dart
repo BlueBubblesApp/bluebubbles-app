@@ -730,7 +730,8 @@ class SocketService {
         if (data is SocketException) {
           handleSocketException(data);
         } else {
-          final String details = data?.toString() ?? "Unknown error";
+          // A failed WebSocket handshake's error has the whole URL in it
+          final String details = maskUrlPassword(data?.toString() ?? "Unknown error");
           lastError.value = details;
           _logSocketError(
             signature: 'generic|$details',

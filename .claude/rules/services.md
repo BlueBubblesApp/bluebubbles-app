@@ -52,11 +52,17 @@ EventDispatcherSvc.stream.listen((event) {
 - Always check `mounted` before calling `setState()` in a listener.
 - Cancel stream subscriptions in `dispose()`.
 
-## Background Processing
+## Background Processing & Repositories
 
-- Heavy/blocking operations belong off the main thread: `await runAsync(() => expensiveWork())`.
-- Cross-isolate communication goes through `GlobalIsolate` via `IsolateRequestType` — don't spawn raw `Isolate.spawn`.
+- **Ordinary DB reads/writes** go directly through the async repositories (`ChatRepo`, `MessageRepo`, `AttachmentRepo`, `HandleRepo`, `ContactRepo`, `CustomGroupRepo`, `ThemeRepo`, `FcmRepo`, `StatsRepo`) — Drift executes off the UI thread (`DriftIsolate` on native, `drift_worker.js` on Web) and ObjectBox offloads heavy reads via `runObxReadOffMain`. Do not invent ID-only `GlobalIsolate` actions for standard CRUD.
+- **Stateful multi-step pipelines** (sync, contact matching, outgoing sends, image/EXIF work, storage analysis) dispatch through `GlobalIsolate` / `IncrementalSyncIsolate` via `IsolateRequestType` (checking `isIsolate` first; executes inline on Web via `global_isolate_web.dart`). Call `TaskRunnerSvc.yieldIfNeeded()` inside tight sync/matching loops so Web frames stay smooth.
+- **Stateless CPU work** uses `TaskRunnerSvc.compute(...)` (`lib/services/execution/task_runner.dart`).
 - `background_isolate.dart` (Android) handles Dart work triggered by platform background tasks.
+
+## Cross-Platform Media Services
+
+- **`MediaStoreSvc`** (`lib/services/media/media_store.dart`) — resolves `AttachmentSource` / `ImageProvider`, caches small assets (local disk on native; Cache API + bounded LRU on Web), and handles save/download across platforms.
+- **`MediaPlayerAdapter`** (`lib/services/media/media_player_adapter.dart`) — cross-platform media playback abstraction.
 
 ## Method Channels (Android Bridge)
 
@@ -68,7 +74,7 @@ await MethodChannelSvc.invokeMethod('method-name', {
 
 - Method names use kebab-case strings matching the Kotlin handler.
 - Corresponding Kotlin code lives in `android/app/src/main/kotlin/.../services/`.
-- Always guard method channel calls behind `!kIsWeb && !kIsDesktop` where appropriate.
+- Always guard method channel calls behind `Capabilities.isMobileOs` / `Capabilities.isAndroid` where appropriate.
 - New method channels need handlers on both sides: Dart (`method_channel_service.dart`) and Kotlin (`MainActivity.kt` or a dedicated service).
 
 ## Settings Access

@@ -1,11 +1,12 @@
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
-import 'package:flutter/cupertino.dart';
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
+import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
-/// Circular download control for incoming iOS media collections.
-class CollectionDownloadButton extends StatelessWidget {
+/// Circular download control for incoming iOS media collections. Hides during a save and once everything is saved.
+class CollectionDownloadButton extends StatefulWidget {
   const CollectionDownloadButton({
     super.key,
     required this.attachments,
@@ -55,9 +56,9 @@ class CollectionDownloadButton extends StatelessWidget {
   /// Skips the confirmation when the save itself asks for a destination folder
   /// ([AttachmentsService.batchSaveAsksForFolder]): that picker already lets the user back out, and asking twice
   /// is noise.
-  static void download(BuildContext context, Iterable<Attachment> attachments) {
+  static void download(BuildContext context, Iterable<Attachment> attachments, {VoidCallback? onSaved}) {
     final list = attachments.toList();
-    void save() => AttachmentsSvc.saveAllToDisk(list);
+    void save() => AttachmentsSvc.saveAllToDisk(list, onSaved: onSaved);
 
     final count = list.length;
     if (count <= 1 || AttachmentsSvc.batchSaveAsksForFolder) return save();
@@ -75,29 +76,43 @@ class CollectionDownloadButton extends StatelessWidget {
   }
 
   @override
+  State<CollectionDownloadButton> createState() => _CollectionDownloadButtonState();
+}
+
+class _CollectionDownloadButtonState extends State<CollectionDownloadButton> {
+  bool _saved = false;
+
+  @override
   Widget build(BuildContext context) {
+    if (_saved) return const SizedBox.shrink();
     final primary = context.theme.colorScheme.primary;
     final outline = context.theme.colorScheme.outline.withValues(alpha: 0.25);
-    return GestureDetector(
-      onTap: () => download(context, attachments),
-      child: Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          border: Border.all(color: outline),
-        ),
-        alignment: Alignment.center,
-        child: Padding(
-          // Optical center: the glyph sits low in its box; shift up slightly.
-          padding: const EdgeInsets.only(bottom: 1.5),
-          child: Icon(
-            CupertinoIcons.square_arrow_down,
-            size: 17,
-            color: primary,
+    final button = Material(
+      color: Colors.transparent,
+      shape: CircleBorder(side: BorderSide(color: outline)),
+      child: InkWell(
+        onTap: () => CollectionDownloadButton.download(context, widget.attachments, onSaved: () {
+          if (mounted) setState(() => _saved = true);
+        }),
+        customBorder: const CircleBorder(),
+        canRequestFocus: false,
+        hoverColor: primary.withValues(alpha: 0.12),
+        child: SizedBox.square(
+          dimension: CollectionDownloadButton.size,
+          child: Center(
+            child: Padding(
+              // Optical center: the glyph sits low in its box; shift up slightly.
+              padding: const EdgeInsets.only(bottom: 1.5),
+              child: Icon(
+                CupertinoIcons.square_arrow_down,
+                size: 17,
+                color: primary,
+              ),
+            ),
           ),
         ),
       ),
     );
+    return Obx(() => AttachmentsSvc.isSavePending(widget.attachments) ? const SizedBox.shrink() : button);
   }
 }

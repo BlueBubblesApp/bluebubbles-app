@@ -1,6 +1,6 @@
-# lib/app/layouts/startup/ — App Boot Screens
+# lib/app/layouts/startup/ — App Boot & Migration Screens
 
-Two screens shown before the main app UI is ready.
+Screens shown during app boot, fatal startup errors, or storage engine migration.
 
 ## Files
 
@@ -8,6 +8,7 @@ Two screens shown before the main app UI is ready.
 |------|---------|
 | `splash_screen.dart` | Initial loading screen shown while services initialize; transitions to either setup or conversation list |
 | `failure_to_start.dart` | Error screen shown if a fatal startup failure occurs (DB init failed, etc.) |
+| `database_migration_screen.dart` | Progress & recovery UI for bidirectional storage engine migrations (`ObjectBox ⇄ SQLite (Drift)`) via `StorageMigrationService`, plus "Start Fresh" resync |
 
 ## Flow
 `SplashScreen` → checks server connection + DB init → routes to `SetupView` (first launch) or `ConversationList` (returning user).

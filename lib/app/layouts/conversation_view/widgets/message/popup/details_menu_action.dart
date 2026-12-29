@@ -68,6 +68,20 @@ enum DetailsMenuAction {
   }
 }
 
+/// The actions the desktop hover bar offers, in their default order: ones that act at once. Edit isn't here, as it
+/// comes with Reply. See `Settings.hoverActions`.
+final hoverActionChoices = [
+  DetailsMenuAction.Reply,
+  DetailsMenuAction.CopyText,
+  DetailsMenuAction.Save,
+  DetailsMenuAction.Forward,
+  DetailsMenuAction.Bookmark,
+  DetailsMenuAction.RemindLater,
+  DetailsMenuAction.SelectMultiple,
+  DetailsMenuAction.UndoSend,
+  DetailsMenuAction.Delete,
+].platformSupportedActions;
+
 /// Bit flags for [DetailsMenuAction.platformSupport]; combine with `|`.
 abstract final class PlatformSupport {
   static const android = 1 << 0;

@@ -83,14 +83,12 @@ class _AnimatedDropdownMenuState extends State<AnimatedDropdownMenu> with Single
 
   /// Picks which corner of the trigger the menu grows from, based on the
   /// space actually available around the trigger on-screen.
-  void _computeAnchors() {
+  void _computeAnchors(OverlayState overlay) {
     final renderBox = context.findRenderObject() as RenderBox?;
     if (renderBox == null || !renderBox.hasSize) return;
 
     final triggerSize = renderBox.size;
-    // Measure within the root overlay so menus triggered from narrow split panes
-    // (e.g. avatar-only sidebar or settings list) can float freely over both panes.
-    final overlayBox = Overlay.of(context, rootOverlay: true).context.findRenderObject() as RenderBox?;
+    final overlayBox = overlay.context.findRenderObject() as RenderBox?;
     final triggerTopLeft = renderBox.localToGlobal(Offset.zero, ancestor: overlayBox);
     final screenSize = overlayBox?.size ?? MediaQuery.sizeOf(context);
 
@@ -114,9 +112,11 @@ class _AnimatedDropdownMenuState extends State<AnimatedDropdownMenu> with Single
       _hideMenu();
       return;
     }
-    _computeAnchors();
-    _overlayEntry = _buildOverlayEntry();
-    Overlay.of(context, rootOverlay: true).insert(_overlayEntry!);
+    // So a click in the other pane closes it too, and narrow split panes can overflow cleanly.
+    final overlay = Overlay.of(context, rootOverlay: true);
+    _computeAnchors(overlay);
+    _overlayEntry = _buildOverlayEntry(InheritedTheme.capture(from: context, to: overlay.context));
+    overlay.insert(_overlayEntry!);
     _animationController.forward();
   }
 
@@ -126,9 +126,9 @@ class _AnimatedDropdownMenuState extends State<AnimatedDropdownMenu> with Single
     _overlayEntry = null;
   }
 
-  OverlayEntry _buildOverlayEntry() {
+  OverlayEntry _buildOverlayEntry(CapturedThemes themes) {
     return OverlayEntry(
-      builder: (overlayContext) {
+      builder: (_) => themes.wrap(Builder(builder: (overlayContext) {
         return Stack(
           children: [
             Positioned.fill(
@@ -154,7 +154,7 @@ class _AnimatedDropdownMenuState extends State<AnimatedDropdownMenu> with Single
             ),
           ],
         );
-      },
+      })),
     );
   }
 

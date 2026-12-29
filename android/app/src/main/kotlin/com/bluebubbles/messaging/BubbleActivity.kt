@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import com.bluebubbles.messaging.services.backend_ui_interop.MethodCallHandler
 import com.bluebubbles.messaging.utils.PersistentLog
+import com.crazecoder.openfile.OpenFilePlugin
 import io.flutter.FlutterInjector
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -124,6 +125,10 @@ class BubbleActivity : FlutterFragmentActivity() {
         if (usesKeptEngine) {
             keptEngineAttachedTo = this
             cancelIdleTimeout()
+            // open_filex drops its channel handler when a bubble detaches and never sets it again.
+            // Not needed once this is released: https://github.com/javaherisaber/open_filex/pull/32
+            flutterEngine.plugins.remove(OpenFilePlugin::class.java)
+            flutterEngine.plugins.add(OpenFilePlugin())
         }
         setMethodCallHandler(flutterEngine, this)
     }

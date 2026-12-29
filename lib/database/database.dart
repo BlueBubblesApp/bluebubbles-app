@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:bluebubbles/database/drift/connection/connection.dart';
+import 'package:bluebubbles/database/entities/chat_entity.dart';
 import 'package:bluebubbles/database/migration/objectbox/objectbox_reader.dart';
 import 'package:bluebubbles/database/storage_engine.dart';
 import 'package:bluebubbles/env.dart';
+import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/isolates/global_isolate.dart';
 import 'package:bluebubbles/services/isolates/incremental_sync_isolate.dart';
 import 'package:bluebubbles/services/services.dart';
@@ -187,6 +189,9 @@ class Database {
       if (hasPrefs) {
         await PrefsSvc.database.setDbVersion(version);
       }
+      if (!isIsolate && hasPrefs && isSnap && testOverride == null && objectboxDirOverride == null) {
+        await _migrateSnapPathsIfNeeded();
+      }
       if (!isIsolate && (hasPrefs || (testOverride == null && objectboxDirOverride == null))) {
         await seedThemes();
       }
@@ -220,6 +225,54 @@ class Database {
       return instance.transaction(action);
     }
     throw StateError('Database.init() has not completed yet');
+  }
+
+  /// Updates persisted snap file paths (chat custom avatars + settings paths) after a snap
+  /// moves media files from its revisioned app-doc folder to `$SNAP_USER_COMMON` (PR #3592).
+  /// Runs once across whichever storage engine (Drift or ObjectBox) is active.
+  static Future<void> _migrateSnapPathsIfNeeded() async {
+    if (PrefsSvc.admin.get('snapPathsMigrated') == true) return;
+    try {
+      final chats = await ChatRepo.getAllChats();
+      final updatedChats = <Chat>[];
+      for (final chat in chats) {
+        final currentPath = chat.customAvatarPath;
+        if (currentPath == null) continue;
+        final moved = FilesystemSvc.movedSnapPath(currentPath);
+        if (moved != currentPath) {
+          chat.customAvatarPath = moved;
+          updatedChats.add(chat);
+        }
+      }
+      if (updatedChats.isNotEmpty) {
+        await Database.runInTransaction(() async {
+          for (final chat in updatedChats) {
+            await ChatRepo.upsertChat(chat, updateFields: {ChatUpdateField.customAvatarPath});
+          }
+        });
+      }
+
+      if (GetIt.I.isRegistered<SettingsService>()) {
+        final settings = SettingsSvc.settings;
+        for (final (key, path) in [
+          ('userAvatarPath', settings.userAvatarPath),
+          ('sendSoundPath', settings.sendSoundPath),
+          ('receiveSoundPath', settings.receiveSoundPath),
+          ('desktopNotificationSoundPath', settings.desktopNotificationSoundPath),
+        ]) {
+          if (path.value == null) continue;
+          final moved = FilesystemSvc.movedSnapPath(path.value!);
+          if (moved != path.value) {
+            path.value = moved;
+            await PrefsSvc.admin.setString(key, moved);
+          }
+        }
+      }
+
+      await PrefsSvc.admin.setBool('snapPathsMigrated', true);
+    } catch (e, s) {
+      Logger.error("Failed to migrate snap paths!", error: e, trace: s, tag: "Database");
+    }
   }
 
   /// Seeds or refreshes built-in preset themes in the active database.

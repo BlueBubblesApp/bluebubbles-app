@@ -84,12 +84,7 @@ class ReactionDetails extends StatelessWidget {
                         ),
                         child: Padding(
                           padding: svg
-                              ? const EdgeInsets.only(
-                                  top: 8.0,
-                                  left: 7.0,
-                                  right: 7.0,
-                                  bottom: 7.0,
-                                ).add(EdgeInsets.only(right: type == "emphasize" ? 1 : 0))
+                              ? const EdgeInsets.only(top: 8.0, left: 7.0, right: 7.0, bottom: 7.0)
                               : EdgeInsets.zero,
                           child: svg
                               ? TapbackIcon(type!)

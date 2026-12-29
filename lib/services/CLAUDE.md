@@ -5,7 +5,9 @@
 - `network/` — HTTP, WebSocket, downloads, Firebase → `CLAUDE.md` inside
 - `ui/` — UI-facing state services → `CLAUDE.md` inside
 - `backend_ui_interop/` — event dispatch between backend and UI → `CLAUDE.md` inside
-- `isolates/` — cross-isolate communication → `CLAUDE.md` inside
+- `isolates/` — cross-isolate communication (`GlobalIsolate` native + web inline) → `CLAUDE.md` inside
+- `execution/` — `TaskRunner` (`TaskRunnerSvc`) for stateless `compute()`, Web cooperative yielding (`yieldIfNeeded()`), and sharing `driftIsolateConnectPort`
+- `media/` — `MediaStore` (`MediaStoreSvc`: cross-platform attachment resolution, asset caching, downloads) and `MediaPlayerAdapter`
 
 ## UI Services (`ui/`)
 | File | Manages |

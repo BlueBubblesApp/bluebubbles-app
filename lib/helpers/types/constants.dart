@@ -170,10 +170,13 @@ extension AppUpdateChannelInfo on AppUpdateChannel {
     AppUpdateChannel.beta => "Beta",
   };
 
+  static bool isBeta(String tag) => _betaTag.hasMatch(tag);
+
+  /// The beta track gets stable releases too, or a beta would never be offered the release it led up to.
   bool matches(String tag, {required bool isPrerelease}) => switch (this) {
-    AppUpdateChannel.stable => !isPrerelease && !_betaTag.hasMatch(tag),
-    AppUpdateChannel.beta => _betaTag.hasMatch(tag),
-  };
+        AppUpdateChannel.stable => !isPrerelease && !isBeta(tag),
+        AppUpdateChannel.beta => !isPrerelease || isBeta(tag),
+      };
 }
 
 /// How often the app should automatically check GitHub for a new release.

@@ -701,19 +701,8 @@ class IncomingMessageHandler {
     var written = false;
 
     if (alreadyPresent != null) {
-      final scheduleUpdate = alreadyPresent.scheduleUpdateFrom(replacement);
-      final relinkedType = AppSessionTypes.mergedType(
-        alreadyPresent.balloonBundleId,
-        alreadyPresent.associatedMessageType,
-        replacement.associatedMessageType,
-      );
-      if (scheduleUpdate != ScheduleUpdate.stale &&
-          (scheduleUpdate == ScheduleUpdate.apply ||
-              (!alreadyPresent.isNewerThan(replacement) && replacement.fillsGapsIn(alreadyPresent)) ||
-              replacement.isNewerThan(alreadyPresent) ||
-              relinkedType != alreadyPresent.associatedMessageType ||
-              (relinkedType == replacement.associatedMessageType &&
-                  replacement.associatedMessageGuid != alreadyPresent.associatedMessageGuid))) {
+      // The replacement record already exists (parallel delivery).
+      if (alreadyPresent.shouldTake(replacement)) {
         await MessageInterface.replaceMessage(oldGuid: replacement.guid, newMessage: replacement);
         written = true;
       }

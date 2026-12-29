@@ -17,7 +17,7 @@ class ErrorHelper {
   static String getErrorText(Message message) {
     final isClientError = ClientMessageErrorExtension.fromCode(message.error) != null;
     final known = isClientError ? null : knownServerErrorMessage(message.error);
-    return known ?? message.errorMessage ?? "An unknown error occurred.";
+    return known ?? maskUrlPassword(message.errorMessage ?? "An unknown error occurred.");
   }
 
   /// Returns the dialog title for the given numeric error code.
@@ -64,7 +64,7 @@ class MessageErrorDialog extends StatelessWidget {
     return AlertDialog(
       backgroundColor: context.theme.colorScheme.surfaceContainerHighest,
       title: Text(title ?? ErrorHelper.getErrorTitle(errorCode), style: context.theme.textTheme.titleLarge),
-      content: Text(errorText, style: context.theme.textTheme.bodyLarge),
+      content: SelectableText(errorText, style: context.theme.textTheme.bodyLarge),
       actions: <Widget>[
         if (onRetry != null)
           TextButton(

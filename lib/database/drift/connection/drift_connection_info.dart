@@ -40,11 +40,16 @@ class DriftConnectionResult {
   /// isolates, in-memory connections, and Web connections.
   final Future<void> Function()? shutdown;
 
+  /// Optional filesystem path to the underlying SQLite file on native platforms.
+  /// Always `null` on web, in-memory connections, or attached secondary isolates.
+  final String? dbPath;
+
   const DriftConnectionResult({
     required this.executor,
     required this.backendDescription,
     this.missingWebFeatures = const [],
     this.isolateConnectPort,
     this.shutdown,
+    this.dbPath,
   });
 }

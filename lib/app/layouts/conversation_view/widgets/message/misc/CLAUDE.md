@@ -10,6 +10,7 @@ Shared utilities that don't belong to a single message type. The most important 
 | `message_properties.dart` | Effect label, reply count badge, edit indicator (below bubble) |
 | `message_sender.dart` | Sender name row in group chats |
 | `bubble_effects.dart` | Send-effect animation overlays (balloon, confetti, fireworks, etc.) |
+| `invisible_ink.dart` | `InvisibleInk`: the dots over an invisible ink message; they only move while painted, so not in rows kept alive off screen |
 | `tail_clipper.dart` | `ClipPath` painter for rounded bubble tail shape (Material only) |
 | `slide_to_reply.dart` | Small swipe-left indicator chevron |
 | `swipe_to_reply_wrapper.dart` | `SwipeToReplyWrapper` (gesture → reply on swipe) and `SwipeToReplyRow` (self-contained per-attachment swipe row with its own chevron, used by the collage) |

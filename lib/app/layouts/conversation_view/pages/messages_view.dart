@@ -36,17 +36,22 @@ class MessagesView extends StatefulWidget {
   final ConversationViewController controller;
   final String? initialScrollToGuid;
 
-  const MessagesView({super.key, this.customService, this.initialScrollToGuid, required this.controller});
+  const MessagesView({
+    super.key,
+    this.customService,
+    this.initialScrollToGuid,
+    required this.controller,
+  });
 
   @override
   MessagesViewState createState() => MessagesViewState();
 }
 
-class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, ThemeHelpers, TickerProviderStateMixin {
+class MessagesViewState extends State<MessagesView>
+    with MessagesServiceMixin, ThemeHelpers, TickerProviderStateMixin {
   bool handlersInitialized = false;
   bool fetching = false;
   bool noMoreMessages = false;
-
   /// The list's messages, newest first. One instance for the view's lifetime ([MessagesService.messagesRef] holds
   /// it); change it only through [_setRows].
   final List<Message> _messages = <Message>[];
@@ -61,6 +66,10 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
 
   /// Each row's key ([_rowKeyOf]), as of the last [_setRows]; what the diff compares.
   final List<String> _rowKeys = <String>[];
+
+  /// Each row's widget and what it was built from. Editing the list rebuilds every row it has shown, and one that gets
+  /// the same widget back is skipped. So anything a row reads that isn't reactive has to be one of its inputs.
+  final _builtRows = <String, ({List<Object?> inputs, Widget widget})>{};
 
   /// Each message's displayed part ids (empty: drawn whole), by message key, so [_setRows] only reads the parts of
   /// messages it hasn't seen. Dropped for a message when an update or a row says its parts changed.
@@ -108,6 +117,10 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
   /// How far the iOS timestamp drawer is pulled, in pixels; every row reads it through
   /// [ConversationViewController.timestampDrawer].
   late final AnimationController _timestampDrawer = AnimationController.unbounded(vsync: this);
+
+  /// Over the messages and under the header, for their `MessageHoverBar`s. Beside the list rather than around it, so
+  /// nothing else in it uses this overlay.
+  final hoverBarOverlay = GlobalKey<OverlayState>();
 
   /// The give rows have while the list scrolls (iOS skin); see [TranscriptDynamics].
   late final TranscriptDynamics _dynamics = TranscriptDynamics(vsync: this);
@@ -168,13 +181,10 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
           // Gated: this chip sits between the message list and the text field, so adding or removing it while a send
           // animates would move that animation's target, as the typing indicator would.
           controller.messageListGate.run(() {
-            quickActions['attach-recent'] = _buildQuickAction(
-              "Attach recent photo",
-              onTap: () async {
-                controller.pickedAttachments.add(e.data);
-                controller.messageListGate.run(() => quickActions.clear());
-              },
-            );
+            quickActions['attach-recent'] = _buildQuickAction("Attach recent photo", onTap: () async {
+              controller.pickedAttachments.add(e.data);
+              controller.messageListGate.run(() => quickActions.clear());
+            });
           });
         }
       }
@@ -188,12 +198,18 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
       // Only load if not already initialized from customService
       if (!handlersInitialized) {
         // Get or create the service
-        final service = widget.customService != null
-            ? registerMessagesSvc(widget.customService!)
-            : ensureMessagesSvc(chat.guid);
+        final service =
+            widget.customService != null ? registerMessagesSvc(widget.customService!) : ensureMessagesSvc(chat.guid);
 
         // Initialize with handlers
-        service.init(chat, handleNewMessage, handleUpdatedMessage, handleDeletedMessage, jumpToMessage, _messages);
+        service.init(
+          chat,
+          handleNewMessage,
+          handleUpdatedMessage,
+          handleDeletedMessage,
+          jumpToMessage,
+          _messages,
+        );
 
         // Load messages if needed (check service flag to avoid redundant loads).
         // Wrap in try-catch: if loadChunk throws (e.g. server HTTP error for a
@@ -204,12 +220,8 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
             await service.loadChunk(0, controller);
           }
         } catch (e, s) {
-          Logger.error(
-            'MessagesView: loadChunk failed, continuing with empty state',
-            error: e,
-            trace: s,
-            tag: 'MessagesView',
-          );
+          Logger.error('MessagesView: loadChunk failed, continuing with empty state',
+              error: e, trace: s, tag: 'MessagesView');
         }
 
         final initial = service.struct.messages..sort(Message.sort);
@@ -262,16 +274,13 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
         Future.delayed(const Duration(milliseconds: 100), () {
           if (!mounted) return;
           if (messageService.getMessageStateIfExists(chat.lastReadMessageGuid!)?.built ?? false) return;
-          quickActions['scroll-last-read'] = _buildQuickAction(
-            "Jump to oldest unread",
-            onTap: () async {
-              if (jumpingToOldestUnread.value) return;
-              jumpingToOldestUnread.value = true;
-              await jumpToMessage(chat.lastReadMessageGuid!);
-              quickActions.remove('scroll-last-read');
-              jumpingToOldestUnread.value = false;
-            },
-          );
+          quickActions['scroll-last-read'] = _buildQuickAction("Jump to oldest unread", onTap: () async {
+            if (jumpingToOldestUnread.value) return;
+            jumpingToOldestUnread.value = true;
+            await jumpToMessage(chat.lastReadMessageGuid!);
+            quickActions.remove('scroll-last-read');
+            jumpingToOldestUnread.value = false;
+          });
         });
       }
     }();
@@ -303,7 +312,10 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
     // addNewMessage so the pending send never appears in the list — a bug that
     // only surfaces in release/AOT mode where the dispose races the send.
     // Solution: just detach our local reference and leave the service intact.
-    disposeMessagesService(force: widget.customService == null, onlyDetach: widget.customService != null);
+    disposeMessagesService(
+      force: widget.customService == null,
+      onlyDetach: widget.customService != null,
+    );
 
     // Controllers are now disposed by MessagesService.onClose()
     _eventSubscription?.cancel();
@@ -342,16 +354,13 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
     if (!SettingsSvc.serverDetails.isMinMonterey) return;
     final recipient = chat.handles.firstOrNull;
     if (recipient != null) {
-      HttpSvc.handle
-          .handleFocusState(recipient.address)
-          .then((response) {
-            if (!mounted) return;
-            final status = response.data['data']['status'];
-            controller.recipientNotifsSilenced.value = status != "none";
-          })
-          .catchError((error, stack) async {
-            Logger.error('Failed to get focus state!', error: error, trace: stack);
-          });
+      HttpSvc.handle.handleFocusState(recipient.address).then((response) {
+        if (!mounted) return;
+        final status = response.data['data']['status'];
+        controller.recipientNotifsSilenced.value = status != "none";
+      }).catchError((error, stack) async {
+        Logger.error('Failed to get focus state!', error: error, trace: stack);
+      });
     }
   }
 
@@ -388,13 +397,11 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
     // Its first part (the topmost row)
     await scrollController.scrollToIndex(rows.last, preferPosition: AutoScrollPosition.middle);
     for (int i = 0; i < rows.length; i++) {
-      unawaited(
-        scrollController.highlight(
-          rows[i],
-          cancelExistHighlights: i == 0,
-          highlightDuration: const Duration(milliseconds: 2000),
-        ),
-      );
+      unawaited(scrollController.highlight(
+        rows[i],
+        cancelExistHighlights: i == 0,
+        highlightDuration: const Duration(milliseconds: 2000),
+      ));
     }
   }
 
@@ -408,8 +415,8 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
           .where((e) => !isNullOrEmpty(e.fullText) && e.dateCreated != null && !e.isSendLater)
           .skip(max(_messages.length - 5, 0))
           .forEach((message) {
-            smartRepliesManager.addMessageToContext(message);
-          });
+        smartRepliesManager.addMessageToContext(message);
+      });
     }
     Logger.info("Getting smart replies...");
     await smartRepliesManager.generateSuggestions();
@@ -634,9 +641,8 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
         PlayerController controller = PlayerController();
         await controller
             .preparePlayer(
-              path: SettingsSvc.settings.receiveSoundPath.value!,
-              volume: SettingsSvc.settings.soundVolume.value / 100,
-            )
+                path: SettingsSvc.settings.receiveSoundPath.value!,
+                volume: SettingsSvc.settings.soundVolume.value / 100)
             .then((_) => controller.startPlayer());
       }
     }
@@ -795,7 +801,9 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
   }) {
     final nextMessages = List<Message>.of(next);
     final nextMessageKeys = [for (final m in nextMessages) _keyOf(m)];
-    final nextRows = [for (int i = 0; i < nextMessages.length; i++) ..._rowsOf(nextMessages[i], i, nextMessageKeys[i])];
+    final nextRows = [
+      for (int i = 0; i < nextMessages.length; i++) ..._rowsOf(nextMessages[i], i, nextMessageKeys[i]),
+    ];
     final nextKeys = [for (final row in nextRows) row.key];
     final diff = MessageListDiff.between(_rowKeys, nextKeys);
     if (_partIds.length > nextMessageKeys.length * 2) {
@@ -826,6 +834,7 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
     // A moved row comes back with a new key: its old element is still in the list until the next build
     for (final i in diff.removals) {
       _rowGlobalKeys.remove(oldKeys[i]);
+      _builtRows.remove(oldKeys[i]);
     }
 
     final list = _listKey.currentState;
@@ -926,251 +935,288 @@ class MessagesViewState extends State<MessagesView> with MessagesServiceMixin, T
   }
 
   Widget _buildQuickAction(String text, {Function()? onTap}) => Builder(
-    builder: (actionContext) {
-      final theme = Theme.of(actionContext);
-      final hasBackground = ChatsSvc.getChatState(controller.chat.guid)?.hasCustomWallpaper ?? false;
-      return Container(
-        margin: const EdgeInsets.all(5),
-        decoration: hasBackground
-            ? BoxDecoration(color: theme.colorScheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(19))
-            : BoxDecoration(
-                border: Border.all(
-                  width: 2,
-                  style: BorderStyle.solid,
-                  color: theme.colorScheme.surfaceContainerHighest,
-                ),
-                borderRadius: BorderRadius.circular(19),
-              ),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(19),
-          onTap:
-              onTap ??
-              () {
-                OutgoingMsgHandler.queue(
-                  OutgoingMessage(
-                    chat: controller.chat,
-                    message: Message(
-                      text: text,
-                      dateCreated: DateTime.now(),
-                      hasAttachments: false,
-                      isFromMe: true,
-                      handleId: 0,
+        builder: (actionContext) {
+          final theme = Theme.of(actionContext);
+          final hasBackground =
+              ChatsSvc.getChatState(controller.chat.guid)?.hasCustomWallpaper ?? false;
+          return Container(
+            margin: const EdgeInsets.all(5),
+            decoration: hasBackground
+                ? BoxDecoration(
+                    color: theme.colorScheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(19),
+                  )
+                : BoxDecoration(
+                    border: Border.all(
+                      width: 2,
+                      style: BorderStyle.solid,
+                      color: theme.colorScheme.surfaceContainerHighest,
                     ),
+                    borderRadius: BorderRadius.circular(19),
                   ),
-                );
-              },
-          child: Center(
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 1.5, left: 13.0, right: 13.0),
-              child: Obx(
-                () => RichText(
-                  text: TextSpan(
-                    children: MessageHelper.buildEmojiText(
-                      jumpingToOldestUnread.value && text == "Jump to oldest unread"
-                          ? "Jumping to oldest unread..."
-                          : text,
-                      theme.extension<BubbleText>()!.bubbleText,
-                    ),
-                  ),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(19),
+              onTap: onTap ??
+                  () {
+                    OutgoingMsgHandler.queue(OutgoingMessage(
+                      chat: controller.chat,
+                      message: Message(
+                        text: text,
+                        dateCreated: DateTime.now(),
+                        hasAttachments: false,
+                        isFromMe: true,
+                        handleId: 0,
+                      ),
+                    ));
+                  },
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 1.5, left: 13.0, right: 13.0),
+                  child: Obx(() => RichText(
+                        text: TextSpan(
+                          children: MessageHelper.buildEmojiText(
+                            jumpingToOldestUnread.value && text == "Jump to oldest unread"
+                                ? "Jumping to oldest unread..."
+                                : text,
+                            theme.extension<BubbleText>()!.bubbleText,
+                          ),
+                        ),
+                      )),
                 ),
               ),
             ),
-          ),
-        ),
+          );
+        },
       );
-    },
-  );
 
   @override
   Widget build(BuildContext context) {
+    // For anything rows don't list as an input, such as the theme
+    _builtRows.clear();
     return DropTarget(
       // desktop_drop 0.7 releases Android's URI permission before Dart can read a drop, so nothing would attach.
       // Upstream 0.9 fixes it but needs cross_file 0.4, which the pickers and share_plus don't support yet.
-      enable: Capabilities.hasDragAndDrop,
+      enable: !Capabilities.isAndroid,
       onDragEntered: (DropEventDetails details) => dropZoneManager.onDropOver(details),
       onDragUpdated: (DropEventDetails details) => dropZoneManager.onDropOver(details),
       onDragExited: (DropEventDetails details) => dropZoneManager.onDropLeave(details),
       onDragDone: (DropDoneDetails details) async => await dropZoneManager.onPerformDrop(details, controller),
       child: GestureDetector(
-        behavior: HitTestBehavior.deferToChild,
-        onHorizontalDragUpdate: (details) {
-          if (controller.isCollectionDragging) return;
-          if (iOS && !Capabilities.prefersDesktopInteractions) {
-            // Setting the value stops a snap-back still running
-            _timestampDrawer.value = (_timestampDrawer.value - details.delta.dx * 0.3).clamp(
-              0.0,
-              TranscriptMetrics.current.timestampDrawerWidth,
-            );
-          }
-        },
-        onHorizontalDragEnd: (_) => _closeTimestampDrawer(),
-        onHorizontalDragCancel: _closeTimestampDrawer,
-        child: Stack(
-          children: [
-            Obx(
-              // Only the drag-over dim animates: an animating opacity paints the whole list, images included,
-              // through an offscreen layer, which is worth it for a drag but not on every chat open
-              () => TweenAnimationBuilder<double>(
-                tween: Tween(end: dropZoneManager.dragging.value ? 0.3 : 1),
-                duration: const Duration(milliseconds: 150),
-                curve: Curves.easeIn,
-                builder: (context, dim, child) =>
-                    Opacity(opacity: _messages.isEmpty && widget.customService == null ? 0 : dim, child: child),
-                child: DeferredPointerHandler(
-                  child: ScrollbarWrapper(
-                    reverse: true,
-                    controller: scrollController,
-                    showScrollbar: true,
-                    child: NotificationListener<Notification>(
-                      onNotification: _onScrollNotification,
-                      child: CustomScrollView(
-                        controller: scrollController,
-                        reverse: true,
-                        physics: _FlingTargetPhysics(onFling: _onFling, parent: ThemeSwitcher.getScrollPhysics()),
-                        // Rows (MessagePartRow / MessageHolder) implement AutomaticKeepAliveClientMixin, so
-                        // already-built messages survive scrolling arbitrarily far away without needing a large
-                        // cache extent (which forces eager build/layout of everything within its
-                        // window on every layout pass. A 10k px extent visibly stuttered chat open
-                        // for exactly that reason). This is just a small bump over the 250px default
-                        // for minor smoothing of local scroll gestures.
-                        scrollCacheExtent: const ScrollCacheExtent.pixels(500),
-                        slivers: <Widget>[
-                          SliverToBoxAdapter(
-                            child: ConversationPillsRow(
-                              controller: controller,
-                              smartReplies: smartRepliesManager.smartReplies,
-                              quickActions: quickActions,
-                            ),
-                          ),
-                          if (!chat.isGroup && chat.isIMessage)
+          behavior: HitTestBehavior.deferToChild,
+          onHorizontalDragUpdate: (details) {
+            if (controller.isCollectionDragging) return;
+            if (iOS && !Capabilities.prefersDesktopInteractions) {
+              // Setting the value stops a snap-back still running
+              _timestampDrawer.value = (_timestampDrawer.value - details.delta.dx * 0.3)
+                  .clamp(0.0, TranscriptMetrics.current.timestampDrawerWidth);
+            }
+          },
+          onHorizontalDragEnd: (_) => _closeTimestampDrawer(),
+          onHorizontalDragCancel: _closeTimestampDrawer,
+          child: Stack(
+            children: [
+              Obx(
+                // Only the drag-over dim animates: an animating opacity paints the whole list, images included,
+                // through an offscreen layer, which is worth it for a drag but not on every chat open
+                () => TweenAnimationBuilder<double>(
+                  tween: Tween(end: dropZoneManager.dragging.value ? 0.3 : 1),
+                  duration: const Duration(milliseconds: 150),
+                  curve: Curves.easeIn,
+                  builder: (context, dim, child) =>
+                      Opacity(opacity: _messages.isEmpty && widget.customService == null ? 0 : dim, child: child),
+                  child: DeferredPointerHandler(
+                    child: ScrollbarWrapper(
+                      reverse: true,
+                      controller: scrollController,
+                      showScrollbar: true,
+                      child: NotificationListener<Notification>(
+                        onNotification: _onScrollNotification,
+                        child: CustomScrollView(
+                          controller: scrollController,
+                          reverse: true,
+                          physics: _FlingTargetPhysics(onFling: _onFling, parent: ThemeSwitcher.getScrollPhysics()),
+                          // Rows (MessagePartRow / MessageHolder) implement AutomaticKeepAliveClientMixin, so
+                          // already-built messages survive scrolling arbitrarily far away without needing a large
+                          // cache extent (which forces eager build/layout of everything within its
+                          // window on every layout pass. A 10k px extent visibly stuttered chat open
+                          // for exactly that reason). This is just a small bump over the 250px default
+                          // for minor smoothing of local scroll gestures.
+                          scrollCacheExtent: const ScrollCacheExtent.pixels(500),
+                          slivers: <Widget>[
                             SliverToBoxAdapter(
-                              child: NotificationsSilencedBanner(controller: controller, latestMessage: _newestMessage),
+                              child: ConversationPillsRow(
+                                controller: controller,
+                                smartReplies: smartRepliesManager.smartReplies,
+                                quickActions: quickActions,
+                              ),
                             ),
-                          SliverToBoxAdapter(child: TypingIndicatorRow(controller: controller)),
-                          if (_messages.isEmpty)
-                            const SliverToBoxAdapter(child: Loader(text: "Loading surrounding message context...")),
-                          ThreadLineSliver(
-                            enabled: iOS,
-                            color: context.theme.colorScheme.surfaceContainerHighest,
-                            metrics: TranscriptMetrics.current,
-                            drawer: _timestampDrawer,
-                            dynamics: _dynamics,
-                            sliver: SliverAnimatedList(
-                              key: _listKey,
-                              initialItemCount: _rows.length + 1,
-                              itemBuilder: (BuildContext context, int index, Animation<double> animation) {
-                                try {
-                                  // Older messages load from scroll notifications (_onScrollNotification)
-                                  if (index >= _rows.length) {
-                                    if (!noMoreMessages && handlersInitialized && index == _rows.length) {
-                                      return const Loader();
-                                    }
+                            if (!chat.isGroup && chat.isIMessage)
+                              SliverToBoxAdapter(
+                                child: NotificationsSilencedBanner(
+                                  controller: controller,
+                                  latestMessage: _newestMessage,
+                                ),
+                              ),
+                            SliverToBoxAdapter(
+                              child: TypingIndicatorRow(
+                                controller: controller,
+                              ),
+                            ),
+                            if (_messages.isEmpty)
+                              const SliverToBoxAdapter(
+                                child: Loader(text: "Loading surrounding message context..."),
+                              ),
+                            ThreadLineSliver(
+                              enabled: iOS,
+                              color: context.theme.colorScheme.surfaceContainerHighest,
+                              metrics: TranscriptMetrics.current,
+                              drawer: _timestampDrawer,
+                              dynamics: _dynamics,
+                              sliver: SliverAnimatedList(
+                                  key: _listKey,
+                                  initialItemCount: _rows.length + 1,
+                                  itemBuilder: (BuildContext context, int index, Animation<double> animation) {
+                                    try {
+                                      // Older messages load from scroll notifications (_onScrollNotification)
+                                      if (index >= _rows.length) {
+                                        if (!noMoreMessages && handlersInitialized && index == _rows.length) {
+                                          return const Loader();
+                                        }
 
-                                    return const SizedBox.shrink();
-                                  }
+                                        return const SizedBox.shrink();
+                                      }
 
-                                  final row = _rows[index];
-                                  final messageIndex = row.messageIndex;
-                                  final message = _messages[messageIndex];
-                                  final olderMessage = messageIndex + 1 < _messages.length
-                                      ? _messages[messageIndex + 1]
-                                      : null;
-                                  final newerMessage = messageIndex > 0 ? _messages[messageIndex - 1] : null;
-                                  final rowKey = _rowGlobalKeys.putIfAbsent(row.key, () => GlobalKey());
-                                  // The gap between messages goes above a message's first part only; its parts
-                                  // space themselves
-                                  final gapAbove = row.isTop
-                                      ? TranscriptSpacing.above(message, olderMessage, threadLines: iOS)
-                                      : 0.0;
-                                  final messageWidget = RepaintBoundary(
-                                    key: rowKey,
-                                    child: AnimatedPadding(
-                                      duration: const Duration(milliseconds: 100),
-                                      padding: EdgeInsets.only(
-                                        left: TranscriptMetrics.current.listEdgeInset,
-                                        right: TranscriptMetrics.current.listEdgeInset,
-                                        top: gapAbove,
-                                      ),
-                                      child: AutoScrollTag(
-                                        // Stable across a GUID swap, so the row keeps its state
-                                        key: ObjectKey(rowKey),
-                                        index: index,
-                                        controller: scrollController,
-                                        highlightColor: context.theme.colorScheme.surface.withValues(alpha: 0.7),
-                                        child: row.partId == null
-                                            ? MessageHolder(
-                                                cvController: controller,
-                                                message: message,
-                                                oldMessage: olderMessage,
-                                                newMessage: newerMessage,
+                                      final row = _rows[index];
+                                      final messageIndex = row.messageIndex;
+                                      final message = _messages[messageIndex];
+                                      final olderMessage =
+                                          messageIndex + 1 < _messages.length ? _messages[messageIndex + 1] : null;
+                                      final newerMessage = messageIndex > 0 ? _messages[messageIndex - 1] : null;
+                                      final rowKey = _rowGlobalKeys.putIfAbsent(row.key, () => GlobalKey());
+                                      // The gap between messages goes above a message's first part only; its parts
+                                      // space themselves
+                                      final gapAbove = row.isTop
+                                          ? TranscriptSpacing.above(message, olderMessage, threadLines: iOS)
+                                          : 0.0;
+                                      final animating = animationOrchestrator.isMessageAnimating(message);
+                                      final quoted = messageService.quotedBy(message);
+                                      final inputs = [
+                                        index,
+                                        row.partId,
+                                        row.partIds,
+                                        row.isTop,
+                                        gapAbove,
+                                        message,
+                                        message.guid,
+                                        messageService.getMessageStateIfExists(message.guid!),
+                                        olderMessage,
+                                        newerMessage,
+                                        quoted,
+                                        // A quoted message is only shown while it has a state
+                                        quoted == null ? null : messageService.getMessageStateIfExists(quoted.guid!),
+                                        SettingsSvc.settings.skin.value,
+                                      ];
+                                      final built = _builtRows[row.key];
+                                      if (!animating && built != null && listEquals(built.inputs, inputs)) {
+                                        return built.widget;
+                                      }
+                                      final messageWidget = RepaintBoundary(
+                                        key: rowKey,
+                                        child: AnimatedPadding(
+                                          duration: const Duration(milliseconds: 100),
+                                          padding: EdgeInsets.only(
+                                            left: TranscriptMetrics.current.listEdgeInset,
+                                            right: TranscriptMetrics.current.listEdgeInset,
+                                            top: gapAbove,
+                                          ),
+                                          child: AutoScrollTag(
+                                            // Stable across a GUID swap, so the row keeps its state
+                                            key: ObjectKey(rowKey),
+                                            index: index,
+                                            controller: scrollController,
+                                            highlightColor: context.theme.colorScheme.surface.withValues(alpha: 0.7),
+                                            child: row.partId == null
+                                                ? MessageHolder(
+                                                    cvController: controller,
+                                                    message: message,
+                                                    oldMessage: olderMessage,
+                                                    newMessage: newerMessage,
+                                                  )
+                                                : MessagePartRow(
+                                                    cvController: controller,
+                                                    message: message,
+                                                    partId: row.partId!,
+                                                    oldMessage: olderMessage,
+                                                    newMessage: newerMessage,
+                                                    expectedPartIds: row.partIds,
+                                                    onPartsChanged: _partsChanged,
+                                                  ),
+                                          ),
+                                        ),
+                                      );
+
+                                      Widget item = messageWidget;
+                                      if (animating) {
+                                        // Sent from this device: size + slide + fade. Received or from other
+                                        // devices: size + slide only
+                                        item = animationOrchestrator.isSentAnimation(message)
+                                            ? animationOrchestrator.buildSentMessageAnimation(
+                                                child: messageWidget,
+                                                animation: animation,
                                               )
-                                            : MessagePartRow(
-                                                cvController: controller,
-                                                message: message,
-                                                partId: row.partId!,
-                                                oldMessage: olderMessage,
-                                                newMessage: newerMessage,
-                                                expectedPartIds: row.partIds,
-                                                onPartsChanged: _partsChanged,
-                                              ),
-                                      ),
-                                    ),
-                                  );
-
-                                  Widget item = messageWidget;
-                                  if (animationOrchestrator.isMessageAnimating(message)) {
-                                    // Sent from this device: size + slide + fade. Received or from other
-                                    // devices: size + slide only
-                                    item = animationOrchestrator.isSentAnimation(message)
-                                        ? animationOrchestrator.buildSentMessageAnimation(
-                                            child: messageWidget,
-                                            animation: animation,
-                                          )
-                                        : animationOrchestrator.buildReceivedMessageAnimation(
-                                            child: messageWidget,
-                                            animation: animation,
-                                          );
-                                  }
-                                  if (!iOS || Capabilities.prefersDesktopInteractions) return item;
-                                  return TranscriptDynamicsItem(
-                                    dynamics: _dynamics,
-                                    // A sender's run of bubbles moves together: a message's parts, and the
-                                    // messages up to where a tail ends the run
-                                    continuesAbove:
-                                        !row.isTop ||
-                                        (olderMessage != null &&
-                                            !olderMessage.isGroupEvent &&
-                                            !olderMessage.showTail(message)),
-                                    gapAbove: gapAbove,
-                                    child: item,
-                                  );
-                                } catch (e, stack) {
-                                  Logger.error(
-                                    "Error in SliverAnimatedList itemBuilder at index $index",
-                                    error: e,
-                                    trace: stack,
-                                  );
-                                  return SizedBox(
-                                    key: ValueKey('error-$index'),
-                                    height: 50,
-                                    child: Center(child: Text('Error loading message at index $index')),
-                                  );
-                                }
-                              },
+                                            : animationOrchestrator.buildReceivedMessageAnimation(
+                                                child: messageWidget,
+                                                animation: animation,
+                                              );
+                                      }
+                                      if (iOS && !Capabilities.prefersDesktopInteractions) {
+                                        item = TranscriptDynamicsItem(
+                                          dynamics: _dynamics,
+                                          // A sender's run of bubbles moves together: a message's parts, and the
+                                          // messages up to where a tail ends the run
+                                          continuesAbove: !row.isTop ||
+                                              (olderMessage != null &&
+                                                  !olderMessage.isGroupEvent &&
+                                                  !olderMessage.showTail(message)),
+                                          gapAbove: gapAbove,
+                                          child: item,
+                                        );
+                                      }
+                                      if (!animating) _builtRows[row.key] = (inputs: inputs, widget: item);
+                                      return item;
+                                    } catch (e, stack) {
+                                      Logger.error("Error in SliverAnimatedList itemBuilder at index $index",
+                                          error: e, trace: stack);
+                                      return SizedBox(
+                                        key: ValueKey('error-$index'),
+                                        height: 50,
+                                        child: Center(
+                                          child: Text('Error loading message at index $index'),
+                                        ),
+                                      );
+                                    }
+                                  },
+                              ),
                             ),
-                          ),
-                          const SliverPadding(padding: EdgeInsets.all(70)),
-                        ],
+                            const SliverPadding(
+                              padding: EdgeInsets.all(70),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-            DragDropOverlay(dragging: dropZoneManager.dragging),
-          ],
-        ),
-      ),
+              DragDropOverlay(
+                dragging: dropZoneManager.dragging,
+              ),
+              // Hidden from screen readers, which have the popup for this, here rather than in the bar: its tooltips are
+              // drawn in this overlay, outside the bar, and would point at buttons the accessibility tree doesn't have
+              if (Capabilities.prefersDesktopInteractions)
+                Positioned.fill(child: ExcludeSemantics(child: Overlay(key: hoverBarOverlay))),
+            ],
+          )),
     );
   }
 }
@@ -1203,9 +1249,9 @@ class _ClosingGap extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SizeTransition(
-    sizeFactor: animation.drive(CurveTween(curve: Curves.easeInOut)),
-    child: SizedBox(height: height, width: double.infinity),
-  );
+        sizeFactor: animation.drive(CurveTween(curve: Curves.easeInOut)),
+        child: SizedBox(height: height, width: double.infinity),
+      );
 }
 
 class Loader extends StatelessWidget {
@@ -1228,7 +1274,9 @@ class Loader extends StatelessWidget {
           padding: const EdgeInsets.all(16.0),
           child: SettingsSvc.settings.skin.value == Skins.iOS
               ? Theme(
-                  data: ThemeData(cupertinoOverrideTheme: const CupertinoThemeData(brightness: Brightness.dark)),
+                  data: ThemeData(
+                    cupertinoOverrideTheme: const CupertinoThemeData(brightness: Brightness.dark),
+                  ),
                   child: const CupertinoActivityIndicator(),
                 )
               : const SizedBox(height: 20, width: 20, child: Center(child: CircularProgressIndicator(strokeWidth: 2))),

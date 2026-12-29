@@ -7,6 +7,7 @@ import 'package:bluebubbles/app/wrappers/theme_switcher.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -27,9 +28,6 @@ class PickedAttachmentsHolder extends StatefulWidget {
 }
 
 class _PickedAttachmentsHolderState extends State<PickedAttachmentsHolder> with ThemeHelpers {
-  // Cache platform check to avoid repeated lookups
-  late final bool _isIOS = SettingsSvc.settings.skin.value == Skins.iOS;
-
   List<PlatformFile> get pickedAttachments =>
       widget.controller != null ? widget.controller!.pickedAttachments : widget.initialAttachments;
 
@@ -45,29 +43,35 @@ class _PickedAttachmentsHolderState extends State<PickedAttachmentsHolder> with 
           }
 
           return ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: _isIOS ? 150 : 100, minHeight: _isIOS ? 150 : 100),
+            constraints: BoxConstraints(
+              maxHeight: iOS ? 150 : 100,
+              minHeight: iOS ? 150 : 100,
+            ),
             child: Padding(
-              padding: _isIOS ? EdgeInsets.zero : const EdgeInsets.only(left: 7.5, right: 7.5),
+              padding: iOS ? EdgeInsets.zero : const EdgeInsets.only(left: 7.5, right: 7.5),
               child: CustomScrollView(
                 physics: ThemeSwitcher.getScrollPhysics(),
                 scrollDirection: Axis.horizontal,
                 slivers: [
                   SliverList(
-                    delegate: SliverChildBuilderDelegate((context, index) {
-                      return PickedAttachment(
-                        key: ValueKey(pickedAttachments[index].name),
-                        data: pickedAttachments[index],
-                        controller: widget.controller,
-                        onRemove: (file) {
-                          if (widget.controller == null) {
-                            pickedAttachments.removeAt(index);
-                            setState(() {});
-                          }
-                        },
-                        pickedAttachmentIndex: index,
-                      );
-                    }, childCount: pickedAttachments.length),
-                  ),
+                    delegate: SliverChildBuilderDelegate(
+                      (context, index) {
+                        return PickedAttachment(
+                          key: ValueKey(pickedAttachments[index].name),
+                          data: pickedAttachments[index],
+                          controller: widget.controller,
+                          onRemove: (file) {
+                            if (widget.controller == null) {
+                              pickedAttachments.removeAt(index);
+                              setState(() {});
+                            }
+                          },
+                          pickedAttachmentIndex: index,
+                        );
+                      },
+                      childCount: pickedAttachments.length,
+                    ),
+                  )
                 ],
               ),
             ),
@@ -90,11 +94,50 @@ class ComposerSuggestions extends StatefulWidget {
   State<ComposerSuggestions> createState() => _ComposerSuggestionsState();
 }
 
-class _ComposerSuggestionsState extends State<ComposerSuggestions> {
-  late final bool _isIOS = SettingsSvc.settings.skin.value == Skins.iOS;
+class _ComposerSuggestionsState extends State<ComposerSuggestions> with ThemeHelpers {
+  // Only shown with suggestions: while it is, its layout runs again every frame
+  final _portal = OverlayPortalController();
+  late final Worker _matchesWorker;
 
-  // Always shown: what it shows (nothing, most of the time) is up to the Obx inside
-  final _portal = OverlayPortalController()..show();
+  @override
+  void initState() {
+    super.initState();
+    _syncPortal();
+    _matchesWorker = everAll([widget.controller.emojiMatches, widget.controller.mentionMatches], (_) => _syncPortal());
+  }
+
+  @override
+  void dispose() {
+    _matchesWorker.dispose();
+    super.dispose();
+  }
+
+  void _syncPortal() {
+    final show = widget.controller.emojiMatches.isNotEmpty || widget.controller.mentionMatches.isNotEmpty;
+    if (show == _portal.isShowing) return;
+    show ? _portal.show() : _portal.hide();
+  }
+
+  /// [child] popping up from the composer as the suggestions open.
+  Widget _popIn(BuildContext context, Widget child) {
+    final still = SettingsSvc.settings.reduceMotion.value || MediaQuery.disableAnimationsOf(context);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: still ? Duration.zero : const Duration(milliseconds: 140),
+      curve: Curves.easeOutCubic,
+      builder: (context, shown, child) => Opacity(
+        opacity: shown,
+        child: Transform.scale(
+          scale: 0.92 + 0.08 * shown,
+          alignment: Alignment.bottomCenter,
+          // Scales it as an image. Drawn at each size instead, the text jitters
+          filterQuality: shown < 1 ? FilterQuality.medium : null,
+          child: child,
+        ),
+      ),
+      child: child,
+    );
+  }
 
   Future<void> _selectMention(int index, bool custom) async {
     final controller = widget.controller;
@@ -125,16 +168,23 @@ class _ComposerSuggestionsState extends State<ComposerSuggestions> {
               width: info.childSize.width,
               bottom: info.overlaySize.height - origin.dy,
               // In the field's tap group, so picking one doesn't count as tapping away from the field
-              child: TextFieldTapRegion(
-                child: Obx(() {
-                  if (widget.controller.emojiMatches.isNotEmpty) {
-                    return _EmojiSuggestions(controller: widget.controller, isIOS: _isIOS);
-                  }
-                  if (widget.controller.mentionMatches.isNotEmpty) {
-                    return _MentionSuggestions(controller: widget.controller, isIOS: _isIOS, onSelect: _selectMention);
-                  }
-                  return const SizedBox.shrink();
-                }),
+              child: _popIn(
+                context,
+                TextFieldTapRegion(
+                  child: Obx(() {
+                    if (widget.controller.emojiMatches.isNotEmpty) {
+                      return _EmojiSuggestions(controller: widget.controller, isIOS: iOS);
+                    }
+                    if (widget.controller.mentionMatches.isNotEmpty) {
+                      return _MentionSuggestions(
+                        controller: widget.controller,
+                        isIOS: iOS,
+                        onSelect: _selectMention,
+                      );
+                    }
+                    return const SizedBox.shrink();
+                  }),
+                ),
               ),
             ),
           ],
@@ -148,7 +198,10 @@ class _ComposerSuggestionsState extends State<ComposerSuggestions> {
 
 /// Extracted emoji suggestions to reduce parent rebuild scope
 class _EmojiSuggestions extends StatelessWidget {
-  const _EmojiSuggestions({required this.controller, required this.isIOS});
+  const _EmojiSuggestions({
+    required this.controller,
+    required this.isIOS,
+  });
 
   final ConversationViewController controller;
   final bool isIOS;
@@ -164,8 +217,7 @@ class _EmojiSuggestions extends StatelessWidget {
             border: isIOS
                 ? null
                 : Border.fromBorderSide(
-                    BorderSide(color: context.theme.colorScheme.surface, strokeAlign: BorderSide.strokeAlignOutside),
-                  ),
+                    BorderSide(color: context.theme.colorScheme.surface, strokeAlign: BorderSide.strokeAlignOutside)),
             borderRadius: BorderRadius.circular(20),
             color: context.theme.colorScheme.surfaceContainerHighest,
           ),
@@ -198,9 +250,8 @@ class _EmojiSuggestions extends StatelessWidget {
                         final match = matches.lastWhere((m) => m.start < _controller.selection.start);
                         final emojiChar = emoji.emoji;
                         _controller.text = "${text.substring(0, match.start)}$emojiChar ${text.substring(match.end)}";
-                        _controller.selection = TextSelection.fromPosition(
-                          TextPosition(offset: match.start + emojiChar.length + 1),
-                        );
+                        _controller.selection =
+                            TextSelection.fromPosition(TextPosition(offset: match.start + emojiChar.length + 1));
                       }
                       controller.emojiSelectedIndex.value = 0;
                       controller.emojiMatches.clear();
@@ -239,7 +290,11 @@ class _EmojiSuggestions extends StatelessWidget {
 
 /// Extracted mention suggestions to reduce parent rebuild scope
 class _MentionSuggestions extends StatelessWidget {
-  const _MentionSuggestions({required this.controller, required this.isIOS, required this.onSelect});
+  const _MentionSuggestions({
+    required this.controller,
+    required this.isIOS,
+    required this.onSelect,
+  });
 
   final ConversationViewController controller;
   final bool isIOS;
@@ -256,8 +311,7 @@ class _MentionSuggestions extends StatelessWidget {
             border: isIOS
                 ? null
                 : Border.fromBorderSide(
-                    BorderSide(color: context.theme.colorScheme.surface, strokeAlign: BorderSide.strokeAlignOutside),
-                  ),
+                    BorderSide(color: context.theme.colorScheme.surface, strokeAlign: BorderSide.strokeAlignOutside)),
             borderRadius: BorderRadius.circular(20),
             color: context.theme.colorScheme.surfaceContainerHighest,
           ),

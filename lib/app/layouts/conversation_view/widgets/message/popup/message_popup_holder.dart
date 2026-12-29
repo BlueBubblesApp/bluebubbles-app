@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/message_popup.dart';
 import 'package:bluebubbles/app/state/chat_state_scope.dart';
 import 'package:bluebubbles/app/state/message_state.dart';
@@ -30,10 +32,10 @@ class MessagePopupHolder extends StatefulWidget {
   final bool enableGestures;
 
   @override
-  State<StatefulWidget> createState() => _MessagePopupHolderState();
+  State<StatefulWidget> createState() => MessagePopupHolderState();
 }
 
-class _MessagePopupHolderState extends State<MessagePopupHolder> with ThemeHelpers {
+class MessagePopupHolderState extends State<MessagePopupHolder> with ThemeHelpers {
   final GlobalKey globalKey = GlobalKey();
 
   Message get message => widget.controller.message;
@@ -52,8 +54,6 @@ class _MessagePopupHolderState extends State<MessagePopupHolder> with ThemeHelpe
       childPos.dy,
     );
     final serverDetails = SettingsSvc.serverDetails;
-    final minSierra = serverDetails.isMinSierra;
-    final minBigSur = serverDetails.isMinBigSur;
     if (!iOS) {
       widget.cvController.selected.add(message);
     }
@@ -96,8 +96,6 @@ class _MessagePopupHolderState extends State<MessagePopupHolder> with ThemeHelpe
                     controller: widget.controller,
                     cvController: widget.cvController,
                     serverDetails: MessagePopupServerDetails(
-                      minSierra: minSierra,
-                      minBigSur: minBigSur,
                       supportsOriginalDownload: serverDetails.supportsOriginalDownload,
                       supportsStickerTapbacks: serverDetails.supportsStickerTapbacks,
                     ),
@@ -122,7 +120,7 @@ class _MessagePopupHolderState extends State<MessagePopupHolder> with ThemeHelpe
     if (Capabilities.prefersDesktopInteractions) {
       widget.cvController.showingOverlays = false;
       if (widget.cvController.editing.isEmpty) {
-        widget.cvController.focusNode.requestFocus();
+        widget.cvController.lastFocusedNode.requestFocus();
       } else {
         // This delay is necessary because there is a second instance of the focus node in the popup which gets focused otherwise
         // The autofocus doesn't seem to work on desktop
@@ -141,6 +139,9 @@ class _MessagePopupHolderState extends State<MessagePopupHolder> with ThemeHelpe
     final quickEmoji = type == null && !ReactionTypes.toList().contains(quick);
     final reaction = type ?? (quickEmoji ? ReactionTypes.EMOJI : quick);
     if (quickEmoji) emoji = quick;
+    if (ReactionTypes.toList().contains(reaction)) {
+      unawaited(PrefsSvc.messaging.addNamedTapback(reaction, chatGuid: widget.cvController.chat.guid));
+    }
     Logger.info("Sending reaction type: $reaction");
 
     final tempMessage = Message(

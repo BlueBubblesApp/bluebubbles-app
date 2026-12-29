@@ -112,6 +112,10 @@ class _TabletModeWrapperState extends State<TabletModeWrapper> with ThemeHelpers
     super.dispose();
   }
 
+  /// A route's modal barrier hides everything painted before it from screen readers. The boundary keeps that to its own
+  /// pane, or the right one would hide the left, and the framework would retry the left's updates every frame.
+  Widget _pane(Widget child) => Semantics(container: true, child: child);
+
   @override
   Widget build(BuildContext context) {
     if (!showAltLayout) {
@@ -153,7 +157,7 @@ class _TabletModeWrapperState extends State<TabletModeWrapper> with ThemeHelpers
                     children: <Widget>[
                       SizedBox(
                         width: leftWidth,
-                        child: widget.left,
+                        child: _pane(widget.left),
                       ),
                       Container(
                         width: _hairlineWidth,
@@ -162,7 +166,7 @@ class _TabletModeWrapperState extends State<TabletModeWrapper> with ThemeHelpers
                       ),
                       SizedBox(
                         width: _width2,
-                        child: widget.right,
+                        child: _pane(widget.right),
                       ),
                     ],
                   ),

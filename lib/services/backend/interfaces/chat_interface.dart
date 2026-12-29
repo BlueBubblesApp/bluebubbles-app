@@ -118,8 +118,7 @@ class ChatInterface {
     return (chats: chats, affectedHandleIds: affectedHandleIds);
   }
 
-  /// The chat's messages: a page at [offset], newest first; [limit] either side of [searchAround]; or, with [since]
-  /// (milliseconds since epoch), every message created at or after it, newest first.
+  /// The chat's messages: a page at [offset], newest first, or [limit] either side of [searchAround].
   static Future<List<Message>> getMessagesAsync({
     required int chatId,
     required String chatGuid,
@@ -135,6 +134,28 @@ class ChatInterface {
     return ChatActions.getMessagesForChatEntities(
       chatId: chatId,
       participants: participants,
+      offset: offset,
+      limit: limit,
+      includeDeleted: includeDeleted,
+      searchAround: searchAround,
+      since: since,
+    );
+  }
+
+  /// The IDs of the messages [getMessagesAsync] returns, or, with [since] (milliseconds since epoch), of every message
+  /// created at or after it, newest first.
+  static Future<List<int>> getMessageIds({
+    required int chatId,
+    required String chatGuid,
+    required List<Map<String, dynamic>> participantsData,
+    int offset = 0,
+    int limit = 25,
+    bool includeDeleted = false,
+    int? searchAround,
+    int? since,
+  }) {
+    return MessageRepo.findIdsForChat(
+      chatId,
       offset: offset,
       limit: limit,
       includeDeleted: includeDeleted,

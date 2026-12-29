@@ -1041,5 +1041,8 @@ class ObjectBoxMessageRepository implements MessageRepository {
     }
   }
 
+  @override
+  Stream<void> watchMessageChanges() => _store.watch<obx.Message>().map((_) {});
+
   static int? _targetOrNull(int id) => id > 0 ? id : null;
 }

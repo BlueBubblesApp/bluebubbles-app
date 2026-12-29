@@ -477,17 +477,21 @@ class SettingsService {
   /// Never available on a Play install, which updates through [_checkPlayUpdate].
   Future<Map<String, dynamic>> _getChannelUpdateDict(AppUpdateChannel channel) async {
     if (!Capabilities.isAndroid || await StoreChecker.getSource == Source.IS_INSTALLED_FROM_PLAY_STORE) {
-      return _updateDict(available: false, channel: channel);
+      return _updateDict(available: false);
     }
 
     ReleaseAsset? apk;
+    final installed = _parseVersion(FilesystemSvc.packageInfo.version);
     final release = await _findAppRelease((release) {
-      if (_parseReleaseTag(release.tagName!).isDesktopRelease) return false;
+      final tag = _parseReleaseTag(release.tagName!);
+      if (tag.isDesktopRelease) return false;
       if (!channel.matches(release.tagName!, isPrerelease: release.isPrerelease ?? false)) return false;
+      // A fix for an older version can have a higher build number than a newer version's beta
+      if (_parseVersion(tag.version) < installed) return false;
       apk = release.assets?.firstWhereOrNull((asset) => (asset.name ?? '').toLowerCase().endsWith('.apk'));
       return apk != null;
     });
-    if (release == null) return _updateDict(available: false, channel: channel);
+    if (release == null) return _updateDict(available: false);
 
     final tag = _parseReleaseTag(release.tagName!);
     // android/app/build.gradle adds 20002000 to the build number for the version code
@@ -497,7 +501,6 @@ class SettingsService {
       release: release,
       tag: tag,
       buildNumber: build.toString(),
-      channel: channel,
       apk: apk,
     );
   }
@@ -526,8 +529,9 @@ class SettingsService {
     );
   }
 
+  /// The three numbers of [version], leaving out a suffix such as the "-b.6" of the old tag v2.0.0-b.6.
   Version _parseVersion(String version) {
-    final parts = version.split(".");
+    final parts = version.split("-").first.split(".");
     return Version(int.parse(parts[0]), int.parse(parts[1]), int.parse(parts[2]));
   }
 
@@ -536,15 +540,17 @@ class SettingsService {
     Release? release,
     ({String version, String code, bool isDesktopRelease})? tag,
     String buildNumber = "",
-    AppUpdateChannel? channel,
     ReleaseAsset? apk,
   }) {
     return {
       'available': available,
       'latestRelease': release,
       'isDesktopRelease': tag?.isDesktopRelease ?? false,
-      'channel': channel?.index,
-      'parsedVersion': {'version': tag?.version ?? "", 'code': tag?.code ?? "", 'build': buildNumber},
+      'parsedVersion': {
+        'version': tag?.version ?? "",
+        'code': tag?.code ?? "",
+        'build': buildNumber,
+      },
       'apkDownloadUrl': apk?.browserDownloadUrl,
       'apkAssetName': apk?.name,
       'apkSizeBytes': apk?.size,

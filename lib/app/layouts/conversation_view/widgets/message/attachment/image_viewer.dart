@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:bluebubbles/app/components/image_blur_canvas.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/attachment/live_photo_mixin.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/attachment/parts/media_corner_badge.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/attachment/parts/media_unavailable_placeholder.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/models.dart';
@@ -197,7 +198,9 @@ class _ImageViewerState extends State<ImageViewer> with AutomaticKeepAliveClient
                     fit: _fit,
                   ),
                   // GIF badge, mirroring the LIVE badge — hidden while playing (hovered).
-                  Obx(() => _gifHovering.value ? const SizedBox.shrink() : _buildGifBadge()),
+                  Obx(() => _gifHovering.value
+                      ? const SizedBox.shrink()
+                      : MediaCornerBadge(icon: Icons.gif_box_outlined, label: 'GIF', alignLeft: widget.isFromMe)),
                 ],
               ),
             );
@@ -209,30 +212,6 @@ class _ImageViewerState extends State<ImageViewer> with AutomaticKeepAliveClient
     }
 
     return _buildStandardImage(context);
-  }
-
-  /// "GIF" badge shown on a paused reduce-motion GIF, styled like the LIVE badge.
-  Widget _buildGifBadge() {
-    return Positioned(
-      top: 8,
-      right: widget.isFromMe ? null : 8,
-      left: widget.isFromMe ? 8 : null,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-        decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(4)),
-        child: const Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.gif_box_outlined, size: 12, color: Colors.white),
-            SizedBox(width: 3),
-            Text(
-              'GIF',
-              style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w600, letterSpacing: 0.5),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 
   /// The logical-point box this image occupies. Every `Image` in this widget is

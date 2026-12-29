@@ -8,6 +8,8 @@ C++ code: `main.cc` + `my_application.cc/h` — standard GTK-based Flutter app w
   with `exit(0)` instead (`lib/main.dart`), since the runner registers no channel to route a quit through.
 - UI and platform threads stay merged (no `FL_UI_THREAD_POLICY_RUN_ON_SEPARATE_THREAD`): the tray (`tray_manager` 0.9 /
   nativeapi FFI) must run on the platform thread.
+- Single instance: a second launch's arguments go to the running one's `command-line` signal, where `app_links` picks up
+  `imessage://` links (`ChatsService`). The desktop files in `flatpak/` and `snap/` register the scheme.
 - Channel: `bluebubbles/splash` (`setStatus`, `setProgress`, `closeSplash`).
 
 ## Tray & Launcher Badge
@@ -22,6 +24,8 @@ C++ code: `main.cc` + `my_application.cc/h` — standard GTK-based Flutter app w
 ## Notable Dependencies
 - `desktop_webview_auth` — WebKit2GTK 4.1 (custom fork) for OAuth WebView
 - ALSA audio support configured via snap layout
+- The snap keeps files (attachments, photos, sounds) in `$SNAP_USER_COMMON`, as every update copies the rest of the app
+  data to a new folder (`FilesystemService`)
 - Snap plugs: network, network-manager, camera, desktop, desktop-legacy, wayland, x11, unity7, opengl, alsa, audio-playback, audio-record (no `home`)
 
 ## Flutter-Side Linux Code

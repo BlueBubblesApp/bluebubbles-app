@@ -167,4 +167,8 @@ abstract interface class MessageRepository {
 
   /// Returns the count of messages for [chatId] (excluding soft-deleted messages by default).
   Future<int> countForChat(int chatId, {bool includeDeleted = false});
+
+  /// Emits whenever persisted messages change (used by Android bubbles to refresh when
+  /// another engine writes to the shared store).
+  Stream<void> watchMessageChanges();
 }

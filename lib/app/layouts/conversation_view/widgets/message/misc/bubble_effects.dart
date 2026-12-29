@@ -2,6 +2,7 @@ import 'dart:math';
 import 'dart:ui';
 
 import 'package:bluebubbles/app/state/message_state.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/misc/invisible_ink.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/misc/tail_clipper.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/message_clone_scope.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
@@ -9,8 +10,6 @@ import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:particles_flutter/engine.dart';
-import 'package:particles_flutter/interactions.dart';
 import 'package:simple_animations/simple_animations.dart';
 import 'package:supercharged/supercharged.dart';
 
@@ -75,14 +74,7 @@ class _BubbleEffectsState extends State<BubbleEffects> with SingleTickerProvider
     final message = widget.messageState.message;
     final effect = effectOf(message);
     if (effect == MessageEffect.invisibleInk) {
-      // Set size first, then flip rxControl so the single Obx rebuild
-      // that fires has the correct dimensions and BackdropFilter covers
-      // the text from the very first animated frame.
-      _whenSized((s) {
-        _size.value = s;
-        _fadeController.value = 1.0;
-        rxControl.value = Control.play;
-      });
+      rxControl.value = Control.play;
     } else if (effect.isBubble &&
         !message.isSendLater &&
         !widget.messageState.hasEffectPlayed.value &&
@@ -237,71 +229,56 @@ class _BubbleEffectsState extends State<BubbleEffects> with SingleTickerProvider
     final effect = effectOf(message);
     if (message.expressiveSendStyleId == null) return widget.child;
     if (effect == MessageEffect.invisibleInk) {
-      return NotificationListener<SizeChangedLayoutNotification>(
-        onNotification: (notification) {
-          if (rxControl.value != Control.stop) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (!mounted) return;
-              final newSize = _readSize();
-              if (newSize != Size.zero) _size.value = newSize;
-            });
-          }
-          return false;
-        },
-        child: Obx(
-          () => GestureDetector(
-            onHorizontalDragUpdate: rxControl.value == Control.stop
-                ? null
-                : (DragUpdateDetails details) {
-                    if (effect != MessageEffect.invisibleInk) return;
-                    if ((details.primaryDelta ?? 0).abs() > 1) {
-                      final playedAt = DateTime.now().toUtc();
-                      message.datePlayed = playedAt;
-                      if (message.guid != null) {
-                        MessageRepo.setDatePlayed(message.guid!, playedAt);
-                      }
-                      // Fade out, then mark stopped once the animation finishes.
-                      _fadeController.animateTo(0.0).then((_) {
-                        if (mounted) rxControl.value = Control.stop;
-                      });
+      return Obx(() {
+        final covered = rxControl.value != Control.stop;
+        return GestureDetector(
+          onHorizontalDragUpdate: !covered
+              ? null
+              : (DragUpdateDetails details) {
+                  if ((details.primaryDelta ?? 0).abs() > 1) {
+                    final playedAt = DateTime.now().toUtc();
+                    message.datePlayed = playedAt;
+                    if (message.guid != null) {
+                      MessageRepo.setDatePlayed(message.guid!, playedAt);
                     }
-                  },
-            child: AbsorbPointer(
-              absorbing: rxControl.value != Control.stop,
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  SizeChangedLayoutNotifier(child: widget.child),
-                  if (rxControl.value != Control.stop)
-                    FadeTransition(
-                      opacity: _fadeAnimation,
-                      child: ClipPath(
-                        clipper: TailClipper(widget.style),
-                        child: BackdropFilter(
-                          filter: ImageFilter.blur(sigmaX: 5, sigmaY: 5),
-                          child: Particles(
-                            key: UniqueKey(),
-                            height: _size.value.height,
-                            width: _size.value.width,
-                            interaction: ParticleInteraction.none(),
-                            particles: List.generate(
-                              _size.value.height * _size.value.width ~/ 25,
-                              (index) => CircularParticle(
-                                color: Colors.white.withAlpha(150),
-                                radius: Random().nextDouble() * (_size.value.height / 75).clamp(0.5, 1),
-                                velocity: Offset(Random().nextDouble() * 10, Random().nextDouble() * 10),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
+                    // Fade out, then mark stopped once the animation finishes.
+                    _fadeController.animateTo(0.0).then((_) {
+                      if (mounted) rxControl.value = Control.stop;
+                    });
+                  }
+                },
+          child: AbsorbPointer(
+            absorbing: covered,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                // The message itself is blurred, not everything behind an overlay: that would be redone for every
+                // frame of the dots. Same widgets once revealed, so the message keeps its state
+                ClipPath(
+                  clipper: covered ? TailClipper(widget.style) : null,
+                  clipBehavior: covered ? Clip.antiAlias : Clip.none,
+                  child: AnimatedBuilder(
+                    animation: _fadeAnimation,
+                    builder: (context, child) => ImageFiltered(
+                      enabled: covered && _fadeAnimation.value > 0,
+                      imageFilter: ImageFilter.blur(sigmaX: 5 * _fadeAnimation.value, sigmaY: 5 * _fadeAnimation.value),
+                      child: child,
                     ),
-                ],
-              ),
+                    child: widget.child,
+                  ),
+                ),
+                if (covered)
+                  Positioned.fill(
+                    child: FadeTransition(
+                      opacity: _fadeAnimation,
+                      child: ClipPath(clipper: TailClipper(widget.style), child: const InvisibleInk()),
+                    ),
+                  ),
+              ],
             ),
           ),
-        ),
-      );
+        );
+      });
     }
     getTween(message, effect);
     return Obx(

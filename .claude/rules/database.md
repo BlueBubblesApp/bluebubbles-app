@@ -1,12 +1,15 @@
-# Database Rules — Drift (SQLite)
+# Database Rules — Dual-Engine Persistence (Drift SQLite + Legacy ObjectBox)
 
-All platforms (Android, Desktop, and Web) persist to a unified Drift SQLite database (`AppDatabase`).
+All platforms (Android, Desktop, and Web) share plain Dart domain entities (`lib/database/entities/`) and 9 backend-agnostic async repository contracts (`lib/database/repositories/interfaces/`), backed by:
+- **Drift (SQLite)** (`DatabaseStorageEngine.drift`): always active on Web and default on fresh native installs.
+- **ObjectBox (Legacy)** (`DatabaseStorageEngine.objectbox`): automatically retained on pre-existing native installs until the user opts into switching engines from Settings → Developer Tools (`StorageMigrationService`).
 
 ## Layering & Imports
 
 - **Domain entities** live in `lib/database/entities/` as plain Dart classes with no DB annotations and no GetX `Rx*` fields.
 - Always import entities and shared DTOs through `lib/database/models.dart` (or `lib/database/entities/entities.dart`).
-- **Never** import legacy ObjectBox entities from `lib/database/io/` or `lib/generated/objectbox.g.dart` in active app, service, or repository code. Those are isolated strictly for first-launch migration inside `lib/database/migration/objectbox/objectbox_reader_io.dart`.
+- **Never** import legacy ObjectBox entities from `lib/database/io/` or `lib/generated/objectbox.g.dart` in active app, service, or Drift repository code. Those are strictly isolated behind `lib/database/repositories/objectbox/` and `lib/database/migration/backends/objectbox_migration_backend_io.dart` (and `migration/objectbox/objectbox_reader_io.dart`).
+- **Never** reference `AppDb` (`AppDatabase`) or ObjectBox `Store` outside `lib/database/`. Use the 9 repository getters (`ChatRepo`, `MessageRepo`, etc.) and `Database.runInTransaction(...)`.
 - **Do not** guard DB calls with `if (kIsWeb) return;` — Drift runs identically on Android, Desktop, and Web.
 
 ## Schema & Tables (`lib/database/drift/`)
@@ -71,7 +74,8 @@ Repository rules:
 - Do **not** add `Rx*` fields or DB annotations to entities. Reactive UI state belongs exclusively in `lib/app/state/`.
 - Every entity implements `fromMap`, `toMap`, and `copyWith`. Service-dependent runtime helpers belong in `lib/database/extensions/entity_extensions.dart`, not on the entity class.
 
-## Schema Migrations & Legacy ObjectBox Migration
+## Schema Migrations & Pluggable Storage Migration
 
 - **Drift schema changes**: bump `AppDatabase.schemaVersion`, add an `onUpgrade` step in `MigrationStrategy` (`drift/app_database.dart`), and regenerate `app_database.g.dart`.
-- **Legacy ObjectBox migration**: handled once on first native launch by `ObjectBoxToDriftMigrator` (`lib/database/migration/objectbox_to_drift_migrator.dart`) and `objectbox_reader_io.dart`, which streams `objectbox/data.mdb` into `bluebubbles.sqlite.tmp`, verifies row counts, atomically renames to `bluebubbles.sqlite`, and archives `objectbox/` → `objectbox.bak`. Never add new entities or fields to `lib/database/io/`.
+- **Dual-engine repository parity**: when adding a new repository method to `lib/database/repositories/interfaces/`, implement it in **both** `repositories/drift/` and `repositories/objectbox/` (unless explicitly Drift-only) and cover it in `test/database/dual_adapter_contract_test.dart`.
+- **Bidirectional engine migration**: handled by `StorageMigrationService` (`lib/database/migration/storage_migration_service.dart`) and the 11-stage streaming `StorageMigrationPipeline` (`ObjectBox ⇄ Drift`), run on a background isolate on native and accessible from Settings → Developer Tools (`DatabaseMigrationScreen`). Never add new fields to frozen `lib/database/io/` entities.

@@ -17,10 +17,10 @@ import 'package:flutter/material.dart';
 /// takes already-constructed widgets for every skin, so it would allocate both
 /// variants on each build and throw one away — acceptable for a settings page
 /// built once, wasteful for a widget that exists per message in a scrolling
-/// list. Its `Obx` is also redundant here: changing the app skin runs
-/// `ChatsSvc.setAllInactive()` first, which tears down open conversation views
-/// so they rebuild against the new skin. That is why nothing else under
-/// `widgets/message/` uses `ThemeSwitcher` either.
+/// list. Its `Obx` is also redundant here: `ConversationView` rebuilds its
+/// content when the app skin changes, so message widgets only have to read the
+/// skin in `build` rather than keep it in their `State`. That is why nothing
+/// else under `widgets/message/` uses `ThemeSwitcher` either.
 class UrlPreview extends StatefulWidget {
   final UrlPreviewData data;
   final PlatformFile? file;

@@ -7,7 +7,10 @@ Handles the action sheet / context menu shown when the user long-presses (or rig
 | File | Purpose |
 |------|---------|
 | `message_popup_holder.dart` | `GestureDetector` wrapper inside message bubbles; triggers popup presentation |
-| `message_popup.dart` | Core popup composition and action availability rules |
+| `message_popup.dart` | Core popup composition: which actions show, and in what order |
+| `message_hover_bar.dart` | `MessageHoverBar`: desktop bar of quick actions beside a message while the mouse is on its bubble (after Discord's). Runs `actions/*.dart` with a `popDetails` that does nothing. Hidden while scrolling; `Settings.hoverActions` is the order: the first 3 show (6 without quick tapbacks; Edit in Reply's place), Shift shows the rest; `Settings.hoverBar` turns it off. Delete and Undo Send ask first |
+| `message_action_rules.dart` | `MessageActionRules`: when a message can be tapped back, replied to, saved, edited or unsent. Used outside the popup too, so these rules go here, not in `message_popup.dart` |
+| `part_tapbacks.dart` | `PartTapbacks`: the tapbacks on one part, which is yours, and sending or taking one back |
 | `popup_layout.dart` | `IosPopupLayout` — places the iOS popup's pieces in one layout pass; `splitMenuActions` — which actions a menu shows and which go behind "More..." |
 | `message_popup_action_context.dart` | Shared typed context passed to extracted action functions |
 | `details_menu_action.dart` | Individual menu action row widget |
@@ -17,6 +20,7 @@ Handles the action sheet / context menu shown when the user long-presses (or rig
 | `actions/navigation_actions.dart` | Navigation actions (reply/thread/DM/forward/new conversation) |
 | `actions/message_actions.dart` | Message lifecycle actions (edit/unsend/delete/bookmark/remind/info/etc.) |
 | `widgets/reaction_details.dart` | Reactions preview widget rendered at top of popup |
+| `widgets/hover_bar_parts.dart` | The hover bar's background and buttons, and what fits in it (`HoverBarFit.items`), shared by `message_hover_bar.dart` and its previews in settings |
 | `widgets/emoji_tapback_picker.dart` | The tapback row's `+`: an emoji picker, with a Stickers tab (`StickerLibraryView`) where sticker tapbacks are supported. Resolves to a `TapbackPick`; a sticker goes out through `OutgoingMsgHandler.queueStickerTapback`, and your own sticker tapback shows in the tapback row, where tapping it takes it back |
 
 ## MessagePopupActionContext Contract
@@ -34,7 +38,8 @@ Handles the action sheet / context menu shown when the user long-presses (or rig
 1. `MessagePopupHolder` triggers `showMessagePopup(...)` from a message bubble.
 2. `MessagePopup` computes action availability and ordering in `_allActions`.
 3. Each menu action callback builds a `MessagePopupActionContext` and dispatches into `actions/*.dart`.
-4. Action functions own behavior; `message_popup.dart` owns visibility conditions and layout.
+4. Action functions own behavior; `message_popup.dart` owns layout and the conditions only it needs; the rest are in
+   `message_action_rules.dart`.
 
 ## Layout (iOS skin)
 
@@ -54,7 +59,8 @@ split by the same `splitMenuActions`.
 1. Add/confirm enum + icon entry in `details_menu_action.dart`.
 2. Add a reusable function in the appropriate `actions/*.dart` file (or add a new category file if needed).
 3. Wire the callback in `message_popup.dart` using `_buildActionContext(...)`.
-4. Add action visibility condition in `_allActions` and ensure ordering via `SettingsSvc.settings.detailsMenuActions`.
+4. Add action visibility condition in `_allActions` (in `message_action_rules.dart` if anything outside the popup
+   offers the action too) and ensure ordering via `SettingsSvc.settings.detailsMenuActions`.
 5. Verify desktop and mobile behavior (availability + navigation/pop semantics).
 
 ## Desktop Behavior

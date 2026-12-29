@@ -210,6 +210,11 @@ dependency_overrides:
       ref: 5757d869dd41ef037e48bc94ce69396255ff319c
       path: bitsdojo_window_windows
   clock: ^1.1.2 # encrypter_plus
+  cnativeapi: # Linux: tray icon in the Flatpak, and its menu in the snap
+    git:
+      url: https://github.com/jjoelj/nativeapi.git
+      ref: 3504f37b8c79497018f6e7ba02d28e4324e2495c
+      path: bindings/dart/cnativeapi
   connectivity_plus: # Windows: runs connectivity queries on a worker thread, not the thread that handles keyboard input
     git:
       url: https://github.com/BlueBubblesApp/plus_plugins.git
@@ -231,6 +236,11 @@ dependency_overrides:
       ref: 51a3f84e08d3ce4c6393a572bd4ca4bcc472753d
   http: ^1.3.0 # firebase_dart
   intl: ^0.20.2 # firebase_dart
+  media_kit_video: # Linux: use the GPU, which also rotates videos: https://github.com/media-kit/media-kit/pull/1466
+    git:
+      url: https://github.com/jjoelj/media-kit.git
+      ref: 5c533691f0f1d75747b5cdad2456cc09de91ec9b
+      path: media_kit_video
   meta: ^1.16.0 # flutter_markdown_plus
   path: ^1.9.1 # flutter_markdown_plus
   permission_handler_platform_interface: ^4.3.0 # BB permission_handler_windows
