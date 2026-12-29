@@ -2555,7 +2555,7 @@ packages:
       path: "."
       ref: "09ff5a9794b681a575f74f87e54ff436ec9909d8"
       resolved-ref: "09ff5a9794b681a575f74f87e54ff436ec9909d8"
-      url: "https://github.com/jjoelj/receive_intent.git"
+      url: "https://github.com/BlueBubblesApp/receive_intent.git"
     source: git
     version: "0.2.8"
   record:

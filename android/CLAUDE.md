@@ -20,6 +20,10 @@ Flutter side: `lib/services/backend/java_dart_interop/`
 - `intents_service.dart` — Android intent handling
 - `background_isolate.dart` — background Dart execution
 
+`MainActivity.onCreate` clears the launch intent when Android recreates the activity (`savedInstanceState != null`):
+it's the intent that first launched the app, already handled, and plugins would replay it. New taps and shares
+arrive through `onNewIntent`, and our `receive_intent` fork keeps those that come before Dart is listening.
+
 ## SharedPreferences and multiple Flutter engines
 
 `services/backend_ui_interop/SharedPreferencesEnginePlugin.kt` shares one upstream

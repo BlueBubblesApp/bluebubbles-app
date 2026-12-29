@@ -154,7 +154,7 @@ dependencies:
   qr_flutter: ^4.1.0
   receive_intent: # mobile only; keeps shares sent while Android restores the app: https://github.com/daadu/receive_intent/issues/28
     git:
-      url: https://github.com/jjoelj/receive_intent.git
+      url: https://github.com/BlueBubblesApp/receive_intent.git
       ref: 09ff5a9794b681a575f74f87e54ff436ec9909d8
   record: ^7.1.2
   reorderables: ^0.6.0
