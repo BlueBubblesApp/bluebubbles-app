@@ -12,7 +12,7 @@ String? sanitizeServerAddress({String? address}) {
   if (sanitized.isEmpty) return null;
 
   Uri? uri = Uri.tryParse(sanitized);
-  if (uri?.scheme.isEmpty ?? false) {
+  if (uri == null || uri.scheme.isEmpty) {
     if (sanitized.contains("ngrok.io") || sanitized.contains("trycloudflare.com") || sanitized.contains("zrok.io")) {
       uri = Uri.tryParse("https://$sanitized");
     } else {
@@ -20,7 +20,7 @@ String? sanitizeServerAddress({String? address}) {
     }
   }
 
-  return uri.toString();
+  return uri?.toString();
 }
 
 bool isValidServerAddress(String address) {

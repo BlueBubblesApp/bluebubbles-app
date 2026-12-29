@@ -225,6 +225,17 @@ class ObjectBoxAttachmentRepository implements AttachmentRepository {
           _attachmentBox.put(attachmentToObx(attachment, id: existing.id, messageId: effectiveMessageId));
           attachment.id = existing.id;
           existingByGuid[attachment.guid!] = (id: existing.id, messageId: effectiveMessageId);
+        } else if (attachment.guid == null && attachment.id != null && attachment.id! > 0) {
+          final existingById = _attachmentBox.get(attachment.id!);
+          if (existingById != null) {
+            final effectiveMessageId =
+                attachment.messageId ?? attachment.message?.id ?? _targetOrNull(existingById.message.targetId);
+            _attachmentBox.put(attachmentToObx(attachment, id: existingById.id!, messageId: effectiveMessageId));
+            attachment.id = existingById.id!;
+          } else {
+            final newId = _attachmentBox.put(attachmentToObx(attachment, id: 0));
+            attachment.id = newId;
+          }
         } else {
           final newId = _attachmentBox.put(attachmentToObx(attachment, id: 0));
           attachment.id = newId;
