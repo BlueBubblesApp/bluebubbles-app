@@ -250,15 +250,43 @@ class AttachmentsService extends GetxService {
   /// that can't be fetched from the server (still sending, or no GUID) and have no local file count as failed.
   ///
   /// A single attachment goes through [saveToDisk], so it keeps the one-file flow (desktop "Save As").
-  Future<void> saveAllToDisk(Iterable<Attachment> attachments) async {
-    final list = attachments.toList();
+  /// [onSaved] is called once every attachment is saved.
+  ///
+  /// Attachments with a save already pending are skipped, so tapping again during a download doesn't save copies.
+  Future<void> saveAllToDisk(Iterable<Attachment> attachments, {VoidCallback? onSaved}) async {
+    final list = attachments.where((a) => !_pendingSaves.contains(a.guid)).toList();
     if (list.isEmpty) return;
 
+    final guids = list.map((a) => a.guid).nonNulls.toList();
+    _pendingSaves.addAll(guids);
+    try {
+      await _saveAll(list, onSaved: onSaved);
+    } finally {
+      _pendingSaves.removeAll(guids);
+    }
+  }
+
+  final RxSet<String> _pendingSaves = <String>{}.obs;
+
+  /// Whether a [saveAllToDisk] for any of [attachments] is still running. Reactive inside an `Obx`.
+  bool isSavePending(Iterable<Attachment> attachments) => attachments.any((a) => _pendingSaves.contains(a.guid));
+
+  Future<void> _saveAll(List<Attachment> list, {VoidCallback? onSaved}) async {
     if (list.length == 1 || kIsWeb) {
       // Web (deprecated) can only hand the browser one download per file.
       for (final attachment in list) {
+        _showDownloadingBeforeSave([attachment]);
         final file = await _resolveForSave(attachment);
-        if (file != null) await saveToDisk(file, isDocument: _isDocument(attachment));
+        if (file == null) {
+          showSnackbar('Error', 'Failed to download attachment!', type: SnackbarType.error);
+          continue;
+        }
+        try {
+          await saveToDisk(file, isDocument: _isDocument(attachment), onSaved: onSaved);
+        } catch (e, s) {
+          Logger.error('Failed to save attachment ${attachment.guid}', error: e, trace: s, tag: 'AttachmentsService');
+          showSnackbar('Error', 'Failed to save attachment!', type: SnackbarType.error);
+        }
       }
       return;
     }
@@ -272,11 +300,7 @@ class AttachmentsService extends GetxService {
       if (directory == null) return;
     }
 
-    final pending = list.where((a) => getContent(a, autoDownload: false) is! PlatformFile).length;
-    if (pending > 0) {
-      showSnackbar('Downloading', 'Downloading ${_attachmentCount(pending)} before saving…',
-          type: SnackbarType.info, durationMs: 3000);
-    }
+    _showDownloadingBeforeSave(list);
     final files = await Future.wait(list.map(_resolveForSave));
 
     var saved = 0;
@@ -304,6 +328,7 @@ class AttachmentsService extends GetxService {
     }
 
     final failed = list.length - saved;
+    if (failed == 0) onSaved?.call();
     if (saved == 0) {
       return showSnackbar('Error', 'Failed to save ${_attachmentCount(list.length)}!', type: SnackbarType.error);
     }
@@ -327,6 +352,14 @@ class AttachmentsService extends GetxService {
   /// desktop, and on Android with "Ask where to save". Callers that would otherwise confirm a multi-file save can
   /// skip their own prompt then.
   bool get batchSaveAsksForFolder => !kIsWeb && (kIsDesktop || SettingsSvc.settings.askWhereToSave.value);
+
+  void _showDownloadingBeforeSave(List<Attachment> attachments) {
+    final pending = attachments.where((a) => getContent(a, autoDownload: false) is! PlatformFile).length;
+    if (pending == 0) return;
+    final what = attachments.length == 1 ? 'attachment' : _attachmentCount(pending);
+    showSnackbar('Downloading', 'Downloading $what before saving…',
+        type: SnackbarType.info, durationMs: 3000);
+  }
 
   static String _attachmentCount(int n) => n == 1 ? '1 attachment' : '$n attachments';
 
@@ -354,6 +387,14 @@ class AttachmentsService extends GetxService {
       onComplete: (PlatformFile? file) => finish(file),
       onError: () => finish(null),
     );
+
+    // Otherwise its bubble doesn't know about the download, and stays on the placeholder
+    final message = attachment.message.target;
+    final messageGuid = message?.guid;
+    final chatGuid = message?.chat.target?.guid;
+    if (messageGuid != null && chatGuid != null) {
+      maybeFindMessagesSvc(chatGuid)?.notifyAttachmentDownloadStarted(messageGuid, attachment.guid!, controller);
+    }
 
     // Restart the stall timer on every state / progress change; it only runs while actually downloading.
     Timer? stallTimer;
@@ -447,7 +488,8 @@ class AttachmentsService extends GetxService {
     return savePath;
   }
 
-  Future<void> saveToDisk(PlatformFile file, {bool isAutoDownload = false, bool isDocument = false}) async {
+  Future<void> saveToDisk(PlatformFile file,
+      {bool isAutoDownload = false, bool isDocument = false, VoidCallback? onSaved}) async {
     if (kIsWeb) {
       final content = base64.encode(file.bytes!);
       // create a fake download element and "click" it
@@ -507,6 +549,7 @@ class AttachmentsService extends GetxService {
             type: SnackbarType.success);
       }
     }
+    onSaved?.call();
   }
 
   /// Whether auto-download is allowed by settings (and optional storage permission).
@@ -605,6 +648,8 @@ class AttachmentsService extends GetxService {
       await attachment.saveAsync(null);
     }
 
+    // Clearing a download that hasn't started never notifies a save waiting on it
+    _pendingSaves.remove(attachment.guid);
     // Always clear any stale controller/queue entry so this redownload starts fresh.
     AttachmentDownloader.clearControllerForGuid(attachment.guid!);
     AttachmentDownloader.startDownload(attachment, onComplete: onComplete, onError: onError, forceFresh: true);

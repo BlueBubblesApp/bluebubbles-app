@@ -1,5 +1,6 @@
 import 'package:bluebubbles/app/state/message_state.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/scheduled_bubble_outline.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/attachment/collections/collection_download_button.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/attachment/sticker_drop_target.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/chat_event/chat_event.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/message_holder.dart';
@@ -372,6 +373,14 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
+                                // First, as a received message's row is reversed
+                                if (_hasSaveButton(e))
+                                  Obx(() => controller.shouldHideAttachments.value
+                                      ? const SizedBox.shrink()
+                                      : Padding(
+                                          padding: const EdgeInsets.only(left: CollectionDownloadButton.gap),
+                                          child: CollectionDownloadButton(attachments: e.attachments),
+                                        )),
                                 // show group event
                                 if (message.isGroupEvent || e.isUnsent) ChatEvent(part: e),
                                 if (samsung) SamsungTimestampObserver(part: e, cvController: widget.cvController),
@@ -446,6 +455,19 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
       }),
     );
   }
+
+  /// Whether [e] is a single received photo or video; collections place their own button.
+  bool _hasSaveButton(MessagePart e) =>
+      !kIsDesktop &&
+      CollectionDownloadButton.isSupported &&
+      !message.isFromMe! &&
+      !message.isGroupEvent &&
+      !message.hasApplePayloadData &&
+      !message.isLegacyUrlPreview &&
+      !message.isInteractive &&
+      !e.isUnsent &&
+      e.isMediaOnlyPart &&
+      e.attachments.length == 1;
 
   Widget _withHoverBar(MessagePart e, Widget bubble) {
     // A collection's items each have their own popup and tapbacks, so there's no one part for the bar to act on
