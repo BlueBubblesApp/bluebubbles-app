@@ -251,15 +251,34 @@ class AttachmentsService extends GetxService {
   ///
   /// A single attachment goes through [saveToDisk], so it keeps the one-file flow (desktop "Save As").
   /// [onSaved] is called once every attachment is saved.
+  ///
+  /// Attachments with a save already pending are skipped, so tapping again during a download doesn't save copies.
   Future<void> saveAllToDisk(Iterable<Attachment> attachments, {VoidCallback? onSaved}) async {
-    final list = attachments.toList();
+    final list = attachments.where((a) => !_pendingSaves.contains(a.guid)).toList();
     if (list.isEmpty) return;
 
+    final guids = list.map((a) => a.guid).nonNulls.toList();
+    _pendingSaves.addAll(guids);
+    try {
+      await _saveAll(list, onSaved: onSaved);
+    } finally {
+      _pendingSaves.removeAll(guids);
+    }
+  }
+
+  final Set<String> _pendingSaves = {};
+
+  Future<void> _saveAll(List<Attachment> list, {VoidCallback? onSaved}) async {
     if (list.length == 1 || kIsWeb) {
       // Web (deprecated) can only hand the browser one download per file.
       for (final attachment in list) {
+        _showDownloadingBeforeSave([attachment]);
         final file = await _resolveForSave(attachment);
-        if (file != null) await saveToDisk(file, isDocument: _isDocument(attachment), onSaved: onSaved);
+        if (file == null) {
+          showSnackbar('Error', 'Failed to download attachment!', type: SnackbarType.error);
+          continue;
+        }
+        await saveToDisk(file, isDocument: _isDocument(attachment), onSaved: onSaved);
       }
       return;
     }
@@ -273,11 +292,7 @@ class AttachmentsService extends GetxService {
       if (directory == null) return;
     }
 
-    final pending = list.where((a) => getContent(a, autoDownload: false) is! PlatformFile).length;
-    if (pending > 0) {
-      showSnackbar('Downloading', 'Downloading ${_attachmentCount(pending)} before saving…',
-          type: SnackbarType.info, durationMs: 3000);
-    }
+    _showDownloadingBeforeSave(list);
     final files = await Future.wait(list.map(_resolveForSave));
 
     var saved = 0;
@@ -329,6 +344,13 @@ class AttachmentsService extends GetxService {
   /// desktop, and on Android with "Ask where to save". Callers that would otherwise confirm a multi-file save can
   /// skip their own prompt then.
   bool get batchSaveAsksForFolder => !kIsWeb && (kIsDesktop || SettingsSvc.settings.askWhereToSave.value);
+
+  void _showDownloadingBeforeSave(List<Attachment> attachments) {
+    final pending = attachments.where((a) => getContent(a, autoDownload: false) is! PlatformFile).length;
+    if (pending == 0) return;
+    showSnackbar('Downloading', 'Downloading ${_attachmentCount(pending)} before saving…',
+        type: SnackbarType.info, durationMs: 3000);
+  }
 
   static String _attachmentCount(int n) => n == 1 ? '1 attachment' : '$n attachments';
 
@@ -609,6 +631,8 @@ class AttachmentsService extends GetxService {
       await attachment.saveAsync(null);
     }
 
+    // Clearing a download that hasn't started never notifies a save waiting on it
+    _pendingSaves.remove(attachment.guid);
     // Always clear any stale controller/queue entry so this redownload starts fresh.
     AttachmentDownloader.clearControllerForGuid(attachment.guid!);
     AttachmentDownloader.startDownload(attachment, onComplete: onComplete, onError: onError, forceFresh: true);
