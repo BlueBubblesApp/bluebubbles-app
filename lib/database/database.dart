@@ -18,7 +18,7 @@ import 'package:io/io.dart';
 import 'package:path/path.dart';
 
 class Database {
-  static int version = 11;
+  static int version = 12;
 
   /// Bump this whenever preset theme definitions change (colors, font sizes,
   /// etc.) to force existing installs to re-seed preset themes on next launch.
@@ -311,6 +311,33 @@ class Database {
             }
             Database.chats.putMany(chats);
           });
+          break;
+
+        // Version 12: a snap's files moved to its common folder, so update the saved paths. Contact photos are left
+        // out, as each sync saves their paths again.
+        case 12:
+          if (!isSnap) break;
+          Database.runInTransaction(TxMode.write, () {
+            final query = Database.chats.query(Chat_.customAvatarPath.notNull()).build();
+            final chats = query.find();
+            query.close();
+            for (final chat in chats) {
+              chat.customAvatarPath = FilesystemSvc.movedSnapPath(chat.customAvatarPath!);
+            }
+            Database.chats.putMany(chats);
+          });
+          final settings = SettingsSvc.settings;
+          for (final (key, path) in [
+            ('userAvatarPath', settings.userAvatarPath),
+            ('sendSoundPath', settings.sendSoundPath),
+            ('receiveSoundPath', settings.receiveSoundPath),
+            ('desktopNotificationSoundPath', settings.desktopNotificationSoundPath),
+          ]) {
+            if (path.value == null) continue;
+            path.value = FilesystemSvc.movedSnapPath(path.value!);
+            // Settings' own save needs GlobalIsolate, which starts after the database
+            await PrefsSvc.admin.setString(key, path.value!);
+          }
           break;
       }
 
