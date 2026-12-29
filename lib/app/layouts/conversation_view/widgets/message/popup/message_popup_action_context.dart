@@ -7,14 +7,10 @@ import 'package:bluebubbles/services/ui/message/messages_service.dart';
 import 'package:flutter/widgets.dart';
 
 class MessagePopupServerDetails {
-  final bool minSierra;
-  final bool minBigSur;
   final bool supportsOriginalDownload;
   final bool supportsStickerTapbacks;
 
   const MessagePopupServerDetails({
-    required this.minSierra,
-    required this.minBigSur,
     required this.supportsOriginalDownload,
     required this.supportsStickerTapbacks,
   });

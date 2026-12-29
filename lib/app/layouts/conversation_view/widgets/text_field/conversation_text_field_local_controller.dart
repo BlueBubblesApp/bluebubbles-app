@@ -10,8 +10,6 @@ import 'package:get/get.dart';
 class ConversationTextFieldLocalController extends GetxController {
   // Timers for debouncing
   Timer? debounceTyping;
-  Timer? debounceEmojiSearch;
-  Timer? debounceMentionSearch;
   Timer? debounceDraftSave;
 
   // Previous state tracking
@@ -29,8 +27,6 @@ class ConversationTextFieldLocalController extends GetxController {
 
   void cancelAllTimers() {
     debounceTyping?.cancel();
-    debounceEmojiSearch?.cancel();
-    debounceMentionSearch?.cancel();
     debounceDraftSave?.cancel();
   }
 

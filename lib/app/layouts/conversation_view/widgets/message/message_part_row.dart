@@ -19,6 +19,7 @@ import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/misc/s
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/misc/slide_to_reply.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/misc/swipe_to_reply_wrapper.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/misc/tail_clipper.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/message_action_rules.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/message_hover_bar.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/message_popup_holder.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/reply/thread_line_sliver.dart';
@@ -111,14 +112,7 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
           (olderMessage?.isGroupEvent ?? false) ||
           (olderMessage == null || !message.dateCreated!.isWithin(olderMessage!.dateCreated!, minutes: 30)));
 
-  bool get canSwipeToReply =>
-      SettingsSvc.settings.enablePrivateAPI.value &&
-      SettingsSvc.serverDetails.isMinBigSur &&
-      chat.isIMessage &&
-      !widget.isReplyThread &&
-      !controller.isSending.value &&
-      !controller.hasError.value &&
-      controller.scheduleType.value != Message.sendLaterType;
+  bool get canSwipeToReply => controller.canReply(chat) && !widget.isReplyThread;
 
   bool get showAvatar => chat.isGroup;
 

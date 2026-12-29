@@ -425,8 +425,6 @@ class _MessageHoverBarState extends State<MessageHoverBar> with ThemeHelpers {
         chat: _chat,
         service: MessagesSvc(_chat.guid),
         serverDetails: MessagePopupServerDetails(
-          minSierra: server.isMinSierra,
-          minBigSur: server.isMinBigSur,
           supportsOriginalDownload: server.supportsOriginalDownload,
           supportsStickerTapbacks: server.supportsStickerTapbacks,
         ),

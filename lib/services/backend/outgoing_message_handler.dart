@@ -1422,7 +1422,7 @@ class OutgoingMessageHandler {
   ///
   /// 1. Logs at error level when [logMessage] is non-null.
   /// 2. When [error] is non-null: classifies it via [handleSendError] and
-  ///    posts a "failed to send" notification if the UI is no longer alive.
+  ///    posts a "failed to send" notification unless the chat is open and in view.
   /// 3. Replaces the temp DB record with the error-state message.
   /// 4. Propagates the update to [MessagesService] and [ChatState].
   /// 5. Calls [onExtra] for type-specific side-effects (e.g. attachment
@@ -1444,7 +1444,7 @@ class OutgoingMessageHandler {
     }
     if (error != null) {
       m = handleSendError(error, m);
-      if (!LifecycleSvc.isAlive || !(ChatsSvc.getChatController(c.guid)?.isAlive.value ?? false)) {
+      if (!LifecycleSvc.isAlive || !ChatsSvc.isChatActive(c.guid)) {
         await NotificationsSvc.createFailedToSend(c);
       }
     }

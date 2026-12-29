@@ -72,6 +72,10 @@ Future<Null> initApp(bool bubble, List<String> arguments) async {
   runZonedGuarded<Future<void>>(() async {
     WidgetsFlutterBinding.ensureInitialized();
 
+    // The Windows engine keeps the last run's accessibility tree over a hot restart, and rejects updates that clash with
+    // it. An empty frame clears it.
+    if (kDebugMode && kIsDesktop && Platform.isWindows) runApp(const SizedBox.shrink());
+
     /* ----- DESKTOP NATIVE SPLASH STATUS ----- */
     // Pushes startup status to the native splash; detached once it's dismissed.
     void Function()? detachSplashStatus;
