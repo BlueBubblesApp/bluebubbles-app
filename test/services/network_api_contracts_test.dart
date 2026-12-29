@@ -818,6 +818,7 @@ void main() {
       expect(adapter.requests.last.path, 'https://bb.example.com:1234/api/v1/message/schedule');
 
       final when = DateTime.utc(2026, 5, 1, 12, 0);
+      settingsSvc.settings.enablePrivateAPI.value = true;
       settingsSvc.settings.privateAPISend.value = true;
       await httpSvc.message.createScheduled('chat-1', 'Happy birthday', when, {'type': 'once'});
       final schedCreate = adapter.requests.last;
