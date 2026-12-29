@@ -1,3 +1,10 @@
+---
+paths:
+  - "lib/services/network/**"
+  - "lib/services/backend/**"
+  - "lib/helpers/network/**"
+---
+
 # API Rules — Backend & Network
 
 ## HTTP Calls
@@ -6,22 +13,6 @@
 request boilerplate, and a named sub-service per API domain (`lib/services/network/api/*.dart`).
 **Never add request methods directly to `HttpService`.** Add them to the relevant domain file and
 call through `HttpSvc.<domain>.<method>()`.
-
-| Property | Class | File |
-|---|---|---|
-| `server` | `ServerApi` | `api/server_api.dart` |
-| `fcm` | `FcmApi` | `api/fcm_api.dart` |
-| `attachment` | `AttachmentApi` | `api/attachment_api.dart` |
-| `chat` | `ChatApi` | `api/chat_api.dart` |
-| `message` | `MessageApi` | `api/message_api.dart` |
-| `handle` | `HandleApi` | `api/handle_api.dart` |
-| `contact` | `ContactApi` | `api/contact_api.dart` |
-| `backup` | `BackupApi` | `api/backup_api.dart` |
-| `faceTime` | `FaceTimeApi` | `api/facetime_api.dart` |
-| `icloud` | `iCloudApi` | `api/icloud_api.dart` |
-| `firebase` | `FirebaseApi` | `api/firebase_api.dart` |
-| `genmoji` | `GenmojiApi` | `api/genmoji_api.dart` (v2) |
-| `sticker` | `StickerApi` | `api/sticker_api.dart` (v2) |
 
 Full method-level reference: `lib/services/network/CLAUDE.md` and `lib/services/network/api/CLAUDE.md`.
 

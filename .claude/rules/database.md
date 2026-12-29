@@ -1,3 +1,9 @@
+---
+paths:
+  - "lib/database/**"
+  - "lib/services/backend/actions/**"
+---
+
 # Database Rules — ObjectBox ORM
 
 ## Entity Definition

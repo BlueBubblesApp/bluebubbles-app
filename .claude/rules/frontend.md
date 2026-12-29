@@ -1,3 +1,9 @@
+---
+paths:
+  - "lib/app/**"
+  - "lib/helpers/ui/**"
+---
+
 # Frontend Rules — Flutter UI
 
 ## Widget Base Classes
