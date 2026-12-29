@@ -1,0 +1,6 @@
+# Heavy stress tests are skipped during default `flutter test` runs so CI stays fast.
+# Run the 1,000,000-message dual-engine stress test on demand with:
+#   flutter test --run-skipped --tags stress
+tags:
+  stress:
+    skip: "Heavy stress test excluded from default run; use: flutter test --run-skipped --tags stress"
