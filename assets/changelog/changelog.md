@@ -95,6 +95,7 @@ This update brings polls, text effects, hover actions on Desktop, better bubbles
 - Fixes double tapping a word while editing a message sending a tapback instead of selecting the word
 - Fixes contact photos looking stretched (@gi-os)
 - Fixes image previews losing their transparency
+- Fixes attachments saved while still downloading sometimes being cut off
 - Fixes Hide Message Content turning off after a restart
 - Fixes the send and receive sound volume resetting after a restart (@4o4R)
 - Fixes an open chat being marked as read over and over (@usaidbinshafqat)
