@@ -9,11 +9,11 @@ import 'package:bluebubbles/app/wrappers/titlebar_wrapper.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
-import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import "package:flutter/material.dart";
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 
 class ConversationFullscreenHolder extends StatefulWidget {
@@ -91,6 +91,16 @@ class ConversationFullscreenHolderState extends State<ConversationFullscreenHold
 
   void _openCollectionGallery() {
     widget.onOpenCollectionGallery!(context);
+  }
+
+  /// Slides to the next or previous page, if there is one. The iOS skin's scroll physics don't stop at the ends, so
+  /// without the check it would slide the last picture off the screen and back.
+  void _changePage({required bool forward, required Duration duration, required Curve curve}) {
+    if (forward) {
+      if (currentIndex < attachments.length - 1) controller.nextPage(duration: duration, curve: curve);
+    } else {
+      if (currentIndex > 0) controller.previousPage(duration: duration, curve: curve);
+    }
   }
 
   @override
@@ -178,22 +188,21 @@ class ConversationFullscreenHolderState extends State<ConversationFullscreenHold
               focusNode: focusNode,
               autofocus: true,
               onKeyEvent: (node, event) {
-                Logger.info(
-                    "Got device label ${event.deviceType.label}, physical key ${event.physicalKey.toString()}, logical key ${event.logicalKey.toString()}",
-                    tag: "RawKeyboardListener");
-                if (event.physicalKey.debugName == "Arrow Right") {
-                  if (SettingsSvc.settings.fullscreenViewerSwipeDir.value == SwipeDirection.RIGHT) {
-                    controller.previousPage(duration: const Duration(milliseconds: 300), curve: Curves.easeIn);
-                  } else {
-                    controller.nextPage(duration: const Duration(milliseconds: 300), curve: Curves.easeIn);
+                // Ignore key-up so one press is one page
+                if (event is KeyUpEvent) return KeyEventResult.ignored;
+                final key = event.logicalKey;
+                if (key == LogicalKeyboardKey.arrowRight || key == LogicalKeyboardKey.arrowLeft) {
+                  // Restarting the slide on every repeat would stall it while the key is held
+                  if (event is KeyRepeatEvent && controller.position.isScrollingNotifier.value) {
+                    return KeyEventResult.handled;
                   }
-                } else if (event.physicalKey.debugName == "Arrow Left") {
-                  if (SettingsSvc.settings.fullscreenViewerSwipeDir.value == SwipeDirection.LEFT) {
-                    controller.previousPage(duration: const Duration(milliseconds: 300), curve: Curves.easeIn);
-                  } else {
-                    controller.nextPage(duration: const Duration(milliseconds: 300), curve: Curves.easeIn);
-                  }
-                } else if (event.physicalKey.debugName == "Escape") {
+                  // A reversed PageView (swipe RIGHT setting) lays later pages out to the left
+                  final reversed = SettingsSvc.settings.fullscreenViewerSwipeDir.value == SwipeDirection.RIGHT;
+                  final forward = (key == LogicalKeyboardKey.arrowRight) != reversed;
+                  _changePage(forward: forward, duration: const Duration(milliseconds: 300), curve: Curves.easeIn);
+                  return KeyEventResult.handled;
+                }
+                if (key == LogicalKeyboardKey.escape && event is KeyDownEvent) {
                   Navigator.of(context).pop();
                   return KeyEventResult.handled;
                 }
@@ -226,15 +235,7 @@ class ConversationFullscreenHolderState extends State<ConversationFullscreenHold
                   if (!commit) return;
                   final reverseSwipe = SettingsSvc.settings.fullscreenViewerSwipeDir.value == SwipeDirection.RIGHT;
                   final goForward = reverseSwipe ? dx > 0 : dx < 0;
-                  if (goForward) {
-                    if (currentIndex < attachments.length - 1) {
-                      controller.nextPage(duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
-                    }
-                  } else {
-                    if (currentIndex > 0) {
-                      controller.previousPage(duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
-                    }
-                  }
+                  _changePage(forward: goForward, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
                 },
                 onPointerCancel: (event) {
                   if (_videoSwipePointer != event.pointer) return;

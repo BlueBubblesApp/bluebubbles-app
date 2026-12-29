@@ -245,9 +245,9 @@ class _ConversationPanelState extends State<ConversationPanel> with ThemeHelpers
                           SettingsSvc.settings.saveOneAsync("hideNamesForReactions");
                         },
                         initialVal: SettingsSvc.settings.hideNamesForReactions.value,
-                        title: "Hide Names in Reaction Details",
+                        title: "Hide Names in Tapback Details",
                         subtitle:
-                            "Enable this to hide names under participant avatars when you view a message's reactions",
+                            "Enable this to hide names under participant avatars when you view a message's tapbacks",
                         backgroundColor: tileColor,
                       )),
                 ],
@@ -422,6 +422,10 @@ class _ConversationPanelState extends State<ConversationPanel> with ThemeHelpers
                                 divisions: 100,
                                 formatValue: (val) => "${val.toInt()}",
                                 update: (val) => SettingsSvc.settings.soundVolume.value = val.toInt(),
+                                onChangeEnd: (val) async {
+                                  SettingsSvc.settings.soundVolume.value = val.toInt();
+                                  await SettingsSvc.settings.saveOneAsync('soundVolume');
+                                },
                               )),
                         ],
                       ),

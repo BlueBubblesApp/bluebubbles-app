@@ -101,7 +101,7 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
   static double get _minMenuRowHeight => kIsDesktop || kIsWeb ? 56 : 48;
 
   /// The text selected in the iOS preview, which Copy and Share act on instead of the whole message.
-  BubbleSelection? _selection;
+  final Rxn<BubbleSelection> _selection = Rxn<BubbleSelection>();
 
   /// The actions the iOS menu shows as rows, not behind "More...".
   Set<DetailsMenuAction> _shownActions = {};
@@ -456,7 +456,11 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
             ),
           ),
         if (picker != null) LayoutId(id: PopupSlot.picker, child: picker),
-        LayoutId(id: PopupSlot.menu, child: _iosMenu(context, paneWidth: paneWidth, rowHeight: rowHeight)),
+        LayoutId(
+          id: PopupSlot.menu,
+          // Only the menu reads the selection, which changes with every character while it's dragged
+          child: Obx(() => _iosMenu(context, paneWidth: paneWidth, rowHeight: rowHeight)),
+        ),
       ],
     );
   }
@@ -479,9 +483,7 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
         // knows not to: this copy and the real bubble both see every signal.
         child: MessageCloneScope(
           child: BubbleSelectionScope(
-            onChanged: (selection) {
-              if (mounted) setState(() => _selection = selection);
-            },
+            onChanged: (selection) => _selection.value = selection,
             showsAction: (type) => switch (type) {
               ContextMenuButtonType.copy => _shownActions.contains(DetailsMenuAction.CopyText),
               ContextMenuButtonType.share => _shownActions.contains(DetailsMenuAction.Share),
@@ -641,7 +643,7 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
 
   List<DetailsMenuActionWidget> get _allActions {
     // Held by the rows, since opening "More..." clears the selection
-    final selection = _selection;
+    final selection = _selection.value;
     final canEdit = widget.controller.isRecentEnoughToEdit;
     final canUnsend = widget.controller.isRecentEnoughToUnsend;
     return [
@@ -769,7 +771,8 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
           onTap: () => popup_navigation_actions.newConvo(_buildActionContext(DetailsMenuAction.StartConversation)),
           action: DetailsMenuAction.StartConversation,
         ),
-      if (!isNullOrEmptyString(part.fullText) && !_selectsInPreview)
+      // With text selected, the Copy row above is the one that copies the selection
+      if (!isNullOrEmptyString(part.fullText) && selection == null)
         DetailsMenuActionWidget(
           onTap: () => popup_text_actions.copySelection(_buildActionContext(DetailsMenuAction.CopySelection)),
           action: DetailsMenuAction.CopySelection,
@@ -815,7 +818,15 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
         opacity: _menuFade,
         child: LayoutBuilder(builder: (context, constraints) {
           final rows = (constraints.maxHeight / rowHeight).floor().clamp(1, _maxMenuRows);
-          final (:shown, :more) = splitMenuActions(actions, rows);
+          // The menu is down to its least height when the preview doesn't fit. Part of the text is out of reach then,
+          // so it keeps the Copy Selection dialog, which scrolls.
+          final previewFits = constraints.maxHeight > rowHeight;
+          final (:shown, :more) = splitMenuActions(
+            _selectsInPreview && previewFits
+                ? actions.where((a) => a.action != DetailsMenuAction.CopySelection).toList()
+                : actions,
+            rows,
+          );
           _shownActions = {for (final action in shown) action.action};
           return ClipRRect(
             borderRadius: BorderRadius.circular(20),
