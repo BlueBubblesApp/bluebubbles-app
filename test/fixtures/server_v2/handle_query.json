@@ -1,0 +1,57 @@
+{
+  "status": 200,
+  "headers": {
+    "access-control-allow-origin": "*",
+    "access-control-allow-methods": "GET,HEAD,PUT,POST,DELETE",
+    "content-type": "application/json; charset=utf-8"
+  },
+  "bodyKind": "json",
+  "body": {
+    "status": 200,
+    "message": "Success",
+    "data": [
+      {
+        "originalROWID": 1,
+        "address": "REDACTED",
+        "service": "iMessage",
+        "uncanonicalizedId": null,
+        "country": "US"
+      },
+      {
+        "originalROWID": 2,
+        "address": "REDACTED",
+        "service": "iMessage",
+        "uncanonicalizedId": null,
+        "country": "US"
+      },
+      {
+        "originalROWID": 3,
+        "address": "REDACTED",
+        "service": "iMessage",
+        "uncanonicalizedId": null,
+        "country": "US"
+      },
+      {
+        "originalROWID": 4,
+        "address": "REDACTED",
+        "service": "iMessage",
+        "uncanonicalizedId": null,
+        "country": "US"
+      },
+      {
+        "originalROWID": 5,
+        "address": "REDACTED",
+        "service": "iMessage",
+        "uncanonicalizedId": "REDACTED",
+        "country": "US"
+      }
+    ],
+    "metadata": {
+      "total": 242,
+      "offset": 0,
+      "limit": 5,
+      "count": 5
+    }
+  },
+  "recordedFrom": "node"
+}

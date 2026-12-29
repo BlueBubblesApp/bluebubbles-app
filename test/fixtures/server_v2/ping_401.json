@@ -1,0 +1,18 @@
+{
+  "status": 401,
+  "headers": {
+    "access-control-allow-origin": "*",
+    "access-control-allow-methods": "GET,HEAD,PUT,POST,DELETE",
+    "content-type": "application/json; charset=utf-8"
+  },
+  "bodyKind": "json",
+  "body": {
+    "status": 401,
+    "message": "You are not authorized to access this resource",
+    "error": {
+      "type": "Authentication Error",
+      "message": "Unauthorized"
+    }
+  },
+  "recordedFrom": "node"
+}
