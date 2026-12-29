@@ -227,6 +227,17 @@ class MessagesService extends GetxController {
 
   /// Get MessageState if it exists, null otherwise
   /// Use this when you're not sure if the message exists
+  /// The message [message] quotes, if it's a reply and that message is loaded: the one before it in the thread with
+  /// "Show Replies To Previous Message" on, else the one that started the thread.
+  Message? quotedBy(Message message) {
+    final threadGuid = message.threadOriginatorGuid;
+    if (threadGuid == null) return null;
+    final previous = SettingsSvc.settings.repliesToPrevious.value
+        ? struct.getPreviousReply(threadGuid, message.normalizedThreadPart, message)
+        : null;
+    return previous ?? struct.getThreadOriginator(threadGuid);
+  }
+
   MessageState? getMessageStateIfExists(String guid) {
     return messageStates[guid];
   }

@@ -95,13 +95,7 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
 
   Message? get newerMessage => controller.newMessage;
 
-  Message? get replyTo => message.threadOriginatorGuid == null
-      ? null
-      : SettingsSvc.settings.repliesToPrevious.value
-          ? (service.struct
-                  .getPreviousReply(message.threadOriginatorGuid!, message.normalizedThreadPart, message) ??
-              service.struct.getThreadOriginator(message.threadOriginatorGuid!))
-          : service.struct.getThreadOriginator(message.threadOriginatorGuid!);
+  Message? get replyTo => service.quotedBy(message);
 
   Chat get chat => widget.cvController.chat;
 
