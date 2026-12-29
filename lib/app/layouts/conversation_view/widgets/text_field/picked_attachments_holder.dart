@@ -28,9 +28,6 @@ class PickedAttachmentsHolder extends StatefulWidget {
 }
 
 class _PickedAttachmentsHolderState extends State<PickedAttachmentsHolder> with ThemeHelpers {
-  // Cache platform check to avoid repeated lookups
-  late final bool _isIOS = SettingsSvc.settings.skin.value == Skins.iOS;
-
   List<PlatformFile> get pickedAttachments =>
       widget.controller != null ? widget.controller!.pickedAttachments : widget.initialAttachments;
 
@@ -47,11 +44,11 @@ class _PickedAttachmentsHolderState extends State<PickedAttachmentsHolder> with 
 
           return ConstrainedBox(
             constraints: BoxConstraints(
-              maxHeight: _isIOS ? 150 : 100,
-              minHeight: _isIOS ? 150 : 100,
+              maxHeight: iOS ? 150 : 100,
+              minHeight: iOS ? 150 : 100,
             ),
             child: Padding(
-              padding: _isIOS ? EdgeInsets.zero : const EdgeInsets.only(left: 7.5, right: 7.5),
+              padding: iOS ? EdgeInsets.zero : const EdgeInsets.only(left: 7.5, right: 7.5),
               child: CustomScrollView(
                 physics: ThemeSwitcher.getScrollPhysics(),
                 scrollDirection: Axis.horizontal,
@@ -97,9 +94,7 @@ class ComposerSuggestions extends StatefulWidget {
   State<ComposerSuggestions> createState() => _ComposerSuggestionsState();
 }
 
-class _ComposerSuggestionsState extends State<ComposerSuggestions> {
-  late final bool _isIOS = SettingsSvc.settings.skin.value == Skins.iOS;
-
+class _ComposerSuggestionsState extends State<ComposerSuggestions> with ThemeHelpers {
   // Only shown with suggestions: while it is, its layout runs again every frame
   final _portal = OverlayPortalController();
   late final Worker _matchesWorker;
@@ -178,12 +173,12 @@ class _ComposerSuggestionsState extends State<ComposerSuggestions> {
                 TextFieldTapRegion(
                   child: Obx(() {
                     if (widget.controller.emojiMatches.isNotEmpty) {
-                      return _EmojiSuggestions(controller: widget.controller, isIOS: _isIOS);
+                      return _EmojiSuggestions(controller: widget.controller, isIOS: iOS);
                     }
                     if (widget.controller.mentionMatches.isNotEmpty) {
                       return _MentionSuggestions(
                         controller: widget.controller,
-                        isIOS: _isIOS,
+                        isIOS: iOS,
                         onSelect: _selectMention,
                       );
                     }

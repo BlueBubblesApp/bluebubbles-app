@@ -179,9 +179,9 @@ image crop, `M3ETonalButton` affordance), which ternaries express badly.
 
 It still avoids `ThemeSwitcher`: that takes already-constructed widgets for every skin, so it would
 allocate both variants per message per build. A plain `iOS ? Cupertino... : Expressive...` in
-`build()` constructs only the one used. `ThemeSwitcher`'s `Obx` is redundant here anyway — changing
-the app skin runs `ChatsSvc.setAllInactive()` first, tearing down open conversation views so they
-rebuild against the new skin.
+`build()` constructs only the one used. `ThemeSwitcher`'s `Obx` is redundant here anyway —
+`ConversationView` rebuilds its content when the app skin changes. Read the skin in `build()` and don't
+keep it in a `State` field, which survives that rebuild.
 
 **Presentation only in the skin files.** Anything touching the network, the disk cache, the sender
 policy or the retry TTL belongs on `UrlPreviewController`, including derived values like the site

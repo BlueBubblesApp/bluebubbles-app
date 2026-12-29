@@ -48,8 +48,8 @@ class ConversationViewState extends State<ConversationView> with ThemeHelpers<Co
   // a child element — passing the same object instance skips the State rebuild
   // entirely, so MessagesView, GradientBackground, ConversationTextField, and the
   // header widgets will not rebuild on keyboard frames.
-  late final Widget _bodyContent;
-  late final PreferredSizeWidget _appBar;
+  late Widget _bodyContent;
+  late PreferredSizeWidget _appBar;
 
   Chat get chat => widget.chat;
 
@@ -80,9 +80,8 @@ class ConversationViewState extends State<ConversationView> with ThemeHelpers<Co
     // Build actions map once
     _buildActionsMap();
 
-    // Cache the stable appBar and body subtrees. See field comments above.
-    _appBar = _buildAppBar();
-    _bodyContent = _buildBodyContent();
+    _buildCachedWidgets();
+    _skinWorker = ever(SettingsSvc.settings.skin, (_) => setState(_buildCachedWidgets));
 
     // Warm the image cache for the custom background so it's ready on first paint.
     final bgPath = ChatsSvc.getChatState(chat.guid)?.customBackgroundPath.value;
@@ -97,6 +96,11 @@ class ConversationViewState extends State<ConversationView> with ThemeHelpers<Co
         precacheImage(chatBackgroundImageProvider(bgPath, context), context);
       });
     }
+  }
+
+  void _buildCachedWidgets() {
+    _appBar = _buildAppBar();
+    _bodyContent = _buildBodyContent();
   }
 
   PreferredSizeWidget _buildAppBar() {
@@ -202,6 +206,7 @@ class ConversationViewState extends State<ConversationView> with ThemeHelpers<Co
 
   bool _pageOver = false;
   late final Worker _sectionWorker;
+  late final Worker _skinWorker;
 
   void _updateCovered() => ChatsSvc.setChatCovered(chat, _pageOver || NavigationSvc.openSection.value != null);
 
@@ -224,6 +229,7 @@ class ConversationViewState extends State<ConversationView> with ThemeHelpers<Co
   @override
   void dispose() {
     _sectionWorker.dispose();
+    _skinWorker.dispose();
     NavigationSvc.paneRouteObserver.unsubscribe(this);
     controller.saveReplyToMessageState(); // P8bda
     // A replacement view may already have taken this controller over; deleting it would dispose the focus nodes
