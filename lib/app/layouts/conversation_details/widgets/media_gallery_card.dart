@@ -121,11 +121,15 @@ class _MediaGalleryCardState extends State<MediaGalleryCard> with AutomaticKeepA
     try {
       videoPreviewPath = await AttachmentsSvc.getVideoThumbnail(file.path!);
       if (!mounted) return;
-      dynamic _file = File(file.path!);
-      tempController = VideoPlayerController.file(_file);
-      await tempController.initialize();
-      if (!mounted) return;
-      duration = tempController.value.duration;
+      if (videoPreviewPath == null) videoPreviewFailed = true;
+      // video_player has no desktop support, and its dispose never finishes after a failed initialize
+      if (!kIsDesktop) {
+        dynamic _file = File(file.path!);
+        tempController = VideoPlayerController.file(_file);
+        await tempController.initialize();
+        if (!mounted) return;
+        duration = tempController.value.duration;
+      }
     } catch (ex) {
       videoPreviewFailed = true;
     } finally {
@@ -351,7 +355,9 @@ class _MediaGalleryCardState extends State<MediaGalleryCard> with AutomaticKeepA
             onPressChanged: _setPressed,
           );
           addPadding = false;
-        } else if ((attachment.mimeType?.startsWith("video") ?? false) && !kIsDesktop && !kIsWeb) {
+        } else if ((attachment.mimeType?.startsWith("video") ?? false) &&
+            !kIsWeb &&
+            !(kIsDesktop && videoPreviewFailed)) {
           if (videoPreviewPath != null) {
             child = ImageDisplay(
               attachment: attachment,
