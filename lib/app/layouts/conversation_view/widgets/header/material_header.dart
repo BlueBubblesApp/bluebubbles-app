@@ -98,6 +98,7 @@ class MaterialHeader extends StatelessWidget implements PreferredSizeWidget {
               Padding(
                 padding: EdgeInsets.only(top: kIsDesktop ? 20 : 0),
                 child: PopupMenuButton<int>(
+                  useRootNavigator: true,
                   color: context.theme.colorScheme.surfaceContainerHighest,
                   shape: SettingsSvc.settings.skin.value != Skins.Material
                       ? const RoundedRectangleBorder(

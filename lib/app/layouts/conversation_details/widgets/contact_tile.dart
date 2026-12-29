@@ -269,6 +269,8 @@ class ContactTile extends StatelessWidget {
     );
 
     return PullDownButton(
+      // So a click in the other pane closes it too
+      useRootNavigator: true,
       routeTheme: PullDownMenuRouteTheme(
         backgroundColor: context.theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.9),
       ),

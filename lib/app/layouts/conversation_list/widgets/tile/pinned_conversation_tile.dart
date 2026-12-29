@@ -171,7 +171,7 @@ class _PinnedConversationTileState extends CustomState<PinnedConversationTile, v
                     ? _toggleSelected()
                     : controller.onTap(context),
                 onLongPress: _touch && !holdHandledByDrag ? _onHold : null,
-                onSecondaryTapUp: (details) => controller.onSecondaryTap(context, details),
+                onSecondaryTapUp: (details) => controller.onSecondaryTap(Get.context!, details),
                 child: Padding(
                   padding: const EdgeInsets.only(
                     top: 4,
