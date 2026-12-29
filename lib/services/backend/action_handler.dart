@@ -98,7 +98,7 @@ class ActionHandler extends GetxService {
               // If nothing arrives, process the new-message normally.
               MessageHandlerSvc.outOfOrderTempGuids.add(message.guid!);
               await Future.delayed(const Duration(milliseconds: 500));
-              if (!MessageHandlerSvc.outOfOrderTempGuids.contains(message.guid!)) return;
+              if (!MessageHandlerSvc.outOfOrderTempGuids.remove(message.guid!)) return;
             } else {
               MessageHandlerSvc.outOfOrderTempGuids.remove(message.guid!);
             }
@@ -128,6 +128,9 @@ class ActionHandler extends GetxService {
           final payload = ServerPayload.fromJson(data);
           final updatedMessage = Message.fromMap(payload.data);
           if (event == "message-send-error" && !updatedMessage.isSendLater) return;
+          if (event == "updated-message" && updatedMessage.guid != null) {
+            MessageHandlerSvc.outOfOrderTempGuids.remove(updatedMessage.guid!);
+          }
           if (updatedMessage.error > 0) updatedMessage.errorMessage = serverErrorMessage(updatedMessage.error);
           await IncomingMsgHandler.handle(
             IncomingPayload(

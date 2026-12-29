@@ -181,7 +181,10 @@ class NavigatorService {
   /// Already in Settings, this just switches to [initialPage]
   void openSettings({Widget? initialPage}) {
     if (openSection.value == AppSection.settings) {
-      if (initialPage != null) pushAndRemoveSettingsUntil(Get.context!, initialPage, (route) => route.isFirst);
+      final ctx = _root?.context ?? Get.context;
+      if (initialPage != null && ctx != null) {
+        pushAndRemoveSettingsUntil(ctx, initialPage, (route) => route.isFirst);
+      }
       return;
     }
     _openSection(AppSection.settings, SettingsPage(initialPage: initialPage));
@@ -354,6 +357,7 @@ class PaneObserver extends NavigatorObserver {
         open.value = routes.isNotEmpty;
         covered.value = _anyRouteCovering;
       });
+      WidgetsBinding.instance.ensureVisualUpdate();
     }
   }
 

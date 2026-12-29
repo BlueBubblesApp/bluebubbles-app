@@ -42,6 +42,9 @@ class CloudMessagingService {
       return completer!.future;
     } else {
       completer = Completer<void>();
+      // Prevent unhandled async Zone errors when a single caller catches the
+      // rethrown error below and no concurrent caller is awaiting completer!.future.
+      completer!.future.ignore();
     }
 
     // The completer must always resolve here, no matter which path _registerDevice()

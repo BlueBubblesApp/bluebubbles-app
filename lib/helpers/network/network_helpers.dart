@@ -12,7 +12,12 @@ String? sanitizeServerAddress({String? address}) {
   if (sanitized.isEmpty) return null;
 
   Uri? uri = Uri.tryParse(sanitized);
-  if (uri == null || uri.scheme.isEmpty) {
+  // RFC 3986 parses scheme-less "localhost:1234" or "mac-mini.local:1234" as
+  // scheme="localhost", path="1234". Detect host:port inputs lacking "://" and
+  // treat them as missing a scheme, while keeping explicit non-HTTP schemes
+  // (e.g. ftp:// or javascript:) intact so validation can reject them.
+  final isSchemelessHostPort = !sanitized.contains('://') && RegExp(r'^[a-zA-Z0-9.-]+:\d+(/.*)?$').hasMatch(sanitized);
+  if (uri == null || uri.scheme.isEmpty || isSchemelessHostPort) {
     if (sanitized.contains("ngrok.io") || sanitized.contains("trycloudflare.com") || sanitized.contains("zrok.io")) {
       uri = Uri.tryParse("https://$sanitized");
     } else {

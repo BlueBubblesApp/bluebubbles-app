@@ -106,8 +106,11 @@ class WebMediaPlayerAdapter implements MediaPlayerAdapter {
         return;
       }
     } catch (_) {
+      // If createWithOptions() threw before completing VideoPlayerController's
+      // internal _creatingCompleter, controller.dispose() can hang indefinitely.
+      // Bound teardown so initialization failures always surface promptly.
       try {
-        await controller.dispose();
+        await controller.dispose().timeout(const Duration(seconds: 2), onTimeout: () {});
       } catch (_) {}
       rethrow;
     }

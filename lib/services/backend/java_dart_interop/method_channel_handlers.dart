@@ -251,7 +251,7 @@ class MethodChannelHandlers {
     final recentReply = PrefsSvc.messaging.getRecentReply();
     final recentReplyGuid = recentReply?.messageGuid;
     final recentReplyText = recentReply?.text;
-    if (recentReplyGuid == data['messageGuid'] && recentReplyText == data['text']) {
+    if (recentReply != null && recentReplyGuid == data['messageGuid'] && recentReplyText == data['text']) {
       Logger.info('Ignoring duplicate reply for message ${data['messageGuid']}');
       return _ok();
     }

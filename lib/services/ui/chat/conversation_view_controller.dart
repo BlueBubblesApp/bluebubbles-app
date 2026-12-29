@@ -241,6 +241,8 @@ class ConversationViewController extends StatefulController with GetSingleTicker
           showScrollDown.value = false;
         });
       } else if (showScrollDown.value) {
+        _scrollDownDebounce?.cancel();
+        _scrollDownDebounce = null;
         showScrollDown.value = false;
       }
     });
@@ -270,19 +272,26 @@ class ConversationViewController extends StatefulController with GetSingleTicker
       a.pausePlayer();
       a.dispose();
     }
+    audioPlayers.clear();
     for (Player a in audioPlayersDesktop.values) {
       a.dispose();
     }
+    audioPlayersDesktop.clear();
     for (VideoController a in videoPlayers.values) {
       a.player.pause();
       a.player.dispose();
     }
+    videoPlayers.clear();
     super.onClose();
   }
+
+  bool _composerDisposed = false;
 
   /// Back and chat switches close this before the old route finishes animating out, and disposing a FocusNode that a
   /// mounted field still holds corrupts the focus tree. So the view calls this once it has unmounted.
   void disposeComposer() {
+    if (_composerDisposed) return;
+    _composerDisposed = true;
     scrollController.dispose();
     emojiScrollController.dispose();
     focusNode.dispose();

@@ -82,7 +82,10 @@ class FilesystemService {
   /// Returns the path for a cached URL preview image identified by its content
   /// hash. Accepts hashes written by older versions too, since the filename is
   /// whatever was persisted on the message.
-  String urlPreviewImagePath(String hash) => join(urlPreviewsPath, hash);
+  String urlPreviewImagePath(String hash) {
+    final safe = basename(hash).replaceAll('..', '');
+    return join(urlPreviewsPath, safe.isEmpty ? 'unknown' : safe);
+  }
 
   /// Caches a URL preview image, keyed by the SHA-256 of its bytes.
   ///
@@ -119,7 +122,10 @@ class FilesystemService {
 
   /// Returns the canonical path where a chat's group avatar is stored.
   /// The file does not necessarily exist yet; callers must create it if needed.
-  String chatAvatarPath(String chatGuid) => join(avatarsPath, sanitizeGuid(chatGuid), 'avatar.jpg');
+  String chatAvatarPath(String chatGuid) {
+    final sanitized = sanitizeGuid(chatGuid);
+    return join(avatarsPath, sanitized.isEmpty ? 'unknown' : sanitized, 'avatar.jpg');
+  }
 
   /// Resolves an existing custom background for a chat using the same folder
   /// layout as the background cropper.
@@ -127,6 +133,7 @@ class FilesystemService {
     if (!Capabilities.hasLocalFileSystem) return null;
 
     final sanitizedGuid = sanitizeGuid(chatGuid);
+    if (sanitizedGuid.isEmpty) return null;
     final directory = Directory(join(customBackgroundsPath, sanitizedGuid));
     if (!directory.existsSync()) return null;
 
@@ -144,6 +151,7 @@ class FilesystemService {
     if (!Capabilities.hasLocalFileSystem) return null;
 
     final sanitizedGuid = sanitizeGuid(chatGuid);
+    if (sanitizedGuid.isEmpty) return null;
     final directory = Directory(join(customBackgroundsPath, sanitizedGuid));
     if (!await directory.exists()) return null;
 
@@ -313,7 +321,13 @@ class FilesystemService {
 
   String uriToFilename(String? uri, String? mimeType) {
     // Handle any unknown cases
-    String? ext = mimeType != null ? mimeType.split('/')[1] : null;
+    String? ext;
+    if (mimeType != null && mimeType.contains('/')) {
+      final parts = mimeType.split('/');
+      if (parts.length > 1 && parts[1].isNotEmpty) {
+        ext = parts[1];
+      }
+    }
     ext = (ext != null && ext.contains('+')) ? ext.split('+')[0] : ext;
     if (uri == null) return (ext != null) ? 'unknown.$ext' : 'unknown';
 
@@ -323,11 +337,11 @@ class FilesystemService {
       filename = filename.split('/').last;
     }
 
-    // Get the extension
-    if (filename.contains('.')) {
-      List<String> split = filename.split('.');
-      ext = split[1];
-      filename = split[0];
+    // Get the extension (split on the last dot so multi-dot names like archive.tar.gz keep their stem)
+    final dotIndex = filename.lastIndexOf('.');
+    if (dotIndex > 0) {
+      ext = filename.substring(dotIndex + 1);
+      filename = filename.substring(0, dotIndex);
     }
 
     // Slugify the filename

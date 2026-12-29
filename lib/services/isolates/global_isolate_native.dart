@@ -29,9 +29,18 @@ class GlobalIsolate {
   Completer<void>? _drainCompleter;
   final StreamController<dynamic> _controller = StreamController.broadcast();
   final Map<IsolateEvent, List<Function(dynamic)>> _eventListeners = {};
+  static Completer<void> _newGuardedCompleter() {
+    final c = Completer<void>();
+    // Prevent unhandled async Zone errors when a single caller catches the
+    // rethrown startup failure and no second caller awaited this completer.
+    c.future.ignore();
+    return c;
+  }
+
   bool _isRunning = false;
   bool _isStarting = false;
-  Completer<void> _startCompleter = Completer<void>();
+  int _startupGeneration = 0;
+  Completer<void> _startCompleter = _newGuardedCompleter();
 
   /// Completer resolved when the spawned isolate sends back its SendPort.
   Completer<void>? _sendPortCompleter;
@@ -109,14 +118,18 @@ class GlobalIsolate {
     // in-flight would receive the stale completed completer and immediately see the old
     // error rather than waiting for the new startup to finish.
     if (_startCompleter.isCompleted) {
-      _startCompleter = Completer<void>();
+      _startCompleter = _newGuardedCompleter();
     }
+
+    final gen = ++_startupGeneration;
+    final localStartCompleter = _startCompleter;
 
     // Clear any stale SendPort left over from a previous failed/timed-out attempt so
     // that _waitForSendPort does not complete prematurely on a dead port.
     _sendPort = null;
     // Fresh completers for this startup attempt.
-    _sendPortCompleter = Completer<void>();
+    final localSendPortCompleter = _newGuardedCompleter();
+    _sendPortCompleter = localSendPortCompleter;
     _initCompleter = Completer<void>();
 
     _isStarting = true;
@@ -164,7 +177,7 @@ class GlobalIsolate {
           Database.activeEngine == DatabaseStorageEngine.drift && GetIt.I.isRegistered<TaskRunner>()
               ? TaskRunnerSvc.driftIsolateConnectPort
               : null;
-      _isolate = await Isolate.spawn(
+      final spawned = await Isolate.spawn(
         getIsolateEntryPoint as void Function(List<dynamic>),
         [_receivePort!.sendPort, rootToken, driftConnectPort, storageEngineKey],
         // Globals aren't copied into the new isolate, so the bubble engine's prefix travels in its name.
@@ -172,16 +185,29 @@ class GlobalIsolate {
         onExit: _exitPort!.sendPort,
         onError: _errorPort!.sendPort,
       );
+
+      // If stop() or another generation superseded this spawn while it was in flight,
+      // kill the orphaned isolate immediately without touching the newer generation's state.
+      if (gen != _startupGeneration) {
+        spawned.kill(priority: Isolate.immediate);
+        throw StateError('$isolateDebugName was stopped during startup');
+      }
+
+      _isolate = spawned;
       Logger.debug('$isolateDebugName started.');
 
       // Wait for the SendPort from the spawned isolate
-      await _waitForSendPort();
+      await _waitForSendPort(localSendPortCompleter, gen);
+
+      if (gen != _startupGeneration) {
+        throw StateError('$isolateDebugName was stopped during startup');
+      }
 
       _isRunning = true;
       _scheduleIdleShutdown();
 
-      if (!_startCompleter.isCompleted) {
-        _startCompleter.complete();
+      if (!localStartCompleter.isCompleted) {
+        localStartCompleter.complete();
       }
 
       // Fire started callbacks (e.g. to re-sync origin override after idle restart)
@@ -189,25 +215,29 @@ class GlobalIsolate {
         unawaited(cb());
       }
     } catch (e) {
-      IsolateNameServer.removePortNameMapping(isolatePortName);
-      _receivePort?.close();
-      _receivePort = null;
-      _exitPort?.close();
-      _exitPort = null;
-      _errorPort?.close();
-      _errorPort = null;
-      if (!_startCompleter.isCompleted) {
-        _startCompleter.completeError(e);
+      if (gen == _startupGeneration) {
+        IsolateNameServer.removePortNameMapping(isolatePortName);
+        _receivePort?.close();
+        _receivePort = null;
+        _exitPort?.close();
+        _exitPort = null;
+        _errorPort?.close();
+        _errorPort = null;
+      }
+      if (!localStartCompleter.isCompleted) {
+        localStartCompleter.completeError(e);
       }
       rethrow;
     } finally {
-      _isStarting = false;
+      if (gen == _startupGeneration) {
+        _isStarting = false;
+      }
     }
   }
 
-  Future<void> _waitForSendPort() async {
+  Future<void> _waitForSendPort(Completer<void> sendPortCompleter, int gen) async {
     try {
-      await _sendPortCompleter!.future.timeout(
+      await sendPortCompleter.future.timeout(
         startupTimeout,
         onTimeout: () =>
             throw TimeoutException('Timeout waiting for isolate SendPort after ${startupTimeout.inSeconds}s'),
@@ -215,11 +245,13 @@ class GlobalIsolate {
       Logger.debug('Received SendPort from isolate');
     } catch (e) {
       Logger.error('Failed to receive SendPort: $e');
-      // Clean up the isolate if we failed to get the SendPort
-      _isolate?.kill(priority: Isolate.immediate);
-      _isolate = null;
-      _sendPort = null;
-      _isRunning = false;
+      // Only clean up shared state if this attempt is still the active generation.
+      if (gen == _startupGeneration) {
+        _isolate?.kill(priority: Isolate.immediate);
+        _isolate = null;
+        _sendPort = null;
+        _isRunning = false;
+      }
       rethrow;
     }
   }
@@ -228,6 +260,9 @@ class GlobalIsolate {
   /// lazy restarts continue to deliver events to existing subscribers.
   void stop({bool clearEventListeners = false, bool closeOutputStream = false}) {
     if (!_isRunning && !_isStarting) return;
+
+    // Invalidate any in-flight Isolate.spawn from a previous generation.
+    _startupGeneration++;
 
     // Cancel the idle timer
     _idleTimer?.cancel();
@@ -282,10 +317,11 @@ class GlobalIsolate {
     _isRunning = false;
     _isStarting = false;
 
-    // Reset the start completer
-    if (_startCompleter.isCompleted) {
-      _startCompleter = Completer<void>();
+    // Reset the start completer (failing any concurrent awaiter first).
+    if (!_startCompleter.isCompleted) {
+      _startCompleter.completeError('Isolate was stopped');
     }
+    _startCompleter = _newGuardedCompleter();
   }
 
   bool _rejectNewDuringDrain = false;
@@ -559,8 +595,8 @@ class GlobalIsolate {
   void _maybeStopAfterDrain() {
     if (!_shutdownPending) return;
     if (_pendingRequests.isNotEmpty) return;
-    Logger.info('$isolateDebugName draining complete. Stopping isolate.');
-    stop();
+    Logger.info('$isolateDebugName draining complete. Stopping isolate once initialized.');
+    unawaited(_stopWhenInitialised());
   }
 
   /// Schedules isolate shutdown to happen [idleTimeout] after the latest activity.
@@ -596,8 +632,10 @@ class GlobalIsolate {
   }
 
   /// Clean up a dead isolate without trying to kill it
-  void _cleanupDeadIsolate() {
+  void _cleanupDeadIsolate({Object startError = 'Isolate died unexpectedly'}) {
     Logger.warn('Cleaning up dead $isolateDebugName');
+
+    _startupGeneration++;
 
     // Cancel idle timer so it cannot fire against a dead isolate.
     _idleTimer?.cancel();
@@ -647,9 +685,10 @@ class GlobalIsolate {
     _isStarting = false;
 
     // Reset the start completer
-    if (_startCompleter.isCompleted) {
-      _startCompleter = Completer<void>();
+    if (!_startCompleter.isCompleted) {
+      _startCompleter.completeError(startError);
     }
+    _startCompleter = _newGuardedCompleter();
   }
 
   /// Handle isolate exit (called when exit port receives a message)
@@ -658,14 +697,17 @@ class GlobalIsolate {
     // during startup _isRunning is false, so the old guard would wrongly skip cleanup.
     if (!_isRunning && !_isStarting) return;
 
+    final exitedBeforeSendPort = _isStarting && _sendPortCompleter != null && !_sendPortCompleter!.isCompleted;
     // If we're still waiting for the SendPort, fail the completer immediately so
     // _waitForSendPort() unblocks rather than waiting for the full startup timeout.
-    if (_isStarting && _sendPortCompleter != null && !_sendPortCompleter!.isCompleted) {
+    if (exitedBeforeSendPort) {
       _sendPortCompleter!.completeError('Isolate exited before sending SendPort');
     }
 
     Logger.warn('$isolateDebugName has exited unexpectedly (isRunning=$_isRunning, isStarting=$_isStarting)');
-    _cleanupDeadIsolate();
+    _cleanupDeadIsolate(
+      startError: exitedBeforeSendPort ? 'Isolate exited before sending SendPort' : 'Isolate died unexpectedly',
+    );
   }
 
   /// Get the isolate entry point function
