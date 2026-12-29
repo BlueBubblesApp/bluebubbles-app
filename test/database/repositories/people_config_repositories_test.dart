@@ -143,8 +143,19 @@ void main() {
       final byUnique = await handleRepo.findByUniqueKey('+15551112222/SMS', hydrateContacts: false);
       expect(byUnique?.id, saved[1].id);
 
+      final manyByUnique = await handleRepo.findManyByUniqueKeys(
+        ['+15551112222/SMS', 'missing@example.com/iMessage', 'nonexistent/iMessage', '+15551112222/SMS'],
+        hydrateContacts: false,
+      );
+      expect(manyByUnique.map((h) => h.id).toList(), [saved[1].id, saved[2].id]);
+      expect(await handleRepo.findManyByUniqueKeys(const [], hydrateContacts: false), isEmpty);
+
       final byOrig = await handleRepo.findByOriginalRowId(11, hydrateContacts: false);
       expect(byOrig?.id, saved[1].id);
+
+      final manyByOrig = await handleRepo.findManyByOriginalRowIds([11, 10, 99999, 10], hydrateContacts: false);
+      expect(manyByOrig.map((h) => h.id).toList(), [saved[0].id, saved[1].id]);
+      expect(await handleRepo.findManyByOriginalRowIds(const [], hydrateContacts: false), isEmpty);
 
       final missingOrig = await handleRepo.findMissingOriginalRowId();
       expect(missingOrig.map((h) => h.address).toList(), ['missing@example.com']);

@@ -1715,7 +1715,12 @@ void _runContractSuite(String adapterName, Future<_AdapterHarness> Function() cr
 
         // Lookups & deleteById
         expect((await h.handles.findByUniqueKey('+15551234567/iMessage'))?.id, created.id);
+        expect(
+          (await h.handles.findManyByUniqueKeys(['+15551234567/iMessage', 'missing/iMessage'])).map((e) => e.id),
+          [created.id],
+        );
         expect((await h.handles.findByOriginalRowId(101))?.id, created.id);
+        expect((await h.handles.findManyByOriginalRowIds([101, 999999])).map((e) => e.id), [created.id]);
         expect(await h.handles.deleteById(created.id!), 1);
         expect(await h.handles.findById(created.id!), isNull);
         expect(await h.handles.count(), 1);
