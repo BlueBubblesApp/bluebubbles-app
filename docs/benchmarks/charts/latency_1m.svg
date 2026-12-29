@@ -1,7 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 622" width="960" height="622" role="img" aria-label="App-Workload Latency: Drift vs. ObjectBox (1,000,000 Messages)">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 622" width="960" height="622" role="img" aria-label="App-Workload Latency: Drift vs. ObjectBox (1,000,000 Messages) (↓ LOWER IS BETTER)">
   <rect x="0" y="0" width="960" height="622" rx="12" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
   <text x="24" y="34" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="18" font-weight="700" fill="#0F172A">App-Workload Latency: Drift vs. ObjectBox (1,000,000 Messages)</text>
   <text x="24" y="54" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" fill="#475569">Large-archive stress benchmark across all 9 real BlueBubbles repository workflows (P50 &amp; P95)</text>
+  <rect x="788" y="16" width="152" height="26" rx="13" fill="#D1FAE5" stroke="#6EE7B7" stroke-width="1"/>
+  <text x="864.0" y="33" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="800" fill="#047857">↓ LOWER IS BETTER</text>
   <rect x="24" y="66" width="12" height="12" rx="3" fill="#2563EB"/>
   <text x="42" y="76" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#0F172A">Drift P50 (median)</text>
   <rect x="192" y="66" width="12" height="12" rx="3" fill="#60A5FA"/>

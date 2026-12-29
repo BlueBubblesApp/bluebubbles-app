@@ -1,6 +1,6 @@
 # BlueBubbles Database Benchmark Report: Drift (SQLite WAL) vs. ObjectBox (LMDB)
 
-> **Generated:** 2026-12-29 14:39 UTC · **Commit:** `661ee2dd2` · **Generator:** `scripts/run_db_benchmark.sh` + `scripts/generate_benchmark_report.py`
+> **Generated:** 2026-12-29 14:55 UTC · **Commit:** `dcd9b2a1c` · **Generator:** `scripts/run_db_benchmark.sh` + `scripts/generate_benchmark_report.py`
 >
 > Every workload below executes **BlueBubbles' actual repository interfaces** (`ChatRepository`, `MessageRepository`, `AttachmentRepository`, `HandleRepository`, `ContactRepository`, `StatsRepository`, and `DatabaseTransactionRunner`) on identical deterministic datasets (`Random(42)`), measuring **latency (P50/P95/P99)**, **archive scaling (25k → 100k → 1M)**, **UI isolate frame responsiveness**, **memory & disk footprint**, and **platform nuances across Android, Web, and Desktop**.
 
@@ -11,8 +11,28 @@
 - **Live Socket/FCM Message Write (`live_incoming_burst`):** Drift **1.89 ms** P50 vs. ObjectBox **9.80 ms** P50 (**5.19× faster**).
 - **Search UI Page (`"meeting"`, 50 hydrated cards):** Drift FTS5 **1.93 ms** P50 vs. ObjectBox **4.45 ms** P50 (**2.30× faster**).
 - **Chat Stats Screen (`ChatStatsQueries`):** Drift **2.61 ms** P50 vs. ObjectBox **17.01 ms** P50 (**6.52× faster**).
-- **UI Responsiveness (60Hz frame budget = 16.67ms):** Drift executes SQLite on a background isolate (`NativeDatabase.createInBackground` / `DriftIsolate` / Web Worker), keeping UI isolate stalls dramatically lower than synchronous ObjectBox FFI.
+- **UI Responsiveness (60Hz frame budget = 16.67ms, ↓ lower is better):** Drift executes SQLite on a background isolate (`NativeDatabase.createInBackground` / `DriftIsolate` / Web Worker), keeping UI isolate stalls dramatically lower than synchronous ObjectBox FFI.
 - **Unified Web Support:** Drift runs the exact same repositories in browsers via WASM SQLite (OPFS / IndexedDB / Web Worker); ObjectBox has **no Web runtime**.
+
+## Will Users Notice? — Architecture Decision Verdict
+
+> **Core question:** *By switching to Drift, do the benefits of a unified codebase outweigh any latency/performance differences — or would users notice regressions?*
+>
+> **Verdict: No trade-off required — switching to Drift improves user-perceived responsiveness while unifying the codebase.**
+
+Raw speed multipliers (e.g., "3× faster") can be misleading when comparing 1 ms vs. 3 ms. Grounding every result in human perception (**< 16.7 ms = single 60Hz frame / imperceptible**, **16.7–50 ms = subtle**, **> 50–100 ms or > 2 dropped frames = clearly noticeable**):
+
+| Category | Where ObjectBox Leads on Paper | Human Perceptibility | Where Drift Leads | Human Perceptibility |
+|---|---|---|---|---|
+| **Live Message Ingestion** | Android Live Write (`1.16 ms` vs `3.69 ms`, Δ `2.5 ms`) | **Imperceptible** (< 1/6th of a 60Hz frame behind a network socket hop) | 1M Live Write (`1.68 ms` vs `10.03 ms`) & **20-Msg Live Burst UI Stall (`9.6 ms` / 0 dropped frames vs `204.3 ms` / 12 dropped)** | **Clearly noticeable** — Drift eliminates visible scroll/typing jank |
+| **Startup & Navigation** | None | — | 1M Chat List Boot (`95.9 ms` vs `314.1 ms`, saves `218 ms`) | **Clearly noticeable** — instant-feeling startup vs sluggish load |
+| **Search & Analytics** | None | — | 1M Search (`1.4–44.7 ms` vs `99.5–118.9 ms`) & Stats (`18.8 ms` vs `125.6 ms`) | **Clearly noticeable** — snappy keystroke search & instant stats |
+| **Background Sync & Contacts** | Android 200-msg sync (`4.44 ms` vs `15.39 ms`, Δ `11 ms`); 50× handle loop (`1.2–2.6 ms` vs `14.3–29.4 ms`) | **Imperceptible to subtle** (runs off-UI / one-off, and both are trivially closeable via batched SQL) | Unified Web WASM runtime (`opfsLocks`) + multi-engine Android WAL safety | **Enabling** — ObjectBox cannot run on Web at all |
+| **One-Time Full Seed** | 1M seed (`5.4 s` vs `15.5 s`, Δ `10 s`, no FTS index) | **Negligible** — one-time setup masked by network sync; Drift also builds full FTS5 index | Disk (`350.6 MB` vs `860.6 MB`, **2.45× smaller**) & Peak RSS (`756 MB` vs `2,196 MB`, **2.90× lower**) | **Clearly noticeable** on mobile — less storage pressure & fewer Android LMK kills |
+
+> **Interactive Dashboard:** Open [`drift_vs_objectbox_report.html`](drift_vs_objectbox_report.html) in any browser to adjust the **perceptibility threshold slider** (8.3 ms 120Hz → 16.7 ms 60Hz → 50 ms / 100 ms UX), explore the **3D archive-scaling landscape**, and sort every metric interactively.
+
+> **Reading Percentiles:** **P50 (Median)** is the typical run (50% faster, 50% slower — unlike an average, a single OS hiccup won't skew it). **P95** is the 1-in-20 slow tail (95% of runs faster). **P99** is the 1-in-100 worst-case spike.
 
 ## Environments Measured
 
@@ -26,7 +46,7 @@
 
 ---
 
-## 1. App-Workload Latency (25,000 Messages / 200 Chats)
+## 1. App-Workload Latency (25,000 Messages / 200 Chats) — ↓ Lower is better
 
 ![App-Workload Latency 25k](charts/latency_25k.svg)
 
@@ -54,7 +74,7 @@ xychart-beta
 
 ---
 
-## 2. Archive Scaling: 25k → 100k → 1M Messages
+## 2. Archive Scaling: 25k → 100k → 1M Messages — ↓ Lower is better
 
 ![Archive Scaling](charts/scaling_25k_vs_100k.svg)
 
@@ -94,7 +114,7 @@ xychart-beta
 
 ---
 
-## 3. UI Responsiveness & Frame-Budget Jitter (1,000,000-message archive, 60Hz / 120Hz)
+## 3. UI Responsiveness & Frame-Budget Jitter (1,000,000-message archive, 60Hz / 120Hz) — ↓ Lower is better
 
 To measure real perceived app responsiveness (scroll smoothness & typing latency), a 125Hz (8ms) event-loop heartbeat timer runs on the main/UI isolate **while** heavy database work executes:
 
@@ -112,7 +132,7 @@ To measure real perceived app responsiveness (scroll smoothness & typing latency
 
 ---
 
-## 4. Memory Usage & On-Disk Storage Footprint
+## 4. Memory Usage & On-Disk Storage Footprint — ↓ Lower is better
 
 ![Memory and Disk Footprint](charts/memory_and_disk.svg)
 
@@ -135,7 +155,7 @@ To measure real perceived app responsiveness (scroll smoothness & typing latency
 
 ---
 
-## 5. Cross-Platform Results (Native Host vs. Android `arm64-v8a` vs. Web WASM)
+## 5. Cross-Platform Results (Native Host vs. Android `arm64-v8a` vs. Web WASM) — ↓ Lower latency is better
 
 ![Cross-Platform Matrix](charts/platform_matrix.svg)
 

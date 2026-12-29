@@ -65,4 +65,4 @@ Standardized runner and SVG/Markdown report generator for comparing the Drift (S
 ./scripts/run_db_benchmark.sh --report-only             # Re-render report & SVGs from existing JSON
 ```
 
-Raw machine-readable results are written to `build/benchmarks/{native,android,web}_results.json` (gitignored). `generate_benchmark_report.py` (zero third-party Python dependencies) ingests those JSON files and emits `docs/benchmarks/drift_vs_objectbox_report.md` plus 6 SVG charts in `docs/benchmarks/charts/`.
+Raw machine-readable results are written to `build/benchmarks/{native,android,web}_results.json` (gitignored). `generate_benchmark_report.py` + `benchmark_html_template.py` (zero third-party Python dependencies) ingest those JSON files and emit `docs/benchmarks/drift_vs_objectbox_report.md`, the self-contained interactive dashboard `docs/benchmarks/drift_vs_objectbox_report.html` (with 3D scaling landscape, human-perceptibility threshold slider, and explicit `↓`/`↑` directionality badges), and 6 SVG charts in `docs/benchmarks/charts/`.

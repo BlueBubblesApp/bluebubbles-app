@@ -181,10 +181,11 @@ finally:
 PY
 fi
 
-echo "==> Generating standardized SVG charts and Markdown report..."
+echo "==> Generating standardized SVG charts, Markdown report, and interactive HTML dashboard..."
 python3 scripts/generate_benchmark_report.py \
   --native "$OUT_DIR/native_results.json" \
   --android "$OUT_DIR/android_results.json" \
   --web "$OUT_DIR/web_results.json" \
   --out-doc docs/benchmarks/drift_vs_objectbox_report.md \
+  --out-html docs/benchmarks/drift_vs_objectbox_report.html \
   --charts-dir docs/benchmarks/charts

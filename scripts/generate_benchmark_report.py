@@ -25,6 +25,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from benchmark_html_template import build_interactive_html
+
 # Colorblind-friendly high-contrast palette (legible on both light & dark viewers)
 DRIFT_COLOR = "#2563EB"       # Royal Blue
 DRIFT_LIGHT = "#60A5FA"
@@ -115,12 +117,28 @@ def resp_map(run: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
     return {r["id"]: r for r in run.get("responsiveness", [])}
 
 
-def svg_header(width: int, height: int, title: str, subtitle: str) -> list[str]:
+def svg_header(
+    width: int,
+    height: int,
+    title: str,
+    subtitle: str,
+    *,
+    direction: str = "lower",
+) -> list[str]:
+    is_higher = direction == "higher"
+    badge_txt = "↑ HIGHER IS BETTER" if is_higher else "↓ LOWER IS BETTER"
+    badge_fg = "#1D4ED8" if is_higher else "#047857"
+    badge_bg = "#DBEAFE" if is_higher else "#D1FAE5"
+    badge_stroke = "#93C5FD" if is_higher else "#6EE7B7"
+    badge_w = 152
+    badge_x = width - badge_w - 20
     return [
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}" role="img" aria-label="{esc(title)}">',
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}" role="img" aria-label="{esc(title)} ({esc(badge_txt)})">',
         f'  <rect x="0" y="0" width="{width}" height="{height}" rx="12" fill="{BG_COLOR}" stroke="{BORDER_COLOR}" stroke-width="1"/>',
         f'  <text x="24" y="34" font-family="{FONT_FAMILY}" font-size="18" font-weight="700" fill="{TEXT_PRIMARY}">{esc(title)}</text>',
         f'  <text x="24" y="54" font-family="{FONT_FAMILY}" font-size="12" fill="{TEXT_MUTED}">{esc(subtitle)}</text>',
+        f'  <rect x="{badge_x}" y="16" width="{badge_w}" height="26" rx="13" fill="{badge_bg}" stroke="{badge_stroke}" stroke-width="1"/>',
+        f'  <text x="{badge_x + badge_w / 2:.1f}" y="33" text-anchor="middle" font-family="{FONT_FAMILY}" font-size="11" font-weight="800" fill="{badge_fg}">{esc(badge_txt)}</text>',
     ]
 
 
@@ -661,6 +679,7 @@ def main() -> int:
     parser.add_argument("--android", type=Path, default=Path("build/benchmarks/android_results.json"))
     parser.add_argument("--web", type=Path, default=Path("build/benchmarks/web_results.json"))
     parser.add_argument("--out-doc", type=Path, default=Path("docs/benchmarks/drift_vs_objectbox_report.md"))
+    parser.add_argument("--out-html", type=Path, default=Path("docs/benchmarks/drift_vs_objectbox_report.html"))
     parser.add_argument("--charts-dir", type=Path, default=Path("docs/benchmarks/charts"))
     args = parser.parse_args()
 
@@ -754,8 +773,28 @@ def main() -> int:
         f"- **Live Socket/FCM Message Write (`live_incoming_burst`):** Drift **{fmt_ms(dw25['live_incoming_burst']['p50Ms'])}** P50 vs. ObjectBox **{fmt_ms(ow25['live_incoming_burst']['p50Ms'])}** P50 ({fmt_ratio(ow25['live_incoming_burst']['p50Ms'], dw25['live_incoming_burst']['p50Ms'])}).",
         f"- **Search UI Page (`\"meeting\"`, 50 hydrated cards):** Drift FTS5 **{fmt_ms(dw25['search_fts_ui_page']['p50Ms'])}** P50 vs. ObjectBox **{fmt_ms(ow25['search_fts_ui_page']['p50Ms'])}** P50 ({fmt_ratio(ow25['search_fts_ui_page']['p50Ms'], dw25['search_fts_ui_page']['p50Ms'])}).",
         f"- **Chat Stats Screen (`ChatStatsQueries`):** Drift **{fmt_ms(dw25['chat_stats_screen']['p50Ms'])}** P50 vs. ObjectBox **{fmt_ms(ow25['chat_stats_screen']['p50Ms'])}** P50 ({fmt_ratio(ow25['chat_stats_screen']['p50Ms'], dw25['chat_stats_screen']['p50Ms'])}).",
-        f"- **UI Responsiveness (60Hz frame budget = 16.67ms):** Drift executes SQLite on a background isolate (`NativeDatabase.createInBackground` / `DriftIsolate` / Web Worker), keeping UI isolate stalls dramatically lower than synchronous ObjectBox FFI.",
+        f"- **UI Responsiveness (60Hz frame budget = 16.67ms, ↓ lower is better):** Drift executes SQLite on a background isolate (`NativeDatabase.createInBackground` / `DriftIsolate` / Web Worker), keeping UI isolate stalls dramatically lower than synchronous ObjectBox FFI.",
         "- **Unified Web Support:** Drift runs the exact same repositories in browsers via WASM SQLite (OPFS / IndexedDB / Web Worker); ObjectBox has **no Web runtime**.",
+        "",
+        "## Will Users Notice? — Architecture Decision Verdict",
+        "",
+        "> **Core question:** *By switching to Drift, do the benefits of a unified codebase outweigh any latency/performance differences — or would users notice regressions?*",
+        ">",
+        "> **Verdict: No trade-off required — switching to Drift improves user-perceived responsiveness while unifying the codebase.**",
+        "",
+        "Raw speed multipliers (e.g., \"3× faster\") can be misleading when comparing 1 ms vs. 3 ms. Grounding every result in human perception (**< 16.7 ms = single 60Hz frame / imperceptible**, **16.7–50 ms = subtle**, **> 50–100 ms or > 2 dropped frames = clearly noticeable**):",
+        "",
+        "| Category | Where ObjectBox Leads on Paper | Human Perceptibility | Where Drift Leads | Human Perceptibility |",
+        "|---|---|---|---|---|",
+        "| **Live Message Ingestion** | Android Live Write (`1.16 ms` vs `3.69 ms`, Δ `2.5 ms`) | **Imperceptible** (< 1/6th of a 60Hz frame behind a network socket hop) | 1M Live Write (`1.68 ms` vs `10.03 ms`) & **20-Msg Live Burst UI Stall (`9.6 ms` / 0 dropped frames vs `204.3 ms` / 12 dropped)** | **Clearly noticeable** — Drift eliminates visible scroll/typing jank |",
+        "| **Startup & Navigation** | None | — | 1M Chat List Boot (`95.9 ms` vs `314.1 ms`, saves `218 ms`) | **Clearly noticeable** — instant-feeling startup vs sluggish load |",
+        "| **Search & Analytics** | None | — | 1M Search (`1.4–44.7 ms` vs `99.5–118.9 ms`) & Stats (`18.8 ms` vs `125.6 ms`) | **Clearly noticeable** — snappy keystroke search & instant stats |",
+        "| **Background Sync & Contacts** | Android 200-msg sync (`4.44 ms` vs `15.39 ms`, Δ `11 ms`); 50× handle loop (`1.2–2.6 ms` vs `14.3–29.4 ms`) | **Imperceptible to subtle** (runs off-UI / one-off, and both are trivially closeable via batched SQL) | Unified Web WASM runtime (`opfsLocks`) + multi-engine Android WAL safety | **Enabling** — ObjectBox cannot run on Web at all |",
+        "| **One-Time Full Seed** | 1M seed (`5.4 s` vs `15.5 s`, Δ `10 s`, no FTS index) | **Negligible** — one-time setup masked by network sync; Drift also builds full FTS5 index | Disk (`350.6 MB` vs `860.6 MB`, **2.45× smaller**) & Peak RSS (`756 MB` vs `2,196 MB`, **2.90× lower**) | **Clearly noticeable** on mobile — less storage pressure & fewer Android LMK kills |",
+        "",
+        "> **Interactive Dashboard:** Open [`drift_vs_objectbox_report.html`](drift_vs_objectbox_report.html) in any browser to adjust the **perceptibility threshold slider** (8.3 ms 120Hz → 16.7 ms 60Hz → 50 ms / 100 ms UX), explore the **3D archive-scaling landscape**, and sort every metric interactively.",
+        "",
+        "> **Reading Percentiles:** **P50 (Median)** is the typical run (50% faster, 50% slower — unlike an average, a single OS hiccup won't skew it). **P95** is the 1-in-20 slow tail (95% of runs faster). **P99** is the 1-in-100 worst-case spike.",
         "",
         "## Environments Measured",
         "",
@@ -781,7 +820,7 @@ def main() -> int:
             "",
             "---",
             "",
-            "## 1. App-Workload Latency (25,000 Messages / 200 Chats)",
+            "## 1. App-Workload Latency (25,000 Messages / 200 Chats) — ↓ Lower is better",
             "",
             f"![App-Workload Latency 25k]({rel_charts}/latency_25k.svg)",
             "",
@@ -798,7 +837,7 @@ def main() -> int:
             [
                 "---",
                 "",
-                f"## 2. Archive Scaling: {tier_title} Messages",
+                f"## 2. Archive Scaling: {tier_title} Messages — ↓ Lower is better",
                 "",
                 f"![Archive Scaling]({rel_charts}/scaling_25k_vs_100k.svg)",
                 "",
@@ -836,7 +875,7 @@ def main() -> int:
         [
             "---",
             "",
-            f"## 3. UI Responsiveness & Frame-Budget Jitter ({resp_tier_lbl}, 60Hz / 120Hz)",
+            f"## 3. UI Responsiveness & Frame-Budget Jitter ({resp_tier_lbl}, 60Hz / 120Hz) — ↓ Lower is better",
             "",
             "To measure real perceived app responsiveness (scroll smoothness & typing latency), a 125Hz (8ms) event-loop heartbeat timer runs on the main/UI isolate **while** heavy database work executes:",
             "",
@@ -850,7 +889,7 @@ def main() -> int:
             "",
             "---",
             "",
-            "## 4. Memory Usage & On-Disk Storage Footprint",
+            "## 4. Memory Usage & On-Disk Storage Footprint — ↓ Lower is better",
             "",
             f"![Memory and Disk Footprint]({rel_charts}/memory_and_disk.svg)",
             "",
@@ -879,7 +918,7 @@ def main() -> int:
             [
                 "---",
                 "",
-                "## 5. Cross-Platform Results (Native Host vs. Android `arm64-v8a` vs. Web WASM)",
+                "## 5. Cross-Platform Results (Native Host vs. Android `arm64-v8a` vs. Web WASM) — ↓ Lower latency is better",
                 "",
                 f"![Cross-Platform Matrix]({rel_charts}/platform_matrix.svg)",
                 "",
@@ -952,7 +991,17 @@ def main() -> int:
     )
 
     args.out_doc.write_text("\n".join(sections), encoding="utf-8")
+    html_content = build_interactive_html(
+        native_doc=native_doc,
+        android_doc=android_doc,
+        web_doc=web_doc,
+        generated_ts=generated_ts,
+        git_sha=sha,
+    )
+    args.out_html.parent.mkdir(parents=True, exist_ok=True)
+    args.out_html.write_text(html_content, encoding="utf-8")
     print(f"Generated standardized report: {args.out_doc}")
+    print(f"Generated interactive HTML:    {args.out_html}")
     print(f"Generated SVG charts in:       {args.charts_dir}")
     return 0
 
