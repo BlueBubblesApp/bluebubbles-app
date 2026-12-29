@@ -34,6 +34,8 @@ void main() {
       // Hong Kong (3-digit country code, 8-digit number) and Iceland (7-digit national numbers)
       expect(_sameNumber('+85291234567', '9123 4567'), isTrue);
       expect(_sameNumber('+3545551234', '555 1234'), isTrue);
+      // Faroe Islands (3-digit country code, 6-digit national numbers)
+      expect(_sameNumber('+298211234', '211234'), isTrue);
     });
 
     test('unrelated short codes that share their last digits do not match', () {
@@ -43,11 +45,14 @@ void main() {
       expect(_sameNumber('89808', '74608'), isFalse); // both "08" (#3319)
       expect(_sameNumber('1511', '4151'), isFalse); // both "51"
       expect(_sameNumber('911', '4121'), isFalse); // both "1"
+      // Six digits is the longest a short code gets, and still too short to drop anything from
+      expect(_sameNumber('729725', '+129725'), isFalse);
     });
 
     test('a short code does not match a full number ending in it', () {
       expect(_sameNumber('32789', '+1 212 553 2789'), isFalse);
       expect(_sameNumber('5000', '1-800-MY-APPLE'), isFalse);
+      expect(_sameNumber('729725', '+1 415 572 9725'), isFalse);
     });
 
     test('different full numbers do not match', () {
