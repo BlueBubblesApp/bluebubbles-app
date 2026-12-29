@@ -89,17 +89,16 @@ class KeyboardShortcutHandler {
 
     // Mobile: Physical Enter key with sendWithReturn setting
     if (kIsDesktop || kIsWeb) return KeyEventResult.ignored;
-    if (ev.physicalKey == PhysicalKeyboardKey.enter && SettingsSvc.settings.sendWithReturn.value) {
+    if ((ev.physicalKey == PhysicalKeyboardKey.enter || ev.physicalKey == PhysicalKeyboardKey.numpadEnter) &&
+        SettingsSvc.settings.sendWithReturn.value) {
       if (!isNullOrEmpty(messageTextController.text) || !isNullOrEmpty(controller.subjectTextController.text)) {
         sendMessage();
-        controller.focusNode.previousFocus();
-        return KeyEventResult.handled;
       } else {
         controller.subjectTextController.text = "";
         messageTextController.text = "";
-        controller.focusNode.previousFocus();
-        return KeyEventResult.handled;
       }
+      controller.focusNode.requestFocus();
+      return KeyEventResult.handled;
     }
 
     return KeyEventResult.ignored;
