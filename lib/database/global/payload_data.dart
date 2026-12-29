@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:flutter/material.dart';
-import 'package:get/get.dart';
 
 class PayloadData {
   PayloadData({required this.type, this.urlData, this.appData});
@@ -112,8 +111,16 @@ class UrlPreviewData {
 class MediaMetadata {
   MediaMetadata({this.size, this.url});
 
+  static final RegExp _numberPattern = RegExp(r'-?\d+(?:\.\d+)?');
+
   Size? size;
   String? url;
+
+  static double? _parseDimension(dynamic value) {
+    if (value is num) return value.toDouble();
+    final match = _numberPattern.firstMatch(value?.toString() ?? '');
+    return match == null ? null : double.tryParse(match.group(0)!);
+  }
 
   factory MediaMetadata.fromJson(Map<String, dynamic> json) {
     Size size = Size.zero;
@@ -124,15 +131,22 @@ class MediaMetadata {
     }
 
     if (json["size"] is String && json["size"].contains(",")) {
-      size = Size(
-        double.parse(json["size"].split(",").first.toString().numericOnly()),
-        double.parse(json["size"].split(",").last.toString().numericOnly()),
-      );
+      final parts = (json["size"] as String).split(",");
+      final width = _parseDimension(parts.first);
+      final height = _parseDimension(parts.last);
+      if (width != null && height != null) {
+        size = Size(width, height);
+      } else {
+        Logger.warn("Failed to parse media metadata size: ${json["size"].toString()}");
+      }
     } else if (json["size"] is Map) {
-      size = Size(
-        double.parse(json["size"]["width"].toString().numericOnly()),
-        double.parse(json["size"]["height"].toString().numericOnly()),
-      );
+      final width = _parseDimension(json["size"]["width"]);
+      final height = _parseDimension(json["size"]["height"]);
+      if (width != null && height != null) {
+        size = Size(width, height);
+      } else {
+        Logger.warn("Failed to parse media metadata size: ${json["size"].toString()}");
+      }
     } else if (json["size"] is Size) {
       size = json['size'];
     } else {
@@ -309,8 +323,8 @@ dynamic extractUIDs<T>(T element, List objects) {
       // fins keys and values from original objects
       final nsKeys = element["NS.keys"].map((e) => e["UID"]).toList();
       final nsObjects = element["NS.objects"].map((e) => e["UID"]).toList();
-      // keep the other data items
-      var data = element;
+      // keep the other data items without mutating the caller's map or locking to T
+      dynamic data = Map<dynamic, dynamic>.from(element);
       data.remove("NS.keys");
       data.remove("NS.objects");
       for (int i = 0; i < nsKeys.length; i++) {

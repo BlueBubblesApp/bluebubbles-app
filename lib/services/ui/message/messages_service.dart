@@ -806,6 +806,8 @@ class MessagesService extends GetxController {
     }
     messageStates.clear();
     pollStates.clear();
+    _lastReadInfo = null;
+    _lastDeliveredInfo = null;
     super.onClose();
   }
 
@@ -826,6 +828,8 @@ class MessagesService extends GetxController {
     }
     messageStates.clear();
     pollStates.clear();
+    _lastReadInfo = null;
+    _lastDeliveredInfo = null;
   }
 
   void reload() {
@@ -1088,7 +1092,7 @@ class MessagesService extends GetxController {
     if (incomingSummaryInfo.isNotEmpty) updated.messageSummaryInfo = incomingSummaryInfo;
     if (incomingPayloadData != null) updated.payloadData = incomingPayloadData;
     struct.removeMessage(oldGuid ?? updated.guid!);
-    struct.removeAttachments(toUpdate.attachments.map((e) => e.guid!));
+    struct.removeAttachments(toUpdate.attachments.map((e) => e.guid).whereType<String>());
     struct.addMessages([updated]);
     // Our own turn arrives here, as the swap from its temp GUID, rather than as a new message
     _retireEarlierTurns(updated);
@@ -1156,7 +1160,7 @@ class MessagesService extends GetxController {
       pollState.removeMessageInternal(toRemove.guid!);
     }
     struct.removeMessage(toRemove.guid!);
-    struct.removeAttachments(toRemove.attachments.map((e) => e.guid!));
+    struct.removeAttachments(toRemove.attachments.map((e) => e.guid).whereType<String>());
     messageUpdateTrigger.remove(toRemove.guid!);
 
     // Dispose attachment states and remove MessageState
@@ -1202,6 +1206,24 @@ class MessagesService extends GetxController {
     }
   }
 
+  /// Returns true when [candidateDate] is strictly newer than [storedDate],
+  /// breaking ties on identical receipt timestamps (e.g. batch read receipts)
+  /// in favor of the more recently created message.
+  static bool _isNewerReceipt(
+    DateTime? candidateDate,
+    DateTime? candidateCreated,
+    DateTime? storedDate,
+    DateTime? storedCreated,
+  ) {
+    if (candidateDate == null) return false;
+    if (storedDate == null) return true;
+    if (candidateDate.isAfter(storedDate)) return true;
+    if (candidateDate.isAtSameMomentAs(storedDate)) {
+      return candidateCreated != null && (storedCreated == null || candidateCreated.isAfter(storedCreated));
+    }
+    return false;
+  }
+
   /// Incrementally updates indicator ownership for a single outgoing [message].
   ///
   /// Used on [_handleNewMessage] and [updateMessage].  Avoids a full list scan
@@ -1219,17 +1241,11 @@ class MessagesService extends GetxController {
 
     final guid = message.guid!;
 
-    // Helper: returns true when [candidate] is strictly newer than [stored].
-    bool isNewer(DateTime? candidate, DateTime? stored) {
-      if (candidate == null) return false;
-      if (stored == null) return true;
-      return candidate.isAfter(stored);
-    }
-
-    // ---- Read tier: compare by dateRead ----
+    // ---- Read tier: compare by dateRead (tie-break by dateCreated) ----
     if (message.dateRead != null) {
       final current = _lastReadInfo;
-      if (current?.guid != guid && isNewer(message.dateRead, current?.date)) {
+      if (current?.guid != guid &&
+          _isNewerReceipt(message.dateRead, message.dateCreated, current?.date, current?.createdDate)) {
         messageStates[current?.guid]?.updateShowReadIndicatorInternal(false);
         _lastReadInfo = MessageReceiptInfo(guid, date: message.dateRead, createdDate: message.dateCreated);
         messageStates[guid]?.updateShowReadIndicatorInternal(true);
@@ -1243,7 +1259,8 @@ class MessagesService extends GetxController {
     if (hasDelivered && message.dateRead == null) {
       final effectiveDate = message.dateDelivered ?? message.dateCreated;
       final current = _lastDeliveredInfo;
-      if (current?.guid != guid && isNewer(effectiveDate, current?.date)) {
+      if (current?.guid != guid &&
+          _isNewerReceipt(effectiveDate, message.dateCreated, current?.date, current?.createdDate)) {
         messageStates[current?.guid]?.updateShowDeliveredIndicatorInternal(false);
         _lastDeliveredInfo = MessageReceiptInfo(guid, date: effectiveDate, createdDate: message.dateCreated);
         messageStates[guid]?.updateShowDeliveredIndicatorInternal(true);
@@ -1268,7 +1285,7 @@ class MessagesService extends GetxController {
     for (final m in struct.messages.where((e) => e.isFromMe == true && !e.isSendLater)) {
       if ((m.dateDelivered == null && !m.isDelivered) || m.dateRead != null) continue;
       final effectiveDate = m.dateDelivered ?? m.dateCreated;
-      if (best == null || (effectiveDate != null && (bestDate == null || effectiveDate.isAfter(bestDate)))) {
+      if (best == null || _isNewerReceipt(effectiveDate, m.dateCreated, bestDate, best.dateCreated)) {
         best = m;
         bestDate = effectiveDate;
       }
@@ -1313,8 +1330,10 @@ class MessagesService extends GetxController {
     for (final m in struct.messages) {
       if (m.isFromMe != true || m.isSendLater) continue;
 
-      // ---- Read tier: find message with newest dateRead ----
-      if (m.dateRead != null && (newLastRead == null || m.dateRead!.isAfter(newLastRead.dateRead!))) {
+      // ---- Read tier: find message with newest dateRead (tie-break by dateCreated) ----
+      if (m.dateRead != null &&
+          (newLastRead == null ||
+              _isNewerReceipt(m.dateRead, m.dateCreated, newLastRead.dateRead, newLastRead.dateCreated))) {
         newLastRead = m;
       }
 
@@ -1322,7 +1341,7 @@ class MessagesService extends GetxController {
       if ((m.dateDelivered != null || m.isDelivered) && m.dateRead == null) {
         final effectiveDate = m.dateDelivered ?? m.dateCreated;
         if (newLastDelivered == null ||
-            (effectiveDate != null && (newLastDeliveredDate == null || effectiveDate.isAfter(newLastDeliveredDate)))) {
+            _isNewerReceipt(effectiveDate, m.dateCreated, newLastDeliveredDate, newLastDelivered.dateCreated)) {
           newLastDelivered = m;
           newLastDeliveredDate = effectiveDate;
         }
@@ -1762,13 +1781,7 @@ class MessagesService extends GetxController {
         postState.updateDateEditedInternal(originalDateEdited);
 
         // Derive a human-readable reason from the caught value.
-        final String reason;
-        if (ex is Response) {
-          final serverMsg = ex.data?['error']?['message'] as String?;
-          reason = serverMsg ?? "Server returned ${ex.statusCode}";
-        } else {
-          reason = ex.toString();
-        }
+        final String reason = _extractErrorReason(ex);
 
         postState.updateErrorInternal(ClientMessageError.editFailed.code); //
         postState.updateErrorMessageInternal("Failed to edit message: $reason");
@@ -1850,18 +1863,22 @@ class MessagesService extends GetxController {
         postState.updateDateEditedInternal(originalDateEdited);
 
         // Derive a human-readable reason from the caught value.
-        final String reason;
-        if (ex is Response) {
-          final serverMsg = ex.data?['error']?['message'] as String?;
-          reason = serverMsg ?? "Server returned ${ex.statusCode}";
-        } else {
-          reason = ex.toString();
-        }
+        final String reason = _extractErrorReason(ex);
 
         postState.updateErrorInternal(ClientMessageError.unsendFailed.code);
         postState.updateErrorMessageInternal("Failed to unsend message: $reason");
       }
     }
+  }
+
+  static String _extractErrorReason(Object ex) {
+    if (ex is Response) {
+      final data = ex.data;
+      final errorObj = data is Map ? data['error'] : null;
+      final serverMsg = errorObj is Map ? errorObj['message'] as String? : null;
+      return serverMsg ?? "Server returned ${ex.statusCode}";
+    }
+    return ex.toString();
   }
 
   Future<bool> loadChunk(int offset, ConversationViewController controller, {int limit = 25}) async {

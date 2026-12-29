@@ -145,6 +145,8 @@ abstract class RemoteLibraryCache<T extends Object> {
     } catch (e, s) {
       // A corrupt cache is only a slower first paint: the next sync rebuilds it
       Logger.warn("Discarding unreadable cache", error: e, trace: s, tag: logTag);
+      _account = null;
+      unavailableReason.value = null;
       readIndexExtras(null);
       entries.clear();
       cachedThumbnails.clear();

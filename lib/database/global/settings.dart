@@ -687,7 +687,9 @@ class Settings {
         map['enablePrivateAPI'] ?? SettingsSvc.settings.enablePrivateAPI.value;
     SettingsSvc.settings.serverPrivateAPI.value =
         map['serverPrivateAPI'] ?? SettingsSvc.settings.serverPrivateAPI.value;
-    SettingsSvc.settings.iMessageStatsSource.value = (map['iMessageStatsSource'] == 'local') ? 'local' : 'server';
+    if (map.containsKey('iMessageStatsSource')) {
+      SettingsSvc.settings.iMessageStatsSource.value = (map['iMessageStatsSource'] == 'local') ? 'local' : 'server';
+    }
     SettingsSvc.settings.cachePurgeBackgroundLevel.value =
         map['cachePurgeBackgroundLevel'] ?? SettingsSvc.settings.cachePurgeBackgroundLevel.value;
     SettingsSvc.settings.cachePurgeMemoryPressureLevel.value =
@@ -1057,7 +1059,7 @@ class Settings {
 
 Map<String, String> _processCustomHeaders(dynamic rawJson) {
   try {
-    return (rawJson is Map ? rawJson : jsonDecode(rawJson) as Map).cast<String, String>();
+    return Map<String, String>.from(rawJson is Map ? rawJson : jsonDecode(rawJson) as Map);
   } catch (e) {
     debugPrint("Using default customHeaders");
     return <String, String>{};
@@ -1069,7 +1071,7 @@ Map<String, String> _processCustomHeaders(dynamic rawJson) {
 /// prefs, which only store primitives/strings).
 Map<String, String> _processSavedChatFilters(dynamic rawJson) {
   try {
-    return (rawJson is Map ? rawJson : jsonDecode(rawJson) as Map).cast<String, String>();
+    return Map<String, String>.from(rawJson is Map ? rawJson : jsonDecode(rawJson) as Map);
   } catch (e) {
     return <String, String>{};
   }
@@ -1091,7 +1093,7 @@ List<String> _processActionList(dynamic rawActions, dynamic rawIndices, bool sho
     try {
       indices = rawIndices == null
           ? null
-          : (rawIndices is List ? rawIndices : jsonDecode(rawIndices) as List).cast<int>();
+          : List<int>.from(rawIndices is List ? rawIndices : jsonDecode(rawIndices) as List);
     } catch (_) {}
     final chosen = indices == null
         ? actions

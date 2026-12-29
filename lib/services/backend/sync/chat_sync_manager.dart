@@ -101,6 +101,7 @@ class ChatSyncManager extends SyncManager {
             await WindowsTaskbar.setProgressMode(TaskbarProgressMode.noProgress);
             await WindowsTaskbar.setFlashTaskbarAppIcon(mode: TaskbarFlashMode.timernofg);
           }
+          break;
         }
       }
     } catch (e, s) {
@@ -149,7 +150,7 @@ class ChatSyncManager extends SyncManager {
       dynamic data = chatPage.data;
       if (chatPage.statusCode != 200) {
         throw ChatRequestException(
-          '${data["error"]?["type"] ?? "API_ERROR"}: data["message"] ?? data["error"]["message"]}',
+          '${data["error"]?["type"] ?? "API_ERROR"}: ${data["message"] ?? data["error"]?["message"]}',
         );
       }
 
@@ -178,7 +179,7 @@ class ChatRequestException implements Exception {
 
   @override
   String toString() {
-    String result = 'HandleRequestException';
+    String result = 'ChatRequestException';
     if (message is String) return '$result: $message';
     return result;
   }

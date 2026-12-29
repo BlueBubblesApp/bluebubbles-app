@@ -210,33 +210,126 @@ class AttachmentsService extends GetxService {
 
   String? parseAppleLocationUrl(String appleLocation) {
     final lines = appleLocation.split("\n");
-    final line = lines.firstWhereOrNull((e) => e.contains("URL"));
+    final urlLinePattern = RegExp(r'^(?:item\d+\.)?URL[;:]', caseSensitive: false);
+    final line = lines.firstWhereOrNull((e) => urlLinePattern.hasMatch(e.trimLeft()));
     if (line != null) {
-      return line.split("pref:").last;
+      return line.split("pref:").last.trim();
     } else {
       return null;
     }
   }
 
   ContactV2 parseAppleContact(String appleContact) {
-    final contact = VCardStack.fromData(appleContact).items.first;
+    final trimmed = appleContact.trim();
+    if (trimmed.isEmpty || !trimmed.toUpperCase().contains('BEGIN:VCARD')) {
+      throw const FormatException('Invalid vCard data');
+    }
+
+    final stack = VCardStack.fromData(trimmed);
+    if (stack.items.isEmpty) {
+      throw const FormatException('Invalid vCard data');
+    }
+    final contact = stack.items.first;
+
+    String? cleanText(String? raw) {
+      if (raw == null) return null;
+      final unescaped = raw
+          .replaceAll(r'\,', ',')
+          .replaceAll(r'\;', ';')
+          .replaceAll(r'\n', '\n')
+          .replaceAll(r'\N', '\n')
+          .replaceAll(r'\\', r'\')
+          .trim();
+      return unescaped.isEmpty ? null : unescaped;
+    }
+
+    // Collect Apple grouped custom labels (e.g. item1.X-ABLabel:_$!<Mobile>!$_ or item1.X-ABLabel:UK Mobile)
+    final itemLabels = <String, String>{};
+    for (final prop in contact.lines) {
+      if (prop.name.toUpperCase() == 'X-ABLABEL') {
+        final itemName = prop.nameParameters.getNameParameterValue(VConstants.nameParamItemName);
+        final rawLabel = cleanText(prop.values.firstOrNull);
+        if (itemName != null && rawLabel != null) {
+          final appleMatch = RegExp(r'^_\$!<(.+)>!\$_$').firstMatch(rawLabel);
+          itemLabels[itemName] = (appleMatch?.group(1) ?? rawLabel).trim();
+        }
+      }
+    }
+
+    String extractLabel(VCardProperty prop) {
+      final itemName = prop.nameParameters.getNameParameterValue(VConstants.nameParamItemName);
+      if (itemName != null && itemLabels.containsKey(itemName)) {
+        return itemLabels[itemName]!;
+      }
+      const ignored = {'voice', 'pref', 'internet', 'text', 'uri'};
+      for (final rawType in prop.type ?? const <String>[]) {
+        for (final token in rawType.replaceAll('"', '').split(',')) {
+          final normalized = token.trim().toLowerCase();
+          if (normalized.isNotEmpty && !ignored.contains(normalized)) {
+            return normalized;
+          }
+        }
+      }
+      return '';
+    }
+
     final nameVals = contact.findFirstProperty(VConstants.name)?.values;
-    final c = ContactV2(
+    final lastName = cleanText(nameVals?.elementAtOrNull(0));
+    final firstName = cleanText(nameVals?.elementAtOrNull(1));
+    final middleName = cleanText(nameVals?.elementAtOrNull(2));
+    final namePrefix = cleanText(nameVals?.elementAtOrNull(3));
+    final nameSuffix = cleanText(nameVals?.elementAtOrNull(4));
+
+    final fn = cleanText(contact.findFirstProperty(VConstants.formattedName)?.values.firstOrNull);
+    final nickname = cleanText(contact.findFirstProperty(VConstants.nickname)?.values.firstOrNull);
+    final company = cleanText(contact.findFirstProperty(VConstants.organization)?.values.firstOrNull);
+
+    final structuredFull = [firstName, lastName].whereType<String>().join(' ');
+    final displayName = fn ?? (structuredFull.isNotEmpty ? structuredFull : null) ?? nickname ?? company ?? "Unknown";
+
+    final phones = <ContactPhone>[];
+    for (final prop in contact.findProperties(VConstants.phone)) {
+      final label = extractLabel(prop);
+      for (final raw in prop.values) {
+        final cleaned = raw.trim().replaceFirst(RegExp(r'^tel:', caseSensitive: false), '').trim();
+        if (cleaned.isNotEmpty) {
+          phones.add(ContactPhone(number: cleaned, label: label));
+        }
+      }
+    }
+
+    final emails = <ContactEmail>[];
+    for (final prop in contact.findProperties(VConstants.email)) {
+      final label = extractLabel(prop);
+      for (final raw in prop.values) {
+        final cleaned = raw.trim().replaceFirst(RegExp(r'^mailto:', caseSensitive: false), '').trim();
+        if (cleaned.isNotEmpty) {
+          emails.add(ContactEmail(address: cleaned, label: label));
+        }
+      }
+    }
+
+    final addresses = <String>{
+      for (final p in phones)
+        if (ContactV2.normalizePhoneNumber(p.number).isNotEmpty) ContactV2.normalizePhoneNumber(p.number),
+      for (final e in emails)
+        if (ContactV2.normalizeEmail(e.address).isNotEmpty) ContactV2.normalizeEmail(e.address),
+    }.toList();
+
+    return ContactV2(
       nativeContactId: randomString(8),
-      displayName: contact.findFirstProperty(VConstants.formattedName)?.values.firstOrNull ?? "Unknown",
-      firstName: nameVals?.elementAtOrNull(1),
-      lastName: nameVals?.elementAtOrNull(0),
-      middleName: nameVals?.elementAtOrNull(2),
-      namePrefix: nameVals?.elementAtOrNull(3),
-      nameSuffix: nameVals?.elementAtOrNull(4),
+      displayName: displayName,
+      firstName: firstName,
+      lastName: lastName,
+      middleName: middleName,
+      namePrefix: namePrefix,
+      nameSuffix: nameSuffix,
+      nickname: nickname,
+      company: company,
+      addresses: addresses,
+      phoneNumbers: phones,
+      emailAddresses: emails,
     );
-    c.phoneNumbers = (contact.findFirstProperty(VConstants.phone)?.values ?? [])
-        .map((v) => ContactPhone(number: v.toString(), label: ''))
-        .toList();
-    c.emailAddresses = (contact.findFirstProperty(VConstants.email)?.values ?? [])
-        .map((v) => ContactEmail(address: v.toString(), label: ''))
-        .toList();
-    return c;
   }
 
   /// Saves [attachments] to the device as one batch (a "download all" / "save selected" action).

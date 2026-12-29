@@ -80,7 +80,7 @@ void showChatListFilterSheet(
           void toggleGroup(int groupId) {
             final next = Set<int>.from(currentFilters.customGroupIds);
             if (!next.remove(groupId)) next.add(groupId);
-            currentFilters = currentFilters.copyWith(customGroupIds: next);
+            currentFilters = currentFilters.copyWith(customGroupIds: next, showUngroupedOnly: false);
             onChanged(currentFilters);
             setSheetState(() {});
           }

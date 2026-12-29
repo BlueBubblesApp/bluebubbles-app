@@ -117,12 +117,22 @@ class AmazonSiteParser extends SiteMetadataParser {
     final image = _heroImage(document);
     // Amazon's beacon lives on a separate host and is never a product image.
     final keepExisting = base.imageUrl != null && !_isBeacon(base.imageUrl!);
+    final clearedBeacon = !keepExisting && base.imageUrl != null;
 
-    return base.copyWith(
+    return UrlMetadata(
       title: base.title ?? _firstById(document, _titleIds),
+      description: base.description,
       imageUrl: keepExisting ? base.imageUrl : image,
+      imageWidth: clearedBeacon ? null : base.imageWidth,
+      imageHeight: clearedBeacon ? null : base.imageHeight,
+      iconUrl: base.iconUrl,
       siteName: base.siteName ?? _siteName,
+      canonicalUrl: base.canonicalUrl,
+      themeColor: base.themeColor,
+      requestUrl: base.requestUrl,
+      finalUrl: base.finalUrl,
       sources: {...base.sources, MetadataSource.siteParser},
+      fetchedAt: base.fetchedAt,
     );
   }
 

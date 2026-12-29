@@ -61,6 +61,10 @@ class IncrementalSyncManager extends SyncManager {
   // changes arrive in the same sync the most-recent action wins.
   Map<String, ({DateTime? dateCreated, int groupActionType})> latestPhotoChangePerChat = {};
 
+  // Tracks the latest group-name-change message per chat across all sync pages so a
+  // later page carrying a stale embedded displayName never overwrites a newer rename.
+  Map<String, ({DateTime? dateCreated, String? groupTitle})> latestNameChangePerChat = {};
+
   // A flag telling the "complete" function to save the timestamp/row ID markers.
   bool saveMarker;
 
@@ -403,11 +407,6 @@ class IncrementalSyncManager extends SyncManager {
     // Enumerate the chats into cache
     Map<String, Chat> chatCache = {};
     Map<String, List<Map<String, dynamic>>> messagesToSync = {};
-
-    // Tracks the latest group-name-change per chat, keyed by chat GUID.
-    // We keep only the latest (highest dateCreated) so that if multiple name
-    // changes arrive in the same batch the most-recent one wins.
-    final Map<String, ({DateTime? dateCreated, String? groupTitle})> latestNameChangePerChat = {};
 
     // A historical changes-only replay must not import previously unsynced history
     final stored = includeNewMessages ? null : await _storedGuids(messages);

@@ -1,6 +1,7 @@
 import 'package:bluebubbles/app/components/avatars/contact_avatar_widget.dart';
 import 'package:bluebubbles/app/layouts/chat_creator/chat_creator.dart' show SelectedContact;
 import 'package:bluebubbles/app/layouts/chat_creator/chat_creator_controller.dart';
+import 'package:bluebubbles/app/layouts/chat_creator/chat_creator_utils.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/material.dart';
@@ -28,7 +29,8 @@ class SearchContactTile extends StatelessWidget {
     final uniquePhones = contact.phoneNumbers.where((p) => seenNumbers.add(p.number.numericOnly())).toList();
 
     final seenAddresses = <String>{};
-    final uniqueEmails = contact.emailAddresses.where((e) => seenAddresses.add(e.address.trim())).toList();
+    final uniqueEmails =
+        contact.emailAddresses.where((e) => seenAddresses.add(e.address.trim().toLowerCase())).toList();
 
     if (uniquePhones.isEmpty && uniqueEmails.isEmpty) return const SizedBox.shrink();
 
@@ -48,7 +50,7 @@ class SearchContactTile extends StatelessWidget {
               label: hideInfo ? null : p.label,
               contact: contact,
               onTap: () {
-                if (controller.selectedContacts.firstWhereOrNull((c) => c.address == p.number) != null) {
+                if (controller.selectedContacts.any((c) => ChatCreatorUtils.addressesMatch(c.address, p.number))) {
                   return;
                 }
                 controller.addSelected(
@@ -68,7 +70,7 @@ class SearchContactTile extends StatelessWidget {
                 label: hideInfo ? null : e.label,
                 contact: contact,
                 onTap: () {
-                  if (controller.selectedContacts.firstWhereOrNull((c) => c.address == e.address) != null) {
+                  if (controller.selectedContacts.any((c) => ChatCreatorUtils.addressesMatch(c.address, e.address))) {
                     return;
                   }
                   controller.addSelected(

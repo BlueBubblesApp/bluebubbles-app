@@ -260,7 +260,7 @@ class MessageActions {
         }
       } else if (!inputMessage.hasReactions && inputMessage.guid != null) {
         final reactions = await MessageRepo.findByAssociatedGuid(inputMessage.guid!);
-        if (reactions.isNotEmpty) {
+        if (reactions.any((m) => m.isReaction)) {
           inputMessage.hasReactions = true;
         }
       }

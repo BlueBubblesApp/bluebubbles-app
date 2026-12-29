@@ -25,9 +25,15 @@ class TimestampSeparator extends StatelessWidget {
     return second.dateCreated!.difference(first.dateCreated!).inMinutes.abs() > 30;
   }
 
+  static bool _isDifferentDay(DateTime? a, DateTime? b) {
+    if (a == null) return false;
+    if (b == null) return true;
+    return a.year != b.year || a.month != b.month || a.day != b.day;
+  }
+
   _TimestampParts? buildTimeStamp(Message message) {
     if (SettingsSvc.settings.skin.value == Skins.Samsung &&
-        message.dateCreated?.day != olderMessage?.dateCreated?.day) {
+        _isDifferentDay(message.dateCreated, olderMessage?.dateCreated)) {
       return _TimestampParts(time: buildSeparatorDateSamsung(message.dateCreated!));
     } else if (SettingsSvc.settings.skin.value != Skins.Samsung && withinTimeThreshold(message, olderMessage)) {
       final time = message.dateCreated!;

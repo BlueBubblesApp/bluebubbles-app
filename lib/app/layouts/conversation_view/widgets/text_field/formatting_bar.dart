@@ -61,7 +61,7 @@ class FormattingBar extends StatelessWidget {
           children: [
             const Icon(Icons.auto_awesome, size: 16),
             const SizedBox(width: 6),
-            Text(effect == null ? 'Effects' : Attributes.textEffectNames[effect]!.capitalize!),
+            Text(Attributes.textEffectNames[effect]?.capitalize ?? 'Effects'),
           ],
         );
 

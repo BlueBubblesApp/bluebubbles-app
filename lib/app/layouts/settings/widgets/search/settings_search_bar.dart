@@ -48,13 +48,6 @@ class _SettingsSearchBarState extends State<SettingsSearchBar> {
   }
 
   @override
-  void didUpdateWidget(covariant SettingsSearchBar oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    // sync the controller text when widget changes
-    _controller.text = searchValue;
-  }
-
-  @override
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 6, 20, 8),

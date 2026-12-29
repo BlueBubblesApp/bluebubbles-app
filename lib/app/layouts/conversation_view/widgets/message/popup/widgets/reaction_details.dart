@@ -17,8 +17,22 @@ class ReactionDetails extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Obx(
-      () => Material(
+    return Obx(() {
+      final hideNames = SettingsSvc.settings.hideNamesForReactions.value;
+      final userName = SettingsSvc.settings.userName.value;
+      final reactionNames = <String?>[
+        for (final message in reactions)
+          if (hideNames)
+            null
+          else if (message.isFromMe == true)
+            userName
+          else if (message.handle != null)
+            HandleSvc.getOrCreateHandleState(message.handle!).reactionDisplayName.value
+          else
+            null,
+      ];
+
+      return Material(
         color: Colors.transparent,
         borderRadius: BorderRadius.circular(20),
         clipBehavior: Clip.antiAlias,
@@ -44,14 +58,7 @@ class ReactionDetails extends StatelessWidget {
                   // A failed removal is drawn as the tapback it was taking back
                   final type = ReactionTypes.addedType(message.associatedMessageType);
                   final svg = ReactionTypes.toList().contains(type);
-                  String? reactionName;
-                  if (!SettingsSvc.settings.hideNamesForReactions.value) {
-                    if (message.isFromMe!) {
-                      reactionName = SettingsSvc.settings.userName.value;
-                    } else if (handle != null) {
-                      reactionName = HandleSvc.getOrCreateHandleState(handle).reactionDisplayName.value;
-                    }
-                  }
+                  final reactionName = reactionNames[index];
                   return Column(
                     key: ValueKey(message.guid!),
                     mainAxisSize: MainAxisSize.min,
@@ -112,7 +119,7 @@ class ReactionDetails extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
+      );
+    });
   }
 }

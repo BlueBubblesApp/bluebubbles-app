@@ -404,7 +404,7 @@ class ChatState {
     if (updatedChat.handles.isNotEmpty) {
       chat.handles = List<Handle>.from(updatedChat.handles);
     }
-    _updateParticipantsInternal(updatedChat.handles.toList());
+    _updateParticipantsInternal(chat.handles.toList());
     // Don't blank an existing preview when the incoming chat arrives without its
     // latestMessage hydrated (e.g. a bare DB re-query). The latest message only
     // moves forward; updateChatLatestMessage sets it authoritatively.
@@ -454,6 +454,7 @@ class ChatState {
     chat.isArchived = updatedChat.isArchived;
     chat.displayName = updatedChat.displayName;
     chat.customAvatarPath = updatedChat.customAvatarPath;
+    chat.customBackgroundPath = effectiveBackgroundPath;
     chat.customThemeLight = updatedChat.customThemeLight;
     chat.customThemeDark = updatedChat.customThemeDark;
     chat.wallpaperType = updatedChat.wallpaperType;

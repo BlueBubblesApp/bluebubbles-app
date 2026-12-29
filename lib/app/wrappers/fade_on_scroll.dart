@@ -23,12 +23,18 @@ class _FadeOnScrollState extends State<FadeOnScroll> {
   @override
   initState() {
     super.initState();
-    if (widget.scrollController.positions.length > 1) {
-      _offset = 0;
-    } else {
-      _offset = widget.scrollController.offset;
-    }
+    _offset = widget.scrollController.positions.length == 1 ? widget.scrollController.offset : 0;
     widget.scrollController.addListener(_setOffset);
+  }
+
+  @override
+  void didUpdateWidget(FadeOnScroll oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.scrollController != widget.scrollController) {
+      oldWidget.scrollController.removeListener(_setOffset);
+      _offset = widget.scrollController.positions.length == 1 ? widget.scrollController.offset : 0;
+      widget.scrollController.addListener(_setOffset);
+    }
   }
 
   @override
@@ -38,6 +44,7 @@ class _FadeOnScrollState extends State<FadeOnScroll> {
   }
 
   void _setOffset() {
+    if (!mounted || widget.scrollController.positions.length != 1) return;
     setState(() {
       _offset = widget.scrollController.offset;
     });

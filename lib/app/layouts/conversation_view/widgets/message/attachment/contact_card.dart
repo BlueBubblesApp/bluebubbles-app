@@ -42,7 +42,7 @@ class _ContactCardState extends State<ContactCard> with AutomaticKeepAliveClient
       }
     }
 
-    if (indices.isNotEmpty) {
+    if (indices.isNotEmpty && indices.first > 0) {
       avatarLines.add(lines[indices.first - 1].trim());
     }
 
@@ -51,7 +51,8 @@ class _ContactCardState extends State<ContactCard> with AutomaticKeepAliveClient
     }
 
     if (indices.isNotEmpty) {
-      lines.removeRange(indices.first - 1, indices.last + 1);
+      final start = indices.first > 0 ? indices.first - 1 : 0;
+      lines.removeRange(start, indices.last + 1);
     }
 
     final avatarStr = avatarLines.join();

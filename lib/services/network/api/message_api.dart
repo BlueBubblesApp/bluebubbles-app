@@ -29,7 +29,7 @@ class MessageApi {
     CancelToken? cancelToken,
   }) async {
     // we don't have a query that supports providing updated and onlyMe
-    assert(updated != true && onlyMe != true);
+    assert(!(updated && onlyMe));
     Map<String, dynamic> params = {};
     if (after != null) params['after'] = after.millisecondsSinceEpoch;
     if (before != null) params['before'] = before.millisecondsSinceEpoch;

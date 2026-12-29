@@ -21,6 +21,23 @@ class ContactV2Actions {
   /// Completer to ensure syncContactsToHandles only runs once at a time
   static Completer<_ContactSyncStats>? _syncCompleter;
 
+  static final RegExp _nonExtensionLetter = RegExp(r'\p{L}', unicode: true);
+  static final RegExp _phoneExtSuffix = RegExp(r'(?:;ext=|\s*(?:ext\.?|extension|x)\s*)\d+$', caseSensitive: false);
+
+  static bool _isNonPhoneHandleAddress(String address) {
+    final trimmed = address.trim();
+    if (trimmed.isEmpty) return true;
+    if (trimmed.toLowerCase().startsWith('urn:biz')) return true;
+    return _nonExtensionLetter.hasMatch(trimmed.replaceFirst(_phoneExtSuffix, ''));
+  }
+
+  static bool _hasConflictingInternationalPrefix(String contactPhone, String handleAddress) {
+    if (!contactPhone.startsWith('+')) return false;
+    final normalizedHandle = ContactV2.normalizePhoneNumber(handleAddress);
+    if (!normalizedHandle.startsWith('+')) return false;
+    return contactPhone != normalizedHandle;
+  }
+
   /// Fetch all contacts from device and match them to existing handles
   /// This is the main operation described in Section II.A of FR-1.md
   ///
@@ -109,7 +126,11 @@ class ContactV2Actions {
               displayName: displayName,
               firstName: map['firstName']?.toString(),
               lastName: map['lastName']?.toString(),
+              middleName: map['middleName']?.toString(),
+              namePrefix: map['namePrefix']?.toString(),
+              nameSuffix: map['nameSuffix']?.toString(),
               nickname: map['nickname']?.toString(),
+              company: map['company']?.toString(),
             );
             nc.phoneNumbers = phones;
             nc.emailAddresses = emails;
@@ -196,14 +217,14 @@ class ContactV2Actions {
               emailHandleMap.putIfAbsent(formattedNormalized, () => []).add(handle);
             }
           }
-        } else {
+        } else if (!_isNonPhoneHandleAddress(handle.address)) {
           // For phones, generate all variants and map them
           final variants = phoneNumberVariants(handle.address);
           for (final variant in variants) {
             phoneHandleMap.putIfAbsent(variant, () => []).add(handle);
           }
 
-          if (handle.formattedAddress != null) {
+          if (handle.formattedAddress != null && !_isNonPhoneHandleAddress(handle.formattedAddress!)) {
             final formattedVariants = phoneNumberVariants(handle.formattedAddress!);
             for (final variant in formattedVariants) {
               phoneHandleMap.putIfAbsent(variant, () => []).add(handle);
@@ -307,7 +328,11 @@ class ContactV2Actions {
             displayName = rawContact.displayName;
             firstName = rawContact.firstName;
             lastName = rawContact.lastName;
+            middleName = rawContact.middleName;
+            namePrefix = rawContact.namePrefix;
+            nameSuffix = rawContact.nameSuffix;
             nickname = rawContact.nickname;
+            company = rawContact.company;
             contactPhones = rawContact.phoneNumbers;
             contactEmails = rawContact.emailAddresses;
           }
@@ -376,12 +401,17 @@ class ContactV2Actions {
                 matchedHandles.addAll(handles);
               }
             } else {
-              // For phones, check all variants
+              // For phones, check all variants while rejecting cross-country E.164 collisions
+              // (e.g. +12079460958 US vs +442079460958 UK sharing trailing national digits).
               final variants = phoneNumberVariants(address);
               for (final variant in variants) {
                 final handles = phoneHandleMap[variant];
                 if (handles != null) {
-                  matchedHandles.addAll(handles);
+                  for (final handle in handles) {
+                    if (!_hasConflictingInternationalPrefix(address, handle.address)) {
+                      matchedHandles.add(handle);
+                    }
+                  }
                 }
               }
             }

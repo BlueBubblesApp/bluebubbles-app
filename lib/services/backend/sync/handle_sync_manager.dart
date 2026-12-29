@@ -144,6 +144,7 @@ class HandleSyncManager extends SyncManager {
             await WindowsTaskbar.setProgressMode(TaskbarProgressMode.noProgress);
             await WindowsTaskbar.setFlashTaskbarAppIcon(mode: TaskbarFlashMode.timernofg);
           }
+          break;
         }
       }
     } catch (e, s) {
@@ -197,8 +198,7 @@ class HandleSyncManager extends SyncManager {
 
   Future<void> restoreOriginalHandles() async {
     // Don't try and restore if there is nothing backed up to re-create.
-    // Or no relationships to recreate.
-    if (handleBackup.isEmpty || chatHandleCache.isEmpty) return;
+    if (handleBackup.isEmpty) return;
 
     addToOutput('Restoring original handles...');
     await HandleRepo.deleteAll();
@@ -245,7 +245,7 @@ class HandleSyncManager extends SyncManager {
       dynamic data = handlePage.data;
       if (handlePage.statusCode != 200) {
         throw HandleRequestException(
-          '${data["error"]?["type"] ?? "API_ERROR"}: data["message"] ?? data["error"]["message"]}',
+          '${data["error"]?["type"] ?? "API_ERROR"}: ${data["message"] ?? data["error"]?["message"]}',
         );
       }
 

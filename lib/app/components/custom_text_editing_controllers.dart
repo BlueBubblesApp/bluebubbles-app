@@ -166,6 +166,7 @@ class SpellCheckTextEditingController extends TextEditingController {
     _mistakes = mistakes;
     text = text.replaceRange(mistake.offset, mistake.endOffset, replacement);
     Future.microtask.call(() {
+      if (_disposed) return;
       final newOffset = mistake.offset + replacement.length;
       selection = TextSelection.fromPosition(TextPosition(offset: newOffset));
       focusNode?.requestFocus();
@@ -463,12 +464,24 @@ class MentionTextEditingController extends SpellCheckTextEditingController {
   Mentionable? mentionableFor(Run run) => mentionables.firstWhereOrNull((m) => m.address == run.attributes?.mention);
 
   void setTextAndRuns(String newText, List<Run> newRuns) {
-    runs = newRuns.where((r) => r.range[0] >= 0 && r.range[0] + r.range[1] <= newText.length).toList()
+    runs = newRuns
+        .where(
+          (r) =>
+              r.attributes != null &&
+              r.range.length >= 2 &&
+              r.range[0] >= 0 &&
+              r.range[1] > 0 &&
+              r.range[0] + r.range[1] <= newText.length,
+        )
+        .toList()
       ..sort((a, b) => a.range[0].compareTo(b.range[0]));
     super.value = TextEditingValue(
       text: newText,
       selection: TextSelection.collapsed(offset: newText.length),
     );
+    if (text != newText) {
+      runs = shiftRuns(newText, text, runs);
+    }
   }
 
   void copyFrom(MentionTextEditingController other) => setTextAndRuns(other.text, other.runs);
@@ -532,6 +545,9 @@ class MentionTextEditingController extends SpellCheckTextEditingController {
       text: newText,
       selection: TextSelection.collapsed(offset: start + insert.length),
     );
+    if (text != newText) {
+      runs = shiftRuns(newText, text, runs);
+    }
   }
 
   /// The text and formatting last copied from a composer or message. The system clipboard only holds plain text, so

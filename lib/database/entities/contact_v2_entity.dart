@@ -136,18 +136,20 @@ class ContactV2 {
         : (jsonDecode(json) as List).map((e) => ContactEmail.fromMap(e as Map<String, dynamic>)).toList();
   }
 
-  /// Returns the best display name: prefers nickname, then first+last, then raw displayName.
+  /// Returns the best display name: prefers nickname, then first+last, then raw displayName, then company.
   String get computedDisplayName {
-    if (nickname != null && nickname!.isNotEmpty) return nickname!;
-    final first = firstName ?? '';
-    final last = lastName ?? '';
-    final full = '$first $last'.trim();
+    final trimmedNick = nickname?.trim();
+    if (trimmedNick != null && trimmedNick.isNotEmpty) return trimmedNick;
+    final full = [firstName?.trim(), lastName?.trim()].where((s) => s != null && s.isNotEmpty).join(' ');
     if (full.isNotEmpty) return full;
+    if (displayName.trim().isNotEmpty) return displayName;
+    final trimmedCompany = company?.trim();
+    if (trimmedCompany != null && trimmedCompany.isNotEmpty) return trimmedCompany;
     return displayName;
   }
 
-  /// Get the initials from the structured name, falling back to display name.
-  /// Only alphabetical characters are considered; returns null if none are found.
+  /// Get the initials from the structured name, falling back to display name / company.
+  /// Only letter characters are considered; returns null if none are found.
   String? get initials {
     // Prefer structured first/last name when available
     final first = _firstAlpha(firstName);
@@ -157,18 +159,19 @@ class ContactV2 {
       return ((first ?? '') + (last ?? '')).toUpperCase();
     }
 
-    // Fall back to display name
-    final parts = displayName.trim().split(' ');
-    if (parts.isEmpty || displayName.isEmpty) return null;
+    // Fall back to display name (or company when displayName is blank)
+    final source = displayName.trim().isNotEmpty ? displayName.trim() : (company?.trim() ?? '');
+    if (source.isEmpty) return null;
 
-    if (parts.length == 1) {
-      return _firstAlpha(parts[0])?.toUpperCase();
-    }
+    final alphaParts = source
+        .split(RegExp(r'\s+'))
+        .map(_firstAlpha)
+        .whereType<String>()
+        .toList();
+    if (alphaParts.isEmpty) return null;
+    if (alphaParts.length == 1) return alphaParts.first.toUpperCase();
 
-    final firstPart = _firstAlpha(parts.first) ?? '';
-    final lastPart = _firstAlpha(parts.last) ?? '';
-
-    return (firstPart + lastPart).isEmpty ? null : (firstPart + lastPart).toUpperCase();
+    return (alphaParts.first + alphaParts.last).toUpperCase();
   }
 
   /// Normalize a phone number by removing all non-digit characters (preserving leading '+').
@@ -311,13 +314,9 @@ class ContactV2 {
   int get hashCode => Object.hash(nativeContactId, displayName, Object.hashAll(addresses), avatarPath);
 }
 
+final RegExp _unicodeLetter = RegExp(r'\p{L}', unicode: true);
+
 String? _firstAlpha(String? value) {
-  if (value == null) return null;
-  for (int i = 0; i < value.length; i++) {
-    final c = value.codeUnitAt(i);
-    if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122)) {
-      return String.fromCharCode(c & ~0x20);
-    }
-  }
-  return null;
+  if (value == null || value.isEmpty) return null;
+  return _unicodeLetter.firstMatch(value)?.group(0)?.toUpperCase();
 }

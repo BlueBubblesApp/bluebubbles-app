@@ -16,6 +16,7 @@ class CustomGroupsService {
   StreamSubscription? _eventSub;
 
   Future<void> init() async {
+    await _eventSub?.cancel();
     await refresh();
     _eventSub = EventDispatcherSvc.stream.listen((event) {
       if (event.type == 'custom-groups-updated') refresh();
@@ -58,5 +59,6 @@ class CustomGroupsService {
 
   void dispose() {
     _eventSub?.cancel();
+    _eventSub = null;
   }
 }

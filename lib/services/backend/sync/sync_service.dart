@@ -86,6 +86,7 @@ class SyncService {
 
     _lastIncrementalSyncTimestamp = now;
     isIncrementalSyncing.value = true;
+    try {
     bool chatSyncFailed = false;
 
     // Per-page tracking: record message IDs and chat subtitle message IDs that were
@@ -222,7 +223,9 @@ class SyncService {
       await showToast('Incremental sync complete');
     }
 
-    isIncrementalSyncing.value = false;
+    } finally {
+      isIncrementalSyncing.value = false;
+    }
   }
 
   /// The one pending catch-up sync, if a [startIncrementalSync] `catchUp` request was held off.

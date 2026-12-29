@@ -78,6 +78,7 @@ class _ContactAvatarWidgetState extends State<ContactAvatarWidget> with ThemeHel
   }
 
   void onAvatarTap() async {
+    if (widget.handle == null) return;
     final isIOS = SettingsSvc.settings.skin.value == Skins.iOS;
     if (isIOS && !SettingsSvc.settings.colorfulAvatars.value && !SettingsSvc.settings.colorfulBubbles.value) return;
 
@@ -220,7 +221,10 @@ class _ContactAvatarWidgetState extends State<ContactAvatarWidget> with ThemeHel
         child: InkWell(
           customBorder: const CircleBorder(),
           splashColor: Colors.black,
-          onTap: (!widget.editable || (Capabilities.hasNativeContacts && widget.handle == null && contactV2 == null))
+          onTap: (!widget.editable ||
+                  (Capabilities.hasNativeContacts
+                      ? (widget.handle == null && contactV2 == null)
+                      : widget.handle == null))
               ? null
               : () async {
                   if (!Capabilities.hasNativeContacts) {
@@ -284,7 +288,9 @@ class _ContactAvatarWidgetState extends State<ContactAvatarWidget> with ThemeHel
                   backgroundColor: Colors.transparent,
                 );
               } else if (!hideContactInfo && !genAvatars && contactV2Avatar != null) {
-                final initials = cachedInitials?.substring(0, iOS ? null : 1);
+                final initials = (cachedInitials != null && cachedInitials.isNotEmpty)
+                    ? (iOS ? cachedInitials : cachedInitials.substring(0, 1))
+                    : null;
                 // Use ContactV2 avatar (from file path)
                 return SizedBox.expand(
                   child: Image(
@@ -308,7 +314,9 @@ class _ContactAvatarWidgetState extends State<ContactAvatarWidget> with ThemeHel
                 );
               } else if (isNullOrEmpty(contactV2Avatar) || hideContactInfo || genAvatars) {
                 // Use reactive initials from HandleState
-                String? initials = cachedInitials?.substring(0, iOS ? null : 1);
+                final String? initials = (cachedInitials != null && cachedInitials.isNotEmpty)
+                    ? (iOS ? cachedInitials : cachedInitials.substring(0, 1))
+                    : null;
                 if (!isNullOrEmpty(initials) && !hideContactInfo && !genAvatars) {
                   return _buildInitialsOrIcon(size, iOS, initials);
                 } else if (genAvatars && widget.handle != null) {

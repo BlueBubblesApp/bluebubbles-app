@@ -70,7 +70,7 @@ class MessageErrorDialog extends StatelessWidget {
           TextButton(
             child: Text(
               "Retry",
-              style: context.theme.textTheme.bodyLarge!.copyWith(color: Get.context!.theme.colorScheme.primary),
+              style: context.theme.textTheme.bodyLarge!.copyWith(color: context.theme.colorScheme.primary),
             ),
             onPressed: () async {
               Navigator.of(context).pop();
@@ -80,7 +80,7 @@ class MessageErrorDialog extends StatelessWidget {
         TextButton(
           child: Text(
             removeLabel,
-            style: context.theme.textTheme.bodyLarge!.copyWith(color: Get.context!.theme.colorScheme.primary),
+            style: context.theme.textTheme.bodyLarge!.copyWith(color: context.theme.colorScheme.primary),
           ),
           onPressed: () async {
             Navigator.of(context).pop();
@@ -91,7 +91,7 @@ class MessageErrorDialog extends StatelessWidget {
         TextButton(
           child: Text(
             "Cancel",
-            style: context.theme.textTheme.bodyLarge!.copyWith(color: Get.context!.theme.colorScheme.primary),
+            style: context.theme.textTheme.bodyLarge!.copyWith(color: context.theme.colorScheme.primary),
           ),
           onPressed: () async {
             Navigator.of(context).pop();

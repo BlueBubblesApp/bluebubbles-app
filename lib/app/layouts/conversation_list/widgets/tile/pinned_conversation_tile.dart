@@ -65,6 +65,7 @@ class _PinnedConversationTileState extends CustomState<PinnedConversationTile, v
   ConversationListController get listController => controller.listController;
   Offset? longPressPosition;
   StreamSubscription? _activeSub;
+  bool _isTabletMode = false;
 
   @override
   void initState() {
@@ -77,8 +78,9 @@ class _PinnedConversationTileState extends CustomState<PinnedConversationTile, v
 
     _activeSub = ChatsSvc.activeChatGuid.listen((guid) {
       Future.microtask(() {
-        if (mounted)
-          controller.shouldHighlight.value = NavigationSvc.isTabletMode(context) && guid == controller.chat.guid;
+        // don't touch `context` here — by the time this runs the element may be
+        // deactivated (e.g. mid list-rebuild), which `mounted` alone doesn't catch
+        if (mounted) controller.shouldHighlight.value = _isTabletMode && guid == controller.chat.guid;
       });
     });
   }
@@ -87,8 +89,8 @@ class _PinnedConversationTileState extends CustomState<PinnedConversationTile, v
   void didChangeDependencies() {
     super.didChangeDependencies();
     // isTabletMode reads MediaQuery, so it can't run in initState
-    controller.shouldHighlight.value =
-        NavigationSvc.isTabletMode(context) && ChatsSvc.activeChatGuid.value == controller.chat.guid;
+    _isTabletMode = NavigationSvc.isTabletMode(context);
+    controller.shouldHighlight.value = _isTabletMode && ChatsSvc.activeChatGuid.value == controller.chat.guid;
   }
 
   @override

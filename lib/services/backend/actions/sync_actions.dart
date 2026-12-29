@@ -281,6 +281,25 @@ class SyncActions {
         }
       }
     }
+
+    // Reverse direction: if a reaction arrived on an earlier sync page before its
+    // target message, mark the newly saved target as having reactions.
+    final candidateTargetGuids = <String>[
+      for (final msg in messagesToSave)
+        if (!msg.hasReactions && !msg.isReaction && msg.guid != null && msg.guid!.isNotEmpty) msg.guid!,
+    ];
+    if (candidateTargetGuids.isNotEmpty) {
+      final existingAssociated = await MessageRepo.findAssociatedMessagesForGuids(candidateTargetGuids);
+      for (final entry in existingAssociated.entries) {
+        if (!entry.value.any((m) => m.isReaction)) continue;
+        final target = messagesByGuid[entry.key];
+        if (target != null && !target.hasReactions) {
+          target.hasReactions = true;
+          reactionsUpdate[entry.key] = target;
+        }
+      }
+    }
+
     if (reactionsUpdate.isNotEmpty) {
       try {
         await MessageRepo.bulkUpsertMessages(reactionsUpdate.values.toList());

@@ -247,4 +247,4 @@ double toDegrees(double radians) {
 
 double root(num base, num factor) => (math.pow(base, 1 / factor) * 1000000000).round() / 1000000000;
 
-const CieXyz illuminantsD65 = CieXyz(0.95047, 1.0, 0.108883);
+const CieXyz illuminantsD65 = CieXyz(0.95047, 1.0, 1.08883);

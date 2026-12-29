@@ -34,8 +34,12 @@ class FullSyncManager extends SyncManager {
     bool saveLogs = false,
     this.syncGroupChatIcons = false,
     this.syncTimeFilter,
-    String? origin,
-  }) : super("Full", saveLogs: saveLogs);
+    this.origin,
+  }) : super("Full", saveLogs: saveLogs) {
+    if (endTimestamp != null) {
+      this.endTimestamp = endTimestamp;
+    }
+  }
 
   @override
   Future<void> start() async {
@@ -53,21 +57,21 @@ class FullSyncManager extends SyncManager {
     addToOutput("Reloading your contacts...");
     addToOutput('Fetching chats from the server...');
 
-    // Get the total chats so we can properly fetch them all
-    Response chatCountResponse = await HttpSvc.chat.getCount();
-    Map<String, dynamic> res = chatCountResponse.data;
-    int? totalChats;
-    if (chatCountResponse.statusCode == 200) {
-      totalChats = res["data"]["total"];
-    }
-
-    addToOutput('Received $totalChats chat(s) from the server!');
-
-    if (totalChats == 0) {
-      return await complete();
-    }
-
     try {
+      // Get the total chats so we can properly fetch them all
+      Response chatCountResponse = await HttpSvc.chat.getCount();
+      Map<String, dynamic> res = chatCountResponse.data;
+      int? totalChats;
+      if (chatCountResponse.statusCode == 200) {
+        totalChats = res["data"]["total"];
+      }
+
+      addToOutput('Received $totalChats chat(s) from the server!');
+
+      if (totalChats == 0) {
+        return await complete();
+      }
+
       // Every page first, as only then is it known how many chats the time filter leaves
       final pages = await streamChatPages(totalChats).toList();
       final chatsToSync = pages.fold(0, (count, page) => count + page.chats.length);
@@ -163,21 +167,21 @@ class FullSyncManager extends SyncManager {
           }
         }
 
-        if (page.progress >= 1.0) {
-          // When we've hit the last chunk, we're finished
-          await complete();
-          if (Capabilities.isWindows) {
-            await WindowsTaskbar.setProgressMode(TaskbarProgressMode.noProgress);
-            await WindowsTaskbar.setFlashTaskbarAppIcon(mode: TaskbarFlashMode.timernofg);
-          }
-        } else if (status.value == SyncStatus.STOPPING) {
-          // If we are supposed to be stopping, complete the future
+        if (status.value == SyncStatus.STOPPING) {
+          // If we are supposed to be stopping, complete the future without finishing sync
           if (completer != null && !completer!.isCompleted) completer!.complete();
           if (Capabilities.isWindows) {
             await WindowsTaskbar.setProgressMode(TaskbarProgressMode.noProgress);
             await WindowsTaskbar.setFlashTaskbarAppIcon(mode: TaskbarFlashMode.timernofg);
           }
           break;
+        } else if (page.progress >= 1.0) {
+          // When we've hit the last chunk, we're finished
+          await complete();
+          if (Capabilities.isWindows) {
+            await WindowsTaskbar.setProgressMode(TaskbarProgressMode.noProgress);
+            await WindowsTaskbar.setFlashTaskbarAppIcon(mode: TaskbarFlashMode.timernofg);
+          }
         }
       }
     } catch (e, s) {
@@ -217,7 +221,7 @@ class FullSyncManager extends SyncManager {
       dynamic data = chatPage.data;
       if (chatPage.statusCode != 200) {
         throw ChatRequestException(
-          '${data["error"]?["type"] ?? "API_ERROR"}: data["message"] ?? data["error"]["message"]}',
+          '${data["error"]?["type"] ?? "API_ERROR"}: ${data["message"] ?? data["error"]?["message"]}',
         );
       }
 
@@ -272,7 +276,7 @@ class FullSyncManager extends SyncManager {
       dynamic data = messagePage.data;
       if (messagePage.statusCode != 200) {
         throw MessageRequestException(
-          '${data["error"]?["type"] ?? "API_ERROR"}: data["message"] ?? data["error"]["message"]}',
+          '${data["error"]?["type"] ?? "API_ERROR"}: ${data["message"] ?? data["error"]?["message"]}',
         );
       }
 

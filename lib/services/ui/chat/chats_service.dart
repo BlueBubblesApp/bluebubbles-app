@@ -589,6 +589,7 @@ class ChatsService {
   /// [CustomGroupsSvc] refreshes in response to a `custom-groups-updated`
   /// event, so a deleted group's id can never sit "active" in the filter.
   void pruneStaleCustomGroupIds() {
+    if (!GetIt.I.isRegistered<CustomGroupsService>()) return;
     final validIds = CustomGroupsSvc.groups.map((g) => g.id!).toSet();
     final current = chatListFilters.value;
     final pruned = current.customGroupIds.intersection(validIds);
@@ -909,6 +910,7 @@ class ChatsService {
 
     // Insert into sorted list at correct position
     _insertChatSorted(toAdd);
+    _recalculateUnreadCount();
 
     // _sortedChats isn't reactive; bump the list version so the UI rebuilds.
     _scheduleListVersionUpdate(immediate: immediate);
@@ -1034,6 +1036,10 @@ class ChatsService {
           Logger.error("Failed to fetch chats!", error: err, trace: stack, tag: "Fetch-Chat");
           return Response(requestOptions: RequestOptions(path: ''));
         });
+
+    if (response.statusCode != 200 || response.data is! Map || response.data["data"] is! List) {
+      return [];
+    }
 
     // parse chats from the response
     final chats = <Chat>[];
@@ -1645,6 +1651,7 @@ class ChatsService {
     final state = getChatState(chat.guid);
 
     if (state != null && state.hasUnreadMessage.value == value && !force) return;
+    if (isChatActive(chat.guid) && value && !force) return;
 
     // Update DB with active chat awareness
     await _toggleChatHasUnread(
@@ -1983,12 +1990,11 @@ class ChatsService {
         keepInlineAttachments: true,
       ),
     );
+    final previousLatestGuid = state.chat.latestMessage?.guid;
     state.chat.latestMessage = message;
     final resolvedLatestId = message.id ??
-        (state.chat.latestMessage?.guid == message.guid ? state.chat.latestMessageId : null);
-    if (resolvedLatestId != null) {
-      state.chat.latestMessageId = resolvedLatestId;
-    }
+        (previousLatestGuid != null && previousLatestGuid == message.guid ? state.chat.latestMessageId : null);
+    state.chat.latestMessageId = resolvedLatestId;
     state.chat.latestMessageDate = message.dateCreated;
     if (state.chat.id != null && resolvedLatestId != null) {
       unawaited(ChatRepo.updateLatestMessage(state.chat.id!, resolvedLatestId, message.dateCreated));

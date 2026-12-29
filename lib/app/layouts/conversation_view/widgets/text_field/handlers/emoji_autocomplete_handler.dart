@@ -43,10 +43,11 @@ class EmojiAutocompleteHandler {
 
     // Down arrow: cycle through matches
     if (isDownArrow) {
-      if (controller.emojiMatches.length > controller.emojiSelectedIndex.value) {
+      if (controller.emojiMatches.length - 1 > controller.emojiSelectedIndex.value) {
         controller.emojiSelectedIndex.value++;
         if (controller.emojiSelectedIndex.value >= downMovementIndex! &&
-            controller.emojiSelectedIndex < controller.emojiMatches.length - maxShown! + downMovementIndex + 1) {
+            controller.emojiSelectedIndex < controller.emojiMatches.length - maxShown! + downMovementIndex + 1 &&
+            controller.emojiScrollController.hasClients) {
           controller.emojiScrollController.jumpTo(max(
               (controller.emojiSelectedIndex.value - downMovementIndex) * 40, controller.emojiScrollController.offset));
         }
@@ -59,7 +60,8 @@ class EmojiAutocompleteHandler {
       if (controller.emojiSelectedIndex.value > 0) {
         controller.emojiSelectedIndex.value--;
         if (controller.emojiSelectedIndex.value >= upMovementIndex! &&
-            controller.emojiSelectedIndex < controller.emojiMatches.length - maxShown! + upMovementIndex + 1) {
+            controller.emojiSelectedIndex < controller.emojiMatches.length - maxShown! + upMovementIndex + 1 &&
+            controller.emojiScrollController.hasClients) {
           controller.emojiScrollController.jumpTo(min(
               (controller.emojiSelectedIndex.value - upMovementIndex) * 40, controller.emojiScrollController.offset));
         }
@@ -88,7 +90,9 @@ class EmojiAutocompleteHandler {
         );
       } else {
         // If user moved cursor before inserting, reset picker
-        controller.emojiScrollController.jumpTo(0);
+        if (controller.emojiScrollController.hasClients) {
+          controller.emojiScrollController.jumpTo(0);
+        }
       }
 
       controller.emojiSelectedIndex.value = 0;

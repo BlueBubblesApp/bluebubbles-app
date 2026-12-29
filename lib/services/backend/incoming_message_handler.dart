@@ -621,10 +621,13 @@ class IncomingMessageHandler {
 
     // 6. Persist attachment GUID swaps (e.g. temp attachment → real GUID).
     await _replaceAttachments(c, existingGuid, existing, m, replacementAttachments);
+    final dispatchMessage = (replacementAttachments.isNotEmpty && persisted.guid != null)
+        ? (await MessageRepo.findByGuid(persisted.guid!)) ?? persisted
+        : persisted;
 
     // 7. Drive UI reactivity, if not in a background isolate.
     if (!isIsolate) {
-      _dispatchUpdatedMessage(c, persisted, oldGuid: tempGuid);
+      _dispatchUpdatedMessage(c, dispatchMessage, oldGuid: tempGuid);
 
       // 8. Refresh chat-list ordering and subtitle (only if this message is the latest).
       //
@@ -644,7 +647,9 @@ class IncomingMessageHandler {
       if (scheduleUpdate == ScheduleUpdate.apply) {
         // May be older than the one showing, when that was a Send Later message
         if (newLatest != null) ChatsSvc.updateChatLatestMessage(c.guid, newLatest, allowOlder: true);
-      } else if (chatState != null && chatState.latestMessage.value?.guid == persisted.guid) {
+      } else if (chatState != null &&
+          (chatState.latestMessage.value?.guid == persisted.guid ||
+              chatState.latestMessage.value?.guid == existingGuid)) {
         ChatsSvc.updateChatLatestMessage(c.guid, persisted);
       }
     }

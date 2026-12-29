@@ -67,7 +67,7 @@ class ChatListFilters {
       muteFilter: chatMuteFilterFromName(map[_keyMute] ?? ''),
       serviceFilter: chatServiceFilterFromName(map[_keyService] ?? ''),
       customGroupIds:
-          (map[_keyCustomGroupIds] ?? '').split(',').where((s) => s.isNotEmpty).map(int.parse).toSet(),
+          (map[_keyCustomGroupIds] ?? '').split(',').map((s) => int.tryParse(s.trim())).whereType<int>().toSet(),
       showUngroupedOnly: map[_keyShowUngrouped] == '1',
     );
   }

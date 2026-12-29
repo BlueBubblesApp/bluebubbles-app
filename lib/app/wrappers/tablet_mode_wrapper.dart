@@ -95,22 +95,29 @@ class _TabletModeWrapperState extends State<TabletModeWrapper> with ThemeHelpers
         setState(() {});
       }
     });
-    _ratioWorker = debounce<double>(_ratio, (val) async {
-      if (_suppressNextPersist) {
-        _suppressNextPersist = false;
-        return;
-      }
-      if (!widget.persistSplitRatio) return;
-      await PrefsSvc.desktop.setSplitRatio(val);
-      EventDispatcherSvc.emit('split-refresh', null);
+    _ratioSub = _ratio.listen((val) {
+      _persistTimer?.cancel();
+      _persistTimer = Timer(const Duration(milliseconds: 800), () async {
+        if (!mounted) return;
+        if (_suppressNextPersist) {
+          _suppressNextPersist = false;
+          return;
+        }
+        if (!widget.persistSplitRatio) return;
+        await PrefsSvc.desktop.setSplitRatio(val);
+        if (!mounted) return;
+        EventDispatcherSvc.emit('split-refresh', null);
+      });
     });
   }
 
-  Worker? _ratioWorker;
+  StreamSubscription<double>? _ratioSub;
+  Timer? _persistTimer;
 
   @override
   void dispose() {
-    _ratioWorker?.dispose();
+    _persistTimer?.cancel();
+    _ratioSub?.cancel();
     _eventSub?.cancel();
     super.dispose();
   }

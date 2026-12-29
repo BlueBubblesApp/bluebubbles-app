@@ -45,6 +45,7 @@ abstract class SyncManager {
 
   /// Start the sync
   Future<void> start() async {
+    status.value = SyncStatus.IN_PROGRESS;
     startedAt = DateTime.now().toUtc();
     setProgress(0, 1);
     error = null;

@@ -38,7 +38,17 @@ class ServerV2Migrations {
   /// own request fails is skipped and left for a manual run. Joins a pass that's already running rather than starting
   /// a second.
   static Future<int?> run({ServerV2MigrationProgress? onProgress}) {
-    final future = _running ??= _runWithProgress();
+    if (_running == null && !SettingsSvc.serverDetails.isV2Server) {
+      return Future.value(null);
+    }
+    Future<int?>? future = _running;
+    if (future == null) {
+      future = _runWithProgress();
+      _running = future;
+      future.whenComplete(() {
+        if (identical(_running, future)) _running = null;
+      });
+    }
     if (onProgress == null) return future;
     final subscription = progress.listen((status) {
       if (status != null && status.progress != null) {

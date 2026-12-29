@@ -1484,14 +1484,14 @@ class OutgoingMessageHandler {
     }
     if (error != null) {
       m = handleSendError(error, m);
-      if (!LifecycleSvc.isAlive || !ChatsSvc.isChatActive(c.guid)) {
-        await NotificationsSvc.createFailedToSend(c);
-      }
     }
 
     try {
       // Replace may fail, meaning it's already been replaced (likely by a socket event)
       final errorMsg = await MessageInterface.replaceMessage(oldGuid: tempGuid, newMessage: m);
+      if (error != null && (!LifecycleSvc.isAlive || !ChatsSvc.isChatActive(c.guid))) {
+        await NotificationsSvc.createFailedToSend(c);
+      }
       if (Get.isRegistered<MessagesService>(tag: c.guid)) {
         MessagesSvc(c.guid).updateMessage(errorMsg, oldGuid: tempGuid);
       }

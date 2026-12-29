@@ -347,12 +347,12 @@ class ReactionWidgetState extends State<ReactionWidget> with ThemeHelpers {
   /// (e.g. pinned-tile context).  Reads straight from [reaction] without
   /// subscribing to any RxList so GetX never fires the "improper use" warning.
   Widget _buildStatic(BuildContext context, Message reaction) {
-    final rType = reaction.associatedMessageType ?? '';
+    final rType = ReactionTypes.addedType(reaction.associatedMessageType) ?? '';
     final isFromMe = reaction.isFromMe ?? false;
     final tailDirection = widget.tailDirection ?? (isFromMe ? ReactionTailDirection.left : ReactionTailDirection.right);
     final tailIsRight = tailDirection == ReactionTailDirection.right;
 
-    if (rType.isEmpty) return const SizedBox.shrink();
+    if (rType.isEmpty || !ReactionTypes.isTapbackType(rType)) return const SizedBox.shrink();
 
     if (SettingsSvc.settings.skin.value != Skins.iOS) {
       return Container(
