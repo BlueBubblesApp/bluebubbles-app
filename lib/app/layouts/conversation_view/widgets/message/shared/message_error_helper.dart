@@ -18,7 +18,7 @@ class ErrorHelper {
   static String getErrorText(Message message) {
     final isClientError = ClientMessageErrorExtension.fromCode(message.error) != null;
     final known = isClientError ? null : knownServerErrorMessage(message.error);
-    return known ?? message.errorMessage ?? "An unknown error occurred.";
+    return known ?? maskUrlPassword(message.errorMessage ?? "An unknown error occurred.");
   }
 
   /// Returns the dialog title for the given numeric error code.
