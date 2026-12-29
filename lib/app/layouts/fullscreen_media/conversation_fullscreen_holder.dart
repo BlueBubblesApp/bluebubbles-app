@@ -93,6 +93,16 @@ class ConversationFullscreenHolderState extends State<ConversationFullscreenHold
     widget.onOpenCollectionGallery!(context);
   }
 
+  /// Slides to the next or previous page, if there is one. The iOS skin's scroll physics don't stop at the ends, so
+  /// without the check it would slide the last picture off the screen and back.
+  void _changePage({required bool forward, required Duration duration, required Curve curve}) {
+    if (forward) {
+      if (currentIndex < attachments.length - 1) controller.nextPage(duration: duration, curve: curve);
+    } else {
+      if (currentIndex > 0) controller.previousPage(duration: duration, curve: curve);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -189,11 +199,7 @@ class ConversationFullscreenHolderState extends State<ConversationFullscreenHold
                   // A reversed PageView (swipe RIGHT setting) lays later pages out to the left
                   final reversed = SettingsSvc.settings.fullscreenViewerSwipeDir.value == SwipeDirection.RIGHT;
                   final forward = (key == LogicalKeyboardKey.arrowRight) != reversed;
-                  if (forward) {
-                    controller.nextPage(duration: const Duration(milliseconds: 300), curve: Curves.easeIn);
-                  } else {
-                    controller.previousPage(duration: const Duration(milliseconds: 300), curve: Curves.easeIn);
-                  }
+                  _changePage(forward: forward, duration: const Duration(milliseconds: 300), curve: Curves.easeIn);
                   return KeyEventResult.handled;
                 }
                 if (key == LogicalKeyboardKey.escape && event is KeyDownEvent) {
@@ -229,15 +235,7 @@ class ConversationFullscreenHolderState extends State<ConversationFullscreenHold
                   if (!commit) return;
                   final reverseSwipe = SettingsSvc.settings.fullscreenViewerSwipeDir.value == SwipeDirection.RIGHT;
                   final goForward = reverseSwipe ? dx > 0 : dx < 0;
-                  if (goForward) {
-                    if (currentIndex < attachments.length - 1) {
-                      controller.nextPage(duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
-                    }
-                  } else {
-                    if (currentIndex > 0) {
-                      controller.previousPage(duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
-                    }
-                  }
+                  _changePage(forward: goForward, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
                 },
                 onPointerCancel: (event) {
                   if (_videoSwipePointer != event.pointer) return;
