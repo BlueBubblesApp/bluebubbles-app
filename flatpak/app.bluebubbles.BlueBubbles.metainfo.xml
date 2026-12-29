@@ -44,28 +44,114 @@
   <launchable type="desktop-id">app.bluebubbles.BlueBubbles.desktop</launchable>
   <screenshots>
     <screenshot type="default" xml:lang="en">
-      <image>https://raw.githubusercontent.com/BlueBubblesApp/bluebubbles-app/refs/tags/v2.1.6%2Bdesktop.96/flatpak/screenshots/Ios%20Skin.png</image>
+      <image>https://raw.githubusercontent.com/BlueBubblesApp/bluebubbles-app/refs/tags/v2.2.0%2B97/flatpak/screenshots/Ios%20Skin.png</image>
       <caption>Chat with friends and family</caption>
     </screenshot>
     <screenshot xml:lang="en">
-      <image>https://raw.githubusercontent.com/BlueBubblesApp/bluebubbles-app/refs/tags/v2.1.6%2Bdesktop.96/flatpak/screenshots/Dark.png</image>
+      <image>https://raw.githubusercontent.com/BlueBubblesApp/bluebubbles-app/refs/tags/v2.2.0%2B97/flatpak/screenshots/Dark.png</image>
       <caption>Dark Mode</caption>
     </screenshot>
     <screenshot xml:lang="en">
-      <image>https://raw.githubusercontent.com/BlueBubblesApp/bluebubbles-app/refs/tags/v2.1.6%2Bdesktop.96/flatpak/screenshots/Settings.png</image>
+      <image>https://raw.githubusercontent.com/BlueBubblesApp/bluebubbles-app/refs/tags/v2.2.0%2B97/flatpak/screenshots/Settings.png</image>
       <caption>Extensive Customization</caption>
     </screenshot>
     <screenshot xml:lang="en">
-      <image>https://raw.githubusercontent.com/BlueBubblesApp/bluebubbles-app/refs/tags/v2.1.6%2Bdesktop.96/flatpak/screenshots/Material%20Skin.png</image>
+      <image>https://raw.githubusercontent.com/BlueBubblesApp/bluebubbles-app/refs/tags/v2.2.0%2B97/flatpak/screenshots/Material%20Skin.png</image>
       <caption>Material Skin</caption>
     </screenshot>
     <screenshot xml:lang="en">
-      <image>https://raw.githubusercontent.com/BlueBubblesApp/bluebubbles-app/refs/tags/v2.1.6%2Bdesktop.96/flatpak/screenshots/Samsung%20Skin.png</image>
+      <image>https://raw.githubusercontent.com/BlueBubblesApp/bluebubbles-app/refs/tags/v2.2.0%2B97/flatpak/screenshots/Samsung%20Skin.png</image>
       <caption>Samsung Skin</caption>
     </screenshot>
   </screenshots>
 
   <releases>
+    <release date="2026-12-29" version="2.2.0.0">
+      <url type="details">https://github.com/BlueBubblesApp/bluebubbles-app/releases/tag/v2.2.0%2B97</url>
+      <description>
+        <p>This update brings polls, text effects, hover actions, and lots of fixes.</p>
+        <p>New Features</p>
+        <ul>
+          <li>View Polls - Polls now show in conversations with their choices and votes</li>
+          <li>View Text Effects &amp; Formatting - Bold, italic, underline, strikethrough, and animated text effects now show in messages</li>
+          <li>New Look for Photo Groups - Groups of photos and videos can show as a collage, stack, or grid, with a page to see them all</li>
+          <li>Hover Actions - Hover over a message for quick tapbacks, Reply, Copy, Save, Forward and more. The order can be changed in settings</li>
+        </ul>
+        <p>New Features That Need BlueBubbles Server v2</p>
+        <ul>
+          <li>Create &amp; Vote in Polls - Also add choices to existing polls (macOS 26+)</li>
+          <li>Send Text Effects &amp; Formatting - Use bold, italic, underline, strikethrough, and animated effects in your messages (macOS 15+)</li>
+          <li>React with Any Emoji - Also set any emoji as the quick tapback (macOS 15+)</li>
+          <li>Send Stickers - Drag stickers from the Mac's library onto a message, or use them as tapbacks (macOS 15+). Requires Pro</li>
+          <li>Create &amp; Send Genmoji - Requires Pro, and Apple Intelligence on the Mac</li>
+          <li>Start FaceTime Calls - Call someone from chat details</li>
+          <li>See Scheduled Messages - Messages scheduled with Apple's Send Later show as scheduled until they're sent (macOS 15+)</li>
+          <li>More Reliable Large Attachments - Attachments over 20 MB are uploaded in chunks, so they're less likely to fail</li>
+          <li>Catch Up After Being Offline - Edits, unsends, and read receipts from while the app was offline are now synced</li>
+          <li>Smarter Notification Clearing - Reading a chat on another device no longer clears notifications for newer messages</li>
+        </ul>
+        <p>Improvements</p>
+        <ul>
+          <li>Pin, unpin, and reorder chats by dragging them in the chat list, instead of from a settings page. Pins also use the same grid on every skin</li>
+          <li>Conversations look closer to Apple's Messages, with redesigned reply lines and spacing</li>
+          <li>Send effects from the last 3 days play automatically when opening a chat, and older ones no longer do</li>
+          <li>Classic tapbacks (love, like, laugh, etc.) now use Apple-style icons instead of emoji on the Material and Samsung skins</li>
+          <li>Reactions are now called tapbacks throughout the app</li>
+          <li>Long press or right click a message, then select part of its text to copy or share just that part (iOS skin only)</li>
+          <li>Smoother scrolling and faster loading in conversations</li>
+          <li>A slow attachment upload no longer holds up messages in other chats</li>
+          <li>New chats match the recipient's service (iMessage or SMS)</li>
+          <li>Emoji and mention suggestions show up without a delay</li>
+          <li>Opening Settings or Find My in the split view no longer closes the current chat</li>
+          <li>Screen readers can now reach the chat list in the split view</li>
+          <li>The error for a message that failed to send can be selected and copied</li>
+          <li>Clearing the logs asks for confirmation first</li>
+          <li>Arrange the text field buttons by dragging them, and choose which ones go in the + menu</li>
+          <li>Easier editing of notification buttons</li>
+          <li>Voice messages show their transcript</li>
+          <li>Unread badge on the dock and launcher icons</li>
+          <li>imessage:// links now open in the app</li>
+        </ul>
+        <p>Bug Fixes</p>
+        <ul>
+          <li>Fixes sent messages sometimes showing twice</li>
+          <li>Fixes some conversations opening blank after a fresh install</li>
+          <li>Fixes messages being marked as failed while the server was still sending them</li>
+          <li>Fixes received photos showing "iMessage Error (Code 35)" even though they arrived</li>
+          <li>Fixes failed sends not showing a notification while settings are open over the chat</li>
+          <li>Fixes chats with both iMessage and SMS counting the same person twice and showing as a group</li>
+          <li>Fixes the app holding on to a local server address after leaving that network</li>
+          <li>Fixes the first sync's progress not reaching 100%</li>
+          <li>Fixes slow database upgrades from v1.15</li>
+          <li>Fixes invisible ink messages slowing down the chat</li>
+          <li>Fixes the scroll speed setting being applied more than once per scroll</li>
+          <li>Fixes double tapping a word while editing a message sending a tapback instead of selecting the word</li>
+          <li>Fixes contact photos looking stretched</li>
+          <li>Fixes image previews losing their transparency</li>
+          <li>Fixes attachments saved while still downloading sometimes being cut off</li>
+          <li>Fixes Hide Message Content turning off after a restart</li>
+          <li>Fixes the send and receive sound volume resetting after a restart</li>
+          <li>Fixes an open chat being marked as read over and over</li>
+          <li>Fixes texts from short codes showing an unrelated contact's name</li>
+          <li>Fixes the server password showing in error messages and logs</li>
+          <li>Fixes contacts deleted from the server staying in the app</li>
+          <li>Fixes the message box not accepting text after resizing the window between the single and split view</li>
+          <li>Fixes FaceTime notifications ringing forever</li>
+          <li>Fixes videos not showing a preview in chat details</li>
+          <li>Fixes reactions showing full names instead of first names</li>
+          <li>Fixes contact nicknames not showing</li>
+          <li>Fixes Enter adding a new line instead of sending in a new chat</li>
+          <li>Fixes the number pad's Enter not sending messages</li>
+          <li>Fixes pasting in the subject field going into the message field</li>
+          <li>Fixes the arrow keys and Escape not working in the fullscreen viewer</li>
+          <li>Fixes mentions showing a click cursor when clicking them does nothing</li>
+          <li>Fixes some menus staying open after clicking the other side of the split view</li>
+          <li>Fixes "Quit" in the dock not closing the app</li>
+          <li>Fixes notifications losing their line breaks on GNOME</li>
+          <li>Fixes portrait videos and Live Photos playing sideways</li>
+        </ul>
+      </description>
+    </release>
     <release date="2026-11-03" version="2.1.6.0">
       <url type="details">https://github.com/BlueBubblesApp/bluebubbles-app/releases/tag/v2.1.6%2Bdesktop.96</url>
       <description>
