@@ -48,6 +48,8 @@ class HttpService(private val context: Context) {
             PersistentLog.d(context, TAG, message)
         }.apply {
             level = HttpLoggingInterceptor.Level.BASIC
+            // The server password
+            redactQueryParams("guid")
         }
         
         // Create custom headers interceptor
@@ -61,10 +63,11 @@ class HttpService(private val context: Context) {
             }
             
             val request = requestBuilder.build()
-            PersistentLog.d(context, TAG, "Request: [${request.method}] ${request.url}")
+            // Only the path, since the query has the server password
+            PersistentLog.d(context, TAG, "Request: [${request.method}] ${request.url.encodedPath}")
 
             val response = chain.proceed(request)
-            PersistentLog.d(context, TAG, "Response: [${response.code}] ${request.url}")
+            PersistentLog.d(context, TAG, "Response: [${response.code}] ${request.url.encodedPath}")
             
             response
         }

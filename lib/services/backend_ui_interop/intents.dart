@@ -1,3 +1,4 @@
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/message_action_rules.dart';
 import 'package:bluebubbles/app/layouts/chat_creator/new_chat_creator.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/pages/conversation_view.dart';
 import 'package:bluebubbles/app/layouts/conversation_list/pages/search/search_view.dart';
@@ -83,8 +84,10 @@ class ReplyRecentAction extends Action<ReplyRecentIntent> {
     final service = maybeFindMessagesSvc(chatGuid);
     if (service == null) return null;
     final message = service.mostRecentReceived;
-    if (message != null && SettingsSvc.settings.enablePrivateAPI.value) {
-      final parts = service.getOrCreateState(message).parts;
+    if (message == null) return null;
+    final state = service.getOrCreateState(message);
+    if (state.canReply(chat)) {
+      final parts = state.parts;
       cvc(chat).replyToMessage = MessageReplyContext(message, parts.isEmpty ? 0 : parts.last.part);
     }
     return null;

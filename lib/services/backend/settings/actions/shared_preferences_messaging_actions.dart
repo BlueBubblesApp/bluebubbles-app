@@ -1,7 +1,9 @@
 import 'dart:convert';
 
+import 'package:bluebubbles/helpers/ui/reaction_helpers.dart';
 import 'package:bluebubbles/services/backend/settings/shared_preferences_service.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
+import 'package:collection/collection.dart';
 
 class ReplyToMessageState {
   final String messageGuid;
@@ -24,8 +26,8 @@ class SharedPreferencesMessagingActions {
   static const String _replyToMessagePartPrefix = 'replyToMessagePart';
   static const String _tapbackEmojiUsageKey = 'tapback-emoji-usage';
   static const int _tapbackEmojiLimit = 28;
-  // Enough for a chat's own favourites; kept short since there's one list per chat
-  static const int _chatTapbackEmojiLimit = 8;
+  // Enough for a chat's own favorites and the six named tapbacks; kept short since there's one list per chat
+  static const int _chatTapbackEmojiLimit = 14;
   static const String _seenSharedPhotoPrefix = 'seen-shared-photo';
 
   final SharedPreferencesService service;
@@ -40,9 +42,13 @@ class SharedPreferencesMessagingActions {
   /// Tapback emoji (and stickers, as [stickerTapbackKey]s) used in [chatGuid], then everywhere else, each most used
   /// first and ties most recent first.
   List<String> getRecentTapbackEmojis({required String chatGuid}) => {
-        ..._tapbackEmojiUsage(_chatTapbackEmojiKey(chatGuid)).map((u) => u.emoji),
+        ...getChatTapbacks(chatGuid: chatGuid).whereNot(ReactionTypes.toList().contains),
         ..._tapbackEmojiUsage(_tapbackEmojiUsageKey).map((u) => u.emoji),
       }.toList();
+
+  /// Every tapback used in [chatGuid], in the same order: emoji, stickers and the named ones ([ReactionTypes]).
+  List<String> getChatTapbacks({required String chatGuid}) =>
+      _tapbackEmojiUsage(_chatTapbackEmojiKey(chatGuid)).map((u) => u.emoji).toList();
 
   /// Counts a use of [emoji] in [chatGuid] and overall. A full list keeps [emoji] and drops the least used, longest
   /// unused of the others.
@@ -53,6 +59,13 @@ class SharedPreferencesMessagingActions {
         // Caught so one failed write doesn't fail every count queued after it
       }).catchError((Object e, StackTrace s) {
         Logger.warn("Couldn't count tapback emoji $emoji", error: e, trace: s, tag: "TapbackEmoji");
+      });
+
+  /// Counts a use of a named tapback ([ReactionTypes]) in [chatGuid]. Not overall: every list of those shows all six.
+  Future<void> addNamedTapback(String type, {required String chatGuid}) => _tapbackEmojiQueue = _tapbackEmojiQueue
+      .then((_) => _countTapbackEmoji(_chatTapbackEmojiKey(chatGuid), type, _chatTapbackEmojiLimit))
+      .catchError((Object e, StackTrace s) {
+        Logger.warn("Couldn't count tapback $type", error: e, trace: s, tag: "TapbackEmoji");
       });
 
   // Each count reads, changes and rewrites a list, so overlapping ones would lose a use. The queue is per engine; the

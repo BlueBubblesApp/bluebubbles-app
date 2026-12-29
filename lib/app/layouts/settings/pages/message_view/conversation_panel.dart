@@ -1,4 +1,5 @@
 import 'package:audio_waveforms/audio_waveforms.dart' as aw;
+import 'package:bluebubbles/app/layouts/settings/pages/message_view/hover_actions_panel.dart';
 import 'package:bluebubbles/app/layouts/settings/pages/message_view/message_options_order_panel.dart';
 import 'package:bluebubbles/app/layouts/settings/widgets/content/next_button.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
@@ -189,6 +190,14 @@ class _ConversationPanelState extends State<ConversationPanel> with ThemeHelpers
                           const MessageOptionsOrderPanel(),
                         );
                       },
+                      trailing: const NextButton(),
+                    ),
+                  if (kIsDesktop) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),
+                  if (kIsDesktop)
+                    SettingsTile(
+                      title: "Hover Actions",
+                      subtitle: "Set the actions that appear when hovering over a message",
+                      onTap: () => NavigationSvc.pushSettings(context, const HoverActionsPanel()),
                       trailing: const NextButton(),
                     ),
                   if (!kIsWeb) const SettingsDivider(padding: EdgeInsets.only(left: 16.0)),

@@ -32,7 +32,7 @@ permissions:
   contents: read
 
 env:
-  FLUTTER_VERSION: "3.50.0"
+  FLUTTER_VERSION: "3.50.4"
   FVM_VERSION: "4.3.2"
   # Which SignPath policy/cert to use. Tags always sign for release; a manual run
   # can opt in when a release build needs re-signing outside a tag push.

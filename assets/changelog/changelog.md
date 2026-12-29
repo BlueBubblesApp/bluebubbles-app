@@ -2,6 +2,464 @@
 
 Below are the last few BlueBubbles App release changelogs
 
+## v2.2.0
+
+This update brings polls, text effects, hover actions on Desktop, better bubbles on Android, and lots of fixes. The last few hotfixes were Desktop only, so this also brings their fixes to Android.
+
+### New Features
+
+#### Android & Desktop
+
+- **View Polls** - Polls now show in conversations with their choices and votes
+- **View Text Effects & Formatting** - Bold, italic, underline, strikethrough, and animated text effects now show in messages
+- **New Look for Photo Groups** - Groups of photos and videos can show as a collage, stack, or grid, with a page to see them all (@DeveloperBlue)
+
+#### Android Only
+
+- **Update Contacts from Chats** - When someone shares their name and photo, a banner in the chat lets you add them to contacts or update their photo. Requires the Private API and macOS 11+
+- **Update the App from Settings** - Get notified about new versions and install them from the app, with a choice of Stable or Beta updates. Not for Play Store installs
+
+#### Desktop Only
+
+- **Hover Actions** - Hover over a message for quick tapbacks, Reply, Copy, Save, Forward and more. The order can be changed in settings
+
+#### Requires BlueBubbles Server v2
+
+- **Create & Vote in Polls** - Also add choices to existing polls (macOS 26+)
+- **Send Text Effects & Formatting** - Use bold, italic, underline, strikethrough, and animated effects in your messages (macOS 15+)
+- **React with Any Emoji** - Also set any emoji as the quick tapback (macOS 15+)
+- **Send Stickers** - Drag stickers from the Mac's library onto a message, or use them as tapbacks (macOS 15+). Requires Pro
+- **Create & Send Genmoji** - Requires Pro, and Apple Intelligence on the Mac
+- [Android] **Play GamePigeon Games** - Uses the OpenPigeon app. Requires Pro
+- **Start FaceTime Calls** - Call someone from chat details
+- **See Scheduled Messages** - Messages scheduled with Apple's Send Later show as scheduled until they're sent (macOS 15+)
+- **More Reliable Large Attachments** - Attachments over 20 MB are uploaded in chunks, so they're less likely to fail
+- **Catch Up After Being Offline** - Edits, unsends, and read receipts from while the app was offline are now synced
+- **Smarter Notification Clearing** - Reading a chat on another device no longer clears notifications for newer messages
+- **Cleaner Contact Sync** - Contacts renamed or deleted on an Android device are updated on the server, instead of leaving old copies behind
+
+### Improvements
+
+#### Android & Desktop
+
+- Pin, unpin, and reorder chats by dragging them in the chat list, instead of from a settings page. Pins also use the same grid on every skin
+- Conversations look closer to Apple's Messages, with redesigned reply lines and spacing
+- Send effects from the last 3 days play automatically when opening a chat, and older ones no longer do
+- Classic tapbacks (love, like, laugh, etc.) now use Apple-style icons instead of emoji on the Material and Samsung skins
+- Reactions are now called tapbacks throughout the app
+- Long press or right click a message, then select part of its text to copy or share just that part (iOS skin only)
+- Smoother scrolling and faster loading in conversations
+- A slow attachment upload no longer holds up messages in other chats
+- New chats match the recipient's service (iMessage or SMS)
+- Emoji and mention suggestions show up without a delay
+- Opening Settings or Find My in the split view no longer closes the current chat
+- Screen readers can now reach the chat list in the split view
+- The error for a message that failed to send can be selected and copied
+- Clearing the logs asks for confirmation first (@4o4R)
+
+#### Android Only
+
+- Bubbles open faster and use less memory (@turtlesoupy)
+- Bubbles stay up to date while they're collapsed, and stay open when their chat is read
+- Messages have some give while scrolling, like Apple's Messages (iOS skin only)
+- The chat background stays full screen when the keyboard opens
+- The attachment picker loads faster and shows all photos, not just the newest 24 (@usaidbinshafqat)
+- A save button shows next to received photos and videos (iOS skin only) (@usaidbinshafqat)
+
+#### Desktop Only
+
+- Arrange the text field buttons by dragging them, and choose which ones go in the + menu
+- Easier editing of notification buttons, with a live preview on Windows
+- Voice messages show their transcript
+- [Windows] Pictures copied from a message can be pasted into apps that only take images, like Paint (@Snake98bm)
+- [Linux] Unread badge on the dock and launcher icons (@chapelsoftware)
+- [Linux] `imessage://` links now open in the app
+- [Linux] Newer graphics drivers in the Snap
+- [Linux] Snap updates no longer copy every attachment, so they're faster and take up less space
+
+### Bug Fixes
+
+#### Android & Desktop
+
+- Fixes sent messages sometimes showing twice
+- Fixes some conversations opening blank after a fresh install
+- Fixes messages being marked as failed while the server was still sending them
+- Fixes received photos showing "iMessage Error (Code 35)" even though they arrived
+- Fixes failed sends not showing a notification while settings are open over the chat
+- Fixes chats with both iMessage and SMS counting the same person twice and showing as a group
+- Fixes the app holding on to a local server address after leaving that network
+- Fixes the first sync's progress not reaching 100%
+- Fixes slow database upgrades from v1.15
+- Fixes invisible ink messages slowing down the chat
+- Fixes the scroll speed setting being applied more than once per scroll
+- Fixes double tapping a word while editing a message sending a tapback instead of selecting the word
+- Fixes contact photos looking stretched (@gi-os)
+- Fixes image previews losing their transparency
+- Fixes attachments saved while still downloading sometimes being cut off
+- Fixes Hide Message Content turning off after a restart
+- Fixes the send and receive sound volume resetting after a restart (@4o4R)
+- Fixes an open chat being marked as read over and over (@usaidbinshafqat)
+- Fixes texts from short codes showing an unrelated contact's name (@NelsonScott)
+- Fixes the server password showing in error messages and logs (@hippi345)
+
+#### Android Only
+
+- Fixes incoming messages going missing until the app was restarted
+- Fixes some messages not showing up until the next sync
+- Fixes a crash when a message arrives while a conversation is still loading
+- Fixes chats missing from the chat list until a restart
+- Fixes half of the screen staying blank after returning to the app
+- Fixes the back gesture leaving the app instead of going back a page
+- Fixes Reset App skipping setup and showing no chats
+- Fixes restoring a settings backup overwriting settings specific to this device, such as the server address and sync progress
+- Fixes the Private API prompt never showing after setup
+- Fixes missing video thumbnails in the photo picker
+- Fixes `.mov` videos and Live Photos not saving or not showing in the gallery (@brndn-do)
+- Fixes the message box losing focus after sending with a physical keyboard's Enter key
+- Fixes website icons shrinking in link previews
+- Fixes contact photos not showing for some contacts
+- Fixes newer emoji not showing large when sent on their own
+- Fixes videos and HEIC photos not showing a check mark when picked in the attachment picker (@usaidbinshafqat)
+
+#### Desktop Only
+
+- Fixes contacts deleted from the server staying in the app
+- Fixes the message box not accepting text after resizing the window between the single and split view
+- Fixes FaceTime notifications ringing forever (@nickwolf)
+- Fixes reactions showing full names instead of first names
+- Fixes contact nicknames not showing
+- Fixes Enter adding a new line instead of sending in a new chat (@4o4R)
+- Fixes the number pad's Enter not sending messages (@4o4R)
+- Fixes pasting in the subject field going into the message field
+- Fixes the arrow keys and Escape not working in the fullscreen viewer (@omeyz)
+- Fixes mentions showing a click cursor when clicking them does nothing (@4o4R)
+- Fixes some menus staying open after clicking the other side of the split view
+- [Windows] Fixes the window turning white or freezing after sleep
+- [Windows] Fixes the app staying open when Windows shuts down or an update is installed
+- [Linux] Fixes "Quit" in the dock not closing the app (@NelsonScott)
+- [Linux] Fixes notifications losing their line breaks on GNOME
+- [Linux] Fixes portrait videos and Live Photos playing sideways
+- [Linux] Fixes group photos disappearing after Snap updates
+
+Plus tons of other fixes & small improvements!
+
+## v2.1.6 (Desktop)
+
+This is a Desktop hotfix that fixes messages with links disappearing from their conversations, along with a few smaller fixes.
+
+### Fixes
+
+- Fixes messages with links disappearing from their conversation once the link preview loads. Messages that already disappeared are restored the next time the app starts
+- Fixes an error when a message arrives while a conversation is still loading
+- Fixes pasting text into the message box when starting a new conversation
+- Shows an error when pasting attachments before a new conversation has been started
+- Fixes exporting logs freezing or failing when there are lots of logs, and keeps older logs from being lost when the log files rotate
+
+## v2.1.5
+
+This update fixes a security issue in secure (TLS) connections on Android and Desktop, along with a fix for restoring settings backups and a few Windows fixes on Desktop.
+
+### Fixes
+
+- Fixes a security issue in secure (TLS) connections by updating Flutter to 3.47.8
+
+### Desktop Specific
+
+- When BlueBubbles crashes on Windows, a crash report is now saved on your computer and included when you choose Download Logs, so you can attach it to a bug report (EXE installer only)
+- Restoring a settings backup no longer overwrites settings specific to this device, such as the server address and sync progress
+- Fixes deleted text coming back when inserting an emoji from the Windows emoji panel
+
+## v2.1.4 (Desktop)
+
+This is a Desktop hotfix that fixes the message box freezing while typing, along with notification fixes, reminders on Windows, and a round of performance and reliability fixes.
+
+### New
+
+- Message reminders can now be viewed, rescheduled and canceled on Windows
+- Microsoft Store installs can now install updates directly from the update dialog
+- Date and time pickers now open in keyboard entry mode
+- Logs can now be downloaded from Settings → Troubleshoot on desktop
+
+### Fixes
+
+- Fixes the message box freezing or lagging while typing, sometimes for several seconds, after switching chats or opening a chat from a notification
+- Fixes stutters and brief freezes by moving file access, network checks and settings saves off the main thread
+- Fixes new messages sometimes not showing up until the next sync (@blue-archon)
+- Fixes the app hanging when closing on Windows
+- Fixes high memory use while idle on Windows
+- Fixes notification banners sometimes showing an older message's text on Windows
+- Fixes notification clicks sometimes being ignored or not opening the app on Windows
+- Replying to or reacting from a notification while the app is closed now opens that chat on Windows
+- Fixes BlueBubbles not opening when launched while a previous copy is still closing on Windows (@SirTrek)
+- Fixes Cancel in the server password dialog showing an error (@SirTrek)
+- Fixes the prompt to turn on Private API never appearing, and Private API turning itself off after a restart when enabled from that prompt (@SirTrek)
+- Fixes contact photos not showing for some contacts
+- Fixes website icons in link previews constantly shrinking and growing
+- Fixes background syncs sometimes using out-of-date settings
+- Auto-downloading attachments on Wi-Fi only now also works over Ethernet
+- Hides or rewords settings that don't apply on desktop
+- Fixes newer emoji like 🫩 and 🫪 showing as empty boxes on Windows
+- Fixes newer emoji not showing large when sent on their own
+
+## v2.1.3 (Desktop)
+
+This is a Desktop hotfix that fixes the input lag introduced in v2.1.2, along with a few other fixes.
+
+### Fixes
+
+- Fixes typing lag and sluggish input introduced in v2.1.2
+- Fixes launching BlueBubbles while it's already running opening a second copy instead of bringing up the existing window on Linux
+- Fixes a crash on startup when installed from the Snap Store on Linux
+- Fixes flickering on virtual machines and systems without GPU acceleration on Linux
+
+## v2.1.2
+
+This update is focused on stability and polish across Android and Desktop. Thank you to all the contributors!
+
+### Enhancements
+
+- Image & video previews for Pinned Chats (@DeveloperBlue)
+- Improved device adaptivity for the conversation details media gallery (@DeveloperBlue)
+- Improvements to FindMy address display reliability (@brendandebeasi)
+- Redesigned snackbars/toasts; on Android they now appear at the top so they don't cover the message field
+- Fewer "saved to gallery" notifications when attachment auto-save is enabled
+- Copy buttons for phone numbers and email addresses in chat details
+- Chat details are now available for DMs on the Material skin
+- The "Other Chats" filter chip for Custom Groups now restores your previous chat filters when toggled off
+- [Windows] Message reminder support
+- Improved update checks
+- Improved offline backup creation
+- Improved memory/cache management to avoid cold starts
+- Clearer error message when your server password is incorrect
+- Android now targets Android 16 (API 36)
+
+### Fixes
+
+- [Desktop] Fixes UI freezing on startup in certain circumstances
+- Fixes socket disconnects when changing the server URL and improves detection of dead connections
+- [Desktop] Fixes an issue where picking an emoji could wipe your settings in certain circumstances (@ianneub)
+- Fixes the unread indicator not clearing when a chat is marked read from another device (@eikfour)
+- Fixes LAN hostnames without a TLD (e.g. `http://mac-mini:1234`) being rejected as the server URL (@dvdsgl)
+- Fixes desktop notifications not appearing in the narrow single-pane window layout (@blue-archon)
+- [Linux] Fixes the app not fully exiting when using "Close App" from the system tray (@evman)
+- Fixes voice message recording failures on Windows and shows a proper error when recording fails (@aminamos)
+- [Android] Fixes manually exported contacts using the wrong format (@awang343)
+- [Desktop] Fixes right-click "Paste" not appearing in the message field when an image is on the clipboard
+- Fixes the "Share" action for attachments doing nothing on Desktop; unsupported message actions are now hidden on Desktop
+- Fixes vertical drags accidentally interacting with photo stacks, and adds trackpad swipe support in the gallery
+- Fixes the Pinned Chats attachment preview not showing a loader or "unavailable" state
+- [Desktop] Fixes chat backgrounds flashing or re-decoding when resizing the window
+- Fixes contact sync failures being reported as chat sync failures
+- Fixes handling of very large messages in the Android background worker
+- Fixes battery optimization checks on some Android devices
+- Fixes a conversation view crash caused by a dispose race
+- Fixes incremental sync not retrying after a failed chat sync
+- Tons of other fixes & small improvements
+
+## v2.1.1
+
+This update includes a continuation of the v2.0.0 & v2.1.0 updates, bringing everyone an improved experience! This update in particular is mostly a bug-fix release, aimed to resolve some issues identified during the v2.x rollout.
+
+### Enhancements
+
+- Ability to fully toggle off the Google Firebase Provider (thanks @blue-archon)
+- Adds an app version tag to the bottom of the settings page for easy viewing
+- [Desktop] Settings Tile highlighting
+- [Desktop] Voice message recording and fixes to voice message playback
+- [Desktop] Improvements to the splash screen
+- Smoother message list animations when sending
+
+### Fixes
+
+- Fixes issues with Pinned Chats (on iOS skin) not resizing
+- Fixes issues with contacts not being detected or matched against handles on some devices
+- Fixes state management issues with the socket connection, potentially causing an unnecessary amount of errors and other negative side effects
+- Fixes issues with receiving notifications on some devices
+- Fixes issue with sending a text reply from a notification
+- Fixes some issues with skin-specific dialogs
+- Fixes some issues with Google Firebase device registration
+
+## v2.1.0
+
+This update includes a continuation of the v2.0.0 rewrite updates to continue to bring everyone an improved experience!
+
+### New Features
+
+- **Chat Stats** - See tons of interesting stats about your chats (groups & DMs)
+- **Dynamic Wallpapers** - Choose between 4 different animated wallpapers, based on the conversation's current theme.
+- **Storage Analyzer** - Visualize how the app is using storage and take action by selectively clearing older messages.
+- **Material 3 Expressive** - The Material & Samsung skins got a bit of a revamp to better align with the M3E design language.
+- **Contact Management Page** - New settings page to visualize the app's connection to your device's contacts & matching to iMessage handles.
+
+### Enhancements & Improvements
+
+- Adds a way to sync all messages for a particular chat
+- URL Preview widget has been redesigned to improve its reliability & efficiency
+- Improved image processing pipeline to optimize image previews in the messages view, improving performance
+- Improved video processing pipeline & preview image generation (now uses ffmpeg)
+- Improved custom chat wallpaper processing pipeline
+- Improved attachment downloading content widget
+- Additional iOS (Cupertino) widgets to improve skin's cohesiveness
+- Dedicated iCloud Photos interactive message widget
+- Improved video unavailable widget
+
+### Fixes
+
+- Fixes issue with the v2 migration if an orphaned handle records exist
+- Improvements to how we manage Firebase state
+- Fixes chat subtitle redacted mode issue
+- Fixes image gallery swipe interference with reply swipe
+- Adds an "ungrouped" icon to represent chats not in any groups, when using the Custom Groups feature.
+- Tons of other fixes & small improvements
+
+## v2.0.0
+
+The nearly full app rewrite that took about 8 months to complete. There have been plenty of UI tweaks and improvements, but the core of the changes were architectural.
+
+### The Big Stuff
+
+- Major Performance Improvements
+- Reduced Battery Consumption
+- Custom Groups & Chat Filtering
+- Theme Studio (Revamped Advanced Theming)
+- Improved New Chat Creator
+- Improved Share Sheet/Menu
+- Skin-Specific Dialogs
+- Improved Attachment Explorer in the Conversation Details Page
+- Send a Quick Reaction via a Notification Button
+- Message View Swipe-able Image Gallery
+- Chat-Specific Custom Theming
+- Chat-Specific Custom Backgrounds
+- Live Photo Support
+- Digital Pass Support
+
+### The Small Stuff
+
+- Improved invisible ink consistency to prevent leaks
+- Improved page & UI consistency
+- You can now leave the app after sending a message without fear of it failing & duplicating
+- Nickname support & default
+- Settings Backup/Restore now supports pinned chats & custom groups
+- Improved Attachments UI & Full Screen Viewer
+- Redesigned Scheduled Messages Page
+- iMessage Statistics Page
+- Improved Redacted Mode
+- Improve camera quality
+- Improved video playback quality
+- Reduced app size by ~50%
+- Improved connection status bar
+- Improved keyboard management
+- Improved notification reliability
+- Improved contact syncing & matching
+- Resolved bug causing status bar icons to match the background color
+
+### On Desktop
+- Open images in your system's native image viewer
+
+#### On Windows
+- Notification Actions are more reliable and can work even with the app is fully closed
+- New splash screen so the app shows something while it loads
+
+#### On Linux
+- Option to fully hide the title bar
+- Fixes launch at startup and opening file locations in sandboxed environments
+- Fixes clipboard handling
+- The window now unminimizes when opening a chat from a notification
+- Fixes the window failing to close
+
+## v1.15.7 (Desktop)
+
+This is a Desktop hotfix that actually fixes the lag introduced in v1.15.5.
+
+## v1.15.6 (Desktop)
+
+This is a Desktop hotfix that (hopefully) fixes the lag introduced in v1.15.5.
+
+## v1.15.5 (Desktop)
+
+This is a Desktop release that contains minor fixes and updates.
+
+### The Big Stuff
+
+**New Stuff**
+
+- Better notifications when multiple messages arrive in the same chat
+- Support copying attachments to clipboard
+
+**Important Bug Fixes**
+
+- Fixes client crash on Linux
+- Fixes Google Sign-in issue on Windows
+- Fix Received Message sound issues
+- Fixes connection issues when URL changes
+
+### The Nitty Gritty
+
+#### Enhancements
+
+- iOS Emoji font now applies in more places
+- Zooming in on the map with a touchpad works better now
+- Add escape shortcut for clearing picked attachments
+- Add openstreetmap attribution
+
+#### Fixes
+
+- Fixes pasting attachment behavior on Windows when both a file and image are on the clipboard
+- Don't paste text if pasting an attachment
+- Fix Text Detection notifications
+- Properly handle removing picked attachments if pasting the same attachment multiple times
+- Fix send location preview
+- Fixes custom headers setup flow (Thanks @qaisjp)
+
+## v1.15.4 (Desktop)
+
+This is a Desktop hotfix that fixes an issue introduced in v1.15.1.
+
+**Important Bug Fixes**
+
+- Fixed an issue where internet connection was not correctly detected for some Desktop users
+
+## v1.15.3 (Desktop)
+
+This is a Desktop hotfix that fixes the lag introduced in v1.15.1.
+
+## v1.15.1 (Desktop)
+
+This is a Desktop release that contains minor fixes and updates.
+
+### The Big Stuff
+
+**New Stuff**
+
+- Added option to set a custom notification sound
+- [Windows] Added ability to reply from a notification
+- Markdown-style emoji insertion now contains the latest emoji set, and the emoji insertion popup now shows skin tone options
+- Added ability to paste files (not just images) with Ctrl-V
+  - *Note: On Linux, this will also paste the path of the item into the text field for now. This may be fixed later*
+
+**Important Bug Fixes**
+
+- Fixed an issue where internet connection loss was sometimes not detected (e.g. when closing a laptop), resulting in needing to manually sync messages.
+- [Linux] Fixed launch at startup minimized not being minimized
+
+### The Nitty Gritty
+
+#### Enhancements
+
+- Added toggle within the app to turn on/off notifications on desktop
+- Added option to set a custom notification sound. This will mute the system notification sound.
+- [Windows] Added ability to reply from a notification. This counts against the maximum of 5 notification actions, meaning only 4 additional actions will be selectable.
+- Markdown-style emoji insertion now contains the latest emoji set, and the emoji insertion popup now shows skin tone options once the full name of an emoji supporting skin tones is typed, to clarify how to add skin tones to emoji in this format.
+- Added ability to paste files (not just images) with Ctrl-V
+  - *Note: On Linux, this will also paste the path of the item into the text field for now. This may be fixed later*
+
+#### Fixes
+
+- Fixed broken search UI in tablet mode
+- Fixed notifications not being sent when viewing a page that wasn't the chat list or a chat
+- The text field now gets focused after clicking the delete button on a picked attachment
+- [Linux] Fixed receiving file drag/drop
+
 ## v1.15.0
 
 ### Enhancements

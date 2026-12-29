@@ -1,10 +1,12 @@
 import 'package:bluebubbles/app/state/message_state.dart';
 import 'package:bluebubbles/app/state/message_state_scope.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/text/bubble_text_selection.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/text/run_text_effects.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/bubble_fill.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/message_clone_scope.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_metrics.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -90,11 +92,33 @@ class _TextBubbleState extends State<TextBubble> with SingleTickerProviderStateM
     });
   }
 
-  Widget _richText(List<InlineSpan> spans) => RunTextEffects(
-        runs: _hasRunEffects ? part.runs : const [],
+  Widget _richText(List<InlineSpan> spans, Color? foreground) {
+    if (!MessageCloneScope.of(context) || part.shouldRedact) return _paragraph(spans);
+    return BubbleTextSelection(
+      part: part,
+      color: foreground,
+      // Effects paint the text several times a frame, and a selection's handles can only be painted once
+      builder: (registrar, selectionColor, pressed) =>
+          _paragraph(spans, effects: !pressed, registrar: registrar, selectionColor: selectionColor),
+    );
+  }
+
+  Widget _paragraph(
+    List<InlineSpan> spans, {
+    bool effects = true,
+    SelectionRegistrar? registrar,
+    Color? selectionColor,
+  }) =>
+      RunTextEffects(
+        runs: _hasRunEffects && effects ? part.runs : const [],
         animation: _runAnimation,
         textOffset: isNullOrEmpty(part.subject) ? 0 : part.displaySubject!.length + 1,
-        child: RichText(text: TextSpan(children: spans), textWidthBasis: TextWidthBasis.longestLine),
+        child: RichText(
+          text: TextSpan(children: spans),
+          textWidthBasis: TextWidthBasis.longestLine,
+          selectionRegistrar: registrar,
+          selectionColor: selectionColor,
+        ),
       );
 
   @override
@@ -168,6 +192,7 @@ class _TextBubbleState extends State<TextBubble> with SingleTickerProviderStateM
       final fill = BubbleFill.forPart(context, controller, selected: selected);
       final spans =
           messageSpansFor(context, part, message, colorOverride: fill.foreground, hideBodyText: widget.subjectOnly);
+      final foreground = messageTextStyle(context, message, colorOverride: fill.foreground).color;
 
       return Container(
         constraints: BoxConstraints(
@@ -197,14 +222,14 @@ class _TextBubbleState extends State<TextBubble> with SingleTickerProviderStateM
                     final value1 = anim.get("size");
                     return Transform.scale(scale: value1, alignment: Alignment.center, child: child);
                   },
-                  child: _richText(current),
+                  child: _richText(current, foreground),
                 ));
           }
           return Center(
             widthFactor: 1,
             child: Padding(
                 padding: message.fullText.length == 1 ? const EdgeInsets.only(left: 3, right: 3) : EdgeInsets.zero,
-                child: _richText(current)),
+                child: _richText(current, foreground)),
           );
         }),
       );

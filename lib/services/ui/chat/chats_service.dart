@@ -1108,11 +1108,6 @@ class ChatsService {
     return state?.isChatActive ?? false;
   }
 
-  /// Get the chat controller for a specific chat
-  ChatState? getChatController(String guid) {
-    return getChatState(guid);
-  }
-
   // ========== End Chat Lifecycle Management ==========
 
   // ========== Chat Operations with Service Orchestration ==========

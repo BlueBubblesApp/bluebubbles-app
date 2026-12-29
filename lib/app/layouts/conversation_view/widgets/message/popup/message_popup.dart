@@ -1,8 +1,6 @@
-import 'dart:async';
 import 'dart:math';
 import 'dart:ui';
 
-import 'package:bluebubbles/app/components/subscription_required.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/actions/media_actions.dart'
     as popup_media_actions;
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/actions/message_actions.dart'
@@ -13,9 +11,9 @@ import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/
     as popup_text_actions;
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/details_menu_action.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/message_popup_action_context.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/part_tapbacks.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/popup_layout.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/reaction_picker_clipper.dart';
-import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/widgets/emoji_tapback_picker.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/widgets/reaction_details.dart';
 import 'package:bluebubbles/app/layouts/findmy/findmy_pin_clipper.dart';
 import 'package:bluebubbles/app/wrappers/bb_app_bar.dart';
@@ -23,7 +21,9 @@ import 'package:bluebubbles/app/wrappers/bb_scaffold.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/app/wrappers/titlebar_wrapper.dart';
 import 'package:bluebubbles/app/state/message_state.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/popup/message_action_rules.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/message_clone_scope.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/text/bubble_text_selection.dart';
 import 'package:bluebubbles/app/state/message_state_scope.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:collection/collection.dart';
@@ -31,13 +31,10 @@ import 'package:flutter/cupertino.dart' as cupertino;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' hide BackButton;
 import 'package:bluebubbles/database/models.dart' hide PayloadType;
-import 'package:flutter/services.dart';
 import 'package:flutter_acrylic/flutter_acrylic.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/reaction/tapback_icon.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/reaction/sticker_tapback_image.dart';
 import 'package:bluebubbles/models/library_sticker.dart';
-import 'package:bluebubbles/services/backend/settings/actions/shared_preferences_messaging_actions.dart';
-import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:get/get.dart';
 import 'package:sprung/sprung.dart';
 import 'package:universal_io/io.dart';
@@ -101,8 +98,14 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
   /// The shortest a menu row is; rows grow with the text size ([_menuRowHeight]).
   static double get _minMenuRowHeight => kIsDesktop || kIsWeb ? 56 : 48;
 
+  /// The text selected in the iOS preview, which Copy and Share act on instead of the whole message.
+  final Rxn<BubbleSelection> _selection = Rxn<BubbleSelection>();
+
+  /// The actions the iOS menu shows as rows, not behind "More...".
+  Set<DetailsMenuAction> _shownActions = {};
+
   /// Tapbacks on this part.
-  List<Message> reactions = [];
+  List<Message> get reactions => _tapbacks.all;
   late double materialOffset = widget.childPosition.dy +
       EdgeInsets.fromViewPadding(
         View.of(context).viewInsets,
@@ -112,15 +115,13 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
       !chat.isGroup &&
       chat.handles.firstWhereOrNull((handle) => handle.address == message.handleRelation.target?.address) != null);
 
-  /// Your tapback on this part (a [ReactionTypes] value), and its emoji when it's an emoji tapback.
-  String? selfReaction;
-  String? selfEmoji;
+  late final PartTapbacks _tapbacks = PartTapbacks(
+    state: widget.controller,
+    part: part.part,
+    chat: chat,
+    send: widget.sendTapback,
+  );
 
-  /// Your sticker tapback on this part, shown in the tapback row so it can be taken back
-  Message? selfSticker;
-
-  /// The library sticker [selfSticker] is, when it's one sent from here, so recents don't show it a second time
-  String? _selfStickerIdentifier;
   // Emoji you've reacted with, newest first (not the pickers' typed-emoji recents)
   late final List<String> recentEmojis = PrefsSvc.messaging.getRecentTapbackEmojis(chatGuid: chat.guid);
 
@@ -134,20 +135,16 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
 
   Message get message => widget.controller.message;
 
-  bool get isSent {
-    final isSending = widget.controller.isSending.value;
-    final hasError = widget.controller.hasError.value;
-    // Send Later messages aren't sent yet, whatever the server says: there's nothing to reply or react to
-    return !isSending && !hasError && !message.isSendLater;
-  }
+  bool get showDownload => widget.controller.canSave(part) || isEmbeddedMedia;
 
-  // A Genmoji part is a text bubble, so attachment actions don't apply to it
-  bool get showDownload =>
-      (isSent &&
-          part.attachments.isNotEmpty &&
-          !part.hasInlineAttachments &&
-          part.attachments.where((element) => AttachmentsSvc.hasLocalFile(element)).isNotEmpty) ||
-      isEmbeddedMedia;
+  /// Whether the preview's text can be selected in place: only iOS draws a preview, and only text bubbles allow it.
+  bool get _selectsInPreview =>
+      iOS &&
+      !part.shouldRedact &&
+      !message.hasApplePayloadData &&
+      !message.isLegacyUrlPreview &&
+      !message.isInteractive &&
+      (part.attachments.isEmpty || part.hasInlineAttachments);
 
   bool get showRefreshPreview =>
       message.isLegacyUrlPreview || message.payloadData?.type == PayloadType.url || message.isPhotoSlideshow;
@@ -159,17 +156,13 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
           message.balloonBundleId == "com.apple.DigitalTouchBalloonProvider") &&
       File(message.interactiveMediaPath!).existsSync();
 
-  bool get minSierra => widget.serverDetails.minSierra;
-
-  bool get minBigSur => widget.serverDetails.minBigSur;
-
   bool get supportsOriginalDownload => widget.serverDetails.supportsOriginalDownload;
 
   BuildContext get widthContext => widget.widthContext.call() ?? context;
 
-  bool get _canReply => SettingsSvc.settings.enablePrivateAPI.value && minBigSur && chat.isIMessage && isSent;
+  bool get _canReply => widget.controller.canReply(chat);
 
-  bool get _showTapbackPicker => SettingsSvc.settings.enablePrivateAPI.value && isSent && minSierra && chat.isIMessage;
+  bool get _showTapbackPicker => widget.controller.canTapback(chat);
 
   @override
   void initState() {
@@ -182,7 +175,11 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
         if (mounted) setState(() {});
       });
     }
-    _loadReactions();
+    _tapbacks.load(
+      onStickerMatched: () {
+        if (mounted) setState(() {});
+      },
+    );
   }
 
   @override
@@ -190,28 +187,6 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
     _liftController.dispose();
     controller.dispose();
     super.dispose();
-  }
-
-  /// This part's tapbacks, and which of them is yours.
-  void _loadReactions() {
-    reactions = getUniqueReactionMessages(message.associatedMessages
-        .where((e) =>
-            ReactionTypes.isTapbackType(e.associatedMessageType) && (e.associatedMessagePart ?? 0) == part.part)
-        .toList());
-    final selfMessage = reactions.firstWhereOrNull((e) => e.isFromMe!);
-    final selfType = selfMessage?.associatedMessageType;
-    // A removal is only listed when it failed, standing in for the tapback it was taking back: that one is still
-    // yours, so choosing it again retries the removal
-    final self = ReactionTypes.addedType(selfType);
-    if (self == null) return;
-    selfReaction = self;
-    selfEmoji = selfMessage!.associatedMessageEmoji;
-    if (self == ReactionTypes.STICKER) {
-      selfSticker = selfType == ReactionTypes.STICKER
-          ? selfMessage
-          : Message.findRemovedStickerTapback(selfMessage) ?? selfMessage;
-      unawaited(_matchSelfSticker());
-    }
   }
 
   /// A menu row's height: [_minMenuRowHeight], or the text's line plus the row's padding when the text is larger.
@@ -222,46 +197,10 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
     return max(_minMenuRowHeight, line + 16);
   }
 
-  Future<void> _pickEmojiTapback() async {
-    final picked = await showEmojiTapbackPicker(context, stickers: widget.serverDetails.supportsStickerTapbacks);
-    if (!mounted) return;
-    switch (picked) {
-      case EmojiTapbackPick(:final emoji):
-        _sendEmojiTapback(emoji);
-      case StickerTapbackPick(:final sticker):
-        await _sendStickerTapback(sticker);
-      case null:
-        break;
-    }
-  }
-
-  static bool _isStickerKey(String recent) =>
-      recent.startsWith(SharedPreferencesMessagingActions.stickerTapbackPrefix);
-
   /// Recent emoji, and recent stickers the library still has, apart from your current sticker tapback, which the row
   /// already shows first
-  bool _showRecent(String recent) {
-    if (!_isStickerKey(recent)) return true;
-    final sticker = _recentSticker(recent);
-    return sticker != null && sticker.identifier != _selfStickerIdentifier;
-  }
-
-  Future<void> _matchSelfSticker() async {
-    final attachment = selfSticker?.dbAttachments.firstOrNull;
-    if (attachment == null || !widget.serverDetails.supportsStickerTapbacks) return;
-    await StickerLibrarySvc.load();
-    final identifier = await StickerLibrarySvc.identifierOfImage(File(attachment.path));
-    if (identifier != null && mounted) setState(() => _selfStickerIdentifier = identifier);
-  }
-
-  /// The library sticker a recent tapback names, or null for an emoji, or a sticker no longer in the library.
-  LibrarySticker? _recentSticker(String recent) {
-    if (!_isStickerKey(recent) || !widget.serverDetails.supportsStickerTapbacks || SubscriptionSvc.locked) {
-      return null;
-    }
-    final id = recent.substring(SharedPreferencesMessagingActions.stickerTapbackPrefix.length);
-    return StickerLibrarySvc.byIdentifier(id);
-  }
+  bool _showRecent(String recent) =>
+      !PartTapbacks.isStickerKey(recent) || (PartTapbacks.recentSticker(recent) != null && !_tapbacks.isOwn(recent));
 
   // The size emoji draw at in the row (_emojiTapbackGlyph)
   Widget _recentStickerGlyph(LibrarySticker sticker) => SizedBox.square(
@@ -272,77 +211,6 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
               : Icon(Icons.sticky_note_2_outlined, size: 20, color: context.theme.colorScheme.outline),
         ),
       );
-
-  /// Reacts with [sticker], replacing your current tapback, and shows it while sending like any tapback.
-  Future<void> _sendStickerTapback(LibrarySticker sticker) async {
-    HapticFeedback.lightImpact();
-    popDetails();
-    unawaited(PrefsSvc.messaging.addRecentTapbackEmoji(
-      SharedPreferencesMessagingActions.stickerTapbackKey(sticker.identifier),
-      chatGuid: chat.guid,
-    ));
-    // Only getting the image can fail here: once queued, a failed send shows on the tapback like any other
-    final Uint8List bytes;
-    try {
-      bytes = await StickerLibrarySvc.imageForSending(sticker);
-    } catch (e, s) {
-      Logger.error("Failed to get a sticker to send", error: e, trace: s, tag: "MessagePopup");
-      showSnackbar("Error", "Couldn't get the sticker", type: SnackbarType.error);
-      return;
-    }
-    await OutgoingMsgHandler.queueStickerTapback(
-      chat: chat,
-      selected: message,
-      part: part.part,
-      bytes: bytes,
-      fileName: "sticker.${sticker.fileExtension}",
-    );
-  }
-
-  /// Takes back your sticker tapback, shown while sending like any tapback. The removal is sent as a sticker too, so
-  /// it needs the image: the attachment's file, or its download when that isn't on disk.
-  Future<void> _removeStickerTapback() async {
-    final attachment = selfSticker?.dbAttachments.firstOrNull;
-    if (attachment == null) return;
-    if (SubscriptionSvc.locked) {
-      return showSubscriptionRequired(
-        context,
-        feature: ProFeature.stickers,
-        onUnlocked: () => mounted ? _removeStickerTapback() : null,
-      );
-    }
-    HapticFeedback.lightImpact();
-    popDetails();
-    final Uint8List bytes;
-    try {
-      final file = File(attachment.path);
-      bytes = await file.exists()
-          ? await file.readAsBytes()
-          : Uint8List.fromList((await HttpSvc.attachment.download(attachment.guid!)).data as List<int>);
-    } catch (e, s) {
-      Logger.error("Failed to get the sticker to remove", error: e, trace: s, tag: "MessagePopup");
-      showSnackbar("Error", "Couldn't remove the sticker", type: SnackbarType.error);
-      return;
-    }
-    await OutgoingMsgHandler.queueStickerTapback(
-      chat: chat,
-      selected: message,
-      part: part.part,
-      bytes: bytes,
-      fileName: attachment.transferName ?? "sticker.png",
-      remove: true,
-    );
-  }
-
-  /// Sends [emoji] as your tapback, or takes it back when it's already yours, as Messages does.
-  void _sendEmojiTapback(String emoji) {
-    HapticFeedback.lightImpact();
-    final removing = selfReaction == ReactionTypes.EMOJI && emoji == selfEmoji;
-    if (!removing) unawaited(PrefsSvc.messaging.addRecentTapbackEmoji(emoji, chatGuid: chat.guid));
-    widget.sendTapback(removing ? ReactionTypes.REMOVED_EMOJI : ReactionTypes.EMOJI, part.part, emoji);
-    popDetails();
-  }
-
 
   // Drawn like ReactionWidget._customGlyph, which centres emoji correctly. 26, not the icons' 22, so they read the same
   Widget _emojiTapbackGlyph(String emoji) => SizedBox.square(
@@ -406,7 +274,7 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
         child: Material(
           color: _tapbackPanelColor(context),
           child: InkWell(
-            onTap: _pickEmojiTapback,
+            onTap: () => _tapbacks.pick(context, close: popDetails),
             child: SizedBox.square(
               dimension: _addEmojiCircleSize,
               child: Icon(iOS ? cupertino.CupertinoIcons.add : Icons.add,
@@ -430,12 +298,12 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
   /// macOS 15). [width] is the panel's.
   _TapbackRow _tapbackRow(double availableWidth) {
     final emojiTapbacks = SettingsSvc.serverDetails.supportsEmojiTapbacks;
-    final ownEmoji = selfReaction == ReactionTypes.EMOJI ? selfEmoji : null;
+    final ownEmoji = _tapbacks.type == ReactionTypes.EMOJI ? _tapbacks.emoji : null;
     // As in Messages: one scrolling row of tapbacks, yours, then recents. Sticker tapbacks need the same server and
     // macOS as emoji ones; a recent sticker shows only while the library still has it.
     final items = [
       ...ReactionTypes.toList(),
-      if (emojiTapbacks && selfSticker != null) _ownStickerItem,
+      if (emojiTapbacks && _tapbacks.sticker != null) PartTapbacks.ownStickerItem,
       if (emojiTapbacks) ...{?ownEmoji, ...recentEmojis.where(_showRecent)},
     ];
     final contentWidth = _tapbackItemWidth * items.length + 10;
@@ -573,7 +441,11 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
             ),
           ),
         if (picker != null) LayoutId(id: PopupSlot.picker, child: picker),
-        LayoutId(id: PopupSlot.menu, child: _iosMenu(context, paneWidth: paneWidth, rowHeight: rowHeight)),
+        LayoutId(
+          id: PopupSlot.menu,
+          // Only the menu reads the selection, which changes with every character while it's dragged
+          child: Obx(() => _iosMenu(context, paneWidth: paneWidth, rowHeight: rowHeight)),
+        ),
       ],
     );
   }
@@ -595,7 +467,15 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
         // Marked as a clone so anything inside that reacts to shared state by doing work (URL preview refreshes, say)
         // knows not to: this copy and the real bubble both see every signal.
         child: MessageCloneScope(
-          child: MessageStateScope(messageState: widget.controller, child: widget.child),
+          child: BubbleSelectionScope(
+            onChanged: (selection) => _selection.value = selection,
+            showsAction: (type) => switch (type) {
+              ContextMenuButtonType.copy => _shownActions.contains(DetailsMenuAction.CopyText),
+              ContextMenuButtonType.share => _shownActions.contains(DetailsMenuAction.Share),
+              _ => false,
+            },
+            child: MessageStateScope(messageState: widget.controller, child: widget.child),
+          ),
         ),
       ),
     );
@@ -666,16 +546,15 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
   /// One item in the tapback row: a tapback type, your sticker tapback, a recent sticker, or an emoji. Highlighted
   /// when it's yours (or picked); tapping it sends it, or takes it back when it's already yours.
   Widget _tapbackItem(String item) {
-    final isSticker = item == _ownStickerItem;
-    final recentSticker = _recentSticker(item);
+    final isSticker = item == PartTapbacks.ownStickerItem;
+    final recentSticker = PartTapbacks.recentSticker(item);
     final isEmoji = !isSticker && recentSticker == null && !ReactionTypes.toList().contains(item);
-    final ownEmoji = selfReaction == ReactionTypes.EMOJI ? selfEmoji : null;
-    final selected = isSticker || (isEmoji ? item == ownEmoji : selfReaction == item);
+    final selected = _tapbacks.isOwn(item);
     final Widget glyph = isSticker
         ? Center(
             child: SizedBox.square(
               dimension: 26,
-              child: StickerTapbackImage(attachment: selfSticker!.dbAttachments.firstOrNull),
+              child: StickerTapbackImage(attachment: _tapbacks.sticker!.dbAttachments.firstOrNull),
             ),
           )
         : recentSticker != null
@@ -693,18 +572,10 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
           dimension: _tapbackItemWidth - 10,
           child: InkWell(
             borderRadius: BorderRadius.circular(20),
-            onTap: () async {
-              if (isSticker) return _removeStickerTapback();
-              if (recentSticker != null) return _sendStickerTapback(recentSticker);
-              if (isEmoji) return _sendEmojiTapback(item);
-              HapticFeedback.lightImpact();
-              widget.sendTapback(selfReaction == item ? "-$item" : item, part.part);
-              popDetails();
-            },
+            onTap: () => _tapbacks.toggle(item, context: context, close: popDetails),
             child: Padding(
               // Emoji ink covers less of its box than the tapback icons do
-              padding: EdgeInsets.all(isEmoji || isSticker || recentSticker != null ? 4.5 : 6.5)
-                  .add(EdgeInsets.only(right: item == ReactionTypes.EMPHASIZE ? 2.5 : 0)),
+              padding: EdgeInsets.all(isEmoji || isSticker || recentSticker != null ? 4.5 : 6.5),
               child: glyph,
             ),
           ),
@@ -756,10 +627,12 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
   }
 
   List<DetailsMenuActionWidget> get _allActions {
-    final canEdit = (message.dateCreated?.toUtc().isWithin(DateTime.now().toUtc(), minutes: 15) ?? false);
-    final canUnsend = (message.dateCreated?.toUtc().isWithin(DateTime.now().toUtc(), minutes: 2) ?? false);
+    // Held by the rows, since opening "More..." clears the selection
+    final selection = _selection.value;
+    final canEdit = widget.controller.isRecentEnoughToEdit;
+    final canUnsend = widget.controller.isRecentEnoughToUnsend;
     return [
-      if (SettingsSvc.settings.enablePrivateAPI.value && minBigSur && chat.isIMessage && isSent)
+      if (_canReply)
         DetailsMenuActionWidget(
           onTap: () => popup_navigation_actions.reply(_buildActionContext(DetailsMenuAction.Reply)),
           action: DetailsMenuAction.Reply,
@@ -784,10 +657,14 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
           onTap: () => popup_media_actions.openAttachmentWeb(_buildActionContext(DetailsMenuAction.OpenInNewTab)),
           action: DetailsMenuAction.OpenInNewTab,
         ),
-      if (!isNullOrEmptyString(part.fullText))
+      if (widget.controller.canCopyText(part))
         DetailsMenuActionWidget(
-          onTap: () => popup_text_actions.copyText(_buildActionContext(DetailsMenuAction.CopyText)),
+          onTap: () {
+            final ctx = _buildActionContext(DetailsMenuAction.CopyText);
+            selection == null ? popup_text_actions.copyText(ctx) : popup_text_actions.copySelected(ctx, selection);
+          },
           action: DetailsMenuAction.CopyText,
+          customTitle: selection == null ? null : 'Copy Selection',
         ),
       if (showDownload)
         DetailsMenuActionWidget(
@@ -827,8 +704,12 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
         ),
       if (part.attachments.isNotEmpty || !isNullOrEmpty(part.text))
         DetailsMenuActionWidget(
-          onTap: () => popup_media_actions.sharePart(_buildActionContext(DetailsMenuAction.Share)),
+          onTap: () {
+            final ctx = _buildActionContext(DetailsMenuAction.Share);
+            selection == null ? popup_media_actions.sharePart(ctx) : popup_text_actions.shareSelected(ctx, selection);
+          },
           action: DetailsMenuAction.Share,
+          customTitle: selection == null ? null : 'Share Selection',
         ),
       if (showDownload)
         DetailsMenuActionWidget(
@@ -846,11 +727,7 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
           onTap: () => popup_message_actions.createContact(_buildActionContext(DetailsMenuAction.CreateContact)),
           action: DetailsMenuAction.CreateContact,
         ),
-      if (SettingsSvc.serverDetails.isMinVentura &&
-          message.isFromMe! &&
-          !message.isSendLater &&
-          !widget.controller.isSending.value &&
-          SettingsSvc.serverDetails.supportsEditAndUnsend)
+      if (widget.controller.isUnsendable)
         DetailsMenuActionWidget(
           onTap: () => popup_message_actions.unsend(_buildActionContext(DetailsMenuAction.UndoSend)),
           customTitle: canUnsend ? 'Undo Send' : 'Undo Send (too old)',
@@ -862,20 +739,14 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
           onTap: () => popup_message_actions.cancelSend(_buildActionContext(DetailsMenuAction.CancelSend)),
           action: DetailsMenuAction.CancelSend,
         ),
-      if (SettingsSvc.serverDetails.isMinVentura &&
-          message.isFromMe! &&
-          !message.isSendLater &&
-          !widget.controller.isSending.value &&
-          SettingsSvc.serverDetails.supportsEditAndUnsend &&
-          (part.text?.isNotEmpty ?? false) &&
-          part.canEditAsPlainText)
+      if (widget.controller.isEditable(part))
         DetailsMenuActionWidget(
           onTap: () => popup_message_actions.edit(_buildActionContext(DetailsMenuAction.Edit)),
           customTitle: canEdit ? 'Edit' : 'Edit (too old)',
           shouldDisableBtn: !canEdit,
           action: DetailsMenuAction.Edit,
         ),
-      if (!LifecycleSvc.isBubble && !message.isInteractive)
+      if (widget.controller.canForward)
         DetailsMenuActionWidget(
           onTap: () => popup_navigation_actions.forward(_buildActionContext(DetailsMenuAction.Forward)),
           action: DetailsMenuAction.Forward,
@@ -885,7 +756,8 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
           onTap: () => popup_navigation_actions.newConvo(_buildActionContext(DetailsMenuAction.StartConversation)),
           action: DetailsMenuAction.StartConversation,
         ),
-      if (!isNullOrEmptyString(part.fullText))
+      // With text selected, the Copy row above is the one that copies the selection
+      if (!isNullOrEmptyString(part.fullText) && selection == null)
         DetailsMenuActionWidget(
           onTap: () => popup_text_actions.copySelection(_buildActionContext(DetailsMenuAction.CopySelection)),
           action: DetailsMenuAction.CopySelection,
@@ -931,7 +803,16 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
         opacity: _menuFade,
         child: LayoutBuilder(builder: (context, constraints) {
           final rows = (constraints.maxHeight / rowHeight).floor().clamp(1, _maxMenuRows);
-          final (:shown, :more) = splitMenuActions(actions, rows);
+          // The menu is down to its least height when the preview doesn't fit. Part of the text is out of reach then,
+          // so it keeps the Copy Selection dialog, which scrolls.
+          final previewFits = constraints.maxHeight > rowHeight;
+          final (:shown, :more) = splitMenuActions(
+            _selectsInPreview && previewFits
+                ? actions.where((a) => a.action != DetailsMenuAction.CopySelection).toList()
+                : actions,
+            rows,
+          );
+          _shownActions = {for (final action in shown) action.action};
           return ClipRRect(
             borderRadius: BorderRadius.circular(20),
             child: BackdropFilter(
@@ -1023,8 +904,6 @@ class _MessagePopupState extends State<MessagePopup> with TickerProviderStateMix
 /// The tapback row's items, and how it fits ([_MessagePopupState._tapbackRow]).
 typedef _TapbackRow = ({List<String> items, bool wraps, double scrollWidth, double width});
 
-/// The tapback row's item for your own sticker tapback: not a tapback type or an emoji, so it can't collide with one
-const String _ownStickerItem = '\u0000sticker';
 
 class _CircleClipper extends CustomClipper<Path> {
   const _CircleClipper();

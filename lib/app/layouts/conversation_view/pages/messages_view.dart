@@ -116,6 +116,10 @@ class MessagesViewState extends State<MessagesView>
   /// [ConversationViewController.timestampDrawer].
   late final AnimationController _timestampDrawer = AnimationController.unbounded(vsync: this);
 
+  /// Over the messages and under the header, for their `MessageHoverBar`s. Beside the list rather than around it, so
+  /// nothing else in it uses this overlay.
+  final hoverBarOverlay = GlobalKey<OverlayState>();
+
   /// The give rows have while the list scrolls (iOS skin); see [TranscriptDynamics].
   late final TranscriptDynamics _dynamics = TranscriptDynamics(vsync: this);
 
@@ -1178,6 +1182,9 @@ class MessagesViewState extends State<MessagesView>
               DragDropOverlay(
                 dragging: dropZoneManager.dragging,
               ),
+              // Hidden from screen readers, which have the popup for this, here rather than in the bar: its tooltips are
+              // drawn in this overlay, outside the bar, and would point at buttons the accessibility tree doesn't have
+              if (kIsDesktop) Positioned.fill(child: ExcludeSemantics(child: Overlay(key: hoverBarOverlay))),
             ],
           )),
     );
