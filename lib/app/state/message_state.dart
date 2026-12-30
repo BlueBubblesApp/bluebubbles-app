@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 import 'dart:ui' show Size;
 
 import 'package:bluebubbles/app/state/attachment_state.dart';
@@ -393,6 +394,21 @@ class MessageState extends StatefulController {
       attachmentStates[attachmentGuid] = AttachmentState(resolved);
     }
     return attachmentStates[attachmentGuid]!;
+  }
+
+  /// How much of this message's attachments has uploaded (0.0 to 1.0), weighted by file size; null when none are
+  /// uploading. Reactive when read inside an Obx.
+  double? get uploadProgress {
+    if (!isSending.value) return null;
+    double sent = 0;
+    int total = 0;
+    for (final state in attachmentStates.values) {
+      if (state.transferState.value != AttachmentTransferState.uploading) continue;
+      final weight = max(state.totalBytes.value ?? 1, 1);
+      sent += (state.uploadProgress.value ?? 0) * weight;
+      total += weight;
+    }
+    return total == 0 ? null : sent / total;
   }
 
   /// Synchronizes [attachmentStates] with [updatedAttachments].

@@ -9,8 +9,8 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 /// Outgoing attachment: shows a preview (if available) at reduced opacity
-/// with an upload progress overlay.  The Obx only rebuilds the overlay on
-/// progress ticks.
+/// with a cancel button and, except on the iOS skin, an upload progress ring.
+/// The Obxs only rebuild the overlays on progress ticks.
 class UploadProgressContent extends StatelessWidget {
   const UploadProgressContent({
     super.key,
@@ -93,33 +93,35 @@ class UploadProgressContent extends StatelessWidget {
             }),
           ),
         // Top-right: pill backdrop (matches cancel button) with a smaller
-        // progress ring inset inside it.
-        Positioned(
-          top: 8,
-          right: 16,
-          child: Obx(() {
-            return Container(
-              width: 22,
-              height: 22,
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.6),
-                shape: BoxShape.circle,
-              ),
-              child: Center(
-                child: SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircleProgressBar(
-                    value: attachmentState.uploadProgress.value ?? 0.0,
-                    backgroundColor: Colors.white.withValues(alpha: 0.35),
-                    foregroundColor: Theme.of(context).colorScheme.primary,
-                    strokeWidth: 2.0,
+        // progress ring inset inside it. The iOS skin shows a bar under the
+        // message instead (MessageUploadProgress).
+        if (!isiOS)
+          Positioned(
+            top: 8,
+            right: 16,
+            child: Obx(() {
+              return Container(
+                width: 22,
+                height: 22,
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.6),
+                  shape: BoxShape.circle,
+                ),
+                child: Center(
+                  child: SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircleProgressBar(
+                      value: attachmentState.uploadProgress.value ?? 0.0,
+                      backgroundColor: Colors.white.withValues(alpha: 0.35),
+                      foregroundColor: Theme.of(context).colorScheme.primary,
+                      strokeWidth: 2.0,
+                    ),
                   ),
                 ),
-              ),
-            );
-          }),
-        ),
+              );
+            }),
+          ),
       ],
     );
   }

@@ -9,6 +9,7 @@ import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/messag
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/message_holder/message_holder_timestamps.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/message_holder/message_holder_wrappers.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/message_holder/message_reactions.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/message_holder/message_upload_progress.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/message_holder/reply_bubble_section.dart';
 import 'package:bluebubbles/app/state/message_state_scope.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/misc/bubble_effects.dart';
@@ -394,6 +395,8 @@ class _MessagePartRowState extends State<MessagePartRow> with AutomaticKeepAlive
                   ),
                 ],
               ),
+              // An app balloon's picture uploads too, but has never shown progress
+              if (iOS && isLast && isFromMe && !message.isInteractive) const MessageUploadProgress(),
               // message properties (replies, edits, effect)
               Padding(
                 padding: EdgeInsets.only(
