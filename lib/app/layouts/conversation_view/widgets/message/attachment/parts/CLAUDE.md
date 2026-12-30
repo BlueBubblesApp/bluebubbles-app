@@ -10,7 +10,7 @@ Per-transfer-state renderers for a single attachment slot. `AttachmentContent` (
 | `downloading_content.dart` | Download in progress; shows progress bar |
 | `download_progress_content.dart` | Shows byte count / percentage during download |
 | `resolved_file_content.dart` | Download complete; renders the actual media (image, video, audio, file icon) |
-| `upload_progress_content.dart` | Outgoing attachment being uploaded; shows circular progress |
+| `upload_progress_content.dart` | Outgoing attachment being uploaded; shows a cancel button, plus circular progress on Material / Samsung (iOS: `message_holder/message_upload_progress.dart`) |
 | `sending_opacity_wrapper.dart` | Wraps any content with reduced opacity while the message is in `isSending` state |
 
 ## State Machine

@@ -72,6 +72,9 @@ whether the message is a single bubble.
 | `isSending` | `RxBool` | derived: temp GUID + uploading state |
 | `hasError` | `RxBool` | derived: transferState == error |
 
+`MessageState.uploadProgress` combines these into one size-weighted value for the message (null when nothing is
+uploading).
+
 ### AttachmentTransferState enum
 `idle` → `uploading` → *(complete)*  
 `idle` → `queued` → `downloading` → `processing` → `complete`  

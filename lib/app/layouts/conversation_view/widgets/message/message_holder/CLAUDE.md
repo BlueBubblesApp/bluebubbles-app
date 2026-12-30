@@ -14,6 +14,7 @@ lists that show one row per message. See `../CLAUDE.md` → Message Rows.
 | `message_holder_reactions.dart` | `ReactionObserver`, `StickerObserver` — isolated Obx scopes for reactions and sticker overlays |
 | `message_holder_timestamps.dart` | `SamsungTimestampObserver` — Samsung-only always-visible timestamp widget |
 | `message_reactions.dart` | Positioned reaction row (renders above top-left or top-right of bubble) |
+| `message_upload_progress.dart` | `MessageUploadProgress` — iOS skin: one upload bar per sent message, under its last bubble by the tail |
 | `reply_bubble_section.dart` | Quoted-reply bubble shown above the message (iOS & Material) |
 
 ## Layout Structure
@@ -40,6 +41,7 @@ Row
       MessageEditField            ← inline edit input (if editing)
       StickerObserver             ← sticker overlays
       MessageReactions            ← tapback row
+    MessageUploadProgress         ← last part, iOS, from me: attachment upload bar
     MessageProperties             ← effect label, reply count, edit indicator
     DeliveredIndicator            ← last part only (sent/delivered/read)
   SelectCheckbox (if fromMe), ErrorIndicator  ← last part; placeholders on the others
