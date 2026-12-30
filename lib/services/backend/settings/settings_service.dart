@@ -440,7 +440,9 @@ class SettingsService {
 
   /// Never available on a Play install, which updates through [_checkPlayUpdate].
   Future<Map<String, dynamic>> _getChannelUpdateDict(AppUpdateChannel channel) async {
-    if (!Platform.isAndroid || await StoreChecker.getSource == Source.IS_INSTALLED_FROM_PLAY_STORE) {
+    if (!Platform.isAndroid ||
+        !isReleasePackage ||
+        await StoreChecker.getSource == Source.IS_INSTALLED_FROM_PLAY_STORE) {
       return _updateDict(available: false);
     }
 

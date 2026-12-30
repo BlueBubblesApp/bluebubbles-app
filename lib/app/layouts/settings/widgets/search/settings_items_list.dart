@@ -558,7 +558,7 @@ List<Widget> buildSettingItemList({
           ),
 
         // App Updates Tile (only for Android)
-        if (Platform.isAndroid)
+        if (Platform.isAndroid && isReleasePackage)
           SearchableSettingItem(
             title: "App Updates", // Title to search
             searchTags: [
