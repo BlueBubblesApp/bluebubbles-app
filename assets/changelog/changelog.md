@@ -105,14 +105,14 @@ This update brings polls, text effects, hover actions on Desktop, better bubbles
 #### Android Only
 
 - Fixes incoming messages going missing until the app was restarted
-- Fixes some messages not showing up until the next sync
-- Fixes a crash when a message arrives while a conversation is still loading
+- Fixes some messages not showing up until the next sync (@blue-archon)
+- Fixes a crash when a message arrives while a conversation is still loading (@blue-archon)
 - Fixes chats missing from the chat list until a restart
 - Fixes half of the screen staying blank after returning to the app
 - Fixes the back gesture leaving the app instead of going back a page
 - Fixes Reset App skipping setup and showing no chats
 - Fixes restoring a settings backup overwriting settings specific to this device, such as the server address and sync progress
-- Fixes the Private API prompt never showing after setup
+- Fixes the Private API prompt never showing after setup (@SirTrek)
 - Fixes notifications and shares sometimes opening the wrong chat or the chat list
 - Fixes tapping a FaceTime notification sometimes opening the chat list or an older call (@franklinho)
 - Fixes missing video thumbnails in the photo picker
