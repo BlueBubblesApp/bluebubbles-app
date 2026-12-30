@@ -243,6 +243,8 @@ class NotificationsService {
       return;
     }
     if (message.isKeptAudio) return;
+    if (message.hasReadTimestamp) return;
+    if (!headless && ChatsSvc.wasRecentlyMarkedRead(chat.guid)) return;
     if (chat.shouldMuteNotification(message)) return;
     if (!headless && LifecycleSvc.isAlive) {
       if (ChatsSvc.isChatActive(chat.guid)) return;

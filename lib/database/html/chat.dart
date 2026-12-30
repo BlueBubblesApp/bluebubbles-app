@@ -342,11 +342,9 @@ class Chat {
 
     // If the incoming message was newer than the "last" one, set the unread status accordingly
     if (checkForMessageText && changeUnreadStatus && isNewer) {
-      // If the message is from me, mark it unread
-      // If the message is not from the same chat as the current chat, mark unread
-      if (message.isFromMe!) {
+      if (message.isFromMe! || message.hasReadTimestamp) {
         toggleHasUnread(false, clearLocalNotifications: clearNotificationsIfFromMe, force: ChatsSvc.isChatActive(guid));
-      } else if (!ChatsSvc.isChatActive(guid)) {
+      } else if (!ChatsSvc.isChatActive(guid) && !ChatsSvc.wasRecentlyMarkedRead(guid)) {
         toggleHasUnread(true);
       }
     }

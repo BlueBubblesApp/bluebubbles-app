@@ -75,6 +75,12 @@ class ChatsService {
   /// Timer for debouncing chatListVersion updates to prevent rapid UI rebuilds
   Timer? _listVersionUpdateTimer;
 
+  /// Chat GUIDs recently marked read (local open, or `chat-read-status-changed`).
+  /// The server can emit `new-message` after `chat-read-status-changed` for the
+  /// same chat; without this window those events re-paint the unread dot.
+  final Map<String, DateTime> _recentlyMarkedReadAt = {};
+  static const Duration recentlyMarkedReadWindow = Duration(seconds: 8);
+
   /// Listeners for redacted mode settings to update all ChatStates
   StreamSubscription? _redactedModeListener;
   StreamSubscription? _hideContactInfoListener;
@@ -109,6 +115,23 @@ class ChatsService {
   /// Find chat by GUID
   Chat? findChatByGuid(String guid) {
     return chatStates[guid]?.chat;
+  }
+
+  /// Record that [guid] was marked read so trailing socket events do not
+  /// flip the conversation-list unread dot back on.
+  void recordChatMarkedRead(String guid) {
+    _recentlyMarkedReadAt[guid] = DateTime.now();
+  }
+
+  /// True if [guid] was marked read within [recentlyMarkedReadWindow].
+  bool wasRecentlyMarkedRead(String guid) {
+    final t = _recentlyMarkedReadAt[guid];
+    if (t == null) return false;
+    if (DateTime.now().difference(t) > recentlyMarkedReadWindow) {
+      _recentlyMarkedReadAt.remove(guid);
+      return false;
+    }
+    return true;
   }
 
   /// Find chat by chat identifier
@@ -1217,13 +1240,12 @@ class ChatsService {
     // Handle unread status with active chat awareness
     if (checkForMessageText && changeUnreadStatus && isNewer) {
       final isActive = isChatActive(chat.guid);
+      final alreadyRead = (message.isFromMe ?? false) || message.hasReadTimestamp || wasRecentlyMarkedRead(chat.guid);
 
-      if (message.isFromMe! || isActive) {
-        // Mark as read if from me or chat is active
+      if (alreadyRead || isActive) {
         await _toggleChatHasUnread(chat, false,
             clearLocalNotifications: clearNotificationsIfFromMe, force: isActive, privateMark: isActive);
       } else {
-        // Mark as unread if not from me and chat is not active
         await _toggleChatHasUnread(chat, true, privateMark: false);
       }
     }
@@ -1272,7 +1294,12 @@ class ChatsService {
   }) async {
     final state = getChatState(chat.guid);
 
-    if (state != null && state.hasUnreadMessage.value == value && !force) return;
+    if (state != null && state.hasUnreadMessage.value == value && !force) {
+      if (!value) recordChatMarkedRead(chat.guid);
+      return;
+    }
+
+    if (!value) recordChatMarkedRead(chat.guid);
 
     // Update DB with active chat awareness
     await _toggleChatHasUnread(chat, value,
