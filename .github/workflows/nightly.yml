@@ -5,7 +5,8 @@ name: Nightly
 
 on:
   schedule:
-    - cron: "17 9 * * *"
+    # 9:17 PM Pacific (10:17 PM in summer), after most merges
+    - cron: "17 5 * * *"
   workflow_dispatch:
 
 permissions:
