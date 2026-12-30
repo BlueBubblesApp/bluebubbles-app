@@ -362,7 +362,10 @@ class IncomingMessageHandler {
     //    The original ActionHandler gates sound on its shouldNotifyForNewMessageGuid dedup flag.
     //    Here, dedup already short-circuited at step 1, so we just gate on isFromMe:
     //    outgoing echoes never need a receive sound; real incoming messages do.
-    if (!(saved.isFromMe ?? false)) await _playReceiveSound();
+    if (!(saved.isFromMe ?? false) && !saved.hasReadTimestamp) {
+      final recentlyRead = !isIsolate && ChatsSvc.wasRecentlyMarkedRead(c.guid);
+      if (!recentlyRead) await _playReceiveSound();
+    }
 
     // 8. Drive UI reactivity, if not in a background isolate.
     if (!isIsolate) {
@@ -370,13 +373,16 @@ class IncomingMessageHandler {
 
       // 10. Refresh chat-list ordering and subtitle.
 
-      // Guard: addMessage() may have set hasUnreadMessage = true in the DB even
-      // when this chat is the one currently open.  Clear it on the in-memory
-      // object before propagating to the UI so the badge never increments for
-      // the active chat, then persist the read state asynchronously.
-      if (ChatsSvc.isChatActive(c.guid)) {
+      // addMessage() may have set hasUnreadMessage = true in the DB. Clear it
+      // before propagating to ChatState when:
+      // - this chat is open, or
+      // - the payload already has a real dateRead (read on another device), or
+      // - chat-read-status-changed just ran for this guid (trailing new-message
+      //   events after a remote read would otherwise re-paint the unread dot).
+      final alreadyReadElsewhere = saved.hasReadTimestamp || ChatsSvc.wasRecentlyMarkedRead(c.guid);
+      if (ChatsSvc.isChatActive(c.guid) || alreadyReadElsewhere) {
         c.hasUnreadMessage = false;
-        unawaited(ChatsSvc.setChatHasUnread(c, false, force: true));
+        unawaited(ChatsSvc.setChatHasUnread(c, false, force: true, privateMark: false));
       }
 
       // The latest message is linked on the guarded sync path (Chat.addMessage,

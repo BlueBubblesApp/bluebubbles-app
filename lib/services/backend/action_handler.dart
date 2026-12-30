@@ -150,7 +150,10 @@ class ActionHandler extends GetxService {
       case "chat-read-status-changed":
         Chat? chat = Chat.findOne(guid: data["chatGuid"]);
         if (chat != null && (data["read"] == true || data["read"] == false)) {
-          chat.toggleHasUnreadAsync(!data["read"]!, privateMark: false);
+          // Route through ChatsService so ChatState (the conversation-list
+          // tile) updates, and so a recently-read TTL can suppress trailing
+          // new-message events that would otherwise re-paint the unread dot.
+          await ChatsSvc.setChatHasUnread(chat, !data["read"]!, privateMark: false);
         }
         return;
       case "typing-indicator":

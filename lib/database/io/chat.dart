@@ -421,8 +421,10 @@ class Chat {
 
     // If the incoming message was newer than the "last" one, set the unread status accordingly
     if (checkForMessageText && changeUnreadStatus && isNewer) {
-      // Simple logic: mark read if from me, mark unread if not
-      if (message.isFromMe!) {
+      // From-me and already-read-on-another-device must not paint unread.
+      // `dateRead` is stamped in chat.db when the chat is read on any Apple
+      // device; the poller can then re-emit the row as new-message.
+      if (message.isFromMe! || message.hasReadTimestamp) {
         await toggleHasUnreadAsync(false, clearLocalNotifications: clearNotificationsIfFromMe, privateMark: false);
       } else {
         await toggleHasUnreadAsync(true, privateMark: false);

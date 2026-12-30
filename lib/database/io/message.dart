@@ -625,6 +625,14 @@ class Message {
       .where((item) => ReactionTypes.toList().contains(item.associatedMessageType?.replaceAll("-", "")))
       .toList();
 
+  /// True when the payload carried a real `dateRead` stamp, not missing/epoch-0.
+  /// Incoming messages already read on another Apple device include this, so
+  /// they must not paint the unread dot or fire a notification.
+  bool get hasReadTimestamp {
+    final d = dateRead;
+    return d != null && d.millisecondsSinceEpoch > 86400000;
+  }
+
   MessageStatusIndicator get indicatorToShow {
     if (!isFromMe!) return MessageStatusIndicator.NONE;
     if (dateRead != null) return MessageStatusIndicator.READ;

@@ -85,11 +85,11 @@ Routing by `MessageEventType`:
 
 6. **Complete send-progress tracker** — if `tempGuid` is set (and `OutgoingMessageHandler` is registered), calls `OutgoingMsgHandler.completeSendProgressIfExists(tempGuid, Origin.incomingMessageHandler)`.
 
-7. **Audible receive feedback** — plays a receive sound unless the saved message is from this device.
+7. **Audible receive feedback** — plays a receive sound unless the saved message is from this device, already has a real `dateRead`, or the chat was marked read in the last few seconds (`ChatsSvc.wasRecentlyMarkedRead`).
 
 8. **Drive UI reactivity — gated on `!isIsolate`** (skipped entirely when running in a background isolate):
    - Fires `_dispatchNewMessage()` (see below) without awaiting.
-   - If this chat is currently the active/open chat, clears `hasUnreadMessage` on the in-memory `Chat` immediately (so the badge never flashes) and persists that via `ChatsSvc.setChatHasUnread(c, false, force: true)`.
+   - If this chat is currently the active/open chat, **or** the saved message already has a real `dateRead`, **or** `chat-read-status-changed` just ran for this guid, clears `hasUnreadMessage` on the in-memory `Chat` immediately and persists that via `ChatsSvc.setChatHasUnread(c, false, force: true, privateMark: false)`. This stops trailing `new-message` events after a remote read from re-painting the unread dot.
    - If a `ChatState` already exists for this chat, calls `ChatsSvc.updateChat(c, override: true)`; otherwise (brand-new chat) calls `ChatsSvc.addChat(c, immediate: true)` — `updateChat()` is a no-op when no `ChatState` exists yet, so this branch is required for a chat's very first message.
    - Calls `ChatsSvc.updateChatLatestMessage(c.guid, saved)`.
    - Re-fires `ContactsSvcV2.notifyHandlesUpdated()` after the `ChatState` is guaranteed to exist (covers the brand-new-chat case).
@@ -146,7 +146,7 @@ Routing by `MessageEventType`:
 Back in `Chat.addMessage()` on the calling side (still a "pure DB" step, not gated on isolate):
 - If `isNewer`, links the hydrated message via `setLatestMessage()`, clears `dateDeleted` if set, and — only if the message isn't from this device and `SettingsSvc.settings.unarchiveOnNewMessage` is enabled — unarchives the chat.
 - Calls `chat.saveAsync()` unconditionally to persist chat-level field mirroring.
-- If `isNewer`, toggles unread status: `toggleHasUnreadAsync(false, ...)` if the message is from this device, `toggleHasUnreadAsync(true, ...)` otherwise.
+- If `isNewer`, toggles unread status: `toggleHasUnreadAsync(false, ...)` if the message is from this device **or already has a real `dateRead`**, `toggleHasUnreadAsync(true, ...)` otherwise.
 - If the message is a participant-add/remove event, kicks off `serverSyncParticipantsAsync()` to re-fetch authoritative participant data from the server.
 
 For a temp → real GUID swap, `Message.replaceMessage()` → `MessageInterface.replaceMessage()` follows the same isolate routing pattern and atomically updates the GUID on the existing record.
@@ -164,10 +164,12 @@ For a temp → real GUID swap, `Message.replaceMessage()` → `MessageInterface.
 
 This happens inside `Chat.addMessage()` (see Step 5), not as a separate call from `IncomingMessageHandler`:
 - If the new message is **newer** and **not from this device**, and the chat was archived, and `SettingsSvc.settings.unarchiveOnNewMessage` is enabled: `chat.toggleArchivedAsync(false)` — unarchives it automatically. (If that setting is off, an archived chat stays archived even on a new incoming message.)
-- If the new message is **newer** and **from this device**: `chat.toggleHasUnreadAsync(false, ...)` — clears the unread badge.
-- If the new message is **newer** and **not from this device**: `chat.toggleHasUnreadAsync(true, ...)` — marks the chat as having an unread message. (`IncomingMessageHandler` then immediately clears this back to `false` in-memory if the chat happens to be the currently-active/open chat — see Step 4, new-message step 8.)
+- If the new message is **newer** and **from this device** or already has a real `dateRead`: `chat.toggleHasUnreadAsync(false, ...)` — clears the unread badge.
+- If the new message is **newer** and **not from this device** and has no `dateRead`: `chat.toggleHasUnreadAsync(true, ...)` — marks the chat as having an unread message. (`IncomingMessageHandler` then immediately clears this back to `false` in-memory if the chat is active, already read on another device, or was just marked read via `chat-read-status-changed` — see Step 4, new-message step 8.)
 
 These go through `ChatInterface`/`saveAsync()` → ObjectBox in the isolate, same as the message write.
+
+When another Apple device marks the chat read, the server emits `chat-read-status-changed`. `ActionHandler` routes that through `ChatsSvc.setChatHasUnread(chat, !read, privateMark: false)` so `ChatState.hasUnreadMessage` updates (conversation-list tiles observe that field, not the ObjectBox row) and a recently-read TTL starts. Trailing `new-message` events for the same guid within that window do not re-paint the unread dot.
 
 ---
 
