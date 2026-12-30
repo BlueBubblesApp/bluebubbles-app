@@ -27,8 +27,9 @@ This update brings polls, text effects, hover actions on Desktop, better bubbles
 
 - **Create & Vote in Polls** - Also add choices to existing polls (macOS 26+)
 - **Send Text Effects & Formatting** - Use bold, italic, underline, strikethrough, and animated effects in your messages (macOS 15+)
-- **React with Any Emoji** - Also set any emoji as the quick tapback (macOS 15+)
+- **React with Any Emoji** - Also set any emoji as the quick tapback, or add them to notification buttons on Desktop (macOS 15+)
 - **Send Stickers** - Drag stickers from the Mac's library onto a message, or use them as tapbacks (macOS 15+). Requires Pro
+- **See Stickers Where They Were Placed** - Stickers on messages now show where the sender put them
 - **Create & Send Genmoji** - Requires Pro, and Apple Intelligence on the Mac
 - [Android] **Play GamePigeon Games** - Uses the OpenPigeon app. Requires Pro
 - **Start FaceTime Calls** - Call someone from chat details
@@ -52,7 +53,9 @@ This update brings polls, text effects, hover actions on Desktop, better bubbles
 - A slow attachment upload no longer holds up messages in other chats
 - New chats match the recipient's service (iMessage or SMS)
 - Emoji and mention suggestions show up without a delay
+- Folding, unfolding, or rotating a device, or resizing the window, keeps the current chat and any page open over it
 - Opening Settings or Find My in the split view no longer closes the current chat
+- Find My shows its lists and map side by side on larger screens
 - Screen readers can now reach the chat list in the split view
 - The error for a message that failed to send can be selected and copied
 - Clearing the logs asks for confirmation first (@4o4R)
@@ -71,6 +74,7 @@ This update brings polls, text effects, hover actions on Desktop, better bubbles
 - Arrange the text field buttons by dragging them, and choose which ones go in the + menu
 - Easier editing of notification buttons, with a live preview on Windows
 - Voice messages show their transcript
+- Escape now goes back on every page
 - [Windows] Pictures copied from a message can be pasted into apps that only take images, like Paint (@Snake98bm)
 - [Linux] Unread badge on the dock and launcher icons (@chapelsoftware)
 - [Linux] `imessage://` links now open in the app
@@ -86,7 +90,11 @@ This update brings polls, text effects, hover actions on Desktop, better bubbles
 - Fixes messages being marked as failed while the server was still sending them
 - Fixes received photos showing "iMessage Error (Code 35)" even though they arrived
 - Fixes failed sends not showing a notification while settings are open over the chat
+- Fixes new messages being marked as read while another page is covering the chat
 - Fixes chats with both iMessage and SMS counting the same person twice and showing as a group
+- Fixes "Unknown group event" showing in group chats when the group photo is resent
+- Fixes quoted replies sometimes showing the wrong message
+- Fixes a large gap above the message menu that hid some of its actions (iOS skin only)
 - Fixes the app holding on to a local server address after leaving that network
 - Fixes the first sync's progress not reaching 100%
 - Fixes slow database upgrades from v1.15
@@ -115,6 +123,7 @@ This update brings polls, text effects, hover actions on Desktop, better bubbles
 - Fixes the Private API prompt never showing after setup (@SirTrek)
 - Fixes notifications and shares sometimes opening the wrong chat or the chat list
 - Fixes tapping a FaceTime notification sometimes opening the chat list or an older call (@franklinho)
+- Fixes files and contact cards not opening from bubbles after the first bubble is closed
 - Fixes missing video thumbnails in the photo picker
 - Fixes `.mov` videos and Live Photos not saving or not showing in the gallery (@brndn-do)
 - Fixes the message box losing focus after sending with a physical keyboard's Enter key
@@ -129,6 +138,7 @@ This update brings polls, text effects, hover actions on Desktop, better bubbles
 - Fixes the message box not accepting text after resizing the window between the single and split view
 - Fixes FaceTime notifications ringing forever (@nickwolf)
 - Fixes videos not showing a preview in chat details
+- Fixes the time shown on voice messages while playing
 - Fixes reactions showing full names instead of first names
 - Fixes contact nicknames not showing
 - Fixes Enter adding a new line instead of sending in a new chat (@4o4R)
@@ -137,6 +147,7 @@ This update brings polls, text effects, hover actions on Desktop, better bubbles
 - Fixes the arrow keys and Escape not working in the fullscreen viewer (@omeyz)
 - Fixes mentions showing a click cursor when clicking them does nothing (@4o4R)
 - Fixes some menus staying open after clicking the other side of the split view
+- Fixes window effect changes not applying to the chat list until a restart
 - [Windows] Fixes the window turning white or freezing after sleep
 - [Windows] Fixes the app staying open when Windows shuts down or an update is installed
 - [Linux] Fixes "Quit" in the dock not closing the app (@NelsonScott)
