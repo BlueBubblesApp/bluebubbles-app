@@ -2,16 +2,11 @@ name: Nightly
 
 # Builds master once a day if it changed, publishes the snap to edge, and posts the download links to Discord.
 # The builds are normal manual runs of the two build workflows, so desktop versions keep counting up with the others.
-# Running it on another branch builds that branch, without publishing the snap.
 
 on:
   schedule:
     - cron: "17 9 * * *"
   workflow_dispatch:
-  # Temporary, for testing this before it is on master
-  push:
-    branches:
-      - joel/feat/nightly-builds
 
 permissions:
   contents: read
@@ -22,7 +17,7 @@ concurrency:
 
 jobs:
   nightly:
-    if: github.repository == 'BlueBubblesApp/bluebubbles-app'
+    if: github.repository == 'BlueBubblesApp/bluebubbles-app' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     env:
@@ -38,7 +33,7 @@ jobs:
       - name: Check for changes
         id: changes
         run: |
-          last=$(gh run list --workflow nightly.yml --branch "$GITHUB_REF_NAME" --status success --limit 1 --json headSha --jq '.[0].headSha // empty')
+          last=$(gh run list --workflow nightly.yml --branch master --status success --limit 1 --json headSha --jq '.[0].headSha // empty')
           echo "last=$last" >> "$GITHUB_OUTPUT"
           if [ "$last" = "$GITHUB_SHA" ] && [ "$GITHUB_EVENT_NAME" = schedule ]; then
             echo "No changes since the last nightly." >> "$GITHUB_STEP_SUMMARY"
@@ -49,17 +44,15 @@ jobs:
       - name: Build
         id: build
         if: steps.changes.outputs.changed == 'true'
-        env:
-          PUBLISH_SNAP: ${{ github.ref == 'refs/heads/master' }}
         run: |
           newest() {
-            gh run list --workflow "$1" --branch "$GITHUB_REF_NAME" --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId // 0'
+            gh run list --workflow "$1" --branch master --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId // 0'
           }
           start() {
             local workflow=$1 before id
             shift
             before=$(newest "$workflow")
-            gh workflow run "$workflow" --ref "$GITHUB_REF_NAME" "$@" >&2
+            gh workflow run "$workflow" --ref master "$@" >&2
             for _ in {1..30}; do
               sleep 5
               id=$(newest "$workflow")
@@ -71,7 +64,7 @@ jobs:
             echo "::error::The $workflow run didn't start." >&2
             return 1
           }
-          desktop=$(start desktop-builds.yml -f publish_snap="$PUBLISH_SNAP")
+          desktop=$(start desktop-builds.yml -f publish_snap=true)
           # Android builds don't have a test version of their own, so this one gets the desktop build's.
           version=$(bash .github/scripts/test-version.sh "$(gh run view "$desktop" --json number --jq .number)")
           test -n "$version"

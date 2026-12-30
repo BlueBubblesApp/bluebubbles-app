@@ -47,10 +47,13 @@ jobs:
     # Needed by the release attach step on the apk leg.
     permissions:
       contents: write
-    # Keeps the keystore secrets out of reach of workflows on other branches. Add a
+    # Holds the keystore secrets, so only jobs that name it get them. Any branch can. Add a
     # required reviewer under Settings > Environments if you want runs that touch the
     # signing key to need approval.
-    environment: android-release
+    environment:
+      name: android-release
+      # Only used for its secrets, so keep it off the Deployments page
+      deployment: false
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
