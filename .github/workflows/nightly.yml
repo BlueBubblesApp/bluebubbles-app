@@ -139,7 +139,8 @@ jobs:
               head -n "$1" <<< "$changes"
               if [ "$total" -gt "$1" ]; then echo "- and $((total - $1)) more"; fi
             fi
-            printf '\n---\n\n## Downloads\n-# GitHub login required\n'
+            printf '\n---\n\n## Downloads\n-# GitHub login required.\n'
+            printf -- '-# Nightly builds can be unstable. Desktop users should back up their data before using one.\n'
             printf -- '- Windows: %s\n' "$windows"
             printf -- '- Android: %s\n' "$apk"
             printf -- '- Linux: %s, %s\n' "$tar_x64" "$tar_arm"
