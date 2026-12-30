@@ -146,7 +146,7 @@ This update brings polls, text effects, hover actions on Desktop, better bubbles
 - Fixes the arrow keys and Escape not working in the fullscreen viewer (@omeyz)
 - Fixes mentions showing a click cursor when clicking them does nothing (@4o4R)
 - Fixes some menus staying open after clicking the other side of the split view
-- Fixes window effect changes not applying to the chat list until a restart
+- [Windows] Fixes window effect changes not applying to the chat list until a restart
 - [Windows] Fixes the window turning white or freezing after sleep
 - [Windows] Fixes the app staying open when Windows shuts down or an update is installed
 - [Linux] Fixes "Quit" in the dock not closing the app (@NelsonScott)

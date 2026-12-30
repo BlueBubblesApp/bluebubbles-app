@@ -81,8 +81,9 @@
         <ul>
           <li>Create &amp; Vote in Polls - Also add choices to existing polls (macOS 26+)</li>
           <li>Send Text Effects &amp; Formatting - Use bold, italic, underline, strikethrough, and animated effects in your messages (macOS 15+)</li>
-          <li>React with Any Emoji - Also set any emoji as the quick tapback (macOS 15+)</li>
+          <li>React with Any Emoji - Also set any emoji as the quick tapback, or add them to notification buttons (macOS 15+)</li>
           <li>Send Stickers - Drag stickers from the Mac's library onto a message, or use them as tapbacks (macOS 15+). Requires Pro</li>
+          <li>See Stickers Where They Were Placed - Stickers on messages now show where the sender put them</li>
           <li>Create &amp; Send Genmoji - Requires Pro, and Apple Intelligence on the Mac</li>
           <li>Start FaceTime Calls - Call someone from chat details</li>
           <li>See Scheduled Messages - Messages scheduled with Apple's Send Later show as scheduled until they're sent (macOS 15+)</li>
@@ -102,6 +103,7 @@
           <li>A slow attachment upload no longer holds up messages in other chats</li>
           <li>New chats match the recipient's service (iMessage or SMS)</li>
           <li>Emoji and mention suggestions show up without a delay</li>
+          <li>Resizing the window keeps the current chat and any page open over it</li>
           <li>Opening Settings or Find My in the split view no longer closes the current chat</li>
           <li>Screen readers can now reach the chat list in the split view</li>
           <li>The error for a message that failed to send can be selected and copied</li>
@@ -109,6 +111,7 @@
           <li>Arrange the text field buttons by dragging them, and choose which ones go in the + menu</li>
           <li>Easier editing of notification buttons</li>
           <li>Voice messages show their transcript</li>
+          <li>Escape now goes back on every page</li>
           <li>Unread badge on the dock and launcher icons</li>
           <li>imessage:// links now open in the app</li>
         </ul>
@@ -119,7 +122,12 @@
           <li>Fixes messages being marked as failed while the server was still sending them</li>
           <li>Fixes received photos showing "iMessage Error (Code 35)" even though they arrived</li>
           <li>Fixes failed sends not showing a notification while settings are open over the chat</li>
+          <li>Fixes new messages being marked as read while a photo or video is open in fullscreen</li>
           <li>Fixes chats with both iMessage and SMS counting the same person twice and showing as a group</li>
+          <li>Fixes "Unknown group event" showing in group chats when the group photo is resent</li>
+          <li>Fixes quoted replies sometimes showing the wrong message</li>
+          <li>Fixes voice message times missing the seconds at whole minutes, like 1:00</li>
+          <li>Fixes a large gap above the message menu that hid some of its actions (iOS skin only)</li>
           <li>Fixes the app holding on to a local server address after leaving that network</li>
           <li>Fixes the first sync's progress not reaching 100%</li>
           <li>Fixes slow database upgrades from v1.15</li>
