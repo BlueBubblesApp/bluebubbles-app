@@ -72,7 +72,11 @@ jobs:
             return 1
           }
           desktop=$(start desktop-builds.yml -f publish_snap="$PUBLISH_SNAP")
-          android=$(start android-builds.yml -f nightly=true)
+          # Android builds don't have a test version of their own, so this one gets the desktop build's.
+          version=$(bash .github/scripts/test-version.sh "$(gh run view "$desktop" --json number --jq .number)")
+          test -n "$version"
+          android=$(start android-builds.yml -f nightly_version="$version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
           echo "android=$android" >> "$GITHUB_OUTPUT"
 
@@ -95,6 +99,7 @@ jobs:
         env:
           WEBHOOK: ${{ secrets.DISCORD_NIGHTLY_WEBHOOK }}
           LAST: ${{ steps.changes.outputs.last }}
+          VERSION: ${{ steps.build.outputs.version }}
           DESKTOP: ${{ steps.build.outputs.desktop }}
           ANDROID: ${{ steps.build.outputs.android }}
         run: |
@@ -118,7 +123,7 @@ jobs:
           # A merge commit's subject only names the branch; the PR title is the first line of its body.
           changes=''
           if [ -n "$LAST" ] && git merge-base --is-ancestor "$LAST" "$GITHUB_SHA"; then
-            changes=$(git log --first-parent --format='%s%x1f%b%x1e' "$LAST..$GITHUB_SHA" | awk '
+            changes=$(git log --first-parent --format='%s%x1f%b%x1e' "$LAST..$GITHUB_SHA" | awk -v pulls="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/pull" '
               BEGIN { RS = "\036"; FS = "\037" }
               {
                 sub(/^\n/, "", $1)
@@ -126,32 +131,46 @@ jobs:
                 split($2, body, "\n")
                 title = $1
                 if (match($1, /^Merge pull request #[0-9]+/) && body[1] != "") {
-                  title = body[1] " (" substr($1, 20, RLENGTH - 19) ")"
+                  number = substr($1, 21, RLENGTH - 20)
+                  title = substr(body[1], 1, 100) " ([#" number "](" pulls "/" number "))"
                 }
-                if (++n <= 15) print "- " title
-              }
-              END { if (n > 15) print "- and " (n - 15) " more" }')
+                print "- " title
+              }')
           fi
 
-          {
-            printf -- '- **Windows:** %s\n' "$windows"
-            printf -- '- **Android:** %s (installs next to the normal app)\n' "$apk"
-            printf -- '- **Linux:** %s, %s\n' "$tar_x64" "$tar_arm"
-            printf -- '- **Flatpak:** %s, %s\n' "$flatpak_x64" "$flatpak_arm"
-            printf -- '- **Snap:** `snap install bluebubbles --edge`\n'
-            printf '\nDownloads need a GitHub account. Windows warns about the installer because nightlies are not signed. '
-            printf 'On desktop, back up your data first: a nightly replaces the normal app.\n'
-            if [ -n "$changes" ]; then printf '\n**Changes**\n%s\n' "$changes"; fi
-          } > message.md
-          title="Nightly $(date -u +%F)"
-          commit="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA"
-          # The summary shows the same message, so it can be checked without the webhook.
-          { printf '\n## [%s](%s)\n\n' "$title" "$commit"; cat message.md; } >> "$GITHUB_STEP_SUMMARY"
+          message() {
+            printf '# Nightly %s\n' "$VERSION"
+            if [ -n "$changes" ]; then
+              printf '## Changes\n-# [%s...%s](%s)\n' "${LAST::7}" "${GITHUB_SHA::7}" \
+                "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/${LAST::9}...${GITHUB_SHA::9}"
+              head -n "$1" <<< "$changes"
+              if [ "$total" -gt "$1" ]; then echo "- and $((total - $1)) more"; fi
+            fi
+            printf '\n---\n\n## Downloads\n-# GitHub login required\n'
+            printf -- '- Windows: %s\n' "$windows"
+            printf -- '- Android: %s\n' "$apk"
+            printf -- '- Linux: %s, %s\n' "$tar_x64" "$tar_arm"
+            printf -- '- Flatpak: %s, %s\n' "$flatpak_x64" "$flatpak_arm"
+            printf -- '- Snap: [latest/edge](https://snapcraft.io/bluebubbles)\n'
+          }
+          # Discord's limit is 4000 characters, so list as many changes as fit.
+          total=$(wc -l <<< "$changes")
+          shown=$total
+          while [ "$shown" -gt 0 ] && [ "$(message "$shown" | wc -m)" -gt 4000 ]; do shown=$((shown - 1)); done
+          message "$shown" > message.md
+          # The summary shows the same message, so it can be checked without the webhook. GitHub doesn't have Discord's -#
+          # for small text.
+          { echo; sed 's/^-# \(.*\)/\n<sub>\1<\/sub>/' message.md; } >> "$GITHUB_STEP_SUMMARY"
 
           if [ -z "$WEBHOOK" ]; then
             echo "::warning::DISCORD_NIGHTLY_WEBHOOK isn't set, so nothing was posted."
             exit 0
           fi
-          jq -n --rawfile text message.md --arg title "$title" --arg url "$commit" \
-            '{embeds: [{title: $title, url: $url, description: $text[:4096]}], allowed_mentions: {parse: []}}' |
-            curl --fail-with-body -sS -H 'Content-Type: application/json' -d @- "$WEBHOOK"
+          # Discord doesn't support --- in text, so the parts go in separate text blocks (type 10) with dividers (type 14)
+          # between them. That needs flag 32768 and with_components.
+          jq -n --rawfile text message.md '{
+            flags: 32768,
+            allowed_mentions: {parse: []},
+            components: ($text | split("\n\n---\n\n") | map([{type: 14}, {type: 10, content: .}]) | add | .[1:])
+          }' |
+            curl --fail-with-body -sS -H 'Content-Type: application/json' -d @- "$WEBHOOK?with_components=true"

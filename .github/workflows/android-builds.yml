@@ -17,10 +17,9 @@ on:
       - "v*"
   workflow_dispatch:
     inputs:
-      nightly:
-        description: "Only build the alpha app, which installs next to the normal one"
-        type: boolean
-        default: false
+      nightly_version:
+        description: "Only build the alpha app, which installs next to the normal one, with this version (e.g. 2.2.0.5)"
+        type: string
 
 permissions:
   contents: read
@@ -57,7 +56,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        flavor: ${{ fromJSON(inputs.nightly && '["alpha"]' || '["prod", "prodNoAa"]') }}
+        flavor: ${{ fromJSON(inputs.nightly_version && '["alpha"]' || '["prod", "prodNoAa"]') }}
     env:
       TARGET: ${{ matrix.flavor == 'prodNoAa' && 'appbundle' || 'apk' }}
       EXT: ${{ matrix.flavor == 'prodNoAa' && 'aab' || 'apk' }}
@@ -149,7 +148,10 @@ jobs:
         # fallback into a hard error.
         env:
           BB_REQUIRE_RELEASE_SIGNING: "true"
-        run: fvm flutter build ${{ env.TARGET }} --release --flavor ${{ matrix.flavor }} --no-pub
+          NIGHTLY_VERSION: ${{ inputs.nightly_version }}
+        run: |
+          fvm flutter build ${{ env.TARGET }} --release --flavor ${{ matrix.flavor }} --no-pub \
+            ${NIGHTLY_VERSION:+"--build-name=$NIGHTLY_VERSION"}
 
       # Only the gradle build needs the keystore, so drop it before anything else runs.
       - name: Remove signing material
