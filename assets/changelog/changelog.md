@@ -55,7 +55,6 @@ This update brings polls, text effects, hover actions on Desktop, better bubbles
 - Emoji and mention suggestions show up without a delay
 - Folding, unfolding, or rotating a device, or resizing the window, keeps the current chat and any page open over it
 - Opening Settings or Find My in the split view no longer closes the current chat
-- Find My shows its lists and map side by side on larger screens
 - Screen readers can now reach the chat list in the split view
 - The error for a message that failed to send can be selected and copied
 - Clearing the logs asks for confirmation first (@4o4R)
@@ -90,10 +89,11 @@ This update brings polls, text effects, hover actions on Desktop, better bubbles
 - Fixes messages being marked as failed while the server was still sending them
 - Fixes received photos showing "iMessage Error (Code 35)" even though they arrived
 - Fixes failed sends not showing a notification while settings are open over the chat
-- Fixes new messages being marked as read while another page is covering the chat
+- Fixes new messages being marked as read while a photo or video is open in fullscreen
 - Fixes chats with both iMessage and SMS counting the same person twice and showing as a group
 - Fixes "Unknown group event" showing in group chats when the group photo is resent
 - Fixes quoted replies sometimes showing the wrong message
+- Fixes voice message times missing the seconds at whole minutes, like 1:00
 - Fixes a large gap above the message menu that hid some of its actions (iOS skin only)
 - Fixes the app holding on to a local server address after leaving that network
 - Fixes the first sync's progress not reaching 100%
@@ -138,7 +138,6 @@ This update brings polls, text effects, hover actions on Desktop, better bubbles
 - Fixes the message box not accepting text after resizing the window between the single and split view
 - Fixes FaceTime notifications ringing forever (@nickwolf)
 - Fixes videos not showing a preview in chat details
-- Fixes the time shown on voice messages while playing
 - Fixes reactions showing full names instead of first names
 - Fixes contact nicknames not showing
 - Fixes Enter adding a new line instead of sending in a new chat (@4o4R)
