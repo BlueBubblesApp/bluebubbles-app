@@ -81,6 +81,21 @@ static gboolean window_map_cb(GtkWidget* window, GdkEvent* event, FlView* view) 
   return FALSE;
 }
 
+static gboolean relayout_view_cb(gpointer view) {
+  queue_resize_leaves(GTK_WIDGET(view), nullptr);
+  return G_SOURCE_REMOVE;
+}
+
+// On Wayland, Flutter 3.50 draws the view at its old position when it moves without changing size, e.g. when the header
+// bar is hidden and the window resized at once. Lay it out again, once this layout is done, so Flutter sees the move.
+static void view_size_allocate_cb(GtkWidget* view, GtkAllocation* allocation, gpointer) {
+  static gint last_x = 0, last_y = 0;
+  if (allocation->x == last_x && allocation->y == last_y) return;
+  last_x = allocation->x;
+  last_y = allocation->y;
+  g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, relayout_view_cb, g_object_ref(view), g_object_unref);
+}
+
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
@@ -164,6 +179,7 @@ static void my_application_activate(GApplication* application) {
   gtk_container_add(GTK_CONTAINER(window), overlay);
   gtk_widget_show(overlay);
   g_signal_connect(window, "map-event", G_CALLBACK(window_map_cb), view);
+  g_signal_connect(view, "size-allocate", G_CALLBACK(view_size_allocate_cb), nullptr);
 
   if (!started_minimized(self->dart_entrypoint_arguments)) {
     gtk_overlay_add_overlay(GTK_OVERLAY(overlay), create_splash_widget());
