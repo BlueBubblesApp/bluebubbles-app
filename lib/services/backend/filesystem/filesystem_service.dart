@@ -169,17 +169,21 @@ class FilesystemService {
       final old = Directory(join(appDocDir.path, basename(path)));
       if (!old.existsSync()) continue;
       try {
-        if (!Directory(path).existsSync()) {
-          await old.rename(path);
-          continue;
-        }
-        for (final child in old.listSync()) {
-          final target = join(path, basename(child.path));
-          if (FileSystemEntity.typeSync(target) == FileSystemEntityType.notFound) await child.rename(target);
-        }
-        await old.delete(recursive: true);
+        await _moveMissing(old, path);
+        if (old.existsSync()) await old.delete(recursive: true);
       } catch (e) {
         debugPrint("Failed to move ${old.path}: $e");
+      }
+    }
+  }
+
+  /// Moves [from] to [to]. For a folder that's already there, moves only what it's missing, at any depth.
+  Future<void> _moveMissing(FileSystemEntity from, String to) async {
+    if (FileSystemEntity.typeSync(to) == FileSystemEntityType.notFound) {
+      await from.rename(to);
+    } else if (from is Directory) {
+      for (final child in from.listSync()) {
+        await _moveMissing(child, join(to, basename(child.path)));
       }
     }
   }

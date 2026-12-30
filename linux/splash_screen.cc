@@ -189,7 +189,7 @@ void BuildVersionLine(char* out, size_t n) {
   const char* tag = "";
   if (g_getenv("FLATPAK_ID") != nullptr) {
     tag = " (Flatpak)";
-  } else if (g_getenv("SNAP") != nullptr) {
+  } else if (g_strcmp0(g_getenv("SNAP_NAME"), "bluebubbles") == 0) {  // Same check as isSnap in Dart
     tag = " (Snap)";
   }
   g_snprintf(out, n, "v%s%s", version, tag);
