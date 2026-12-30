@@ -11,6 +11,7 @@ Handles messages with Apple payload data: URL previews, Apple Pay, Game Pigeon i
 | `url_preview_controller.dart` | All fetch/cache/policy wiring for the preview card |
 | `cupertino_url_preview.dart` | iOS skin (20px corners, blur-fill image) |
 | `expressive_url_preview.dart` | Material/Samsung skin, M3 Expressive |
+| `location_map.dart` | Map with a pin at the top of a location attachment's card, in both skins |
 | `apple_pay.dart` | Apple Pay request / confirmation UI |
 | `game_pigeon.dart` | Game Pigeon game invitation card |
 | `embedded_media.dart` | Maps, Apple Music, iBooks, and other embedded content types |

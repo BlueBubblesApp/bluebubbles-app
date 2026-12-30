@@ -9,6 +9,7 @@ import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:get/get.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:path/path.dart' show basename;
 import 'package:universal_io/io.dart';
 
@@ -96,6 +97,9 @@ class UrlPreviewController {
 
   /// Replaces [data] for the location variant, once the Maps page resolves.
   final Rxn<UrlPreviewData> dataOverride = Rxn<UrlPreviewData>();
+
+  /// Where the location variant is, for the map on its card.
+  final Rxn<LatLng> coordinates = Rxn<LatLng>();
 
   /// Plugin-payload attachment content (Apple Music and friends).
   final Rxn<Object> content = Rxn<Object>();
@@ -527,8 +531,12 @@ class UrlPreviewController {
         .replaceAll("http:", "https:")
         .replaceAll("/?", "/place?")
         .replaceAll(",", "%2C");
-    if (mapsUrl == null) return;
+    // The map comes from another site, so it follows the link preview setting
+    final msg = message;
+    final showMap = msg != null && await MetadataHelper.shouldAutoFetch(msg);
+    if (mapsUrl == null || _disposed) return;
 
+    if (showMap) coordinates.value = _parseCoordinates(mapsUrl);
     dataOverride.value = UrlPreviewData(title: data.title, siteName: data.siteName)..url = mapsUrl;
 
     // A single fetch covers both halves of this: `AppleMapsSiteParser` pulls the
@@ -546,6 +554,15 @@ class UrlPreviewController {
     override.summary = metadata.description ?? metadata.title;
     override.url = metadata.canonicalUrl ?? mapsUrl;
     dataOverride.refresh();
+  }
+
+  LatLng? _parseCoordinates(String mapsUrl) {
+    final query = Uri.tryParse(mapsUrl)?.queryParameters;
+    final values = (query?['ll'] ?? query?['coordinate'])?.split(',').map(double.tryParse).toList();
+    if (values case [final latitude?, final longitude?] when latitude.abs() <= 90 && longitude.abs() <= 180) {
+      return LatLng(latitude, longitude);
+    }
+    return null;
   }
 
   /// Standard message URL previews.

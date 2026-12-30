@@ -1,5 +1,6 @@
 import 'dart:ui';
 
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/interactive/location_map.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/interactive/url_preview_controller.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/reply/reply_bubble.dart';
 import 'package:bluebubbles/app/state/message_state_scope.dart';
@@ -33,6 +34,7 @@ class CupertinoUrlPreview extends StatelessWidget {
       final message = MessageStateScope.maybeMessageOf(context);
       final inReply = ReplyScope.maybeOf(context) != null;
       final data = controller.effectiveData;
+      final coordinates = controller.coordinates.value;
 
       final Widget body;
       switch (controller.layout) {
@@ -50,7 +52,13 @@ class CupertinoUrlPreview extends StatelessWidget {
                 await launchUrl(Uri.parse(data.originalUrl ?? data.url!), mode: LaunchMode.externalApplication);
               }
             : null,
-        child: body,
+        child: coordinates == null || inReply
+            ? body
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [LocationMap(point: coordinates), body],
+              ),
       );
     });
   }
