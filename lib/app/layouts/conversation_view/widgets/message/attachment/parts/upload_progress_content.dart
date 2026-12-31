@@ -1,5 +1,4 @@
 import 'package:bluebubbles/app/components/circle_progress_bar.dart';
-import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/attachment/image_viewer.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/attachment/other_file.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/attachment/video_player.dart';
 import 'package:bluebubbles/app/state/attachment_state_scope.dart';
@@ -8,9 +7,8 @@ import 'package:bluebubbles/services/services.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
-/// Outgoing attachment: shows a preview (if available) at reduced opacity
-/// with a cancel button and, except on the iOS skin, an upload progress ring.
-/// The Obxs only rebuild the overlays on progress ticks.
+/// Stands in for an outgoing attachment that isn't drawn by its own viewer until it's sent: a preview (if available)
+/// under the [UploadOverlay].
 class UploadProgressContent extends StatelessWidget {
   const UploadProgressContent({
     super.key,
@@ -26,17 +24,6 @@ class UploadProgressContent extends StatelessWidget {
     final attachment = attachmentState.attachment;
     final previewFile = attachmentState.uploadPreviewFile.value;
     final isFromMe = MessageStateScope.of(context).isFromMe.value;
-    if (previewFile != null && attachment.mimeStart == "image" && !SettingsSvc.settings.highPerfMode.value) {
-      return Container(
-        color: context.theme.colorScheme.surfaceContainerHighest,
-        child: ImageViewer(
-          file: previewFile,
-          attachment: attachment,
-          isFromMe: isFromMe,
-          controller: cvController,
-        ),
-      );
-    }
     if (previewFile != null && attachment.mimeStart == "video" && !SettingsSvc.settings.highPerfMode.value) {
       return VideoPlayer(
         attachment: attachment,
@@ -53,20 +40,56 @@ class UploadProgressContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return UploadOverlay(
+      uploading: true,
+      dims: AttachmentStateScope.of(context).uploadPreviewFile.value != null,
+      isiOS: isiOS,
+      child: _buildPreview(context),
+    );
+  }
+}
+
+/// Draws [child] as an outgoing attachment that is [uploading]: dimmed, untappable, with a cancel button and, except
+/// on the iOS skin, an upload progress ring.
+///
+/// [child] keeps its place in the tree when [uploading] changes, so an attachment drawn by the same widget before
+/// and after it's sent keeps its state, and the dimming fades out rather than switching off.
+class UploadOverlay extends StatelessWidget {
+  const UploadOverlay({
+    super.key,
+    required this.uploading,
+    required this.isiOS,
+    required this.child,
+    this.dims = true,
+  });
+
+  final bool uploading;
+  final bool isiOS;
+  final Widget child;
+
+  /// Whether [child] is dimmed while uploading. A stand-in with no preview isn't.
+  final bool dims;
+
+  static const Duration _fade = Duration(milliseconds: 200);
+
+  @override
+  Widget build(BuildContext context) {
     final attachmentState = AttachmentStateScope.of(context);
-    final previewFile = attachmentState.uploadPreviewFile.value;
     final messageError = MessageStateScope.of(context).error.value;
     return Stack(
+      fit: StackFit.passthrough,
       children: [
-        Opacity(opacity: previewFile != null ? 0.8 : 1.0, child: _buildPreview(context)),
-        // Subtle tint over the preview while uploading.
-        Positioned.fill(
-          child: Container(
-            color: context.theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.2),
+        IgnorePointer(
+          ignoring: uploading,
+          child: AnimatedOpacity(
+            opacity: uploading && dims ? 0.64 : 1.0,
+            duration: _fade,
+            curve: Curves.easeOut,
+            child: child,
           ),
         ),
         // Top-left: circular cancel / waiting chip — styled like the Live photo tag.
-        if (messageError == 0)
+        if (uploading && messageError == 0)
           Positioned(
             top: 8,
             left: 8,
@@ -95,7 +118,7 @@ class UploadProgressContent extends StatelessWidget {
         // Top-right: pill backdrop (matches cancel button) with a smaller
         // progress ring inset inside it. The iOS skin shows a bar under the
         // message instead (MessageUploadProgress).
-        if (!isiOS)
+        if (uploading && !isiOS)
           Positioned(
             top: 8,
             right: 16,

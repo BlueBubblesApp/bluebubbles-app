@@ -23,6 +23,11 @@ Multi-attachment **collections** live in `collections/` → [CLAUDE.md](collecti
 
 **Download state**: `AttachmentHolder` holds an `Rx<dynamic> content` that is `null` until downloaded. Observes `AttachmentDownloadController` for progress updates. Auto-download is gated by `AttachmentsSvc.canAutoDownload()`.
 
+**Sending pictures**: a picture being sent is drawn from its upload copy by the same `ResolvedFileContent` /
+`ImageViewer` that draws it once sent (`AttachmentHolder._displayFile`), under an `UploadOverlay`. When the send is
+confirmed the file moves to the confirmed attachment's folder; `ImageViewer` keeps its last frame up until the moved
+file has loaded. See `../CLAUDE.md` → Send Confirmation.
+
 **`fill`**: When true, cover-expands into a parent-fixed frame and skips standalone bubble chrome. Collection parents own clip/shadow — see [collections/CLAUDE.md](collections/CLAUDE.md). Collection-specific behavior (fullscreen paging, gallery button) comes from `MediaCollectionScope`, not from extra params.
 
 **Controller**: Extends `CustomStateful<MessageWidgetController>`. Always set `forceDelete = false` in `initState()` — the message list owns the controller lifecycle.

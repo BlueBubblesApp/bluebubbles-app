@@ -14,6 +14,52 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:gif_view/gif_view.dart';
 
+/// An [Image.file] that shows [placeholder] until it has a frame, and from then on keeps that frame up while a new
+/// [file] decodes.
+class _HeldFileImage extends StatefulWidget {
+  const _HeldFileImage({
+    required this.file,
+    required this.width,
+    required this.cacheWidth,
+    required this.fit,
+    required this.placeholder,
+    required this.errorBuilder,
+  });
+
+  final File file;
+  final double? width;
+  final int? cacheWidth;
+  final BoxFit fit;
+  final Widget Function() placeholder;
+  final ImageErrorWidgetBuilder errorBuilder;
+
+  @override
+  State<_HeldFileImage> createState() => _HeldFileImageState();
+}
+
+class _HeldFileImageState extends State<_HeldFileImage> {
+  /// Whether the [Image] below has had a frame. With `gaplessPlayback` it then goes on drawing that frame while the
+  /// next file loads, though `frameBuilder` is given no frame number for it.
+  bool _hasFrame = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Image.file(
+      widget.file,
+      gaplessPlayback: true,
+      filterQuality: FilterQuality.high,
+      fit: widget.fit,
+      width: widget.width,
+      cacheWidth: widget.cacheWidth,
+      frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+        if (wasSynchronouslyLoaded || frame != null) _hasFrame = true;
+        return _hasFrame ? child : widget.placeholder();
+      },
+      errorBuilder: widget.errorBuilder,
+    );
+  }
+}
+
 class ImageViewer extends StatefulWidget {
   final PlatformFile file;
   final Attachment attachment;
@@ -53,12 +99,46 @@ class _ImageViewerState extends State<ImageViewer> with AutomaticKeepAliveClient
   Future<Uint8List?>? _gifBytesFuture;
   final RxBool _gifHovering = false.obs;
 
-  // Rotation-corrected, downsampled preview used for fast inline display.
-  Future<String?>? _previewPathFuture;
+  /// The file being drawn: the rotation-corrected, downsampled preview, or the attachment itself when no preview can
+  /// be made of it. Null until the first one is known.
+  ///
+  /// It changes only once the next one is known, so a picture stays up while its file moves (a send being confirmed
+  /// renames its folder).
+  String? _source;
+  bool _sourceIsOriginal = false;
+  int _sourceRequest = 0;
+
+  void _resolveSource() {
+    final path = file.path;
+    if (kIsWeb || path == null) return;
+    final request = ++_sourceRequest;
+    final known = AttachmentsSvc.knownPreviewPath(attachment);
+    if (known != null) {
+      _source = known;
+      _sourceIsOriginal = false;
+      return;
+    }
+    AttachmentsSvc.getOrCreateImagePreview(attachment, actualPath: path).then((preview) {
+      if (!mounted || request != _sourceRequest) return;
+      setState(() {
+        _source = preview ?? path;
+        _sourceIsOriginal = preview == null;
+      });
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant ImageViewer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.file.path != widget.file.path || oldWidget.attachment.guid != widget.attachment.guid) {
+      _resolveSource();
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    _resolveSource();
     // Migration path for attachments processed before orientation tracking
     // was added: opportunistically reprocess once, only for attachments
     // actually scrolled into view (never a bulk startup scan).
@@ -298,24 +378,21 @@ class _ImageViewerState extends State<ImageViewer> with AutomaticKeepAliveClient
         ),
       );
 
+      // Display space, width only; height is left out because it clips an image that shares a message with text.
+      Widget image(String path, {required ImageErrorWidgetBuilder errorBuilder}) => _HeldFileImage(
+        file: File(path),
+        width: widget.fill ? null : displayWidth,
+        cacheWidth: calculatedWidth,
+        fit: _fit,
+        placeholder: placeholder,
+        errorBuilder: errorBuilder,
+      );
+
       // Fallback: render the original file directly, used when preview
       // generation fails.
       Widget buildOriginalFallback() {
-        return Image.file(
-          File(file.path!),
-          gaplessPlayback: true,
-          filterQuality: FilterQuality.high,
-          fit: _fit,
-          width: widget.fill ? null : displayWidth,
-          // Commented out because it causes clipping issues
-          // when an image exists in the same message as text.
-          // height: displayHeight,
-          cacheWidth: calculatedWidth,
-          frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-            if (wasSynchronouslyLoaded) return child;
-            if (frame == null) return placeholder();
-            return child;
-          },
+        return image(
+          file.path!,
           errorBuilder: (context, object, stacktrace) => FutureBuilder<String?>(
             future: AttachmentsSvc.ensureImageCompatibility(attachment, actualPath: file.path),
             builder: (context, snapshot) {
@@ -331,21 +408,10 @@ class _ImageViewerState extends State<ImageViewer> with AutomaticKeepAliveClient
 
               if (snapshot.hasData && snapshot.data != null && snapshot.data != file.path) {
                 // Conversion successful, display converted image.
-                return Image.file(
-                  File(snapshot.data!),
-                  gaplessPlayback: true,
-                  filterQuality: FilterQuality.high,
-                  width: widget.fill ? null : displayWidth,
-                  // Commented out because it causes clipping issues
-                  // when an image exists in the same message as text.
-                  // height: displayHeight,
-                  cacheWidth: calculatedWidth,
-                  fit: _fit,
-                  frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-                    if (wasSynchronouslyLoaded) return child;
-                    if (frame == null) return placeholder();
-                    return child;
-                  },
+                return image(
+                  snapshot.data!,
+                  errorBuilder: (context, error, trace) =>
+                      _buildImageError(context, displayWidth, displayHeight, error, trace),
                 );
               }
 
@@ -356,45 +422,16 @@ class _ImageViewerState extends State<ImageViewer> with AutomaticKeepAliveClient
         );
       }
 
-      Widget buildPreview(String previewPath) {
-        return Image.file(
-          File(previewPath),
-          gaplessPlayback: true,
-          filterQuality: FilterQuality.high,
-          width: widget.fill ? null : displayWidth,
-          // Commented out because it causes clipping issues
-          // when an image exists in the same message as text.
-          // height: displayHeight,
-          cacheWidth: calculatedWidth,
-          fit: _fit,
-          frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-            if (wasSynchronouslyLoaded) return child;
-            if (frame == null) return placeholder();
-            return child;
-          },
-          errorBuilder: (context, object, stacktrace) => buildOriginalFallback(),
-        );
-      }
-
-      final knownPreview = AttachmentsSvc.knownPreviewPath(attachment);
-      if (knownPreview != null) {
-        imageWidget = buildPreview(knownPreview);
+      // While the first preview is still generating, hold the placeholder rather than decoding the full-resolution
+      // original: that decode is the expensive work the preview exists to avoid, and it would be thrown away moments
+      // later when the preview lands.
+      final source = _source;
+      if (source == null) {
+        imageWidget = placeholder();
+      } else if (_sourceIsOriginal) {
+        imageWidget = buildOriginalFallback();
       } else {
-        _previewPathFuture ??= AttachmentsSvc.getOrCreateImagePreview(attachment, actualPath: file.path);
-        imageWidget = FutureBuilder<String?>(
-          future: _previewPathFuture,
-          builder: (context, snapshot) {
-            // While the preview is still generating, hold the placeholder
-            // rather than decoding the full-resolution original — that decode
-            // is the expensive work the preview exists to avoid, and it would
-            // be thrown away moments later when the preview lands.
-            if (snapshot.connectionState != ConnectionState.done) return placeholder();
-            final previewPath = snapshot.data;
-            if (previewPath != null) return buildPreview(previewPath);
-            // Preview generation genuinely failed — fall back to the original.
-            return buildOriginalFallback();
-          },
-        );
+        imageWidget = image(source, errorBuilder: (context, object, stacktrace) => buildOriginalFallback());
       }
     }
 

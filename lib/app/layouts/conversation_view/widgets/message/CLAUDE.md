@@ -91,6 +91,24 @@ sent from this device while no bubble is in flight (the message list gate isn't 
 bottom of the room the list is making, so a text message sent with it pushes it up as it lands. With Send Later
 messages in view nothing flies, and the row slides in like a received one.
 
+## Send Confirmation
+
+When the server confirms a message this device sent, the message keeps its rows: the list renames their keys from the
+temp GUID to the real one (`../../pages/CLAUDE.md`) and `MessageState.isSending` turns false. Whatever a row draws
+differently while sending has to be a reactive property of widgets that stay mounted, never a different widget or a
+wrapper that comes and goes: anything below a change of tree shape is built again from scratch on that frame, and a
+picture would blank while it reloads. So:
+
+- the text bubble's darker fill comes from `BubbleFill`;
+- `SwipeToReplyWrapper` keeps its detector while swiping is off, with nothing to recognise;
+- an attachment's dimming (`SendingOpacityWrapper`, `UploadOverlay`) wraps the same child before and after, and fades
+  out;
+- a picture is drawn from its upload copy by the viewer that draws it once sent, and that viewer keeps its last frame
+  while the file, moved to the confirmed attachment's folder, loads again (`attachment/CLAUDE.md`).
+
+Video and other files still have a stand-in while they upload (`UploadProgressContent`), which their viewer replaces
+when the send is confirmed.
+
 ## Transcript Metrics
 
 Every measurement that has to line up across message widgets (list edge inset, avatar size / column / inset, tail
