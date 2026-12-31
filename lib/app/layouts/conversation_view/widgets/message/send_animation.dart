@@ -559,23 +559,36 @@ class _RenderFlightTransform extends RenderShiftedBox {
     );
   }
 
+  Matrix4? _scaleTransform(RenderBox child) {
+    final scale = SendFlight.scale(_time, child.size.height);
+    if (scale == 1.0) return null;
+    final childOffset = (child.parentData! as BoxParentData).offset;
+    // Scale about the middle of the child's trailing edge (Alignment.centerRight).
+    final pivot = childOffset + Offset(child.size.width, child.size.height / 2);
+    return Matrix4.identity()
+      ..translateByDouble(pivot.dx, pivot.dy, 0, 1)
+      ..scaleByDouble(scale, scale, 1, 1)
+      ..translateByDouble(-pivot.dx, -pivot.dy, 0, 1);
+  }
+
+  @override
+  void applyPaintTransform(RenderBox child, Matrix4 transform) {
+    final scaleTransform = _scaleTransform(child);
+    if (scaleTransform != null) transform.multiply(scaleTransform);
+    super.applyPaintTransform(child, transform);
+  }
+
   @override
   void paint(PaintingContext context, Offset offset) {
     final child = this.child;
     if (child == null) return;
     final childOffset = (child.parentData! as BoxParentData).offset;
-    final scale = SendFlight.scale(_time, child.size.height);
-    if (scale == 1.0) {
+    final transform = _scaleTransform(child);
+    if (transform == null) {
       layer = null;
       context.paintChild(child, offset + childOffset);
       return;
     }
-    // Scale about the middle of the child's trailing edge (Alignment.centerRight).
-    final pivot = childOffset + Offset(child.size.width, child.size.height / 2);
-    final transform = Matrix4.identity()
-      ..translateByDouble(pivot.dx, pivot.dy, 0, 1)
-      ..scaleByDouble(scale, scale, 1, 1)
-      ..translateByDouble(-pivot.dx, -pivot.dy, 0, 1);
     layer = context.pushTransform(
       needsCompositing,
       offset,
