@@ -127,7 +127,8 @@ class MessagesViewState extends State<MessagesView>
   /// The give rows have while the list scrolls (iOS skin); see [TranscriptDynamics].
   late final TranscriptDynamics _dynamics = TranscriptDynamics(vsync: this);
 
-  /// Where the finger was in the current scroll gesture, in global coordinates: the rows near it lag least.
+  /// The point the rows give around in the current scroll gesture, in global coordinates: the rows near it lag least.
+  /// It's the finger while it's down, then the content it let go of, which a fling carries off with it.
   double? _dragY;
 
   @override
@@ -481,15 +482,23 @@ class MessagesViewState extends State<MessagesView>
     _dynamics.enabled = _dynamicsAllowed;
     final delta = notification.scrollDelta;
     if (!_dynamics.enabled || delta == null) return;
-    final drag = notification.dragDetails;
-    if (drag != null) _dragY = drag.globalPosition.dy;
-    final metrics = notification.metrics;
-    // Without a finger (a scroll to the bottom, say), the rows by the composer lead
-    final box = context.findRenderObject() as RenderBox?;
-    final anchorY = _dragY ?? box?.localToGlobal(Offset(0, box.size.height)).dy ?? 0;
     // The list is reversed: scrolling toward older messages moves its content down
-    final onScreen = metrics.axisDirection == AxisDirection.up ? delta : -delta;
-    _dynamics.scrolled(onScreen, anchorY: anchorY, span: metrics.viewportDimension);
+    final onScreen = notification.metrics.axisDirection == AxisDirection.up ? delta : -delta;
+    final drag = notification.dragDetails;
+    final lastY = _dragY;
+    // Without a finger (a scroll to the bottom, say), the rows by the composer lead
+    final double anchorY;
+    if (drag != null) {
+      anchorY = drag.globalPosition.dy;
+      _dragY = anchorY;
+    } else if (lastY != null) {
+      anchorY = lastY + onScreen;
+      _dragY = anchorY;
+    } else {
+      final box = context.findRenderObject() as RenderBox?;
+      anchorY = box?.localToGlobal(Offset(0, box.size.height)).dy ?? 0;
+    }
+    _dynamics.scrolled(onScreen, anchorY: anchorY);
   }
 
   /// A fling starts loading as it begins if it will come to rest within range.
@@ -1175,12 +1184,9 @@ class MessagesViewState extends State<MessagesView>
                                       if (iOS && !kIsDesktop && !kIsWeb) {
                                         item = TranscriptDynamicsItem(
                                           dynamics: _dynamics,
-                                          // A sender's run of bubbles moves together: a message's parts, and the
-                                          // messages up to where a tail ends the run
-                                          continuesAbove: !row.isTop ||
-                                              (olderMessage != null &&
-                                                  !olderMessage.isGroupEvent &&
-                                                  !olderMessage.showTail(message)),
+                                          // Only parts of the same message stay locked together; separate messages
+                                          // stretch independently like native iOS Messages even within a sender run
+                                          continuesAbove: !row.isTop,
                                           gapAbove: gapAbove,
                                           child: item,
                                         );
