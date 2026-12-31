@@ -33,8 +33,9 @@ class DeliveredIndicatorObserver extends StatelessWidget {
   }
 }
 
-/// Isolated widget for error indicator
-/// Only rebuilds when error state changes
+/// The error button beside a message that failed to send. Only rebuilds when the error state changes.
+///
+/// It takes its room over a moment, so a message that fails while it's on screen slides aside for it.
 class ErrorIndicatorObserver extends StatelessWidget {
   const ErrorIndicatorObserver({
     super.key,
@@ -47,6 +48,15 @@ class ErrorIndicatorObserver extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 250),
+      curve: Curves.easeOutCubic,
+      alignment: AlignmentDirectional.centerEnd,
+      child: _button(context),
+    );
+  }
+
+  Widget _button(BuildContext context) {
     return Obx(() {
       final ms = MessageStateScope.of(context);
       final message = ms.message;

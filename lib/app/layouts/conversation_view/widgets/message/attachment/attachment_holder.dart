@@ -173,6 +173,20 @@ class _AttachmentHolderState extends State<AttachmentHolder> with ThemeHelpers {
     return attachment.displayBox(NavigationSvc.width(context) * 0.5, context.height * 0.6);
   }
 
+  /// The local file this attachment is drawn from, if there is one: the downloaded or sent file, or the copy being
+  /// uploaded while a picture is still sending or after a send failed.
+  ///
+  /// A picture is drawn from its upload copy by the viewer that draws it once sent, so nothing is replaced when the
+  /// send is confirmed. Other kinds have a stand-in until then ([UploadProgressContent]).
+  PlatformFile? _displayFile(AttachmentState state) {
+    final uploadCopy = state.uploadPreviewFile.value;
+    final resolved = state.resolvedFile.value;
+    if (message.isFromMe == true && (state.hasError.value || message.error > 0)) return uploadCopy ?? resolved;
+    if (resolved != null) return resolved;
+    final drawnByViewer = attachment.mimeStart == "image" && !SettingsSvc.settings.highPerfMode.value;
+    return state.isSending.value && drawnByViewer ? uploadCopy : null;
+  }
+
   EdgeInsetsGeometry _computePadding(
     AttachmentState state,
     bool hideAttachments,
@@ -191,10 +205,7 @@ class _AttachmentHolderState extends State<AttachmentHolder> with ThemeHelpers {
       return EdgeInsets.zero;
     }
 
-    // Treat an error preview the same as a resolved file — no extra padding.
-    final hasError = state.hasError.value || message.error > 0;
-    final effectiveFile =
-        state.resolvedFile.value ?? (hasError && message.isFromMe == true ? state.uploadPreviewFile.value : null);
+    final effectiveFile = _displayFile(state);
 
     // A reserved box means the placeholder is standing in for the image at its
     // exact final size, so it has to take the image's padding too — otherwise
@@ -267,29 +278,11 @@ class _AttachmentHolderState extends State<AttachmentHolder> with ThemeHelpers {
       );
     }
 
-    // Outgoing send failed — render the local file as normal so it shows next
-    // to the ErrorIndicatorObserver in MessageHolder (which handles the error UI).
-    final hasError = state.hasError.value || message.error > 0;
-    if (hasError && message.isFromMe == true) {
-      final previewFile = state.uploadPreviewFile.value ?? state.resolvedFile.value;
-      if (previewFile != null) {
-        return ResolvedFileContent(
-          file: previewFile,
-          audioTranscript: audioTranscript,
-          showTail: showTail,
-          isiOS: isiOS,
-          cvController: controller.cvController,
-          isInReply: isInReply,
-          forceAllCornersRounded: forceAllCornersRounded,
-          fill: fill,
-        );
-      }
-    }
-
-    // File is available — render it.
-    final file = state.resolvedFile.value;
+    // A file to draw: the resolved one, a picture's upload copy while it sends, or the local copy of a failed send
+    // (which shows next to the ErrorIndicatorObserver in MessageHolder, which handles the error UI).
+    final file = _displayFile(state);
     if (file != null) {
-      return ResolvedFileContent(
+      final content = ResolvedFileContent(
         file: file,
         audioTranscript: audioTranscript,
         showTail: showTail,
@@ -299,6 +292,11 @@ class _AttachmentHolderState extends State<AttachmentHolder> with ThemeHelpers {
         forceAllCornersRounded: forceAllCornersRounded,
         fill: fill,
       );
+      // Only an attachment from this device ever uploads
+      if (message.isFromMe != true) return content;
+      final hasError = state.hasError.value || message.error > 0;
+      final uploading = state.isSending.value && state.resolvedFile.value == null && !hasError;
+      return UploadOverlay(uploading: uploading, isiOS: isiOS, child: content);
     }
 
     // Upload in progress — show progress overlay (with optional preview).
@@ -375,9 +373,7 @@ class _AttachmentHolderState extends State<AttachmentHolder> with ThemeHelpers {
         // ignore: unused_local_variable
         final _ = state.hasError.value;
 
-        final hasError = state.hasError.value || message.error > 0;
-        final hasPreview = state.resolvedFile.value != null ||
-            (hasError && message.isFromMe == true && state.uploadPreviewFile.value != null);
+        final hasPreview = _displayFile(state) != null;
         // Message popup has no tight parent frame — skip cover-fill expand.
         final inPopup = PopupScope.maybeOf(context) != null;
         final fill = widget.fill && !inPopup;

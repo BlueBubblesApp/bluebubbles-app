@@ -12,7 +12,7 @@ Two entry-point widgets for the conversation screen.
 ## Handlers (`handlers/`)
 Extracted orchestration logic used by `messages_view.dart` / `conversation_view.dart`:
 - `drop_zone_manager.dart` — desktop drag-and-drop file target handling
-- `message_animation_orchestrator.dart` — coordinates entrance/highlight animations for messages in the list; the kind (sent = fades in) is fixed at insert and follows a GUID swap
+- `message_animation_orchestrator.dart` — coordinates entrance/highlight animations for messages in the list; the kind (`MessageInsertion`: received, flown to by the send bubble, or sent in place) is fixed at insert and follows a GUID swap
 - `message_list_diff.dart` — `MessageListDiff`: the removals / insertions that turn one list of row keys into another
 - `message_list_animation_config.dart` — animation timing/curve constants for the message list
 - `smart_replies_manager.dart` — fetches and manages Smart Reply suggestion state

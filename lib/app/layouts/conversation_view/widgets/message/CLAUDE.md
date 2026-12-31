@@ -68,8 +68,53 @@ between a message's parts (and around the sender name, properties, delivered lab
 Gaps only go above a row, never below: the send animation's landing target (`send_animation.dart`,
 `_animationBottomOffset`) is measured from the composer to the bottom edge of the list, which is the bottom of the
 newest row, plus `TranscriptMetrics.partSpacing` below the bubble inside it; change that spacing through the metric so
-the landing follows. The outgoing insert animation keeps a sent row at opacity 0 until 90% through; `ThreadLineAnchor` treats a
-row as not there yet while it fades in, so a thread hook doesn't appear before the bubble it points at.
+the landing follows.
+
+## Send Animation
+
+A sent text message's bubble flies from the composer to its row (`send_animation.dart`), moving as in native Messages
+(`shared/send_flight.dart`, `SendFlight`: every function takes the time since the send). The field fills with the
+bubble's colour, translucent at first, and its leading edge sweeps toward the trailing one at a steady rate with the
+text riding it, until the box is the bubble's width. The bubble then leaves the field, shrinking to about 0.77 of its
+size (taller bubbles shrink less), and one slightly underdamped spring carries it to its row and back to full size:
+it passes the row by a few percent once, and is at rest 700 ms after the send. Big emoji move the same way with no
+fill. The flying bubble is laid out with the same limits and padding as the `TextBubble` it lands on, so its text wraps
+the same way throughout.
+
+The row it lands on is in the list from the start (`MessageInsertion.flownTo`,
+`pages/handlers/message_animation_orchestrator.dart`): the list makes room for it at once, starting at full speed and
+easing out over 390 ms, while `SendLanding` (`services/ui/chat/send_landing.dart`) keeps the row invisible via
+`FlownRowVisibility` until the flying bubble reports it has landed. The row then paints visible on the next frame and
+reports back in a post-frame callback so the landed bubble is taken down on the following frame with zero gap and no
+timed delay. `ThreadLineAnchor` observes `FlownRowVisibility`'s `FadeTransition`, so a thread hook doesn't appear
+before the bubble it points at. A sent attachment, or any other message sent from this device with no bubble flying to
+it (`SendLanding.isTracking` is false — e.g. Reduce Motion, scrolled up, or a retry), gets
+`MessageInsertion.sentInPlace`: its row fades in over the first quarter second where it ends up, anchored to the bottom
+of the room the list is making, so a text message sent with it pushes it up as it lands. With Send Later messages in
+view nothing flies, and the row slides in like a received one.
+
+## Send Confirmation
+
+When the server confirms a message this device sent, the message keeps its rows: the list renames their keys from the
+temp GUID to the real one (`../../pages/CLAUDE.md`) and `MessageState.isSending` turns false. Whatever a row draws
+differently while sending has to be a reactive property of widgets that stay mounted, never a different widget or a
+wrapper that comes and goes: anything below a change of tree shape is built again from scratch on that frame, and a
+picture would blank while it reloads. So:
+
+- the text bubble's darker fill comes from `BubbleFill`, and `TextBubble` eases from one fill to the next;
+- `SwipeToReplyWrapper` keeps its detector while swiping is off, with nothing to recognise;
+- an attachment's dimming (`SendingOpacityWrapper`, `UploadOverlay`) wraps the same child before and after, and fades
+  out;
+- a picture is drawn from its upload copy by the viewer that draws it once sent, and that viewer keeps its last frame
+  while the file, moved to the confirmed attachment's folder, loads again (`attachment/CLAUDE.md`).
+
+Video and other files still have a stand-in while they upload (`UploadProgressContent`), which their viewer replaces
+when the send is confirmed.
+
+A send that fails keeps its rows the same way, whether or not Messages wrote a row for it (the message takes that
+row's GUID). The error button (`ErrorIndicatorObserver`) opens its room over a quarter second, so the bubble slides
+aside for it. If the bubble is still flying to its row, the failure reaches the row when the message list gate opens,
+after the bubble has landed (`OutgoingMessageHandler._finalizeOutgoingFailure`).
 
 ## Transcript Metrics
 

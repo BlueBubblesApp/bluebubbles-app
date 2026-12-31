@@ -58,9 +58,7 @@ class _SwipeToReplyWrapperState extends State<SwipeToReplyWrapper> {
   @override
   Widget build(BuildContext context) {
     // In the popup's copy a drag selects text instead
-    if (!widget.enabled || MessageCloneScope.of(context)) {
-      return widget.child;
-    }
+    if (MessageCloneScope.of(context)) return widget.child;
 
     if (!kIsDesktop || !widget.hasHoverBar) return _detector(context, null);
     // Everything but the mouse, which has the hover bar, or the message menu where the window is too narrow for the bar
@@ -69,7 +67,10 @@ class _SwipeToReplyWrapperState extends State<SwipeToReplyWrapper> {
 
   static final Set<PointerDeviceKind> _notMouse = PointerDeviceKind.values.toSet()..remove(PointerDeviceKind.mouse);
 
+  /// The detector stays in the tree while swiping is off (a message still sending, or being edited), with nothing to
+  /// recognise, so the bubble under it keeps its state when swiping turns on or off.
   Widget _detector(BuildContext context, Set<PointerDeviceKind>? devices) {
+    if (!widget.enabled) return GestureDetector(behavior: HitTestBehavior.deferToChild, child: widget.child);
     final message = MessageStateScope.messageOf(context);
     return GestureDetector(
       behavior: HitTestBehavior.deferToChild,

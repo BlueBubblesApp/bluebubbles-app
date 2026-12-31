@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:math';
-import 'dart:ui';
+import 'dart:ui' show lerpDouble;
 
 import 'package:async_task/async_task_extension.dart';
 import 'package:audio_waveforms/audio_waveforms.dart';
@@ -11,11 +11,12 @@ import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/services/ui/chat/send_data.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/bubble_fill.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/send_flight.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_metrics.dart';
 import 'package:flutter/material.dart';
-import 'package:get/get.dart';
+import 'package:flutter/rendering.dart';
 import 'package:mime_type/mime_type.dart';
-import 'package:simple_animations/simple_animations.dart';
 
 class SendAnimation extends CustomStateful<ConversationViewController> {
   const SendAnimation({super.key, required super.parentController});
@@ -24,10 +25,20 @@ class SendAnimation extends CustomStateful<ConversationViewController> {
   CustomState createState() => _SendAnimationState();
 }
 
-class _SendAnimationState extends CustomState<SendAnimation, SendData, ConversationViewController> {
+class _SendAnimationState extends CustomState<SendAnimation, SendData, ConversationViewController>
+    with SingleTickerProviderStateMixin {
+  /// The message whose bubble is in flight, or null when none is.
   Message? message;
-  Tween<double> tween = Tween<double>(begin: 1, end: 0);
-  Control control = Control.stop;
+
+  /// Runs once per flight; [SendFlight] turns its elapsed time into the bubble's motion.
+  late final AnimationController _flight = AnimationController(vsync: this, duration: SendFlight.duration)
+    ..addStatusListener(_flightStatusChanged);
+
+  /// The text field's height when the flight began. The bubble starts centred on it.
+  double _startFieldHeight = 0;
+
+  /// How far past the text field's trailing edge the landed bubble reaches.
+  double get _landingOverhang => samsung ? 38 : 5;
 
   // The padding applied to the ConversationTextField in its closed state
   // (bottom: 10 + top: 10) plus
@@ -41,9 +52,9 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
   // Height of the text field component at its resting (empty, single-line) size,
   // measured from the RenderBox once after the first frame. We avoid using a
   // live getter because during a multi-line send the AnimatedSize is still
-  // shrinking the text field, which causes AnimatedPositioned to chase a moving
-  // target and overshoot. Using the frozen resting height keeps the target
-  // constant so the animated bubble always lands where the permanent message is.
+  // shrinking the text field, which would move the landing target under the
+  // bubble. Using the frozen resting height keeps the target constant so the
+  // animated bubble always lands where the permanent message is.
   double _textFieldSize = 0;
 
   // Height of the focus-info widget (NotificationsSilencedBanner) above the text field.
@@ -83,12 +94,12 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
   // animate their height (AnimatedSize). The message list gate keeps *new* events
   // from starting such a transition mid-flight, but it can't rewind one that was
   // already running when the user hit send. Freezing the whole sum closes that
-  // window: once the flight begins the target is a constant, so AnimatedPositioned
-  // can never chase it regardless of what moves underneath.
+  // window: once the flight begins the target is a constant, regardless of what
+  // moves underneath.
   double? _frozenBottomOffset;
 
-  // Total bottom offset for the AnimatedPositioned — how far above the bottom
-  // of the Stack the animation bubble should land at the end of its travel.
+  // How far above the bottom of the Stack the bottom of the animation bubble
+  // lands at the end of its travel.
   double get _animationBottomOffset => _frozenBottomOffset ?? _liveBottomOffset;
 
   // Uses the stored resting text field height (_textFieldSize) so the target
@@ -107,6 +118,7 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
   void initState() {
     super.initState();
     controller.sendFunc = send;
+    controller.sendLanding.addListener(_onLandingChanged);
     // Capture the resting (empty, single-line) text field height from the
     // RenderBox after the first layout pass. Must be deferred because the widget hasn't been laid
     // out yet during initState.
@@ -152,11 +164,44 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
 
   @override
   void dispose() {
+    controller.sendLanding.removeListener(_onLandingChanged);
+    _flight.dispose();
     // The widget can be torn down mid-flight (user leaves the chat while the
-    // bubble is traveling), in which case onEnd never runs. Open the gate here
-    // so anything deferred behind this send still reaches the list.
-    controller.messageListGate.release();
+    // bubble is traveling), in which case the flight never completes. Reveal
+    // any hidden row and open the gate asynchronously so queued callbacks
+    // don't mutate observables while the widget tree is locked during teardown.
+    controller.sendLanding.abandon();
+    controller.messageListGate.release(deferred: true);
     super.dispose();
+  }
+
+  /// Tells [SendLanding] the bubble has come to rest so the row underneath reveals and reports back after painting.
+  void _flightStatusChanged(AnimationStatus status) {
+    if (status != AnimationStatus.completed) return;
+    final guid = message?.guid;
+    if (guid != null) {
+      controller.sendLanding.markLanded(guid);
+    } else {
+      _clearFlight();
+    }
+  }
+
+  /// Tears down the overlay bubble and opens the message list gate once [SendLanding] returns to idle (either because
+  /// the row painted visible underneath it, or because the watchdog abandoned the handoff).
+  void _onLandingChanged() {
+    if (!mounted || message == null || controller.sendLanding.isActive) return;
+    _clearFlight();
+  }
+
+  void _clearFlight() {
+    if (_flight.isAnimating) _flight.stop();
+    setState(() {
+      _frozenBottomOffset = null;
+      message = null;
+    });
+    // Released only once the animated bubble is gone, not when it lands, so
+    // nothing shifts underneath it while it is still overlaid.
+    controller.messageListGate.release();
   }
 
   Attachment _outgoingAttachment(PlatformFile file) => Attachment(
@@ -183,8 +228,8 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
     //
     // A row of only smart replies is about to disappear, so hide it now, before
     // the landing target is computed below. Otherwise it vanishes mid-flight,
-    // shrinking _animationBottomOffset while AnimatedPositioned is still heading
-    // for the old, taller target, and the bubble lands too high and snaps down.
+    // shrinking _animationBottomOffset while the bubble is still heading for the
+    // old, taller target, and the bubble lands too high and snaps down.
     //
     // A row with any quick action keeps its height through the send, so that
     // height has to stay in the target or the bubble lands a row too low and
@@ -285,17 +330,23 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
       // that a message arriving during the flight can't insert into the list or
       // toggle the rows below it and move the landing target computed by
       // _animationBottomOffset. Nothing waits on this — deferred work replays
-      // as soon as the bubble is torn down below (or on dispose, or via the
-      // gate's watchdog if this frame's onEnd never fires).
+      // as soon as the bubble is torn down (or on dispose, or via the gate's
+      // watchdog if the flight never completes).
       //
       // The outgoing message this animation lands on is queued *after* the hold
       // but bypasses the gate in MessagesView.handleNewMessage, so the send is
       // never delayed by its own hold.
       //
-      // With Send Later messages still in view (the chat is too short to scroll them away), the message goes in above
-      // them. The bubble would have to fly over them, so its row animates in on its own instead.
-      final flies = !controller.scheduledInView;
-      if (flies) controller.messageListGate.hold();
+      // Only fly a bubble when the list is resting at the newest message (no Send Later rows in view and not
+      // scrolled up into older messages) and Reduce Motion is off. Otherwise the row animates in on its own.
+      final reduceMotion = SettingsSvc.settings.reduceMotion.value ||
+          (mounted && MediaQuery.disableAnimationsOf(context));
+      final flies = controller.atNewestMessage && !reduceMotion;
+      if (flies) {
+        _message.generateTempGuid();
+        controller.messageListGate.hold();
+        controller.sendLanding.start(_message.guid!);
+      }
       OutgoingMsgHandler.queue(
         (_message.attributedBody.isNotEmpty)
             ? OutgoingMultipartMessage(
@@ -308,19 +359,17 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
               ),
       );
       if (flies) {
+        final fieldBox = controller.textFieldKey.currentContext?.findRenderObject() as RenderBox?;
         setState(() {
           // Freeze the landing target for the whole flight. Computed here rather
           // than in build() so it reflects the layout at the moment of the send —
           // notably after updatePillRowLayout() above has already zeroed a pill
           // row that won't survive the send.
           _frozenBottomOffset = _liveBottomOffset;
-          tween = Tween<double>(
-            begin: 0.9,
-            end: 0,
-          );
-          control = Control.play;
+          _startFieldHeight = (fieldBox?.hasSize ?? false) ? fieldBox!.size.height : _textFieldSize;
           message = _message;
         });
+        _flight.forward(from: 0);
       }
     }
     super.updateWidget(data);
@@ -328,85 +377,224 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
 
   @override
   Widget build(BuildContext context) {
-    final typicalWidth = message?.isBigEmoji ?? false
-        ? NavigationSvc.width(context)
-        : TranscriptMetrics.current.maxBubbleWidth(context) - 40;
-    const duration = 450;
-    const curve = Curves.easeInOut;
-    const buttonSize = 88;
-    final messageBoxSize = NavigationSvc.width(context) - buttonSize;
-    return AnimatedPositioned(
-      duration: Duration(milliseconds: message != null ? duration : 0),
-      bottom: message != null ? _animationBottomOffset : 0,
-      right: samsung ? -38 : -5.0,
-      curve: curve,
-      onEnd: () async {
-        if (message != null) {
-          await Future.delayed(const Duration(milliseconds: 200));
-          // If we were disposed during the delay, dispose() has already opened
-          // the gate — bail before touching state.
-          if (!mounted) return;
-          setState(() {
-            _frozenBottomOffset = null;
-            tween = Tween<double>(begin: 1, end: 0);
-            control = Control.stop;
-            message = null;
-          });
-          // Released only once the animated bubble is gone, not when it lands,
-          // so nothing shifts underneath it while it is still overlaid.
-          controller.messageListGate.release();
-        }
-      },
-      child: Visibility(
-        visible: message != null,
-        child: CustomAnimationBuilder<double>(
-          control: control,
-          tween: tween,
-          duration: Duration(milliseconds: message != null ? duration : 0),
-          builder: (context, linear, child) {
-            var value = curve.transform(linear);
-            var exp = Curves.easeIn.transform(linear);
-            return Transform.scale(
-              scale: (1 - value) < .5 ? lerpDouble(1.1, .9, (1 - value) / .5) : lerpDouble(.9, 1, (.5 - value) / .5),
-              alignment: Alignment.centerRight,
-              child: ClipPath(
-                clipper: TailClipper(BubbleStyle.current(isFromMe: true, hasTail: true)),
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-                  child: Container(
+    final message = this.message;
+    // Always positioned, so the Stack never sizes itself to this widget
+    if (message == null) return const Positioned.fill(child: SizedBox.shrink());
+
+    final bigEmoji = message.isBigEmoji;
+    final iMessage = controller.chat.isIMessage;
+    final fill = BubbleFill.sentColor(context, iMessage: iMessage, sending: true);
+    final textColor = BubbleFill.defaultTextColor(context, isFromMe: true, iMessage: iMessage);
+    // The same limits and padding as the bubble this lands on (TextBubble), so the text wraps the same way
+    final padding = const EdgeInsets.symmetric(vertical: 8, horizontal: 15).add(
+      EdgeInsets.only(right: bigEmoji ? 0 : TranscriptMetrics.current.tailGutter),
+    );
+    final typicalWidth =
+        bigEmoji ? NavigationSvc.width(context) : TranscriptMetrics.current.maxBubbleWidth(context) - 40;
+    final text = Padding(
+      padding: message.fullText.length == 1 ? const EdgeInsets.only(left: 3, right: 3) : EdgeInsets.zero,
+      child: RichText(
+        textWidthBasis: TextWidthBasis.longestLine,
+        text: TextSpan(
+          children: buildMessageSpans(
+            context,
+            MessagePart(part: 0, text: message.text, subject: message.subject),
+            message,
+            colorOverride: textColor,
+          ),
+        ),
+      ),
+    );
+    final clipper = TailClipper(BubbleStyle.current(isFromMe: true, hasTail: true));
+
+    return Positioned.fill(
+      child: IgnorePointer(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final fieldWidth = constraints.maxWidth;
+            return AnimatedBuilder(
+              animation: _flight,
+              builder: (context, _) {
+                final t = _flight.value * SendFlight.duration.inMicroseconds / Duration.microsecondsPerSecond;
+                final sweptWidth = SendFlight.sweptWidth(t, fieldWidth);
+                return _FlightTransform(
+                  time: t,
+                  travel: SendFlight.travel(t),
+                  startFieldHeight: _startFieldHeight,
+                  landingBottom: _animationBottomOffset,
+                  landingOverhang: _landingOverhang,
+                  child: ClipPath(
+                    clipper: clipper,
+                    child: Container(
                       constraints: BoxConstraints(
-                        maxWidth: max(messageBoxSize * exp, typicalWidth),
-                        minWidth: messageBoxSize * exp,
+                        minWidth: sweptWidth,
+                        maxWidth: max(sweptWidth, typicalWidth),
                         minHeight: 36,
                       ),
-                      color: !message!.isBigEmoji ? context.theme.colorScheme.primary.darkenAmount(0.2) : null,
-                      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 15).add(EdgeInsets.only(
-                          left: message!.isFromMe! || message!.isBigEmoji ? 0 : 10,
-                          right: message!.isFromMe! && !message!.isBigEmoji ? 10 : 0)),
+                      color: bigEmoji ? null : fill.withValues(alpha: SendFlight.fillOpacity(t)),
+                      padding: padding,
+                      // The text keeps the bubble's wrapping while the box around it is still the field's width
                       child: Align(
                         alignment: Alignment.centerLeft,
                         widthFactor: 1,
-                        child: Padding(
-                          padding: message!.fullText.length == 1
-                              ? const EdgeInsets.only(left: 3, right: 3)
-                              : EdgeInsets.zero,
-                          child: RichText(
-                            textWidthBasis: TextWidthBasis.longestLine,
-                            text: TextSpan(
-                              children: buildMessageSpans(context,
-                                  MessagePart(part: 0, text: message!.text, subject: message!.subject), message!,
-                                  colorOverride: Color.lerp(context.theme.colorScheme.onSurfaceVariant,
-                                      context.theme.colorScheme.onPrimary, 1 - value)),
-                            ),
-                          ),
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(maxWidth: typicalWidth - padding.horizontal),
+                          child: text,
                         ),
-                      )),
-                ),
-              ),
+                      ),
+                    ),
+                  ),
+                );
+              },
             );
           },
         ),
       ),
+    );
+  }
+}
+
+/// Positions and scales the flying bubble in the text field's Stack using its exact laid-out size on the same frame.
+///
+/// Centred on the field with their trailing edges together when [travel] is 0, and with its bottom [landingBottom]
+/// above the field's and its trailing edge [landingOverhang] past the field's when [travel] is 1. A bubble taller
+/// than the field starts with their bottoms together instead.
+class _FlightTransform extends SingleChildRenderObjectWidget {
+  const _FlightTransform({
+    required this.time,
+    required this.travel,
+    required this.startFieldHeight,
+    required this.landingBottom,
+    required this.landingOverhang,
+    required super.child,
+  });
+
+  final double time;
+  final double travel;
+  final double startFieldHeight;
+  final double landingBottom;
+  final double landingOverhang;
+
+  @override
+  _RenderFlightTransform createRenderObject(BuildContext context) => _RenderFlightTransform(
+        time: time,
+        travel: travel,
+        startFieldHeight: startFieldHeight,
+        landingBottom: landingBottom,
+        landingOverhang: landingOverhang,
+      );
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderFlightTransform renderObject) {
+    renderObject
+      ..time = time
+      ..travel = travel
+      ..startFieldHeight = startFieldHeight
+      ..landingBottom = landingBottom
+      ..landingOverhang = landingOverhang;
+  }
+}
+
+class _RenderFlightTransform extends RenderShiftedBox {
+  _RenderFlightTransform({
+    required double time,
+    required double travel,
+    required double startFieldHeight,
+    required double landingBottom,
+    required double landingOverhang,
+  })  : _time = time,
+        _travel = travel,
+        _startFieldHeight = startFieldHeight,
+        _landingBottom = landingBottom,
+        _landingOverhang = landingOverhang,
+        super(null);
+
+  double _time;
+  set time(double value) {
+    if (_time == value) return;
+    _time = value;
+    markNeedsPaint();
+  }
+
+  double _travel;
+  set travel(double value) {
+    if (_travel == value) return;
+    _travel = value;
+    markNeedsLayout();
+  }
+
+  double _startFieldHeight;
+  set startFieldHeight(double value) {
+    if (_startFieldHeight == value) return;
+    _startFieldHeight = value;
+    markNeedsLayout();
+  }
+
+  double _landingBottom;
+  set landingBottom(double value) {
+    if (_landingBottom == value) return;
+    _landingBottom = value;
+    markNeedsLayout();
+  }
+
+  double _landingOverhang;
+  set landingOverhang(double value) {
+    if (_landingOverhang == value) return;
+    _landingOverhang = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void performLayout() {
+    size = constraints.biggest;
+    final child = this.child;
+    if (child == null) return;
+    child.layout(const BoxConstraints(), parentUsesSize: true);
+    final childSize = child.size;
+    final startBottom = max(0.0, (_startFieldHeight - childSize.height) / 2);
+    final bottom = lerpDouble(startBottom, _landingBottom, _travel)!;
+    (child.parentData! as BoxParentData).offset = Offset(
+      size.width + _landingOverhang * _travel - childSize.width,
+      size.height - bottom - childSize.height,
+    );
+  }
+
+  Matrix4? _scaleTransform(RenderBox child) {
+    final scale = SendFlight.scale(_time, child.size.height);
+    if (scale == 1.0) return null;
+    final childOffset = (child.parentData! as BoxParentData).offset;
+    // Scale about the middle of the child's trailing edge (Alignment.centerRight).
+    final pivot = childOffset + Offset(child.size.width, child.size.height / 2);
+    return Matrix4.identity()
+      ..translateByDouble(pivot.dx, pivot.dy, 0, 1)
+      ..scaleByDouble(scale, scale, 1, 1)
+      ..translateByDouble(-pivot.dx, -pivot.dy, 0, 1);
+  }
+
+  @override
+  void applyPaintTransform(RenderBox child, Matrix4 transform) {
+    final scaleTransform = _scaleTransform(child);
+    if (scaleTransform != null) transform.multiply(scaleTransform);
+    super.applyPaintTransform(child, transform);
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final child = this.child;
+    if (child == null) return;
+    final childOffset = (child.parentData! as BoxParentData).offset;
+    final transform = _scaleTransform(child);
+    if (transform == null) {
+      layer = null;
+      context.paintChild(child, offset + childOffset);
+      return;
+    }
+    layer = context.pushTransform(
+      needsCompositing,
+      offset,
+      transform,
+      (context, offset) => context.paintChild(child, offset + childOffset),
+      oldLayer: layer as TransformLayer?,
     );
   }
 }

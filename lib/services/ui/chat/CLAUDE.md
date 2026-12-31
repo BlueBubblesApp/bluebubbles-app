@@ -6,6 +6,7 @@
 | `chats_service.dart` | Global chat list state — the source of truth for all `ChatState` objects |
 | `conversation_view_controller.dart` | Per-chat controller for the active conversation screen |
 | `message_list_gate.dart` | FIFO gate that defers message list mutations while a send animation is in flight |
+| `send_landing.dart` | `SendLanding` `ChangeNotifier` that hands a flown send bubble over to its row in `MessagesView` |
 
 ---
 
