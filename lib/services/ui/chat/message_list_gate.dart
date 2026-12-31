@@ -17,9 +17,9 @@ typedef GatedWork = FutureOr<void> Function();
 /// everything sitting below the list — the text field, the typing indicator row
 /// and the pill row. A message arriving mid-flight inserts into the
 /// [SliverAnimatedList], can toggle the pill row, and can shift the
-/// typing indicator, all of which move that target while `AnimatedPositioned`
-/// is still animating toward the old one. The bubble then lands in the wrong
-/// place and snaps into position.
+/// typing indicator, all of which move that target while the bubble is still
+/// flying toward the old one. The bubble then lands in the wrong place and
+/// snaps into position.
 ///
 /// This is deliberately **not** a mutual-exclusion lock. No caller ever blocks
 /// on it and it can never delay a send — the send is the thing holding it.
@@ -34,7 +34,7 @@ typedef GatedWork = FutureOr<void> Function();
 class MessageListGate {
   MessageListGate({Duration? maxHold}) : _maxHold = maxHold ?? const Duration(milliseconds: 2000);
 
-  /// Upper bound on a single hold. The send animation runs ~650ms end to end;
+  /// Upper bound on a single hold. The send animation runs ~800ms end to end;
   /// this only exists so a hold whose release is lost (dropped frame, animation
   /// callback that never fires) can't strand queued messages forever.
   final Duration _maxHold;

@@ -68,8 +68,28 @@ between a message's parts (and around the sender name, properties, delivered lab
 Gaps only go above a row, never below: the send animation's landing target (`send_animation.dart`,
 `_animationBottomOffset`) is measured from the composer to the bottom edge of the list, which is the bottom of the
 newest row, plus `TranscriptMetrics.partSpacing` below the bubble inside it; change that spacing through the metric so
-the landing follows. The outgoing insert animation keeps a sent row at opacity 0 until 90% through; `ThreadLineAnchor` treats a
-row as not there yet while it fades in, so a thread hook doesn't appear before the bubble it points at.
+the landing follows.
+
+## Send Animation
+
+A sent text message's bubble flies from the composer to its row (`send_animation.dart`), moving as in native Messages
+(`shared/send_flight.dart`, `SendFlight`: every function takes the time since the send). The field fills with the
+bubble's colour, translucent at first, and its leading edge sweeps toward the trailing one at a steady rate with the
+text riding it, until the box is the bubble's width. The bubble then leaves the field, shrinking to about 0.77 of its
+size (taller bubbles shrink less), and one slightly underdamped spring carries it to its row and back to full size:
+it passes the row by a few percent once, and is at rest 700 ms after the send. Big emoji move the same way with no
+fill. The flying bubble is laid out with the same limits and padding as the `TextBubble` it lands on, so its text wraps
+the same way throughout.
+
+The row it lands on is in the list from the start (`MessageInsertion.flownTo`,
+`pages/handlers/message_animation_orchestrator.dart`): the list makes room for it at once, starting at full speed and
+easing out over 390 ms, and the row stays at opacity 0 until the bubble has all but settled over it. The landed bubble
+stays over the row for another 100 ms and is then taken down. `ThreadLineAnchor` treats a row as not there yet while it
+fades in, so a thread hook doesn't appear before the bubble it points at. A sent attachment, or any other message
+sent from this device while no bubble is in flight (the message list gate isn't held), has no flying bubble
+(`MessageInsertion.sentInPlace`): its row fades in over the first quarter second where it ends up, anchored to the
+bottom of the room the list is making, so a text message sent with it pushes it up as it lands. With Send Later
+messages in view nothing flies, and the row slides in like a received one.
 
 ## Transcript Metrics
 

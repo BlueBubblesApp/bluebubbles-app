@@ -607,14 +607,21 @@ class MessagesViewState extends State<MessagesView>
     // Initialize message widget controller
     createStateForMessage(message, controller);
 
-    // Mark this message for animation (all new messages). Outgoing ones from this device also fade in, under the
-    // landing send bubble.
-    // A sent row fades in as the bubble flying to it lands; with Send Later messages in view there's no such bubble
-    final flownTo = message.isFromMe == true && message.isSending && !controller.scheduledInView;
-    animationOrchestrator.markAnimating(message, sent: flownTo);
+    // Mark this message for animation (all new messages). The send bubble flies to a text message sent from this
+    // device, holding the message list gate while it does; anything else sent from here (an attachment, a send with
+    // no bubble in flight) fades in where it belongs. With Send Later messages in view the row goes in above them
+    // and slides in like a received one.
+    final sentHere = message.isFromMe == true && message.isSending && !controller.scheduledInView;
+    final flownTo = sentHere && !message.hasAttachments && controller.messageListGate.isHeld;
+    final insertion = !sentHere
+        ? MessageInsertion.received
+        : flownTo
+            ? MessageInsertion.flownTo
+            : MessageInsertion.sentInPlace;
+    animationOrchestrator.markAnimating(message, insertion);
 
     // Animate the list sliding up to make space (all messages)
-    final duration = animationOrchestrator.getInsertionDuration();
+    final duration = animationOrchestrator.insertionDuration(insertion);
     final inserted = _setRows(_withAdded([message]), insertDuration: duration);
 
     // Clear animation flag after animation completes
@@ -1168,18 +1175,13 @@ class MessagesViewState extends State<MessagesView>
                                       );
 
                                       Widget item = messageWidget;
-                                      if (animating) {
-                                        // Sent from this device: size + slide + fade. Received or from other
-                                        // devices: size + slide only
-                                        item = animationOrchestrator.isSentAnimation(message)
-                                            ? animationOrchestrator.buildSentMessageAnimation(
-                                                child: messageWidget,
-                                                animation: animation,
-                                              )
-                                            : animationOrchestrator.buildReceivedMessageAnimation(
-                                                child: messageWidget,
-                                                animation: animation,
-                                              );
+                                      final insertion = animationOrchestrator.insertionOf(message);
+                                      if (insertion != null) {
+                                        item = animationOrchestrator.buildInsertion(
+                                          insertion,
+                                          child: messageWidget,
+                                          animation: animation,
+                                        );
                                       }
                                       if (iOS && !kIsDesktop && !kIsWeb) {
                                         item = TranscriptDynamicsItem(
