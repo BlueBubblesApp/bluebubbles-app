@@ -31,7 +31,7 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
   /// The message whose bubble is in flight, or null when none is.
   Message? message;
 
-  static final Duration _duration = SendFlight.durationFor(desktop: kIsDesktop);
+  Duration get _duration => SendFlight.durationFor(desktop: kIsDesktop);
 
   /// Runs once per flight; [SendFlight] turns its elapsed time into the bubble's motion.
   late final AnimationController _flight = AnimationController(vsync: this, duration: _duration)
@@ -80,6 +80,22 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
 
     if (field != null) find(field);
     return animated?.child?.size.height ?? (field as RenderBox?)?.size.height ?? 0;
+  }
+
+  /// The height the text field loses when the message being sent is cleared from it.
+  double get _extraLinesHeight {
+    double height = 0;
+    void find(RenderObject object) {
+      if (object is RenderEditable) {
+        height += max(0, object.size.height - object.preferredLineHeight);
+      } else {
+        object.visitChildren(find);
+      }
+    }
+
+    final field = controller.textFieldKey.currentContext?.findRenderObject();
+    if (field != null) find(field);
+    return height;
   }
 
   // Height of the focus-info widget (NotificationsSilencedBanner) above the text field.
@@ -349,6 +365,12 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
           (mounted && MediaQuery.disableAnimationsOf(context));
       final flies = controller.atNewestMessage && !reduceMotion;
       if (flies) {
+        if (kIsDesktop) {
+          // Set before the message is queued, as its row moves along with the bubble
+          _measureComposer();
+          SendFlight.desktopRise = _composerHeight - _extraLinesHeight + _composerTopPadding + _liveListOffset;
+          _flight.duration = _duration;
+        }
         _message.generateTempGuid();
         controller.messageListGate.hold();
         controller.sendLanding.start(_message.guid!);
@@ -557,17 +579,14 @@ class _RenderFlightTransform extends RenderShiftedBox {
     if (child == null) return;
     child.layout(const BoxConstraints(), parentUsesSize: true);
     final childSize = child.size;
-    var startBottom = max(0.0, (_startFieldHeight - childSize.height) / 2);
-    // Rises no further out of a taller field, like one with a subject line, or it would have to go faster
-    if (kIsDesktop) startBottom = max(startBottom, _landingBottom - _desktopRise);
+    // The message is on the field's last line, so with a subject line above it, the middle of the field is too high
+    final startBottom = kIsDesktop ? 0.0 : max(0.0, (_startFieldHeight - childSize.height) / 2);
     final bottom = lerpDouble(startBottom, _landingBottom, _travel)!;
     (child.parentData! as BoxParentData).offset = Offset(
       size.width + _landingOverhang * _travel - childSize.width,
       size.height - bottom - childSize.height,
     );
   }
-
-  static const double _desktopRise = 56;
 
   Matrix4? _scaleTransform(RenderBox child) {
     final scale = SendFlight.scale(_time, child.size.height, desktop: kIsDesktop);
