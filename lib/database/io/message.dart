@@ -1083,8 +1083,9 @@ class Message {
   }
 
   bool isNewerThan(Message other) {
-    // If the other message has an error, we want to show that.
+    // If one message has an error and the other hasn't been delivered, the errored one takes precedence.
     if (error == 0 && other.error != 0) return false;
+    if (error != 0 && other.error == 0 && !other.isDelivered && other.dateDelivered == null) return true;
 
     // Check null dates in order of what should be filled in first -> last
     if (dateCreated == null && other.dateCreated != null) return false;
