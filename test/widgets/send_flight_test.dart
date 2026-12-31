@@ -1,8 +1,12 @@
 import 'package:bluebubbles/app/layouts/conversation_view/pages/handlers/message_animation_orchestrator.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/pages/handlers/message_list_animation_config.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/send_flight.dart';
+import 'package:bluebubbles/services/ui/chat/message_list_gate.dart';
+import 'package:bluebubbles/services/ui/chat/send_landing.dart';
+import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get_it/get_it.dart';
 
 double _seconds(Duration d) => d.inMicroseconds / Duration.microsecondsPerSecond;
 
@@ -78,7 +82,12 @@ void main() {
     const rowKey = ValueKey('row');
     const rowHeight = 80.0;
 
-    Future<AnimationController> pumpRow(WidgetTester tester, MessageInsertion insertion) async {
+    Future<AnimationController> pumpRow(
+      WidgetTester tester,
+      MessageInsertion insertion, {
+      SendLanding? landing,
+      String? guid,
+    }) async {
       final animation = AnimationController(
         vsync: const TestVSync(),
         duration: MessageAnimationOrchestrator().insertionDuration(insertion),
@@ -94,6 +103,8 @@ void main() {
               child: MessageAnimationOrchestrator().buildInsertion(
                 insertion,
                 animation: animation,
+                landing: landing,
+                guid: guid,
                 child: const SizedBox(key: rowKey, height: rowHeight, width: 200),
               ),
             ),
@@ -103,16 +114,24 @@ void main() {
       return animation;
     }
 
-    double opacityOf(WidgetTester tester) =>
-        tester.widget<FadeTransition>(find.byType(FadeTransition)).opacity.value;
+    FadeTransition fadeOf(WidgetTester tester) => tester.widget<FadeTransition>(find.byType(FadeTransition));
+    double opacityOf(WidgetTester tester) => fadeOf(tester).opacity.value;
     double roomOf(WidgetTester tester) => tester.getSize(find.byType(SizeTransition)).height;
 
-    testWidgets('the list makes room for a row the bubble flies to at once, and shows it only as the bubble settles', (
+    testWidgets('the list makes room for a flown row at once, and SendLanding reveals it when the bubble lands', (
       tester,
     ) async {
-      final animation = await pumpRow(tester, MessageInsertion.flownTo);
+      final landing = SendLanding();
+      addTearDown(landing.dispose);
+      landing.start('temp-1');
+
+      final animation = await pumpRow(tester, MessageInsertion.flownTo, landing: landing, guid: 'temp-1');
       expect(roomOf(tester), 0);
       expect(opacityOf(tester), 0);
+      expect(fadeOf(tester).opacity.status, AnimationStatus.dismissed);
+
+      final statuses = <AnimationStatus>[];
+      fadeOf(tester).opacity.addStatusListener(statuses.add);
 
       final total = MessageListAnimationConfig.sentInsertionDuration.inMicroseconds;
       // Over half the room in the first 80 ms, all of it once the list has finished making room
@@ -121,20 +140,56 @@ void main() {
       expect(roomOf(tester), inExclusiveRange(rowHeight * 0.5, rowHeight * 0.75));
       expect(opacityOf(tester), 0);
 
-      animation.value = SendFlight.listShift.inMicroseconds / total;
-      await tester.pump();
-      expect(roomOf(tester), moreOrLessEquals(rowHeight, epsilon: 0.01));
-      expect(opacityOf(tester), 0);
-
-      animation.value = 0.93;
-      await tester.pump();
-      expect(opacityOf(tester), 0);
-
       animation.value = 1;
       await tester.pump();
+      expect(roomOf(tester), moreOrLessEquals(rowHeight, epsilon: 0.01));
+      // Still hidden while the bubble hasn't landed yet
+      expect(opacityOf(tester), 0);
+
+      // Server confirms mid-flight: rename follows the active flight
+      landing.renameGuid('temp-1', 'real-1');
+      expect(landing.hides('temp-1'), isTrue);
+      expect(landing.hides('real-1'), isTrue);
+
+      // Bubble lands: row reveals immediately (and fires AnimationStatus.completed for ThreadLineAnchor)
+      landing.markLanded('temp-1');
       expect(opacityOf(tester), 1);
-      // Visible before the landed bubble over it is taken down
-      expect(MessageListAnimationConfig.sentInsertionDuration, lessThan(SendFlight.duration));
+      expect(statuses, [AnimationStatus.completed]);
+      expect(landing.phase, SendLandingPhase.waitingForRow);
+
+      // Next frame paints the visible row; post-frame callback finishes the handoff so the overlay tears down
+      await tester.pump();
+      expect(landing.phase, SendLandingPhase.idle);
+      expect(opacityOf(tester), 1);
+    });
+
+    testWidgets('a row inserted after the bubble has already landed paints visible immediately and completes handoff', (
+      tester,
+    ) async {
+      final landing = SendLanding();
+      addTearDown(landing.dispose);
+      landing.start('temp-late');
+      landing.markLanded('temp-late');
+      expect(landing.phase, SendLandingPhase.waitingForRow);
+
+      await pumpRow(tester, MessageInsertion.flownTo, landing: landing, guid: 'temp-late');
+      // Mounted already visible, and post-frame callback completed the handoff
+      expect(opacityOf(tester), 1);
+      expect(landing.phase, SendLandingPhase.idle);
+    });
+
+    testWidgets('a second send mid-flight immediately reveals the first row', (tester) async {
+      final landing = SendLanding();
+      addTearDown(landing.dispose);
+      landing.start('temp-1');
+
+      await pumpRow(tester, MessageInsertion.flownTo, landing: landing, guid: 'temp-1');
+      expect(opacityOf(tester), 0);
+
+      landing.start('temp-2');
+      expect(opacityOf(tester), 1);
+      expect(landing.hides('temp-1'), isFalse);
+      expect(landing.hides('temp-2'), isTrue);
     });
 
     testWidgets('a sent row with no bubble flying to it fades in where it ends up while the list makes room', (
@@ -160,6 +215,43 @@ void main() {
       await tester.pump();
       expect(roomOf(tester), rowHeight);
       expect(tester.getRect(find.byKey(rowKey)).bottom, tester.getRect(room).bottom);
+    });
+  });
+
+  group('SendLanding & MessageListGate', () {
+    setUpAll(() {
+      if (!GetIt.I.isRegistered<BaseLogger>()) GetIt.I.registerSingleton<BaseLogger>(BaseLogger());
+    });
+
+    test('gate watchdog abandons SendLanding so no row can stay hidden', () async {
+      final landing = SendLanding();
+      addTearDown(landing.dispose);
+      final gate = MessageListGate(maxHold: const Duration(milliseconds: 20), onForceRelease: landing.abandon);
+      addTearDown(gate.dispose);
+
+      gate.hold();
+      landing.start('temp-stuck');
+      expect(landing.hides('temp-stuck'), isTrue);
+
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(gate.isHeld, isFalse);
+      expect(landing.phase, SendLandingPhase.idle);
+      expect(landing.hides('temp-stuck'), isFalse);
+    });
+
+    test('deferred release opens the gate immediately and drains queued work in a microtask', () async {
+      final gate = MessageListGate();
+      addTearDown(gate.dispose);
+      var ran = false;
+
+      gate.hold();
+      gate.run(() => ran = true);
+      gate.release(deferred: true);
+
+      expect(gate.isHeld, isFalse);
+      expect(ran, isFalse);
+      await Future<void>.microtask(() {});
+      expect(ran, isTrue);
     });
   });
 }

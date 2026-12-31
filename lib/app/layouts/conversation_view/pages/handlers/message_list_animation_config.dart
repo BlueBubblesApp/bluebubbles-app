@@ -25,19 +25,17 @@ class MessageListAnimationConfig {
   /// Size transition alignment (top-start aligned during vertical growth)
   static const AlignmentDirectional sizeTransitionAlignment = AlignmentDirectional.topStart;
 
-  /// Duration of a sent row's insertion. The list makes room for the row over the first [SendFlight.listShift] of it.
-  static const Duration sentInsertionDuration = Duration(milliseconds: 600);
+  /// Duration of a sent row's insertion — how long the list takes to make room for it.
+  static const Duration sentInsertionDuration = SendFlight.listShift;
 
-  /// The part of [sentInsertionDuration] in which the list makes room for a sent row, from nothing.
-  static final Interval sentSizeInterval = Interval(
-    0,
-    SendFlight.listShift.inMicroseconds / sentInsertionDuration.inMicroseconds,
-    curve: SendFlight.listShiftCurve,
+  /// Curve along which the list makes room for a sent row, from nothing.
+  static const Curve sentSizeCurve = SendFlight.listShiftCurve;
+
+  /// When a sent row with no bubble flying to it (an attachment) fades in: over ~27..282 ms, in place, while the
+  /// list makes room.
+  static final Interval inPlaceFadeInterval = Interval(
+    27 / sentInsertionDuration.inMilliseconds,
+    282 / sentInsertionDuration.inMilliseconds,
+    curve: Curves.easeOutCubic,
   );
-
-  /// When a row the send bubble flies to becomes visible: once the bubble has all but settled over it.
-  static const Interval flownFadeInterval = Interval(0.94, 1.0);
-
-  /// When a sent row no bubble flies to (an attachment) fades in: at once, in place, while the list makes room.
-  static const Interval inPlaceFadeInterval = Interval(0.045, 0.47, curve: Curves.easeOutCubic);
 }

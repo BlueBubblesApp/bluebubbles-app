@@ -1,5 +1,6 @@
 import 'package:bluebubbles/app/layouts/conversation_view/pages/handlers/message_list_animation_config.dart';
 import 'package:bluebubbles/database/models.dart';
+import 'package:bluebubbles/services/ui/chat/send_landing.dart';
 import 'package:flutter/material.dart';
 
 /// How a new row animates into the list.
@@ -61,18 +62,24 @@ class MessageAnimationOrchestrator {
   }
 
   /// Builds [child] animating in as [insertion].
+  ///
+  /// For [MessageInsertion.flownTo], pass [landing] and [guid] so the row stays hidden until the flying bubble lands
+  /// and notifies [landing] once it has painted visible underneath it.
   Widget buildInsertion(
     MessageInsertion insertion, {
     required Widget child,
     required Animation<double> animation,
+    SendLanding? landing,
+    String? guid,
   }) =>
       switch (insertion) {
         MessageInsertion.received => buildReceivedMessageAnimation(child: child, animation: animation),
-        MessageInsertion.flownTo => buildSentMessageAnimation(
-            child: child,
-            animation: animation,
-            fade: MessageListAnimationConfig.flownFadeInterval,
+        MessageInsertion.flownTo => SizeTransition(
+            sizeFactor: animation.drive(CurveTween(curve: MessageListAnimationConfig.sentSizeCurve)),
             alignment: MessageListAnimationConfig.sizeTransitionAlignment,
+            child: landing != null && guid != null
+                ? FlownRowVisibility(landing: landing, guid: guid, child: child)
+                : child,
           ),
         // Anchored to the bottom of the room the list makes, where the row ends up, so the row doesn't move as it
         // fades in
@@ -93,7 +100,7 @@ class MessageAnimationOrchestrator {
     required AlignmentGeometry alignment,
   }) {
     return SizeTransition(
-      sizeFactor: animation.drive(CurveTween(curve: MessageListAnimationConfig.sentSizeInterval)),
+      sizeFactor: animation.drive(CurveTween(curve: MessageListAnimationConfig.sentSizeCurve)),
       alignment: alignment,
       child: FadeTransition(
         opacity: animation.drive(CurveTween(curve: fade)),
@@ -134,4 +141,110 @@ class MessageAnimationOrchestrator {
   Duration insertionDuration(MessageInsertion insertion) => insertion == MessageInsertion.received
       ? MessageListAnimationConfig.insertionDuration
       : MessageListAnimationConfig.sentInsertionDuration;
+}
+
+/// Discrete opacity [Animation] (0 while hidden, 1 once shown) emitting both value and status notifications.
+///
+/// Using [FadeTransition] with this animation keeps `RenderAnimatedOpacity` in the tree and fires
+/// `AnimationStatus.completed` when the row reveals, so `RenderThreadLineAnchor` hides reply hooks during flight and
+/// repaints them the exact frame the row appears.
+class _LandingOpacityAnimation extends Animation<double>
+    with AnimationEagerListenerMixin, AnimationLocalListenersMixin, AnimationLocalStatusListenersMixin {
+  _LandingOpacityAnimation({required bool hidden}) : _hidden = hidden;
+
+  bool _hidden;
+
+  @override
+  double get value => _hidden ? 0.0 : 1.0;
+
+  @override
+  AnimationStatus get status => _hidden ? AnimationStatus.dismissed : AnimationStatus.completed;
+
+  void setHidden(bool hidden) {
+    if (_hidden == hidden) return;
+    _hidden = hidden;
+    notifyListeners();
+    notifyStatusListeners(status);
+  }
+
+  @override
+  void dispose() {
+    clearListeners();
+    clearStatusListeners();
+    super.dispose();
+  }
+}
+
+/// Keeps a flown-to message row invisible until [landing] marks its bubble as landed, then reveals it and reports
+/// [SendLanding.markRowShown] after that frame paints so the overlay bubble can tear down with zero gap.
+class FlownRowVisibility extends StatefulWidget {
+  const FlownRowVisibility({
+    super.key,
+    required this.landing,
+    required this.guid,
+    required this.child,
+  });
+
+  final SendLanding landing;
+  final String guid;
+  final Widget child;
+
+  @override
+  State<FlownRowVisibility> createState() => _FlownRowVisibilityState();
+}
+
+class _FlownRowVisibilityState extends State<FlownRowVisibility> {
+  late final _LandingOpacityAnimation _opacity = _LandingOpacityAnimation(
+    hidden: widget.landing.hides(widget.guid),
+  );
+  bool _postFrameScheduled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.landing.addListener(_sync);
+    _scheduleRowShownIfNeeded();
+  }
+
+  @override
+  void didUpdateWidget(covariant FlownRowVisibility oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.landing != widget.landing) {
+      oldWidget.landing.removeListener(_sync);
+      widget.landing.addListener(_sync);
+    }
+    if (oldWidget.landing != widget.landing || oldWidget.guid != widget.guid) {
+      _sync();
+    }
+  }
+
+  void _sync() {
+    _opacity.setHidden(widget.landing.hides(widget.guid));
+    _scheduleRowShownIfNeeded();
+  }
+
+  void _scheduleRowShownIfNeeded() {
+    if (_postFrameScheduled || !widget.landing.needsRowShown(widget.guid)) return;
+    _postFrameScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _postFrameScheduled = false;
+      if (!mounted) return;
+      widget.landing.markRowShown(widget.guid);
+    });
+  }
+
+  @override
+  void dispose() {
+    widget.landing.removeListener(_sync);
+    _opacity.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FadeTransition(
+      opacity: _opacity,
+      child: widget.child,
+    );
+  }
 }

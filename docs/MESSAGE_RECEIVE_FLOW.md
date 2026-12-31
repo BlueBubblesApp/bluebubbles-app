@@ -226,7 +226,7 @@ The send animation flies a bubble from the text field to the bottom of the messa
 
 - **Open (the normal case):** work runs inline, synchronously — identical to not having a gate.
 - **Held:** work is queued and replayed in submission order the instant the gate opens. Nothing ever blocks or awaits on it; it cannot delay a send.
-- **Held by:** `SendAnimation.send()`, from just before the outgoing text message is queued until the animated bubble is torn down (~800ms: 700ms flight + 100ms hold). Also released by `SendAnimation.dispose()`, and by a watchdog timer if a release is ever lost.
+- **Held by:** `SendAnimation.send()`, from just before the outgoing text message is queued until `SendLanding` completes the handoff to the painted row (700ms flight + one frame after the row paints visible). Also released by `SendAnimation.dispose()`, and by a watchdog timer (which also calls `SendLanding.abandon()`) if a release is ever lost.
 
 **Bypasses the gate:**
 

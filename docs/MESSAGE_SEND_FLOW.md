@@ -80,9 +80,9 @@ The tempGuid format is always `temp-` followed by 8 random alphanumeric characte
 
 Queue item types are explicit and compile-time safe: `OutgoingMessage` (plain text), `OutgoingReaction` (tapbacks, with required `selectedMessage` + `reaction`), `OutgoingAttachment` (file/audio, with required `attachment` + `isAudioMessage`), `OutgoingMultipartMessage` (attributed/mention text), `OutgoingMultiAttachment` (several attachments in one message).
 
-Immediately before the text/multipart item is queued, `send()` also closes `ConversationViewController.messageListGate` and holds it until the animated bubble is torn down (~800ms later). This keeps incoming messages, and the typing indicator, from mutating the message list while the bubble is flying toward a target derived from the current layout. The gate never delays the send — the outgoing message queued on the very next line bypasses it. See **Step 8b** of `docs/MESSAGE_RECEIVE_FLOW.md` for the full semantics.
+Immediately before a flying text/multipart item is queued, `send()` assigns its tempGuid (so `SendLanding` can track the exact row), closes `ConversationViewController.messageListGate`, and holds it until `SendLanding` completes the handoff after the row paints visible underneath the landed bubble (~700ms flight + 1 frame). This keeps incoming messages, and the typing indicator, from mutating the message list while the bubble is flying toward a target derived from the current layout. The gate never delays the send — the outgoing message queued on the very next line bypasses it. See **Step 8b** of `docs/MESSAGE_RECEIVE_FLOW.md` for the full semantics.
 
-**Key files:** `lib/app/layouts/conversation_view/widgets/message/send_animation.dart`, `lib/services/ui/chat/message_list_gate.dart`
+**Key files:** `lib/app/layouts/conversation_view/widgets/message/send_animation.dart`, `lib/services/ui/chat/message_list_gate.dart`, `lib/services/ui/chat/send_landing.dart`
 
 ---
 
@@ -260,7 +260,7 @@ If the HTTP call fails, `_sendWithRace()`'s `onError` branch fires, which every 
 | Progress tracker | `lib/services/backend/outgoing_message_handler.dart` | `registerSendProgressTracker()`, `completeSendProgressIfExists()` |
 | Attachment upload progress | `lib/services/backend/outgoing_message_handler.dart` | `_handleAttachmentUploadProgressEvent()`, `attachmentProgress` |
 | Out-of-order handling | `lib/services/backend/action_handler.dart` | `outOfOrderTempGuids`, 500ms grace period |
-| Row announced without a tempGuid | `lib/services/backend/outgoing_message_handler.dart` | `claimSend()`, `_unclaimedSends`, `_SentContent` |
+| Row announced without a tempGuid | `lib/services/backend/outgoing_message_handler.dart` | `claimSend()`, `_unclaimedSends`, `SentContent` |
 | Echo held for unanswered sends | `lib/services/backend/outgoing_message_handler.dart` | `sendsAnswered()`, `_unansweredSends` |
 | tempGuid → realGuid swap | `lib/services/backend/outgoing_message_handler.dart` | `_matchMessageWithExisting()`, `_matchAttachmentWithExisting()` |
 | DB swap | `lib/database/io/message.dart` + interfaces | `replaceMessage()` → `MessageInterface.replaceMessage()` |

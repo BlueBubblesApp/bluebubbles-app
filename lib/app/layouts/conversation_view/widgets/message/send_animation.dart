@@ -15,6 +15,7 @@ import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/send_flight.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_metrics.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:mime_type/mime_type.dart';
 
 class SendAnimation extends CustomStateful<ConversationViewController> {
@@ -33,18 +34,8 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
   late final AnimationController _flight = AnimationController(vsync: this, duration: SendFlight.duration)
     ..addStatusListener(_flightStatusChanged);
 
-  /// How long the landed bubble stays over its row before it's taken down. The row becomes visible underneath it in
-  /// that time, so the two never show a gap between them.
-  static const Duration _landedHold = Duration(milliseconds: 100);
-
-  /// Counts flights, so the teardown of one that a newer send replaced does nothing.
-  int _flightId = 0;
-
   /// The text field's height when the flight began. The bubble starts centred on it.
   double _startFieldHeight = 0;
-
-  /// The flying bubble, to read the height it was laid out at.
-  final GlobalKey _bubbleKey = GlobalKey();
 
   /// How far past the text field's trailing edge the landed bubble reaches.
   double get _landingOverhang => samsung ? 38 : 5;
@@ -127,6 +118,7 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
   void initState() {
     super.initState();
     controller.sendFunc = send;
+    controller.sendLanding.addListener(_onLandingChanged);
     // Capture the resting (empty, single-line) text field height from the
     // RenderBox after the first layout pass. Must be deferred because the widget hasn't been laid
     // out yet during initState.
@@ -172,22 +164,37 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
 
   @override
   void dispose() {
+    controller.sendLanding.removeListener(_onLandingChanged);
     _flight.dispose();
     // The widget can be torn down mid-flight (user leaves the chat while the
-    // bubble is traveling), in which case the flight never completes. Open the
-    // gate here so anything deferred behind this send still reaches the list.
-    controller.messageListGate.release();
+    // bubble is traveling), in which case the flight never completes. Reveal
+    // any hidden row and open the gate asynchronously so queued callbacks
+    // don't mutate observables while the widget tree is locked during teardown.
+    controller.sendLanding.abandon();
+    controller.messageListGate.release(deferred: true);
     super.dispose();
   }
 
-  /// Takes the landed bubble down once its row has had time to appear under it, and opens the message list gate.
-  Future<void> _flightStatusChanged(AnimationStatus status) async {
+  /// Tells [SendLanding] the bubble has come to rest so the row underneath reveals and reports back after painting.
+  void _flightStatusChanged(AnimationStatus status) {
     if (status != AnimationStatus.completed) return;
-    final flight = _flightId;
-    await Future.delayed(_landedHold);
-    // If we were disposed during the delay, dispose() has already opened the
-    // gate. A newer send owns the gate and the bubble now.
-    if (!mounted || flight != _flightId) return;
+    final guid = message?.guid;
+    if (guid != null) {
+      controller.sendLanding.markLanded(guid);
+    } else {
+      _clearFlight();
+    }
+  }
+
+  /// Tears down the overlay bubble and opens the message list gate once [SendLanding] returns to idle (either because
+  /// the row painted visible underneath it, or because the watchdog abandoned the handoff).
+  void _onLandingChanged() {
+    if (!mounted || message == null || controller.sendLanding.isActive) return;
+    _clearFlight();
+  }
+
+  void _clearFlight() {
+    if (_flight.isAnimating) _flight.stop();
     setState(() {
       _frozenBottomOffset = null;
       message = null;
@@ -330,10 +337,16 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
       // but bypasses the gate in MessagesView.handleNewMessage, so the send is
       // never delayed by its own hold.
       //
-      // With Send Later messages still in view (the chat is too short to scroll them away), the message goes in above
-      // them. The bubble would have to fly over them, so its row animates in on its own instead.
-      final flies = !controller.scheduledInView;
-      if (flies) controller.messageListGate.hold();
+      // Only fly a bubble when the list is resting at the newest message (no Send Later rows in view and not
+      // scrolled up into older messages) and Reduce Motion is off. Otherwise the row animates in on its own.
+      final reduceMotion = SettingsSvc.settings.reduceMotion.value ||
+          (mounted && MediaQuery.disableAnimationsOf(context));
+      final flies = controller.atNewestMessage && !reduceMotion;
+      if (flies) {
+        _message.generateTempGuid();
+        controller.messageListGate.hold();
+        controller.sendLanding.start(_message.guid!);
+      }
       OutgoingMsgHandler.queue(
         (_message.attributedBody.isNotEmpty)
             ? OutgoingMultipartMessage(
@@ -356,7 +369,6 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
           _startFieldHeight = (fieldBox?.hasSize ?? false) ? fieldBox!.size.height : _textFieldSize;
           message = _message;
         });
-        _flightId++;
         _flight.forward(from: 0);
       }
     }
@@ -405,38 +417,29 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
               builder: (context, _) {
                 final t = _flight.value * SendFlight.duration.inMicroseconds / Duration.microsecondsPerSecond;
                 final sweptWidth = SendFlight.sweptWidth(t, fieldWidth);
-                // Laid out on an earlier frame by the time the bubble starts to shrink
-                final bubbleBox = _bubbleKey.currentContext?.findRenderObject() as RenderBox?;
-                final bubbleHeight = (bubbleBox?.hasSize ?? false) ? bubbleBox!.size.height : 36.0;
-                return CustomSingleChildLayout(
-                  delegate: _FlightLayout(
-                    travel: SendFlight.travel(t),
-                    startFieldHeight: _startFieldHeight,
-                    landingBottom: _animationBottomOffset,
-                    landingOverhang: _landingOverhang,
-                  ),
-                  child: Transform.scale(
-                    scale: SendFlight.scale(t, bubbleHeight),
-                    alignment: Alignment.centerRight,
-                    child: ClipPath(
-                      clipper: clipper,
-                      child: Container(
-                        key: _bubbleKey,
-                        constraints: BoxConstraints(
-                          minWidth: sweptWidth,
-                          maxWidth: max(sweptWidth, typicalWidth),
-                          minHeight: 36,
-                        ),
-                        color: bigEmoji ? null : fill.withValues(alpha: SendFlight.fillOpacity(t)),
-                        padding: padding,
-                        // The text keeps the bubble's wrapping while the box around it is still the field's width
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          widthFactor: 1,
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(maxWidth: typicalWidth - padding.horizontal),
-                            child: text,
-                          ),
+                return _FlightTransform(
+                  time: t,
+                  travel: SendFlight.travel(t),
+                  startFieldHeight: _startFieldHeight,
+                  landingBottom: _animationBottomOffset,
+                  landingOverhang: _landingOverhang,
+                  child: ClipPath(
+                    clipper: clipper,
+                    child: Container(
+                      constraints: BoxConstraints(
+                        minWidth: sweptWidth,
+                        maxWidth: max(sweptWidth, typicalWidth),
+                        minHeight: 36,
+                      ),
+                      color: bigEmoji ? null : fill.withValues(alpha: SendFlight.fillOpacity(t)),
+                      padding: padding,
+                      // The text keeps the bubble's wrapping while the box around it is still the field's width
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        widthFactor: 1,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(maxWidth: typicalWidth - padding.horizontal),
+                          child: text,
                         ),
                       ),
                     ),
@@ -451,36 +454,134 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
   }
 }
 
-/// Places the flying bubble in the text field's Stack: centred on the field with their trailing edges together when
-/// [travel] is 0, and with its bottom [landingBottom] above the field's and its trailing edge [landingOverhang] past
-/// the field's when [travel] is 1. A bubble taller than the field starts with their bottoms together instead.
-class _FlightLayout extends SingleChildLayoutDelegate {
-  const _FlightLayout({
+/// Positions and scales the flying bubble in the text field's Stack using its exact laid-out size on the same frame.
+///
+/// Centred on the field with their trailing edges together when [travel] is 0, and with its bottom [landingBottom]
+/// above the field's and its trailing edge [landingOverhang] past the field's when [travel] is 1. A bubble taller
+/// than the field starts with their bottoms together instead.
+class _FlightTransform extends SingleChildRenderObjectWidget {
+  const _FlightTransform({
+    required this.time,
     required this.travel,
     required this.startFieldHeight,
     required this.landingBottom,
     required this.landingOverhang,
+    required super.child,
   });
 
+  final double time;
   final double travel;
   final double startFieldHeight;
   final double landingBottom;
   final double landingOverhang;
 
   @override
-  BoxConstraints getConstraintsForChild(BoxConstraints constraints) => const BoxConstraints();
+  _RenderFlightTransform createRenderObject(BuildContext context) => _RenderFlightTransform(
+        time: time,
+        travel: travel,
+        startFieldHeight: startFieldHeight,
+        landingBottom: landingBottom,
+        landingOverhang: landingOverhang,
+      );
 
   @override
-  Offset getPositionForChild(Size size, Size childSize) {
-    final startBottom = max(0.0, (startFieldHeight - childSize.height) / 2);
-    final bottom = lerpDouble(startBottom, landingBottom, travel)!;
-    return Offset(size.width + landingOverhang * travel - childSize.width, size.height - bottom - childSize.height);
+  void updateRenderObject(BuildContext context, _RenderFlightTransform renderObject) {
+    renderObject
+      ..time = time
+      ..travel = travel
+      ..startFieldHeight = startFieldHeight
+      ..landingBottom = landingBottom
+      ..landingOverhang = landingOverhang;
+  }
+}
+
+class _RenderFlightTransform extends RenderShiftedBox {
+  _RenderFlightTransform({
+    required double time,
+    required double travel,
+    required double startFieldHeight,
+    required double landingBottom,
+    required double landingOverhang,
+  })  : _time = time,
+        _travel = travel,
+        _startFieldHeight = startFieldHeight,
+        _landingBottom = landingBottom,
+        _landingOverhang = landingOverhang,
+        super(null);
+
+  double _time;
+  set time(double value) {
+    if (_time == value) return;
+    _time = value;
+    markNeedsPaint();
+  }
+
+  double _travel;
+  set travel(double value) {
+    if (_travel == value) return;
+    _travel = value;
+    markNeedsLayout();
+  }
+
+  double _startFieldHeight;
+  set startFieldHeight(double value) {
+    if (_startFieldHeight == value) return;
+    _startFieldHeight = value;
+    markNeedsLayout();
+  }
+
+  double _landingBottom;
+  set landingBottom(double value) {
+    if (_landingBottom == value) return;
+    _landingBottom = value;
+    markNeedsLayout();
+  }
+
+  double _landingOverhang;
+  set landingOverhang(double value) {
+    if (_landingOverhang == value) return;
+    _landingOverhang = value;
+    markNeedsLayout();
   }
 
   @override
-  bool shouldRelayout(_FlightLayout oldDelegate) =>
-      travel != oldDelegate.travel ||
-      startFieldHeight != oldDelegate.startFieldHeight ||
-      landingBottom != oldDelegate.landingBottom ||
-      landingOverhang != oldDelegate.landingOverhang;
+  void performLayout() {
+    size = constraints.biggest;
+    final child = this.child;
+    if (child == null) return;
+    child.layout(const BoxConstraints(), parentUsesSize: true);
+    final childSize = child.size;
+    final startBottom = max(0.0, (_startFieldHeight - childSize.height) / 2);
+    final bottom = lerpDouble(startBottom, _landingBottom, _travel)!;
+    (child.parentData! as BoxParentData).offset = Offset(
+      size.width + _landingOverhang * _travel - childSize.width,
+      size.height - bottom - childSize.height,
+    );
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final child = this.child;
+    if (child == null) return;
+    final childOffset = (child.parentData! as BoxParentData).offset;
+    final scale = SendFlight.scale(_time, child.size.height);
+    if (scale == 1.0) {
+      layer = null;
+      context.paintChild(child, offset + childOffset);
+      return;
+    }
+    // Scale about the middle of the child's trailing edge (Alignment.centerRight).
+    final pivot = childOffset + Offset(child.size.width, child.size.height / 2);
+    final transform = Matrix4.identity()
+      ..translateByDouble(pivot.dx, pivot.dy, 0, 1)
+      ..scaleByDouble(scale, scale, 1, 1)
+      ..translateByDouble(-pivot.dx, -pivot.dy, 0, 1);
+    layer = context.pushTransform(
+      needsCompositing,
+      offset,
+      transform,
+      (context, offset) => context.paintChild(child, offset + childOffset),
+      oldLayer: layer as TransformLayer?,
+    );
+  }
 }

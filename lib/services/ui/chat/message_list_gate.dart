@@ -32,12 +32,15 @@ typedef GatedWork = FutureOr<void> Function();
 /// is landing on) must bypass the gate and mutate the list directly — see
 /// `MessagesViewState.handleNewMessage`.
 class MessageListGate {
-  MessageListGate({Duration? maxHold}) : _maxHold = maxHold ?? const Duration(milliseconds: 2000);
+  MessageListGate({Duration? maxHold, this.onForceRelease})
+      : _maxHold = maxHold ?? const Duration(milliseconds: 2000);
 
-  /// Upper bound on a single hold. The send animation runs ~800ms end to end;
+  /// Upper bound on a single hold. The send animation runs ~700ms end to end;
   /// this only exists so a hold whose release is lost (dropped frame, animation
-  /// callback that never fires) can't strand queued messages forever.
+  /// callback that never fires, or a row that never mounts) can't strand queued
+  /// messages forever.
   final Duration _maxHold;
+  final void Function()? onForceRelease;
 
   final Queue<GatedWork> _deferred = Queue<GatedWork>();
 
@@ -64,6 +67,7 @@ class MessageListGate {
         '${_deferred.length} deferred item(s)',
         tag: 'MessageListGate',
       );
+      onForceRelease?.call();
       release();
     });
   }
@@ -78,14 +82,22 @@ class MessageListGate {
   }
 
   /// Opens the gate and replays everything queued while it was held, in order.
-  void release() {
+  ///
+  /// Pass [deferred] as true when releasing from `Widget.dispose()` so queued
+  /// callbacks (which may mutate observables) don't run synchronously while the
+  /// widget tree is locked during teardown.
+  void release({bool deferred = false}) {
     _watchdog?.cancel();
     _watchdog = null;
     if (!_held) return;
     // Open the gate before draining so that work which re-enters run() during
     // the drain executes inline instead of queueing behind the drain loop.
     _held = false;
-    _drain();
+    if (deferred) {
+      scheduleMicrotask(_drain);
+    } else {
+      _drain();
+    }
   }
 
   /// Releases the gate permanently. Anything still queued is replayed rather

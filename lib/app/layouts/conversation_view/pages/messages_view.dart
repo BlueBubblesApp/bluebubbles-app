@@ -6,6 +6,7 @@ import 'package:bluebubbles/app/layouts/conversation_view/mixins/messages_servic
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/message_holder.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/message_part_row.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/reply/thread_line_sliver.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/send_flight.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_dynamics.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_metrics.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_spacing.dart';
@@ -607,12 +608,12 @@ class MessagesViewState extends State<MessagesView>
     // Initialize message widget controller
     createStateForMessage(message, controller);
 
-    // Mark this message for animation (all new messages). The send bubble flies to a text message sent from this
-    // device, holding the message list gate while it does; anything else sent from here (an attachment, a send with
-    // no bubble in flight) fades in where it belongs. With Send Later messages in view the row goes in above them
-    // and slides in like a received one.
+    // Mark this message for animation (all new messages). Only the specific message SendAnimation is flying to gets
+    // MessageInsertion.flownTo (tracked by GUID in sendLanding); anything else sent from here (an attachment, a retry,
+    // or a send with no bubble in flight) fades in where it belongs. With Send Later messages in view the row goes in
+    // above them and slides in like a received one.
     final sentHere = message.isFromMe == true && message.isSending && !controller.scheduledInView;
-    final flownTo = sentHere && !message.hasAttachments && controller.messageListGate.isHeld;
+    final flownTo = sentHere && !message.hasAttachments && controller.sendLanding.isTracking(message.guid);
     final insertion = !sentHere
         ? MessageInsertion.received
         : flownTo
@@ -630,9 +631,11 @@ class MessagesViewState extends State<MessagesView>
     if (inserted.isEmpty) return;
 
     // Play this message's screen effect if it has one — waiting out the
-    // insertion animation so the bubble is settled before it fires. Its bubble
-    // effect, if any, plays itself once BubbleEffects builds below.
-    _playPendingScreenEffect(delay: duration + const Duration(milliseconds: 100));
+    // insertion animation (or the flying bubble's full flight) so the bubble is
+    // settled before it fires. Its bubble effect, if any, plays itself once
+    // BubbleEffects builds below.
+    final settleDuration = insertion == MessageInsertion.flownTo ? SendFlight.duration : duration;
+    _playPendingScreenEffect(delay: settleDuration + const Duration(milliseconds: 100));
 
     final newest = _newestMessage;
     final isNewest = newest != null && _keyOf(newest) == key;
@@ -918,6 +921,7 @@ class MessagesViewState extends State<MessagesView>
         _rowKeys[i] = renamed.key;
       }
       animationOrchestrator.renameGuid(oldKey, newKey);
+      controller.sendLanding.renameGuid(oldKey, newKey);
     }
     _messages[index] = message;
 
@@ -1117,7 +1121,8 @@ class MessagesViewState extends State<MessagesView>
                                       final gapAbove = row.isTop
                                           ? TranscriptSpacing.above(message, olderMessage, threadLines: iOS)
                                           : 0.0;
-                                      final animating = animationOrchestrator.isMessageAnimating(message);
+                                      final trackingFlight = controller.sendLanding.isTracking(message.guid);
+                                      final animating = animationOrchestrator.isMessageAnimating(message) || trackingFlight;
                                       final quoted = messageService.quotedBy(message);
                                       final inputs = [
                                         index,
@@ -1181,6 +1186,16 @@ class MessagesViewState extends State<MessagesView>
                                           insertion,
                                           child: messageWidget,
                                           animation: animation,
+                                          landing: controller.sendLanding,
+                                          guid: message.guid,
+                                        );
+                                      } else if (trackingFlight && message.guid != null) {
+                                        // The list finished making room before the bubble landed; keep the row bound
+                                        // to SendLanding until the handoff completes.
+                                        item = FlownRowVisibility(
+                                          landing: controller.sendLanding,
+                                          guid: message.guid!,
+                                          child: messageWidget,
                                         );
                                       }
                                       if (iOS && !kIsDesktop && !kIsWeb) {

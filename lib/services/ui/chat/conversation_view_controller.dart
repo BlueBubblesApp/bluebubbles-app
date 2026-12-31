@@ -65,6 +65,16 @@ class ConversationViewController extends StatefulController with GetSingleTicker
     final position = scrollController.positions.firstOrNull;
     return height > 0 && position != null && position.pixels < height - 1;
   }
+
+  /// Whether the list is resting at the newest message (where a flown send bubble lands):
+  /// neither showing Send Later rows below it nor scrolled up into older messages.
+  bool get atNewestMessage {
+    if (scheduledInView) return false;
+    final position = scrollController.positions.firstOrNull;
+    if (position == null) return true;
+    final newestOffset = scheduledRowsHeight?.call() ?? 0;
+    return position.pixels <= newestOffset + 2;
+  }
   final RxBool inSelectMode = false.obs;
   final RxList<Message> selected = <Message>[].obs;
   final RxList<MessageEditEntry> editing = <MessageEditEntry>[].obs;
@@ -198,6 +208,9 @@ class ConversationViewController extends StatefulController with GetSingleTicker
   /// Future that resolves once [MessagesView] has fully initialized.
   Future<void> get messagesViewReady => _messagesViewReady.future;
 
+  /// Hands a flown send bubble over to its row in [MessagesView].
+  final SendLanding sendLanding = SendLanding();
+
   /// Coordinates message list mutations against the in-flight send animation.
   ///
   /// [SendAnimation] holds this for the duration of its flight so that a
@@ -205,7 +218,7 @@ class ConversationViewController extends StatefulController with GetSingleTicker
   /// the smart reply / typing indicator rows) and move the animation's landing
   /// target out from under it. Held work replays as soon as the gate opens.
   /// The send itself is never gated — see [MessageListGate].
-  final MessageListGate messageListGate = MessageListGate();
+  late final MessageListGate messageListGate = MessageListGate(onForceRelease: sendLanding.abandon);
 
   @override
   void onInit() {
@@ -258,6 +271,8 @@ class ConversationViewController extends StatefulController with GetSingleTicker
 
   @override
   void onClose() {
+    sendLanding.abandon();
+    sendLanding.dispose();
     messageListGate.dispose();
     updatePillRowLayout(visible: false, height: 0);
     for (PlayerController a in audioPlayers.values) {

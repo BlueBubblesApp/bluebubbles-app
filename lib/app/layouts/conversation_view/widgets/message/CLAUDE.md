@@ -83,13 +83,15 @@ the same way throughout.
 
 The row it lands on is in the list from the start (`MessageInsertion.flownTo`,
 `pages/handlers/message_animation_orchestrator.dart`): the list makes room for it at once, starting at full speed and
-easing out over 390 ms, and the row stays at opacity 0 until the bubble has all but settled over it. The landed bubble
-stays over the row for another 100 ms and is then taken down. `ThreadLineAnchor` treats a row as not there yet while it
-fades in, so a thread hook doesn't appear before the bubble it points at. A sent attachment, or any other message
-sent from this device while no bubble is in flight (the message list gate isn't held), has no flying bubble
-(`MessageInsertion.sentInPlace`): its row fades in over the first quarter second where it ends up, anchored to the
-bottom of the room the list is making, so a text message sent with it pushes it up as it lands. With Send Later
-messages in view nothing flies, and the row slides in like a received one.
+easing out over 390 ms, while `SendLanding` (`services/ui/chat/send_landing.dart`) keeps the row invisible via
+`FlownRowVisibility` until the flying bubble reports it has landed. The row then paints visible on the next frame and
+reports back in a post-frame callback so the landed bubble is taken down on the following frame with zero gap and no
+timed delay. `ThreadLineAnchor` observes `FlownRowVisibility`'s `FadeTransition`, so a thread hook doesn't appear
+before the bubble it points at. A sent attachment, or any other message sent from this device with no bubble flying to
+it (`SendLanding.isTracking` is false — e.g. Reduce Motion, scrolled up, or a retry), gets
+`MessageInsertion.sentInPlace`: its row fades in over the first quarter second where it ends up, anchored to the bottom
+of the room the list is making, so a text message sent with it pushes it up as it lands. With Send Later messages in
+view nothing flies, and the row slides in like a received one.
 
 ## Send Confirmation
 
