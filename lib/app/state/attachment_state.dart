@@ -1,5 +1,6 @@
 import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/network/downloads_service.dart';
+import 'package:clock/clock.dart';
 import 'package:get/get.dart';
 
 /// The lifecycle state of an attachment's transfer.
@@ -88,6 +89,9 @@ class AttachmentState {
 
   /// Upload progress in the range [0.0, 1.0]; `null` when not uploading.
   final RxnDouble uploadProgress;
+
+  /// When the current upload began; `null` when not uploading. Changes only along with [transferState].
+  DateTime? uploadStartedAt;
 
   /// Download progress in the range [0.0, 1.0]; `null` when not downloading.
   final RxnDouble downloadProgress;
@@ -211,6 +215,7 @@ class AttachmentState {
     if (transferState.value != state) {
       transferState.value = state;
     }
+    uploadStartedAt = state == AttachmentTransferState.uploading ? uploadStartedAt ?? clock.now() : null;
 
     switch (state) {
       case AttachmentTransferState.uploading:

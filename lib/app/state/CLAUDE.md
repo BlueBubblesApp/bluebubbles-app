@@ -73,7 +73,9 @@ whether the message is a single bubble.
 | `hasError` | `RxBool` | derived: transferState == error |
 
 `MessageState.uploadProgress` combines these into one size-weighted value for the message (null when nothing is
-uploading).
+uploading). `uploadStartedAt` (a plain field, set and cleared with `transferState`) is when the upload began;
+`MessageState.uploadStartedAt` is the earliest among the message's running uploads. `MessageUploadProgress` waits on
+it, so a send that finishes quickly never shows a bar.
 
 ### AttachmentTransferState enum
 `idle` → `uploading` → *(complete)*  

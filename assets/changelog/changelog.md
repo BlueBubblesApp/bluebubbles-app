@@ -51,7 +51,7 @@ This update brings polls, text effects, hover actions on Desktop, better bubbles
 - Long press or right click a message, then select part of its text to copy or share just that part (iOS skin only)
 - Smoother scrolling and faster loading in conversations
 - A slow attachment upload no longer holds up messages in other chats
-- Attachments show a progress bar under the message while sending (iOS skin only)
+- Attachments that take more than a few seconds to send show a progress bar under the message (iOS skin only)
 - The send animation is smoother and closer to Apple's Messages
 - New chats match the recipient's service (iMessage or SMS)
 - Emoji and mention suggestions show up without a delay
