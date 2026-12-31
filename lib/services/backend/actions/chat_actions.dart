@@ -529,7 +529,10 @@ class ChatActions {
 
       // Mark the chat as unread if we updated the last message, it's not from
       // us, and it has not already been read on another device.
-      if (toggleUnread && !(lastMessage.isFromMe ?? false) && !lastMessage.hasReadTimestamp) {
+      if (toggleUnread &&
+          !(lastMessage.isFromMe ?? false) &&
+          !lastMessage.hasReadTimestamp &&
+          !lastMessage.isGroupEvent) {
         chat.toggleHasUnreadAsync(true);
       }
     }

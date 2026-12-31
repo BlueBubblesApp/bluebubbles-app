@@ -146,7 +146,7 @@ Routing by `MessageEventType`:
 Back in `Chat.addMessage()` on the calling side (still a "pure DB" step, not gated on isolate):
 - If `isNewer`, links the hydrated message via `setLatestMessage()`, clears `dateDeleted` if set, and — only if the message isn't from this device and `SettingsSvc.settings.unarchiveOnNewMessage` is enabled — unarchives the chat.
 - Calls `chat.saveAsync()` unconditionally to persist chat-level field mirroring.
-- If `isNewer`, toggles unread status: `toggleHasUnreadAsync(false, ...)` if the message is from this device **or already has a real `dateRead`**, `toggleHasUnreadAsync(true, ...)` otherwise.
+- If `isNewer`, toggles unread status: `toggleHasUnreadAsync(false, ...)` if the message is from this device **or already has a real `dateRead`**, `toggleHasUnreadAsync(true, ...)` otherwise. Group metadata events (`isGroupEvent`, e.g. a `GroupPhotoImage` row after a URL balloon) do not change unread.
 - If the message is a participant-add/remove event, kicks off `serverSyncParticipantsAsync()` to re-fetch authoritative participant data from the server.
 
 For a temp → real GUID swap, `Message.replaceMessage()` → `MessageInterface.replaceMessage()` follows the same isolate routing pattern and atomically updates the GUID on the existing record.

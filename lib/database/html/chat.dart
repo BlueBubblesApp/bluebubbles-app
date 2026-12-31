@@ -344,7 +344,7 @@ class Chat {
     if (checkForMessageText && changeUnreadStatus && isNewer) {
       if (message.isFromMe! || message.hasReadTimestamp) {
         toggleHasUnread(false, clearLocalNotifications: clearNotificationsIfFromMe, force: ChatsSvc.isChatActive(guid));
-      } else if (!ChatsSvc.isChatActive(guid) && !ChatsSvc.wasRecentlyMarkedRead(guid)) {
+      } else if (!message.isGroupEvent && !ChatsSvc.isChatActive(guid) && !ChatsSvc.wasRecentlyMarkedRead(guid)) {
         toggleHasUnread(true);
       }
     }

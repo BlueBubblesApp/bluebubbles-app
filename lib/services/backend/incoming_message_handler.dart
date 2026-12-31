@@ -362,7 +362,7 @@ class IncomingMessageHandler {
     //    The original ActionHandler gates sound on its shouldNotifyForNewMessageGuid dedup flag.
     //    Here, dedup already short-circuited at step 1, so we just gate on isFromMe:
     //    outgoing echoes never need a receive sound; real incoming messages do.
-    if (!(saved.isFromMe ?? false) && !saved.hasReadTimestamp) {
+    if (!(saved.isFromMe ?? false) && !saved.hasReadTimestamp && !saved.isGroupEvent) {
       final recentlyRead = !isIsolate && ChatsSvc.wasRecentlyMarkedRead(c.guid);
       if (!recentlyRead) await _playReceiveSound();
     }
@@ -380,7 +380,7 @@ class IncomingMessageHandler {
       // - chat-read-status-changed just ran for this guid (trailing new-message
       //   events after a remote read would otherwise re-paint the unread dot).
       final alreadyReadElsewhere = saved.hasReadTimestamp || ChatsSvc.wasRecentlyMarkedRead(c.guid);
-      if (ChatsSvc.isChatActive(c.guid) || alreadyReadElsewhere) {
+      if (!saved.isGroupEvent && (ChatsSvc.isChatActive(c.guid) || alreadyReadElsewhere)) {
         c.hasUnreadMessage = false;
         unawaited(ChatsSvc.setChatHasUnread(c, false, force: true, privateMark: false));
       }

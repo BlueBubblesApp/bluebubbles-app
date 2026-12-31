@@ -426,7 +426,7 @@ class Chat {
       // device; the poller can then re-emit the row as new-message.
       if (message.isFromMe! || message.hasReadTimestamp) {
         await toggleHasUnreadAsync(false, clearLocalNotifications: clearNotificationsIfFromMe, privateMark: false);
-      } else {
+      } else if (!message.isGroupEvent) {
         await toggleHasUnreadAsync(true, privateMark: false);
       }
     }

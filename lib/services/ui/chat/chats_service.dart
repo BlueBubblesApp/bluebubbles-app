@@ -1242,7 +1242,9 @@ class ChatsService {
       final isActive = isChatActive(chat.guid);
       final alreadyRead = (message.isFromMe ?? false) || message.hasReadTimestamp || wasRecentlyMarkedRead(chat.guid);
 
-      if (alreadyRead || isActive) {
+      if (message.isGroupEvent) {
+        // Group photo/title/participant metadata is not a readable message.
+      } else if (alreadyRead || isActive) {
         await _toggleChatHasUnread(chat, false,
             clearLocalNotifications: clearNotificationsIfFromMe, force: isActive, privateMark: isActive);
       } else {
