@@ -20,7 +20,7 @@ import 'package:flutter/widgets.dart';
 abstract final class SendFlight {
   /// How long the bubble takes to come to rest on its row.
   static const Duration duration = Duration(milliseconds: 700);
-  static const Duration desktopDuration = Duration(milliseconds: 650);
+  static Duration get desktopDuration => Duration(milliseconds: (7600 / _desktopRate).round());
 
   static Duration durationFor({required bool desktop}) => desktop ? desktopDuration : duration;
 
@@ -47,10 +47,17 @@ abstract final class SendFlight {
   static const double _shrinkStart = 0.085;
   static const double _shrinkEnd = 0.187;
   static final double _end = duration.inMicroseconds / Duration.microsecondsPerSecond;
-  static final double _desktopEnd = desktopDuration.inMicroseconds / Duration.microsecondsPerSecond;
+  static double get _desktopEnd => desktopDuration.inMicroseconds / Duration.microsecondsPerSecond;
 
-  /// How fast the desktop bubble goes. The Mac's is about 25, which is too fast to follow in a bigger window.
-  static const double _desktopRate = 14;
+  /// How fast the desktop bubble goes over [_desktopBaseRise]. The Mac's is about 25, which is too fast to follow in a
+  /// bigger window.
+  static const double _desktopBaseRate = 14;
+  static const double _desktopBaseRise = 57;
+  static double _desktopRate = _desktopBaseRate;
+
+  /// Sets how far up the next desktop bubble goes, in pixels. A longer way takes longer, at the same speed.
+  static set desktopRise(double rise) =>
+      _desktopRate = _desktopBaseRate * _desktopBaseRise / max(_desktopBaseRise, rise);
 
   /// How far the desktop bubble comes for each pixel of the field the sweep crosses, so a wide field is swept as fast as
   /// a narrow one and just takes longer.
@@ -77,7 +84,7 @@ abstract final class SendFlight {
   /// The width the sweep leaves of a field [fieldWidth] wide. The bubble is never narrower than its own width.
   static double sweptWidth(double t, double fieldWidth, {bool desktop = false}) {
     if (!desktop) return fieldWidth * (1 - sweep(t));
-    final end = min(0.9, fieldWidth * _desktopSweepPerPixel);
+    final end = min(0.9, fieldWidth * _desktopSweepPerPixel * _desktopRate / _desktopBaseRate);
     return fieldWidth * (1 - min(1, travel(t, desktop: true) / end));
   }
 

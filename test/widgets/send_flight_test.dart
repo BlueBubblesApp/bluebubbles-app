@@ -133,11 +133,12 @@ void main() {
       final statuses = <AnimationStatus>[];
       fadeOf(tester).opacity.addStatusListener(statuses.add);
 
-      final total = MessageListAnimationConfig.sentInsertionDuration.inMicroseconds;
-      // Over half the room in the first 80 ms, all of it once the list has finished making room
-      animation.value = 80000 / total;
+      // The room follows the curve, which differs on desktop, until the list has finished making all of it
+      animation.value = 0.2;
       await tester.pump();
-      expect(roomOf(tester), inExclusiveRange(rowHeight * 0.5, rowHeight * 0.75));
+      final room = rowHeight * MessageListAnimationConfig.flownSizeCurve.transform(0.2);
+      expect(room, inExclusiveRange(0, rowHeight));
+      expect(roomOf(tester), moreOrLessEquals(room, epsilon: 0.01));
       expect(opacityOf(tester), 0);
 
       animation.value = 1;

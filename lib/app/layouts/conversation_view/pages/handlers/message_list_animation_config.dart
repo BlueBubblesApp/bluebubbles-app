@@ -33,7 +33,7 @@ class MessageListAnimationConfig {
   static const Curve sentSizeCurve = SendFlight.listShiftCurve;
 
   /// The same for a row a bubble flies to, which moves with the bubble on desktop.
-  static final Duration flownInsertionDuration = kIsDesktop ? SendFlight.desktopDuration : sentInsertionDuration;
+  static Duration get flownInsertionDuration => kIsDesktop ? SendFlight.desktopDuration : sentInsertionDuration;
   static final Curve flownSizeCurve = kIsDesktop ? SendFlight.desktopListShiftCurve : sentSizeCurve;
 
   /// When a sent row with no bubble flying to it (an attachment) fades in: over ~27..282 ms, in place, while the
