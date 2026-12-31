@@ -102,6 +102,7 @@
           <li>Smoother scrolling and faster loading in conversations</li>
           <li>A slow attachment upload no longer holds up messages in other chats</li>
           <li>Attachments show a progress bar under the message while sending (iOS skin only)</li>
+          <li>The send animation is smoother and closer to Apple's Messages</li>
           <li>New chats match the recipient's service (iMessage or SMS)</li>
           <li>Emoji and mention suggestions show up without a delay</li>
           <li>Resizing the window keeps the current chat and any page open over it</li>

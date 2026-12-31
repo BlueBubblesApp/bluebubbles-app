@@ -52,6 +52,7 @@ This update brings polls, text effects, hover actions on Desktop, better bubbles
 - Smoother scrolling and faster loading in conversations
 - A slow attachment upload no longer holds up messages in other chats
 - Attachments show a progress bar under the message while sending (iOS skin only)
+- The send animation is smoother and closer to Apple's Messages
 - New chats match the recipient's service (iMessage or SMS)
 - Emoji and mention suggestions show up without a delay
 - Folding, unfolding, or rotating a device, or resizing the window, keeps the current chat and any page open over it
