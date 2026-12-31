@@ -39,6 +39,13 @@ int dayKey(int millis) {
   return DateTime(d.year, d.month, d.day).millisecondsSinceEpoch;
 }
 
+/// The local calendar day of a timestamp as a UTC date. Use it to count or add days: in UTC every day is 24 hours,
+/// while a local day is an hour shorter or longer when the clocks change.
+DateTime calendarDay(int millis) {
+  final d = DateTime.fromMillisecondsSinceEpoch(millis);
+  return DateTime.utc(d.year, d.month, d.day);
+}
+
 OverviewStats computeOverview({
   required Map<int, List<int>> byParticipant,
   required int attachments,
@@ -66,12 +73,7 @@ OverviewStats computeOverview({
 
   double averagePerDay = 0;
   if (firstMillis != null && lastMillis != null && total > 0) {
-    final firstDay = DateTime.fromMillisecondsSinceEpoch(firstMillis);
-    final lastDay = DateTime.fromMillisecondsSinceEpoch(lastMillis);
-    final spanDays = DateTime(lastDay.year, lastDay.month, lastDay.day)
-            .difference(DateTime(firstDay.year, firstDay.month, firstDay.day))
-            .inDays +
-        1;
+    final spanDays = calendarDay(lastMillis).difference(calendarDay(firstMillis)).inDays + 1;
     averagePerDay = total / (spanDays < 1 ? 1 : spanDays);
   }
 

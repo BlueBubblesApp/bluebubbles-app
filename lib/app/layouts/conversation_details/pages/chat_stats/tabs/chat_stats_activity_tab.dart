@@ -383,15 +383,15 @@ class _CalendarHeatmap extends StatelessWidget {
     final days = activity.dailySeries;
     if (days.isEmpty) return const SizedBox.shrink();
 
-    final firstDay = DateTime.fromMillisecondsSinceEpoch(days.first.startMillis);
-    final lastDay = DateTime.fromMillisecondsSinceEpoch(days.last.startMillis);
+    final firstDay = calendarDay(days.first.startMillis);
+    final lastDay = calendarDay(days.last.startMillis);
     final gridStart = firstDay.subtract(Duration(days: firstDay.weekday - 1)); // Monday-aligned
     final totalDays = lastDay.difference(gridStart).inDays + 1;
     final weeks = (totalDays / 7).ceil().clamp(1, 1000000);
 
     final values = List.generate(7, (_) => List<int>.filled(weeks, 0));
     for (final day in activity.byDay.entries) {
-      final date = DateTime.fromMillisecondsSinceEpoch(day.key);
+      final date = calendarDay(day.key);
       final offset = date.difference(gridStart).inDays;
       if (offset < 0) continue;
       final col = offset ~/ 7;
