@@ -411,6 +411,19 @@ class MessageState extends StatefulController {
     return total == 0 ? null : sent / total;
   }
 
+  /// When the earliest of this message's uploads still running began; null when none are uploading. Reactive when
+  /// read inside an Obx.
+  DateTime? get uploadStartedAt {
+    if (!isSending.value) return null;
+    DateTime? earliest;
+    for (final state in attachmentStates.values) {
+      if (state.transferState.value != AttachmentTransferState.uploading) continue;
+      final startedAt = state.uploadStartedAt;
+      if (startedAt != null && (earliest == null || startedAt.isBefore(earliest))) earliest = startedAt;
+    }
+    return earliest;
+  }
+
   /// Synchronizes [attachmentStates] with [updatedAttachments].
   ///
   /// * Existing states (same GUID) are updated via [AttachmentState.updateFromAttachment]
