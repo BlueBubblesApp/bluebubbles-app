@@ -221,6 +221,9 @@ class _ConnectionIndicatorState extends State<ConnectionIndicator> {
 
 /// A send-progress [LinearProgressIndicator] shared by both header skins.
 ///
+/// It's an estimate, for a send that runs long and has no progress of its own to show. A send that uploads
+/// attachments never raises it: its message shows the upload's progress.
+///
 /// Reads [Chat.sendProgress] from [ChatStateScope] so it never needs a
 /// [Chat] constructor parameter.  Place it in a [Positioned] at the bottom
 /// of the header stack.
