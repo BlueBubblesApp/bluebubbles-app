@@ -99,7 +99,7 @@ differently while sending has to be a reactive property of widgets that stay mou
 wrapper that comes and goes: anything below a change of tree shape is built again from scratch on that frame, and a
 picture would blank while it reloads. So:
 
-- the text bubble's darker fill comes from `BubbleFill`;
+- the text bubble's darker fill comes from `BubbleFill`, and `TextBubble` eases from one fill to the next;
 - `SwipeToReplyWrapper` keeps its detector while swiping is off, with nothing to recognise;
 - an attachment's dimming (`SendingOpacityWrapper`, `UploadOverlay`) wraps the same child before and after, and fades
   out;
@@ -108,6 +108,11 @@ picture would blank while it reloads. So:
 
 Video and other files still have a stand-in while they upload (`UploadProgressContent`), which their viewer replaces
 when the send is confirmed.
+
+A send that fails keeps its rows the same way, whether or not Messages wrote a row for it (the message takes that
+row's GUID). The error button (`ErrorIndicatorObserver`) opens its room over a quarter second, so the bubble slides
+aside for it. If the bubble is still flying to its row, the failure reaches the row when the message list gate opens,
+after the bubble has landed (`OutgoingMessageHandler._finalizeOutgoingFailure`).
 
 ## Transcript Metrics
 

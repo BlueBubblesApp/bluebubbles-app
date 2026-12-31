@@ -29,6 +29,8 @@ class TextBubble extends StatefulWidget {
 }
 
 class _TextBubbleState extends State<TextBubble> with SingleTickerProviderStateMixin, ThemeHelpers {
+  static const _fillChange = Duration(milliseconds: 200);
+
   late MessageState _ms;
   MessageState get controller => _ms;
 
@@ -194,44 +196,47 @@ class _TextBubbleState extends State<TextBubble> with SingleTickerProviderStateM
           messageSpansFor(context, part, message, colorOverride: fill.foreground, hideBodyText: widget.subjectOnly);
       final foreground = messageTextStyle(context, message, colorOverride: fill.foreground).color;
 
-      return Container(
+      return ConstrainedBox(
         constraints: BoxConstraints(
           maxWidth: message.isBigEmoji
               ? NavigationSvc.width(context)
               : TranscriptMetrics.current.maxBubbleWidth(context) - 40,
           minHeight: 36,
         ),
-        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 15).add(EdgeInsets.only(
-            left: isFromMe || message.isBigEmoji ? 0 : 10, right: isFromMe && !message.isBigEmoji ? 10 : 0)),
-        decoration: fill.decoration,
-        // alignment: Alignment.center,
-        // Its own Obx, so the enriched spans arriving rebuilds only the text
-        child: Obx(() {
-          final current = spans.value;
-          if (effect == MessageEffect.gentle) {
-            return Obx(() => CustomAnimationBuilder<Movie>(
-                  control: rxAnim.value,
-                  tween: tween,
-                  duration: const Duration(milliseconds: 1800),
-                  animationStatusListener: (status) {
-                    if (status == AnimationStatus.completed) {
-                      rxAnim.value = Control.stop;
-                    }
-                  },
-                  builder: (context, anim, child) {
-                    final value1 = anim.get("size");
-                    return Transform.scale(scale: value1, alignment: Alignment.center, child: child);
-                  },
-                  child: _richText(current, foreground),
-                ));
-          }
-          return Center(
-            widthFactor: 1,
-            child: Padding(
-                padding: message.fullText.length == 1 ? const EdgeInsets.only(left: 3, right: 3) : EdgeInsets.zero,
-                child: _richText(current, foreground)),
-          );
-        }),
+        // The fill eases from one colour to the next (sending to sent, selected), where the layout never animates
+        child: AnimatedContainer(
+          duration: _fillChange,
+          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 15).add(EdgeInsets.only(
+              left: isFromMe || message.isBigEmoji ? 0 : 10, right: isFromMe && !message.isBigEmoji ? 10 : 0)),
+          decoration: fill.decoration ?? const BoxDecoration(),
+          // Its own Obx, so the enriched spans arriving rebuilds only the text
+          child: Obx(() {
+            final current = spans.value;
+            if (effect == MessageEffect.gentle) {
+              return Obx(() => CustomAnimationBuilder<Movie>(
+                    control: rxAnim.value,
+                    tween: tween,
+                    duration: const Duration(milliseconds: 1800),
+                    animationStatusListener: (status) {
+                      if (status == AnimationStatus.completed) {
+                        rxAnim.value = Control.stop;
+                      }
+                    },
+                    builder: (context, anim, child) {
+                      final value1 = anim.get("size");
+                      return Transform.scale(scale: value1, alignment: Alignment.center, child: child);
+                    },
+                    child: _richText(current, foreground),
+                  ));
+            }
+            return Center(
+              widthFactor: 1,
+              child: Padding(
+                  padding: message.fullText.length == 1 ? const EdgeInsets.only(left: 3, right: 3) : EdgeInsets.zero,
+                  child: _richText(current, foreground)),
+            );
+          }),
+        ),
       );
     });
   }
