@@ -634,7 +634,8 @@ class MessagesViewState extends State<MessagesView>
     // insertion animation (or the flying bubble's full flight) so the bubble is
     // settled before it fires. Its bubble effect, if any, plays itself once
     // BubbleEffects builds below.
-    final settleDuration = insertion == MessageInsertion.flownTo ? SendFlight.duration : duration;
+    final settleDuration =
+        insertion == MessageInsertion.flownTo ? SendFlight.durationFor(desktop: kIsDesktop) : duration;
     _playPendingScreenEffect(delay: settleDuration + const Duration(milliseconds: 100));
 
     final newest = _newestMessage;

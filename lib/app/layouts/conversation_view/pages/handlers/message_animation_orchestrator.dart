@@ -75,7 +75,7 @@ class MessageAnimationOrchestrator {
       switch (insertion) {
         MessageInsertion.received => buildReceivedMessageAnimation(child: child, animation: animation),
         MessageInsertion.flownTo => SizeTransition(
-            sizeFactor: animation.drive(CurveTween(curve: MessageListAnimationConfig.sentSizeCurve)),
+            sizeFactor: animation.drive(CurveTween(curve: MessageListAnimationConfig.flownSizeCurve)),
             alignment: MessageListAnimationConfig.sizeTransitionAlignment,
             child: landing != null && guid != null
                 ? FlownRowVisibility(landing: landing, guid: guid, child: child)
@@ -138,9 +138,11 @@ class MessageAnimationOrchestrator {
   }
 
   /// How long a row inserted as [insertion] animates for.
-  Duration insertionDuration(MessageInsertion insertion) => insertion == MessageInsertion.received
-      ? MessageListAnimationConfig.insertionDuration
-      : MessageListAnimationConfig.sentInsertionDuration;
+  Duration insertionDuration(MessageInsertion insertion) => switch (insertion) {
+        MessageInsertion.received => MessageListAnimationConfig.insertionDuration,
+        MessageInsertion.flownTo => MessageListAnimationConfig.flownInsertionDuration,
+        MessageInsertion.sentInPlace => MessageListAnimationConfig.sentInsertionDuration,
+      };
 }
 
 /// Discrete opacity [Animation] (0 while hidden, 1 once shown) emitting both value and status notifications.
