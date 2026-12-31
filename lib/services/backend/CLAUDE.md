@@ -14,7 +14,7 @@ Each resource has an interface and a concrete action file → `interfaces/CLAUDE
 
 ## Outgoing Message Handler
 - `outgoing_message_handler.dart` — `OutgoingMessageHandler` / `OutgoingMsgHandler` GetIt getter
-- Owns the complete outbound send pipeline: per-chat serial queues, `_buildOutgoingMessages` / `_persistOutgoingMessages` / `prepAttachments`, HTTP + socket race via `_sendWithRace()`, send-progress trackers, GUID swap (`_matchMessageWithExisting()`), and error marking
+- Owns the complete outbound send pipeline: per-chat serial queues, `_buildOutgoingMessages` / `_persistOutgoingMessages` / `prepAttachments`, HTTP + socket race via `_sendWithRace()`, send-progress trackers, GUID swap (`_matchMessageWithExisting()`), error marking, and recognising a row the server announces without a `tempGuid` as one of its sends (`claimSend()`), so a send only ever has one message
 
 ## Incoming Message Handler
 - `incoming_message_handler.dart` — `IncomingMessageHandler` / `IncomingMsgHandler` GetIt getter

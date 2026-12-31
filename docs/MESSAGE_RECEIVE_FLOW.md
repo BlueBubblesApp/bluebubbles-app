@@ -47,7 +47,7 @@ No parsing or routing logic lives here — raw JSON is passed directly to `Messa
 
 **`handleEvent(event, data, source, {useQueue = true})`** parses the raw payload into a typed `ServerPayload`, extracts the `Chat`/`Message`/attachments, then builds an `IncomingPayload` and hands off to `IncomingMsgHandler.handle(payload, front: !useQueue)`.
 
-For `"new-message"` events where `message.isFromMe == true` and the payload has **no** `tempGuid`, the handler can't yet tell which local temp message this echo belongs to. It records the real GUID in `outOfOrderTempGuids` and waits 500ms for the paired `updated-message` (which carries the `tempGuid`) to arrive and remove it; if nothing removes it in that window, the `new-message` is processed as-is. See `docs/MESSAGE_SEND_FLOW.md` for the full tempGuid → realGuid swap.
+For `"new-message"` events where `message.isFromMe == true` and the payload has **no** `tempGuid`, the handler asks `OutgoingMsgHandler.claimSend()` whether the row is one of this device's sends, and if so processes it with that send's `tempGuid`, so it updates the message being sent in place. If it isn't recognised, it records the real GUID in `outOfOrderTempGuids` and waits 500ms for the paired `updated-message` to arrive and remove it, and for the server to answer any send this device has in flight to that chat; if nothing removes it in that window, the `new-message` is processed as-is. See `docs/MESSAGE_SEND_FLOW.md` for the full tempGuid → realGuid swap.
 
 **Key file:** `lib/services/backend/action_handler.dart`
 

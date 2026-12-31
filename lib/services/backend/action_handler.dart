@@ -5,6 +5,7 @@ import 'package:bluebubbles/database/models.dart';
 import 'package:bluebubbles/services/services.dart';
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
+import 'package:get_it/get_it.dart';
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart' hide Response;
 
@@ -88,33 +89,41 @@ class ActionHandler extends GetxService {
           final payload = ServerPayload.fromJson(data);
           final message = Message.fromMap(payload.data);
           if (message.error > 0) message.errorMessage = serverErrorMessage(message.error);
-          if (message.isFromMe!) {
-            if (payload.data['tempGuid'] == null) {
-              // No tempGuid — we don't know which local temp message this echo
-              // belongs to.  Wait briefly for the paired updated-message event
-              // to arrive (which will carry the tempGuid and remove this entry).
-              // If nothing arrives, process the new-message normally.
+          final attachments = ((payload.data['attachments'] as List?) ?? const [])
+              .whereType<Map>()
+              .map((e) => Attachment.fromMap(e.cast<String, dynamic>()))
+              .toList();
+          String? tempGuid = payload.data['tempGuid'];
+          if (message.isFromMe! && tempGuid == null) {
+            // The server didn't say which send this row belongs to. If it's one of this device's, it becomes that
+            // send's message in place.
+            final chatGuid = (payload.data['chats'] as List?)?.firstOrNull?['guid'] as String?;
+            final sending = GetIt.I.isRegistered<OutgoingMessageHandler>() && chatGuid != null;
+            tempGuid = sending ? OutgoingMsgHandler.claimSend(chatGuid, message, attachments) : null;
+            if (tempGuid == null) {
+              // Not recognised. Wait briefly for the paired event that carries the tempGuid (which removes this
+              // entry), and for this device's sends to the chat that the server hasn't answered yet: until an answer
+              // says which message a send became, its row would go in as a second message beside it.
               MessageHandlerSvc.outOfOrderTempGuids.add(message.guid!);
-              await Future.delayed(const Duration(milliseconds: 500));
-              if (!MessageHandlerSvc.outOfOrderTempGuids.contains(message.guid!)) return;
-            } else {
-              MessageHandlerSvc.outOfOrderTempGuids.remove(message.guid!);
+              final sendsAnswered = sending ? OutgoingMsgHandler.sendsAnswered(chatGuid) : Future<void>.value();
+              await Future.wait([Future.delayed(const Duration(milliseconds: 500)), sendsAnswered]);
+              if (!MessageHandlerSvc.outOfOrderTempGuids.remove(message.guid!)) return;
             }
+          } else if (message.isFromMe!) {
+            MessageHandlerSvc.outOfOrderTempGuids.remove(message.guid!);
           }
 
           await IncomingMsgHandler.handle(
-              IncomingPayload(
-                type: MessageEventType.newMessage,
-                source: MessageSource.socket,
-                chat: Chat.fromMap(payload.data['chats'].first.cast<String, dynamic>()),
-                message: message,
-                attachments: ((payload.data['attachments'] as List?) ?? const [])
-                    .whereType<Map>()
-                    .map((e) => Attachment.fromMap(e.cast<String, dynamic>()))
-                    .toList(),
-                tempGuid: payload.data['tempGuid'],
-              ),
-              front: !useQueue);
+            IncomingPayload(
+              type: MessageEventType.newMessage,
+              source: MessageSource.socket,
+              chat: Chat.fromMap(payload.data['chats'].first.cast<String, dynamic>()),
+              message: message,
+              attachments: attachments,
+              tempGuid: tempGuid,
+            ),
+            front: !useQueue,
+          );
         }
         return;
       // A failed row. Only a refused Send Later message is taken from it: a failed send is already marked by the

@@ -47,6 +47,56 @@ class _PendingUpload {
   _PendingUpload(this.remaining, this.onUploaded);
 }
 
+/// What the server's row for a send will hold, for recognising that row when the server announces it without the
+/// send's tempGuid.
+class _SentContent {
+  _SentContent({String? text, Iterable<String?> files = const []})
+    : text = _squash(text),
+      files = {
+        for (final name in files)
+          if (name != null) _stem(name),
+      },
+      since = DateTime.now();
+
+  final String text;
+  final Set<String> files;
+  final DateTime since;
+
+  /// Set when the send was answered with a failure. Only the row of that failure is this send's from then on.
+  DateTime? failedAt;
+
+  /// The server's clock and this device's are not the same clock.
+  static const _clockSlack = Duration(minutes: 2);
+
+  /// How long after a failed answer the failed row is still expected.
+  static const _failedLifetime = Duration(minutes: 10);
+
+  bool get expired => failedAt != null && DateTime.now().difference(failedAt!) > _failedLifetime;
+
+  /// Whether [row], already known to be from this account and to this send's chat, is the one this send wrote.
+  ///
+  /// Text is compared without whitespace, which Messages trims. A file is compared by the letters and digits of its
+  /// name, without the extension: Messages may convert it, and the server may tidy the name it's saved under.
+  bool matches(Message row, List<Attachment> attachments) {
+    if (expired || (failedAt != null && row.error == 0)) return false;
+    if (row.associatedMessageGuid != null) return false;
+    if (row.dateCreated != null && row.dateCreated!.isBefore(since.subtract(_clockSlack))) return false;
+    if (_squash(row.text) != text) return false;
+    if (files.isEmpty) return text.isNotEmpty;
+    final names = {
+      for (final attachment in attachments)
+        if (attachment.transferName != null) _stem(attachment.transferName!),
+    };
+    return attachments.length == files.length && names.containsAll(files);
+  }
+
+  /// [text] without whitespace or the placeholders Messages puts where an attachment goes.
+  static String _squash(String? text) => (text ?? '').replaceAll(RegExp(r'[\s\uFFFC\uFFFD]'), '');
+
+  static String _stem(String name) =>
+      basenameWithoutExtension(name).toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{N}]', unicode: true), '');
+}
+
 // ─── Handler ─────────────────────────────────────────────────────────────────
 
 /// Processes all outgoing message events — text, multipart, and attachments.
@@ -187,6 +237,47 @@ class OutgoingMessageHandler {
         completer.complete();
       }
     }
+  }
+
+  /// Sends the server hasn't answered yet, by temp GUID: the chat each is to, and a completer for when its answer has
+  /// been applied (its placeholder renamed to the confirmed message, or marked failed).
+  final Map<String, ({String chatGuid, Completer<void> answered})> _unansweredSends = {};
+
+  /// Completes once every send to [chatGuid] that the server has yet to answer has had its answer applied, or after
+  /// [limit]. Sends still uploading don't count: the server can't have announced a message it hasn't been given.
+  ///
+  /// The server can announce a message this device sent, with no tempGuid to tell it by, before it answers the send.
+  /// Taken in then, it would go in as a second message beside the one being sent. Taken in after the answer, it
+  /// finds the confirmed message already in place and only updates it.
+  Future<void> sendsAnswered(String chatGuid, {Duration limit = const Duration(seconds: 10)}) {
+    final answers = [
+      for (final MapEntry(key: tempGuid, value: send) in _unansweredSends.entries)
+        if (send.chatGuid == chatGuid && !_pendingUploads.containsKey(tempGuid)) send.answered.future,
+    ];
+    if (answers.isEmpty) return Future.value();
+    return Future.wait(answers).then<void>((_) {}).timeout(limit, onTimeout: () {});
+  }
+
+  /// This device's sends whose row the server hasn't named yet, oldest first, by temp GUID: the chat each is to and
+  /// what its row will hold. A send leaves when it's answered with its row, or when its row is claimed.
+  final Map<String, ({String chatGuid, _SentContent content})> _unclaimedSends = {};
+
+  /// The temp GUID of the send whose row [row] is, when the server announced the row without saying so. Null when
+  /// it's no send of this device's. A send is claimed once, so two identical sends take their rows in order.
+  ///
+  /// The server announces a row as soon as Messages writes it, and names the send it belongs to only once it has
+  /// confirmed the send, which for an attachment can be seconds later. A send that fails is answered with an error
+  /// and its failed row is announced like any other. Claimed, either row becomes the message being sent, in place;
+  /// unclaimed, it would be added as a second message beside it.
+  String? claimSend(String chatGuid, Message row, List<Attachment> attachments) {
+    if (row.isFromMe != true) return null;
+    _unclaimedSends.removeWhere((_, send) => send.content.expired);
+    for (final MapEntry(key: tempGuid, value: send) in _unclaimedSends.entries) {
+      if (send.chatGuid != chatGuid || !send.content.matches(row, attachments)) continue;
+      _unclaimedSends.remove(tempGuid);
+      return tempGuid;
+    }
+    return null;
   }
 
   // ── Per-chat outgoing queues ─────────────────────────────────────────────
@@ -643,7 +734,9 @@ class OutgoingMessageHandler {
     required Future<void> Function(Map<String, dynamic> data) onSuccess,
     required Future<void> Function(Object error, StackTrace stack) onError,
     Set<String> uploads = const {},
+    _SentContent? content,
   }) {
+    if (content != null) _unclaimedSends[tempGuid] = (chatGuid: chat.guid, content: content);
     final outcome = Completer<void>();
     var httpSettled = false;
 
@@ -677,30 +770,40 @@ class OutgoingMessageHandler {
       _pendingUploads.remove(tempGuid);
     }
 
-    httpCall().then((data) async {
-      settleHttp();
-      completeSendProgressIfExists(tempGuid, Origin.outgoingMessageHandler);
-      try {
-        await onSuccess(data);
-      } catch (ex, st) {
-        Logger.warn('Send success handler threw for $tempGuid', error: ex, trace: st, tag: _tag);
-      }
-      if (!outcome.isCompleted) outcome.complete();
-    }, onError: (Object error, StackTrace stack) async {
-      settleHttp();
-      completeSendProgressIfExists(
-        tempGuid,
-        Origin.outgoingMessageHandler,
-        error: error,
-        stack: stack,
-      );
-      try {
-        await onError(error, stack);
-      } catch (ex, st) {
-        Logger.warn('Send error handler threw for $tempGuid', error: ex, trace: st, tag: _tag);
-      }
-      if (!outcome.isCompleted) outcome.completeError(error, stack);
-    });
+    final answered = Completer<void>();
+    _unansweredSends[tempGuid] = (chatGuid: chat.guid, answered: answered);
+    void markAnswered() {
+      _unansweredSends.remove(tempGuid);
+      if (!answered.isCompleted) answered.complete();
+    }
+
+    httpCall().then(
+      (data) async {
+        settleHttp();
+        completeSendProgressIfExists(tempGuid, Origin.outgoingMessageHandler);
+        try {
+          await onSuccess(data);
+        } catch (ex, st) {
+          Logger.warn('Send success handler threw for $tempGuid', error: ex, trace: st, tag: _tag);
+        }
+        _unclaimedSends.remove(tempGuid);
+        markAnswered();
+        if (!outcome.isCompleted) outcome.complete();
+      },
+      onError: (Object error, StackTrace stack) async {
+        settleHttp();
+        completeSendProgressIfExists(tempGuid, Origin.outgoingMessageHandler, error: error, stack: stack);
+        try {
+          await onError(error, stack);
+        } catch (ex, st) {
+          Logger.warn('Send error handler threw for $tempGuid', error: ex, trace: st, tag: _tag);
+        }
+        // Answered without the row: if Messages wrote one, it's still to be announced
+        content?.failedAt = DateTime.now();
+        markAnswered();
+        if (!outcome.isCompleted) outcome.completeError(error, stack);
+      },
+    );
 
     return outcome.future;
   }
@@ -980,6 +1083,7 @@ class OutgoingMessageHandler {
     return _sendWithRace(
       tempGuid: tempGuid,
       chat: c,
+      content: r == null ? _SentContent(text: m.text) : null,
       httpCall: () => unsendable != null
           ? Future.error(Exception(unsendable))
           : r == null
@@ -1129,6 +1233,7 @@ class OutgoingMessageHandler {
     return _sendWithRace(
       tempGuid: tempGuid,
       chat: c,
+      content: _SentContent(text: m.text),
       httpCall: () => SendMessageInterface.sendMultipartMessage(
         chatGuid: c.guid,
         tempGuid: tempGuid,
@@ -1181,6 +1286,7 @@ class OutgoingMessageHandler {
     return _sendWithRace(
       tempGuid: tempGuid,
       chat: c,
+      content: _SentContent(text: m.text, files: [attachment.transferName]),
       httpCall: () => !staged
           ? Future.error(Exception('Attachment file not found at ${attachment.path}'))
           : SendMessageInterface.sendAttachmentMessage(
@@ -1328,6 +1434,7 @@ class OutgoingMessageHandler {
     return _sendWithRace(
       tempGuid: tempGuid,
       chat: c,
+      content: _SentContent(text: m.text, files: attachments.map((a) => a.transferName)),
       httpCall: () => unsendable != null
           ? Future.error(Exception(unsendable))
           : SendMessageInterface.sendMultiAttachmentMessage(
@@ -1449,25 +1556,62 @@ class OutgoingMessageHandler {
       }
     }
 
+    // Messages can accept a send and then fail it. The answer then carries the row it wrote, and the message being
+    // sent becomes that row: its GUID and its error. The server announces the row too, and it has to find this
+    // message under its GUID, or it would be added as a second one.
+    final failedRow = _failedRowOf(error);
+    var storedGuid = tempGuid;
+    if (failedRow != null) {
+      failedRow.error = failedRow.error > 0 ? failedRow.error : m.error;
+      failedRow.errorMessage = knownServerErrorMessage(failedRow.error) ?? m.errorMessage;
+      _unclaimedSends.remove(tempGuid);
+      // The row was announced first and has already become this message
+      if (Message.findOne(guid: tempGuid) == null) storedGuid = failedRow.guid!;
+    }
+
     try {
       // Replace may fail, meaning it's already been replaced (likely by a socket event)
-      final errorMsg = await Message.replaceMessage(tempGuid, m);
-      if (Get.isRegistered<MessagesService>(tag: c.guid)) {
-        MessagesSvc(c.guid).updateMessage(errorMsg, oldGuid: tempGuid);
+      final errorMsg = await Message.replaceMessage(storedGuid, failedRow ?? m);
+      Future<void> show() async {
+        if (Get.isRegistered<MessagesService>(tag: c.guid)) {
+          MessagesSvc(c.guid).updateMessage(errorMsg, oldGuid: storedGuid);
+        }
+        await onExtra?.call(errorMsg);
       }
 
       // Only update latest message if the failed message is the current latest message.
-      if (ChatsSvc.getChatState(c.guid)?.latestMessage.value?.guid == tempGuid) {
+      if (ChatsSvc.getChatState(c.guid)?.latestMessage.value?.guid == storedGuid) {
         ChatsSvc.updateChatLatestMessage(c.guid, errorMsg);
       }
 
-      await onExtra?.call(errorMsg);
+      // A send can fail while its bubble is still flying to its row. The row turns into a failed one, which moves
+      // it aside for the error button, once the bubble has landed on it.
+      final gate = Get.isRegistered<ConversationViewController>(tag: c.guid)
+          ? Get.find<ConversationViewController>(tag: c.guid).messageListGate
+          : null;
+      if (gate != null && gate.isHeld) {
+        gate.run(show);
+      } else {
+        await show();
+      }
       if (AppSessionTypes.isPollVote(errorMsg)) await _dropFailedPollVote(c, errorMsg);
       return errorMsg;
     } catch (ex, st) {
       Logger.warn(ex.toString(), error: ex, trace: st, tag: _tag);
       return m;
     }
+  }
+
+  /// The row Messages wrote for a send it then failed, when the failed answer carries it.
+  Message? _failedRowOf(Object? error) {
+    final body = switch (error) {
+      Response response => response.data,
+      DioException(:final response) => response?.data,
+      _ => null,
+    };
+    final row = body is Map ? body['data'] : null;
+    if (row is! Map || row['guid'] is! String) return null;
+    return Message.fromMap(row.cast<String, dynamic>());
   }
 
   // ── DB helpers ──────────────────────────────────────────────────────────
@@ -1642,6 +1786,11 @@ class OutgoingMessageHandler {
     latestCancelToken = null;
     _sendProgressTrackers.clear();
     _pendingUploads.clear();
+    _unclaimedSends.clear();
+    for (final send in _unansweredSends.values) {
+      if (!send.answered.isCompleted) send.answered.complete();
+    }
+    _unansweredSends.clear();
     // In-flight sends still settle their items' completers when their HTTP calls end
     for (final release in _queueReleases.values) {
       if (!release.isCompleted) release.complete();
