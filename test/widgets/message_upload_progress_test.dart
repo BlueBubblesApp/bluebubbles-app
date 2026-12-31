@@ -1,4 +1,5 @@
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/message_holder/message_upload_progress.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_metrics.dart';
 import 'package:bluebubbles/app/state/attachment_state.dart';
 import 'package:bluebubbles/app/state/message_state.dart';
 import 'package:bluebubbles/app/state/message_state_scope.dart';
@@ -21,15 +22,26 @@ MessageState _sending() {
 void _transfer(MessageState state, AttachmentTransferState transfer) =>
     state.getAttachmentState(_attachmentGuid)!.updateTransferStateInternal(transfer);
 
+/// The bar under a bubble [_bubbleWidth] wide, in a column laid out like a sent message's row.
 Widget _row(MessageState state, {bool withBar = true}) => MaterialApp(
   home: Align(
     alignment: Alignment.topRight,
     child: MessageStateScope(
       messageState: state,
-      child: withBar ? const MessageUploadProgress() : const SizedBox.shrink(),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          const SizedBox(key: _bubble, width: _bubbleWidth, height: 40),
+          if (withBar) const MessageUploadProgress(),
+        ],
+      ),
     ),
   ),
 );
+
+const _bubble = ValueKey('bubble');
+const double _bubbleWidth = 300;
 
 final _bar = find.byType(LinearProgressIndicator);
 const _tick = Duration(milliseconds: 1);
@@ -142,6 +154,37 @@ void main() {
     await tester.pumpAndSettle();
     expect(_bar, findsNothing);
     expect(_height(tester), 0);
+  });
+
+  testWidgets('the bar stays under the trailing end of the bubble, clear of the tail, as it fades in and out', (
+    tester,
+  ) async {
+    final state = _sending();
+    await tester.pumpWidget(_row(state));
+    final bubble = tester.getRect(find.byKey(_bubble));
+    void expectByTheTail(String at) {
+      final bar = tester.getRect(_bar);
+      expect(bubble.right - bar.right, TranscriptMetrics.current.tailGutter + 6, reason: at);
+      expect(bar.width, 48, reason: at);
+      expect(bar.top, bubble.bottom + 4, reason: at);
+    }
+
+    _transfer(state, AttachmentTransferState.uploading);
+    await tester.pump(MessageUploadProgress.delay);
+    await tester.pump();
+    for (var frame = 0; frame < 6; frame++) {
+      await tester.pump(const Duration(milliseconds: 40));
+      expectByTheTail('fading in, frame $frame');
+    }
+    await tester.pumpAndSettle();
+    expectByTheTail('shown');
+
+    _transfer(state, AttachmentTransferState.complete);
+    await tester.pump();
+    for (var frame = 0; frame < 6; frame++) {
+      await tester.pump(const Duration(milliseconds: 40));
+      expectByTheTail('fading out, frame $frame');
+    }
   });
 
   testWidgets('progress moves the bar without restarting its fade', (tester) async {

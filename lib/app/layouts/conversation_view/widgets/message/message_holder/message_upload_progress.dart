@@ -117,9 +117,21 @@ class _ShownFromState extends State<_ShownFrom> {
       switchOutCurve: Curves.easeInOut,
       layoutBuilder: (current, previous) =>
           Stack(alignment: Alignment.topRight, children: [...previous, ?current]),
+      // As wide as the child throughout, so the row places it the same at every height
       transitionBuilder: (child, animation) => FadeTransition(
         opacity: animation,
-        child: SizeTransition(sizeFactor: animation, alignment: Alignment.topCenter, child: child),
+        child: ClipRect(
+          child: AnimatedBuilder(
+            animation: animation,
+            builder: (context, child) => Align(
+              alignment: Alignment.topRight,
+              widthFactor: 1,
+              heightFactor: animation.value,
+              child: child,
+            ),
+            child: child,
+          ),
+        ),
       ),
       // One key for every progress value, so the bar is the same child for as long as it shows.
       child: child == null ? const SizedBox.shrink() : KeyedSubtree(key: const ValueKey('bar'), child: child),
