@@ -22,6 +22,23 @@ class DeliveredIndicator extends StatefulWidget {
   /// A thread line passes this label, so it moves out of the line's way ([TranscriptMetrics.threadLabelInset]).
   final bool threadLineInset;
 
+  static const double _verticalPadding = 2;
+
+  static bool _showsSending({required bool isGroup}) => !isGroup && !CurrentSkin.iOS;
+
+  /// The room "Sending..." takes under a message that was just sent, or 0 where it isn't shown.
+  static double sendingHeight(BuildContext context, {required bool isGroup}) {
+    if (!_showsSending(isGroup: isGroup)) return 0;
+    final painter = TextPainter(
+      text: TextSpan(text: "Sending...", style: context.theme.textTheme.labelSmall),
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final height = painter.height + _verticalPadding * 2;
+    painter.dispose();
+    return height;
+  }
+
   @override
   State<StatefulWidget> createState() => _DeliveredIndicatorState();
 }
@@ -122,7 +139,8 @@ class _DeliveredIndicatorState extends State<DeliveredIndicator> with ThemeHelpe
               : null);
     } else if (message.isDelivered) {
       return buildTwoPiece("Delivered", null);
-    } else if (_isSendingDisplayed && !(controller.cvController?.chat.isGroup ?? _isGroup) && !iOS) {
+    } else if (_isSendingDisplayed &&
+        DeliveredIndicator._showsSending(isGroup: controller.cvController?.chat.isGroup ?? _isGroup)) {
       return buildTwoPiece("Sending...", "");
     } else if (widget.forceShow) {
       return buildTwoPiece("Sent", buildDate(message.dateCreated));
@@ -150,8 +168,8 @@ class _DeliveredIndicatorState extends State<DeliveredIndicator> with ThemeHelpe
         return shouldShow && getText().isNotEmpty
             ? Padding(
                 padding: EdgeInsets.symmetric(horizontal: metrics.labelInset).add(EdgeInsets.only(
-                    top: 2,
-                    bottom: 2,
+                    top: DeliveredIndicator._verticalPadding,
+                    bottom: DeliveredIndicator._verticalPadding,
                     left: metrics.avatarInset(
                             showAvatars: showAvatar || SettingsSvc.settings.alwaysShowAvatars.value,
                             avatarScale: SettingsSvc.settings.avatarScale.value) +

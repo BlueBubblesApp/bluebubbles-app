@@ -14,6 +14,7 @@ import 'package:bluebubbles/services/ui/chat/send_data.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/bubble_fill.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/send_flight.dart';
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/transcript_metrics.dart';
+import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/timestamp/delivered_indicator.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:mime_type/mime_type.dart';
@@ -32,6 +33,7 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
 
   /// Runs once per flight; [SendFlight] turns its elapsed time into the bubble's motion.
   late final AnimationController _flight = AnimationController(vsync: this, duration: SendFlight.duration)
+    ..addListener(_measureComposer)
     ..addStatusListener(_flightStatusChanged);
 
   /// The text field's height when the flight began. The bubble starts centred on it.
@@ -40,29 +42,47 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
   /// How far past the text field's trailing edge the landed bubble reaches.
   double get _landingOverhang => samsung ? 38 : 5;
 
-  // The padding applied to the ConversationTextField in its closed state
-  // (bottom: 10 + top: 10) plus
-  // the visual gap between the text field top edge and the bottom of the message list.
-  // Doesn't include the padding below the newest bubble inside its row (TranscriptMetrics.partSpacing).
-  static const double _textFieldVerticalPadding = 15.5;
+  // The padding above the text field's row in ConversationTextField, between it and the bottom of the message list
+  static const double _composerTopPadding = 10;
 
   // Fallback typing-indicator height when the row hasn't been laid out yet.
   static const double _typingIndicatorFallbackHeight = 50.0;
 
-  // Height of the text field component at its resting (empty, single-line) size,
-  // measured from the RenderBox once after the first frame. We avoid using a
-  // live getter because during a multi-line send the AnimatedSize is still
-  // shrinking the text field, which would move the landing target under the
-  // bubble. Using the frozen resting height keeps the target constant so the
-  // animated bubble always lands where the permanent message is.
-  double _textFieldSize = 0;
+  /// The height the text field's row settles at. Read on every frame of the flight, as clearing the sent message starts
+  /// the field shrinking after the flight has begun.
+  double _composerHeight = 0;
+
+  void _measureComposer() {
+    final stack = context.findAncestorRenderObjectOfType<RenderStack>();
+    final row = context.findAncestorRenderObjectOfType<RenderFlex>();
+    if (stack == null || row == null || !row.hasSize) return;
+    double height = 0;
+    // The buttons beside the field can be taller than it
+    row.visitChildren((child) {
+      height = max(height, child == stack ? _settledFieldHeight : (child as RenderBox).size.height);
+    });
+    _composerHeight = height;
+  }
+
+  /// What the text field is animating its height to: the size of what's inside its AnimatedSize.
+  double get _settledFieldHeight {
+    final field = controller.textFieldKey.currentContext?.findRenderObject();
+    RenderAnimatedSize? animated;
+    void find(RenderObject object) {
+      if (object is RenderAnimatedSize) {
+        animated = object;
+      } else if (animated == null) {
+        object.visitChildren(find);
+      }
+    }
+
+    if (field != null) find(field);
+    return animated?.child?.size.height ?? (field as RenderBox?)?.size.height ?? 0;
+  }
 
   // Height of the focus-info widget (NotificationsSilencedBanner) above the text field.
   double get focusInfoSize =>
       (controller.focusInfoKey.currentContext?.findRenderObject() as RenderBox?)?.size.height ?? 0;
-
-  // Extra vertical offset that differs between the iOS skin and Material/Samsung skins.
-  double get _platformVerticalOffset => iOS ? -4.0 : 14.5;
 
   // Offset for typing indicator when it is settled visible.
   //
@@ -86,48 +106,32 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
   // Offset for the pill row (smart replies and quick actions) when it is visible.
   double get _pillRowOffset => controller.showPillRow.value ? controller.pillRowHeight.value : 0;
 
-  // Snapshot of _liveBottomOffset taken when a send animation starts, and cleared
+  // Snapshot of _liveListOffset taken when a send animation starts, and cleared
   // when the bubble is torn down. Null whenever no send is in flight.
   //
-  // _textFieldSize already freezes the largest moving part of the offset, but the
-  // typing indicator and the focus-info banner are still measured live and both
-  // animate their height (AnimatedSize). The message list gate keeps *new* events
-  // from starting such a transition mid-flight, but it can't rewind one that was
-  // already running when the user hit send. Freezing the whole sum closes that
-  // window: once the flight begins the target is a constant, regardless of what
-  // moves underneath.
-  double? _frozenBottomOffset;
+  // The typing indicator and the focus-info banner animate their height
+  // (AnimatedSize). The message list gate keeps *new* events from starting such a
+  // transition mid-flight, but it can't rewind one that was already running when
+  // the user hit send, so what's below the newest bubble is frozen for the flight.
+  double? _frozenListOffset;
 
   // How far above the bottom of the Stack the bottom of the animation bubble
   // lands at the end of its travel.
-  double get _animationBottomOffset => _frozenBottomOffset ?? _liveBottomOffset;
+  double get _animationBottomOffset => _composerHeight + _composerTopPadding + (_frozenListOffset ?? _liveListOffset);
 
-  // Uses the stored resting text field height (_textFieldSize) so the target
-  // never changes during the animation, even while the field shrinks.
-  double get _liveBottomOffset =>
-      _textFieldSize +
+  // How far the sent bubble sits above the bottom of the list.
+  double get _liveListOffset =>
       focusInfoSize +
-      _textFieldVerticalPadding +
-      // The newest bubble sits this far above the bottom of the list
       TranscriptMetrics.current.partSpacing +
+      DeliveredIndicator.sendingHeight(context, isGroup: controller.chat.isGroup) +
       _typingIndicatorOffset +
-      _pillRowOffset +
-      _platformVerticalOffset;
+      _pillRowOffset;
 
   @override
   void initState() {
     super.initState();
     controller.sendFunc = send;
     controller.sendLanding.addListener(_onLandingChanged);
-    // Capture the resting (empty, single-line) text field height from the
-    // RenderBox after the first layout pass. Must be deferred because the widget hasn't been laid
-    // out yet during initState.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final box = controller.textFieldKey.currentContext?.findRenderObject() as RenderBox?;
-      final h = box?.size.height;
-      if (h != null && h > 0) _textFieldSize = h;
-    });
 
     // If ChatCreator pre-queued a send before navigating here, fire it now.
     //
@@ -196,7 +200,7 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
   void _clearFlight() {
     if (_flight.isAnimating) _flight.stop();
     setState(() {
-      _frozenBottomOffset = null;
+      _frozenListOffset = null;
       message = null;
     });
     // Released only once the animated bubble is gone, not when it lands, so
@@ -361,12 +365,12 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
       if (flies) {
         final fieldBox = controller.textFieldKey.currentContext?.findRenderObject() as RenderBox?;
         setState(() {
-          // Freeze the landing target for the whole flight. Computed here rather
+          // Freeze what's below the newest bubble for the whole flight. Computed here rather
           // than in build() so it reflects the layout at the moment of the send —
           // notably after updatePillRowLayout() above has already zeroed a pill
           // row that won't survive the send.
-          _frozenBottomOffset = _liveBottomOffset;
-          _startFieldHeight = (fieldBox?.hasSize ?? false) ? fieldBox!.size.height : _textFieldSize;
+          _frozenListOffset = _liveListOffset;
+          _startFieldHeight = (fieldBox?.hasSize ?? false) ? fieldBox!.size.height : 0;
           message = _message;
         });
         _flight.forward(from: 0);
