@@ -9,7 +9,8 @@ import 'package:get/get.dart';
 
 /// The bar under a sent message while its attachments upload, tucked in beside the bubble's tail like native Messages.
 ///
-/// It appears once the upload has run for [delay], so a send that finishes sooner never shows one.
+/// It appears once the upload has run for [delay], so a send that finishes sooner never shows one. It fades in and out
+/// as the space for it opens and closes.
 ///
 /// iOS skin only: Material and Samsung show a ring on the attachment instead (`UploadProgressContent`). There's one bar
 /// per message, however many attachments it has.
@@ -34,52 +35,50 @@ class MessageUploadProgress extends StatelessWidget {
     // The bubble above builds during layout, and an attachment in it can move to uploading as it does. Building this
     // during layout too puts it after the bubble, so that change never marks it dirty in the middle of a build.
     return LayoutBuilder(
-      builder: (context, _) => AnimatedSize(
-        duration: const Duration(milliseconds: 250),
-        curve: Curves.easeInOut,
-        alignment: Alignment.topRight,
-        child: Obx(() {
-          final progress = state.uploadProgress;
-          final startedAt = state.uploadStartedAt;
-          if (progress == null || startedAt == null) return const SizedBox.shrink();
-          return _ShownFrom(
-            time: startedAt.add(delay),
-            child: Padding(
-              padding: EdgeInsets.only(top: _gap, right: TranscriptMetrics.current.tailGutter + _edgeInset),
-              child: SizedBox(
-                width: _width,
-                child: TweenAnimationBuilder<double>(
-                  tween: Tween(end: progress),
-                  duration: const Duration(milliseconds: 200),
-                  builder: (context, value, _) => LinearProgressIndicator(
-                    value: value,
-                    minHeight: _height,
-                    borderRadius: BorderRadius.circular(_height / 2),
-                    color: BubbleFill.sentColor(context, iMessage: state.message.chat.target?.isIMessage ?? true),
-                    backgroundColor: BubbleFill.receivedColor(context),
+      builder: (context, _) => Obx(() {
+        final progress = state.uploadProgress;
+        return _ShownFrom(
+          time: progress == null ? null : state.uploadStartedAt?.add(delay),
+          child: progress == null
+              ? null
+              : Padding(
+                  padding: EdgeInsets.only(top: _gap, right: TranscriptMetrics.current.tailGutter + _edgeInset),
+                  child: SizedBox(
+                    width: _width,
+                    child: TweenAnimationBuilder<double>(
+                      tween: Tween(end: progress),
+                      duration: const Duration(milliseconds: 200),
+                      builder: (context, value, _) => LinearProgressIndicator(
+                        value: value,
+                        minHeight: _height,
+                        borderRadius: BorderRadius.circular(_height / 2),
+                        color: BubbleFill.sentColor(context, iMessage: state.message.chat.target?.isIMessage ?? true),
+                        backgroundColor: BubbleFill.receivedColor(context),
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ),
-          );
-        }),
-      ),
+        );
+      }),
     );
   }
 }
 
-/// Builds [child] from [time] on, and nothing before it.
+/// Shows [child] from [time] on. It fades in as its space opens, and fades out as that closes once there's no [child]
+/// to show, drawn as it last was.
 class _ShownFrom extends StatefulWidget {
   const _ShownFrom({required this.time, required this.child});
 
-  final DateTime time;
-  final Widget child;
+  final DateTime? time;
+  final Widget? child;
 
   @override
   State<_ShownFrom> createState() => _ShownFromState();
 }
 
 class _ShownFromState extends State<_ShownFrom> {
+  static const Duration _transition = Duration(milliseconds: 250);
+
   Timer? _timer;
   bool _due = false;
 
@@ -103,11 +102,27 @@ class _ShownFromState extends State<_ShownFrom> {
 
   void _schedule() {
     _timer?.cancel();
-    final wait = widget.time.difference(clock.now());
-    _due = wait <= Duration.zero;
-    _timer = _due ? null : Timer(wait, () => setState(() => _due = true));
+    _timer = null;
+    final wait = widget.time?.difference(clock.now());
+    _due = wait != null && wait <= Duration.zero;
+    if (wait != null && !_due) _timer = Timer(wait, () => setState(() => _due = true));
   }
 
   @override
-  Widget build(BuildContext context) => _due ? widget.child : const SizedBox.shrink();
+  Widget build(BuildContext context) {
+    final child = _due ? widget.child : null;
+    return AnimatedSwitcher(
+      duration: _transition,
+      switchInCurve: Curves.easeInOut,
+      switchOutCurve: Curves.easeInOut,
+      layoutBuilder: (current, previous) =>
+          Stack(alignment: Alignment.topRight, children: [...previous, ?current]),
+      transitionBuilder: (child, animation) => FadeTransition(
+        opacity: animation,
+        child: SizeTransition(sizeFactor: animation, alignment: Alignment.topCenter, child: child),
+      ),
+      // One key for every progress value, so the bar is the same child for as long as it shows.
+      child: child == null ? const SizedBox.shrink() : KeyedSubtree(key: const ValueKey('bar'), child: child),
+    );
+  }
 }

@@ -34,6 +34,11 @@ Widget _row(MessageState state, {bool withBar = true}) => MaterialApp(
 final _bar = find.byType(LinearProgressIndicator);
 const _tick = Duration(milliseconds: 1);
 
+double _barOpacity(WidgetTester tester) =>
+    tester.widget<FadeTransition>(find.ancestor(of: _bar, matching: find.byType(FadeTransition)).first).opacity.value;
+
+double _height(WidgetTester tester) => tester.getSize(find.byType(MessageUploadProgress)).height;
+
 void main() {
   setUpAll(() {
     GetIt.I.registerSingleton<SettingsService>(SettingsService()..settings = Settings());
@@ -48,12 +53,12 @@ void main() {
 
     await tester.pump(MessageUploadProgress.delay - _tick);
     expect(_bar, findsNothing);
-    expect(tester.getSize(find.byType(MessageUploadProgress)).height, 0);
+    expect(_height(tester), 0);
 
     await tester.pump(_tick);
     await tester.pumpAndSettle();
     expect(_bar, findsOneWidget);
-    expect(tester.getSize(find.byType(MessageUploadProgress)).height, greaterThan(0));
+    expect(_height(tester), greaterThan(0));
   });
 
   testWidgets('an upload that finishes sooner never shows one', (tester) async {
@@ -88,6 +93,68 @@ void main() {
     _transfer(state, AttachmentTransferState.complete);
     await tester.pumpAndSettle();
     expect(_bar, findsNothing);
-    expect(tester.getSize(find.byType(MessageUploadProgress)).height, 0);
+    expect(_height(tester), 0);
+  });
+
+  testWidgets('the bar fades in as its space opens', (tester) async {
+    final state = _sending();
+    await tester.pumpWidget(_row(state));
+    _transfer(state, AttachmentTransferState.uploading);
+    await tester.pump(MessageUploadProgress.delay);
+    await tester.pump();
+
+    var opacity = _barOpacity(tester);
+    var height = _height(tester);
+    expect(opacity, 0);
+    expect(height, 0);
+    for (var frame = 0; frame < 6; frame++) {
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(_barOpacity(tester), greaterThan(opacity));
+      expect(_height(tester), greaterThan(height));
+      opacity = _barOpacity(tester);
+      height = _height(tester);
+    }
+    await tester.pumpAndSettle();
+    expect(_barOpacity(tester), 1);
+  });
+
+  testWidgets('the bar fades out as its space closes when the upload completes', (tester) async {
+    final state = _sending();
+    await tester.pumpWidget(_row(state));
+    _transfer(state, AttachmentTransferState.uploading);
+    state.getAttachmentState(_attachmentGuid)!.updateUploadProgressInternal(0.6);
+    await tester.pump(MessageUploadProgress.delay);
+    await tester.pumpAndSettle();
+
+    _transfer(state, AttachmentTransferState.complete);
+    await tester.pump();
+    var opacity = _barOpacity(tester);
+    var height = _height(tester);
+    expect(opacity, 1);
+    for (var frame = 0; frame < 6; frame++) {
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(tester.widget<LinearProgressIndicator>(_bar).value, 0.6);
+      expect(_barOpacity(tester), lessThan(opacity));
+      expect(_height(tester), lessThan(height));
+      opacity = _barOpacity(tester);
+      height = _height(tester);
+    }
+    await tester.pumpAndSettle();
+    expect(_bar, findsNothing);
+    expect(_height(tester), 0);
+  });
+
+  testWidgets('progress moves the bar without restarting its fade', (tester) async {
+    final state = _sending();
+    await tester.pumpWidget(_row(state));
+    _transfer(state, AttachmentTransferState.uploading);
+    await tester.pump(MessageUploadProgress.delay);
+    await tester.pumpAndSettle();
+
+    state.getAttachmentState(_attachmentGuid)!.updateUploadProgressInternal(0.5);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(_bar, findsOneWidget);
+    expect(_barOpacity(tester), 1);
   });
 }
