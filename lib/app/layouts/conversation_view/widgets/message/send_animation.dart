@@ -31,8 +31,10 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
   /// The message whose bubble is in flight, or null when none is.
   Message? message;
 
+  static final Duration _duration = SendFlight.durationFor(desktop: kIsDesktop);
+
   /// Runs once per flight; [SendFlight] turns its elapsed time into the bubble's motion.
-  late final AnimationController _flight = AnimationController(vsync: this, duration: SendFlight.duration)
+  late final AnimationController _flight = AnimationController(vsync: this, duration: _duration)
     ..addListener(_measureComposer)
     ..addStatusListener(_flightStatusChanged);
 
@@ -419,11 +421,11 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
             return AnimatedBuilder(
               animation: _flight,
               builder: (context, _) {
-                final t = _flight.value * SendFlight.duration.inMicroseconds / Duration.microsecondsPerSecond;
-                final sweptWidth = SendFlight.sweptWidth(t, fieldWidth);
+                final t = _flight.value * _duration.inMicroseconds / Duration.microsecondsPerSecond;
+                final sweptWidth = SendFlight.sweptWidth(t, fieldWidth, desktop: kIsDesktop);
                 return _FlightTransform(
                   time: t,
-                  travel: SendFlight.travel(t),
+                  travel: SendFlight.travel(t, desktop: kIsDesktop),
                   startFieldHeight: _startFieldHeight,
                   landingBottom: _animationBottomOffset,
                   landingOverhang: _landingOverhang,
@@ -435,7 +437,7 @@ class _SendAnimationState extends CustomState<SendAnimation, SendData, Conversat
                         maxWidth: max(sweptWidth, typicalWidth),
                         minHeight: 36,
                       ),
-                      color: bigEmoji ? null : fill.withValues(alpha: SendFlight.fillOpacity(t)),
+                      color: bigEmoji ? null : fill.withValues(alpha: SendFlight.fillOpacity(t, desktop: kIsDesktop)),
                       padding: padding,
                       // The text keeps the bubble's wrapping while the box around it is still the field's width
                       child: Align(
@@ -555,7 +557,9 @@ class _RenderFlightTransform extends RenderShiftedBox {
     if (child == null) return;
     child.layout(const BoxConstraints(), parentUsesSize: true);
     final childSize = child.size;
-    final startBottom = max(0.0, (_startFieldHeight - childSize.height) / 2);
+    var startBottom = max(0.0, (_startFieldHeight - childSize.height) / 2);
+    // Rises no further out of a taller field, like one with a subject line, or it would have to go faster
+    if (kIsDesktop) startBottom = max(startBottom, _landingBottom - _desktopRise);
     final bottom = lerpDouble(startBottom, _landingBottom, _travel)!;
     (child.parentData! as BoxParentData).offset = Offset(
       size.width + _landingOverhang * _travel - childSize.width,
@@ -563,8 +567,10 @@ class _RenderFlightTransform extends RenderShiftedBox {
     );
   }
 
+  static const double _desktopRise = 56;
+
   Matrix4? _scaleTransform(RenderBox child) {
-    final scale = SendFlight.scale(_time, child.size.height);
+    final scale = SendFlight.scale(_time, child.size.height, desktop: kIsDesktop);
     if (scale == 1.0) return null;
     final childOffset = (child.parentData! as BoxParentData).offset;
     // Scale about the middle of the child's trailing edge (Alignment.centerRight).

@@ -1,4 +1,5 @@
 import 'package:bluebubbles/app/layouts/conversation_view/widgets/message/shared/send_flight.dart';
+import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:flutter/material.dart';
 
 /// Centralizes all animation configuration for the message list.
@@ -30,6 +31,10 @@ class MessageListAnimationConfig {
 
   /// Curve along which the list makes room for a sent row, from nothing.
   static const Curve sentSizeCurve = SendFlight.listShiftCurve;
+
+  /// The same for a row a bubble flies to, which moves with the bubble on desktop.
+  static final Duration flownInsertionDuration = kIsDesktop ? SendFlight.desktopDuration : sentInsertionDuration;
+  static final Curve flownSizeCurve = kIsDesktop ? SendFlight.desktopListShiftCurve : sentSizeCurve;
 
   /// When a sent row with no bubble flying to it (an attachment) fades in: over ~27..282 ms, in place, while the
   /// list makes room.
