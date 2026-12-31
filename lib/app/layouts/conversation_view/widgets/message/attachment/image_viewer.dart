@@ -307,8 +307,8 @@ class _ImageViewerState extends State<ImageViewer> with AutomaticKeepAliveClient
   Widget _buildStandardImage(BuildContext context) {
     // Build the appropriate image widget based on platform and file availability
     Widget imageWidget;
-    if (kIsWeb || file.path == null) {
-      // Web or no path - use memory image
+    if (kIsWeb || file.path == null || (_source == null && file.bytes != null)) {
+      // Web, no path, or bytes-only image waiting for its first file preview after confirmation - use memory image
       final size = _displaySize(context);
       final displayWidth = size.width;
       final displayHeight = size.height;

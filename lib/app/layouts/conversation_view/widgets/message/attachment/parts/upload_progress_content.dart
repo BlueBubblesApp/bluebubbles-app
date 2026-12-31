@@ -75,7 +75,7 @@ class UploadOverlay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final attachmentState = AttachmentStateScope.of(context);
-    final messageError = MessageStateScope.of(context).error.value;
+    final messageState = MessageStateScope.of(context);
     return Stack(
       fit: StackFit.passthrough,
       children: [
@@ -89,11 +89,12 @@ class UploadOverlay extends StatelessWidget {
           ),
         ),
         // Top-left: circular cancel / waiting chip — styled like the Live photo tag.
-        if (uploading && messageError == 0)
+        if (uploading)
           Positioned(
             top: 8,
             left: 8,
             child: Obx(() {
+              if (messageState.error.value != 0) return const SizedBox.shrink();
               final isSending = (attachmentState.uploadProgress.value ?? 0.0) < 1.0;
               return GestureDetector(
                 onTap: isSending ? () => OutgoingMsgHandler.latestCancelToken?.cancel("User cancelled send.") : null,

@@ -49,17 +49,18 @@ class _PendingUpload {
 
 /// What the server's row for a send will hold, for recognising that row when the server announces it without the
 /// send's tempGuid.
-class _SentContent {
-  _SentContent({String? text, Iterable<String?> files = const []})
+@visibleForTesting
+class SentContent {
+  SentContent({String? text, Iterable<String?> files = const []})
     : text = _squash(text),
-      files = {
+      files = [
         for (final name in files)
           if (name != null) _stem(name),
-      },
+      ]..sort(),
       since = DateTime.now();
 
   final String text;
-  final Set<String> files;
+  final List<String> files;
   final DateTime since;
 
   /// Set when the send was answered with a failure. Only the row of that failure is this send's from then on.
@@ -83,11 +84,11 @@ class _SentContent {
     if (row.dateCreated != null && row.dateCreated!.isBefore(since.subtract(_clockSlack))) return false;
     if (_squash(row.text) != text) return false;
     if (files.isEmpty) return text.isNotEmpty;
-    final names = {
+    final names = [
       for (final attachment in attachments)
         if (attachment.transferName != null) _stem(attachment.transferName!),
-    };
-    return attachments.length == files.length && names.containsAll(files);
+    ]..sort();
+    return attachments.length == files.length && listEquals(names, files);
   }
 
   /// [text] without whitespace or the placeholders Messages puts where an attachment goes.
@@ -260,7 +261,7 @@ class OutgoingMessageHandler {
 
   /// This device's sends whose row the server hasn't named yet, oldest first, by temp GUID: the chat each is to and
   /// what its row will hold. A send leaves when it's answered with its row, or when its row is claimed.
-  final Map<String, ({String chatGuid, _SentContent content})> _unclaimedSends = {};
+  final Map<String, ({String chatGuid, SentContent content})> _unclaimedSends = {};
 
   /// The temp GUID of the send whose row [row] is, when the server announced the row without saying so. Null when
   /// it's no send of this device's. A send is claimed once, so two identical sends take their rows in order.
@@ -734,7 +735,7 @@ class OutgoingMessageHandler {
     required Future<void> Function(Map<String, dynamic> data) onSuccess,
     required Future<void> Function(Object error, StackTrace stack) onError,
     Set<String> uploads = const {},
-    _SentContent? content,
+    SentContent? content,
   }) {
     if (content != null) _unclaimedSends[tempGuid] = (chatGuid: chat.guid, content: content);
     final outcome = Completer<void>();
@@ -1083,7 +1084,7 @@ class OutgoingMessageHandler {
     return _sendWithRace(
       tempGuid: tempGuid,
       chat: c,
-      content: r == null ? _SentContent(text: m.text) : null,
+      content: r == null ? SentContent(text: m.text) : null,
       httpCall: () => unsendable != null
           ? Future.error(Exception(unsendable))
           : r == null
@@ -1233,7 +1234,7 @@ class OutgoingMessageHandler {
     return _sendWithRace(
       tempGuid: tempGuid,
       chat: c,
-      content: _SentContent(text: m.text),
+      content: SentContent(text: m.text),
       httpCall: () => SendMessageInterface.sendMultipartMessage(
         chatGuid: c.guid,
         tempGuid: tempGuid,
@@ -1286,7 +1287,7 @@ class OutgoingMessageHandler {
     return _sendWithRace(
       tempGuid: tempGuid,
       chat: c,
-      content: _SentContent(text: m.text, files: [attachment.transferName]),
+      content: SentContent(text: m.text, files: [attachment.transferName]),
       httpCall: () => !staged
           ? Future.error(Exception('Attachment file not found at ${attachment.path}'))
           : SendMessageInterface.sendAttachmentMessage(
@@ -1339,10 +1340,19 @@ class OutgoingMessageHandler {
         stack: stack,
         onExtra: (errorMsg) async {
           // updateMessage (inside _finalizeOutgoingFailure) has already
-          // re-keyed MessageState to errorMsg.guid, so notifyAttachmentTransferError
-          // can use that key directly.
+          // re-keyed MessageState to errorMsg.guid. Notify both the original
+          // temp attachment GUID and any real attachment GUIDs already linked
+          // on errorMsg (in case the failed row was announced first).
           if (Get.isRegistered<MessagesService>(tag: c.guid)) {
-            MessagesSvc(c.guid).notifyAttachmentTransferError(errorMsg.guid!, attachment.guid!);
+            final svc = MessagesSvc(c.guid);
+            final attGuids = {
+              if (attachment.guid != null) attachment.guid!,
+              for (final a in errorMsg.dbAttachments)
+                if (a.guid != null) a.guid!,
+            };
+            for (final attGuid in attGuids) {
+              svc.notifyAttachmentTransferError(errorMsg.guid!, attGuid);
+            }
           }
           attachmentProgress.removeWhere((e) => e.guid == tempGuid);
         },
@@ -1434,7 +1444,7 @@ class OutgoingMessageHandler {
     return _sendWithRace(
       tempGuid: tempGuid,
       chat: c,
-      content: _SentContent(text: m.text, files: attachments.map((a) => a.transferName)),
+      content: SentContent(text: m.text, files: attachments.map((a) => a.transferName)),
       httpCall: () => unsendable != null
           ? Future.error(Exception(unsendable))
           : SendMessageInterface.sendMultiAttachmentMessage(
@@ -1491,8 +1501,15 @@ class OutgoingMessageHandler {
         stack: stack,
         onExtra: (errorMsg) async {
           if (Get.isRegistered<MessagesService>(tag: c.guid)) {
-            for (final a in attachments) {
-              MessagesSvc(c.guid).notifyAttachmentTransferError(errorMsg.guid!, a.guid!);
+            final svc = MessagesSvc(c.guid);
+            final attGuids = {
+              for (final a in attachments)
+                if (a.guid != null) a.guid!,
+              for (final a in errorMsg.dbAttachments)
+                if (a.guid != null) a.guid!,
+            };
+            for (final attGuid in attGuids) {
+              svc.notifyAttachmentTransferError(errorMsg.guid!, attGuid);
             }
           }
           clearProgress();

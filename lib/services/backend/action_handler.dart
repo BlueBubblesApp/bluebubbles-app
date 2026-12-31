@@ -18,7 +18,7 @@ class ActionHandler extends GetxService {
   /// arrived without a `tempGuid`.  When a subsequent `updated-message` event
   /// comes in with the same real GUID, it is removed here so the delayed
   /// `new-message` processing is skipped (the updated-message will handle it).
-  final List<String> outOfOrderTempGuids = [];
+  final Set<String> outOfOrderTempGuids = {};
 
   Future<Chat> handleNewOrUpdatedChat(Chat partialData) async {
     final chat = await ChatsSvc.fetchChat(partialData.guid) ?? partialData;
@@ -135,6 +135,9 @@ class ActionHandler extends GetxService {
           final updatedMessage = Message.fromMap(payload.data);
           if (event == "message-send-error" && !updatedMessage.isSendLater) return;
           if (updatedMessage.error > 0) updatedMessage.errorMessage = serverErrorMessage(updatedMessage.error);
+          if (updatedMessage.isFromMe == true && payload.data['tempGuid'] != null && updatedMessage.guid != null) {
+            MessageHandlerSvc.outOfOrderTempGuids.remove(updatedMessage.guid!);
+          }
           await IncomingMsgHandler.handle(
               IncomingPayload(
                 type: MessageEventType.updatedMessage,

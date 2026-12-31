@@ -294,7 +294,8 @@ class _AttachmentHolderState extends State<AttachmentHolder> with ThemeHelpers {
       );
       // Only an attachment from this device ever uploads
       if (message.isFromMe != true) return content;
-      final uploading = state.isSending.value && state.resolvedFile.value == null && message.error == 0;
+      final hasError = state.hasError.value || message.error > 0;
+      final uploading = state.isSending.value && state.resolvedFile.value == null && !hasError;
       return UploadOverlay(uploading: uploading, isiOS: isiOS, child: content);
     }
 
