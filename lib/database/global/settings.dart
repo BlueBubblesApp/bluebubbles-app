@@ -365,6 +365,7 @@ class Settings {
     'reachedConversationList',
     'colorsFromMedia',
     'userAvatarPath',
+    'autoSaveDocsLocation',
     'firstFcmRegisterDate',
     'sendSoundPath',
     'receiveSoundPath',
