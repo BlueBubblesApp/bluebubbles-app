@@ -119,6 +119,7 @@ This update brings polls, text effects, hover actions on Desktop, better bubbles
 - Fixes a crash when a message arrives while a conversation is still loading (@blue-archon)
 - Fixes chats missing from the chat list until a restart
 - Fixes half of the screen staying blank after returning to the app
+- Fixes the fireworks and celebration effects stuttering on some devices
 - Fixes the back gesture leaving the app instead of going back a page
 - Fixes Reset App skipping setup and showing no chats
 - Fixes restoring a settings backup overwriting settings specific to this device, such as the server address and sync progress

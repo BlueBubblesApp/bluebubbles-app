@@ -110,6 +110,12 @@ class RenderFireworks extends RenderBox {
       );
     }
 
+    if (controller.particles.isEmpty) return;
+
+    // Particles lighten what's under them. A draw with a blend mode that reads the pixels under it (screen, and
+    // every mode after modulate) costs far more than a plain one, too much for hundreds of particles a frame.
+    // So they add up in a layer of their own, and only the layer is screened onto what's under it.
+    canvas.saveLayer(Offset.zero & size, Paint()..blendMode = BlendMode.screen);
     for (final particle in controller.particles) {
       canvas.drawPath(
         Path()
@@ -125,10 +131,11 @@ class RenderFireworks extends RenderBox {
           ..color = HSVColor.fromAHSV(particle.alpha, particle.saturation != null ? particle.hue : particle.hue % 360,
                   particle.saturation ?? 1, particle.brightness)
               .toColor()
-          ..blendMode = BlendMode.screen
+          ..blendMode = BlendMode.plus
           ..strokeWidth = particle.size
           ..style = PaintingStyle.stroke,
       );
     }
+    canvas.restore();
   }
 }
