@@ -25,7 +25,7 @@ Message _copy({
   'handleId': 0,
   'dateCreated': (date ?? _due).millisecondsSinceEpoch,
   if (delivered != null) 'dateDelivered': delivered.millisecondsSinceEpoch,
-  if (type != null) 'scheduleType': type,
+  'scheduleType': ?type,
   if (type != null) 'scheduleState': state,
   if (deleted != null) 'dateDeleted': deleted.millisecondsSinceEpoch,
 });

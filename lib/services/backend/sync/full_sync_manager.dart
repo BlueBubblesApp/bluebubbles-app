@@ -31,11 +31,11 @@ class FullSyncManager extends SyncManager {
       {int? endTimestamp,
       this.messageCount = 25,
       this.skipEmptyChats = true,
-      bool saveLogs = false,
+      super.saveLogs,
       this.syncGroupChatIcons = false,
       this.syncTimeFilter,
       String? origin})
-      : super("Full", saveLogs: saveLogs);
+      : super("Full");
 
   @override
   Future<void> start() async {

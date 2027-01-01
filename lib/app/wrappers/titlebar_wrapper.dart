@@ -55,12 +55,12 @@ class TitleBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return WindowTitleBarBox(
-      child: Row(
+      child: const Row(
         children: [
-          const Expanded(
+          Expanded(
             child: _DragStrip(),
           ),
-          const WindowButtons()
+          WindowButtons()
         ],
       ),
     );

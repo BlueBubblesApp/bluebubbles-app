@@ -3,8 +3,6 @@ import 'dart:math' as math;
 
 import 'package:bluebubbles/helpers/helpers.dart';
 import 'package:bluebubbles/services/services.dart';
-import 'package:bluebubbles/services/ui/cache/cache_service.dart';
-import 'package:bluebubbles/services/ui/cache/clearable_cache.dart';
 import 'package:bluebubbles/utils/logger/logger.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
