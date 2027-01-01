@@ -575,7 +575,8 @@ class IncomingMessageHandler {
 
     // 5. Persist the GUID swap / field update.
     final existingGuid = tempGuid ?? existing.guid!;
-    final written = await _replaceMessage(c, existingGuid, existing, m);
+    final (:written, :saved) = await _replaceMessage(c, existingGuid, existing, m);
+    final persisted = saved ?? (m..id ??= existing.id);
     // A full copy that adds nothing to the stored one leaves it as complete as written
     if (m.guid != null && (written || (payload.source != MessageSource.methodChannel && !m.fillsGapsIn(existing)))) {
       _notePersisted(m.guid!, payload.source);
@@ -589,7 +590,7 @@ class IncomingMessageHandler {
 
     // 7. Drive UI reactivity, if not in a background isolate.
     if (!isIsolate) {
-      _dispatchUpdatedMessage(c, m, oldGuid: tempGuid);
+      _dispatchUpdatedMessage(c, persisted, oldGuid: tempGuid);
 
       // 8. Refresh chat-list ordering and subtitle (only if this message is the latest).
       //
@@ -609,8 +610,8 @@ class IncomingMessageHandler {
       if (scheduleUpdate == ScheduleUpdate.apply) {
         // May be older than the one showing, when that was a Send Later message
         if (newLatest != null) ChatsSvc.updateChatLatestMessage(c.guid, newLatest, allowOlder: true);
-      } else if (chatState != null && chatState.latestMessage.value?.guid == m.guid) {
-        ChatsSvc.updateChatLatestMessage(c.guid, m);
+      } else if (chatState != null && chatState.latestMessage.value?.guid == persisted.guid) {
+        ChatsSvc.updateChatLatestMessage(c.guid, persisted);
       }
     }
   }
@@ -661,16 +662,26 @@ class IncomingMessageHandler {
   /// Handles the case where a parallel delivery path (e.g. HTTP response +
   /// socket) has already written [replacement.guid] to the DB.
   ///
-  /// Returns whether [replacement] was written.
-  Future<bool> _replaceMessage(Chat chat, String existingGuid, Message existing, Message replacement) async {
+  /// Returns whether [replacement] was written and the persisted [Message]
+  /// (the merged DB record when written, or [alreadyPresent] when [replacement]
+  /// was rejected as stale so UI updates keep the stored error/newer state).
+  Future<({bool written, Message? saved})> _replaceMessage(
+    Chat chat,
+    String existingGuid,
+    Message existing,
+    Message replacement,
+  ) async {
     final alreadyPresent = Message.findOne(guid: replacement.guid);
     var written = false;
+    Message? saved;
 
     if (alreadyPresent != null) {
       // The replacement record already exists (parallel delivery).
       if (alreadyPresent.shouldTake(replacement)) {
-        await Message.replaceMessage(replacement.guid, replacement);
+        saved = await Message.replaceMessage(replacement.guid, replacement);
         written = true;
+      } else {
+        saved = alreadyPresent;
       }
 
       // Clean up the stale temp record when the real one is now present.
@@ -680,7 +691,7 @@ class IncomingMessageHandler {
       }
     } else {
       try {
-        await Message.replaceMessage(existingGuid, replacement);
+        saved = await Message.replaceMessage(existingGuid, replacement);
         written = true;
       } catch (ex, st) {
         Logger.warn(
@@ -691,7 +702,7 @@ class IncomingMessageHandler {
         );
       }
     }
-    return written;
+    return (written: written, saved: saved);
   }
 
   /// Swaps attachment GUIDs on the replacement message's attachments.
