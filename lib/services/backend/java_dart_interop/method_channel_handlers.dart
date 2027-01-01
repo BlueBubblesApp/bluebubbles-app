@@ -159,6 +159,8 @@ class MethodChannelHandlers {
         tempGuid: data['tempGuid'],
       ),
     );
+    // Out here so that a slow photo doesn't hold up the next message
+    await NotificationsSvc.photosAdded;
   }
 
   Future<bool> _handleGroupUpdate(MethodCall call, Map<String, dynamic>? arguments) async {

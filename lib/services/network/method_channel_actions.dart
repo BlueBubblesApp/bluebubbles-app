@@ -170,6 +170,20 @@ class MethodChannelActions {
     });
   }
 
+  Future<void> addNotificationPhoto({
+    required int chatId,
+    required int messageDate,
+    required String path,
+    required bool keepText,
+  }) async {
+    await service.invokeMethod('add-notification-photo', {
+      'chat_id': chatId,
+      'message_date': messageDate,
+      'path': path,
+      'keep_text': keepText,
+    });
+  }
+
   Future<void> createIncomingFaceTimeNotification({
     required String channelId,
     required int notificationId,

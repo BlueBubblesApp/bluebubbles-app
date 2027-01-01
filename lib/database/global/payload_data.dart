@@ -68,6 +68,7 @@ class UrlPreviewData {
     this.title,
     this.summary,
     this.siteName,
+    this.imageAttachmentIndex,
   });
 
   MediaMetadata? imageMetadata;
@@ -79,6 +80,9 @@ class UrlPreviewData {
   String? title;
   String? summary;
   String? siteName;
+
+  /// Which of the message's attachments is the picture. There can be one for the icon too.
+  int? imageAttachmentIndex;
 
   factory UrlPreviewData.fromJson(Map<String, dynamic> json) => UrlPreviewData(
         imageMetadata: json["imageMetadata"] == null
@@ -98,7 +102,11 @@ class UrlPreviewData {
         title: json["title"] ?? json["specialization"]?["name"],
         summary: json["summary"] ?? json["specialization"]?["album"],
         siteName: json["siteName"],
+        imageAttachmentIndex: _imageAttachmentIndex(json["image"] ?? json["specialization"]?["artwork"]),
       );
+
+  static int? _imageAttachmentIndex(dynamic image) =>
+      image is Map ? image["richLinkImageAttachmentSubstituteIndex"] : null;
 
   Map<String, dynamic> toJson() => {
         "imageMetadata": imageMetadata?.toJson(),
@@ -112,6 +120,7 @@ class UrlPreviewData {
         "title": title,
         "summary": summary,
         "siteName": siteName,
+        "image": {"richLinkImageAttachmentSubstituteIndex": imageAttachmentIndex},
       };
 }
 

@@ -41,6 +41,7 @@ import com.dexterous.flutterlocalnotifications.FlutterLocalNotificationsPlugin
 import com.github.dart_lang.jni.JniPlugin
 import com.github.dart_lang.jni_flutter.JniFlutterPlugin
 import com.johnstef.flutter_user_certificates_android.FlutterUserCertificatesAndroidPlugin
+import dev.fluttercommunity.plus.connectivity.ConnectivityPlugin
 import dev.fluttercommunity.plus.device_info.DeviceInfoPlusPlugin
 import dev.fluttercommunity.plus.packageinfo.PackageInfoPlugin
 import io.flutter.plugins.flutter_plugin_android_lifecycle.FlutterAndroidLifecyclePlugin
@@ -318,6 +319,8 @@ class DartWorker(context: Context, workerParams: WorkerParameters): ListenableWo
         plugins.add(JniFlutterPlugin()) // supplies the application context jni lookups need
         // Transport security (custom user certificates)
         plugins.add(FlutterUserCertificatesAndroidPlugin())
+        // Network type (photos in notifications follow the Wi-Fi only download setting)
+        plugins.add(ConnectivityPlugin())
         // Timezone (used during message date handling)
         plugins.add(FlutterTimezonePlugin())
     }
