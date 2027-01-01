@@ -16,6 +16,10 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      nightly_version:
+        description: "Only build the alpha app, which installs next to the normal one, with this version (e.g. 2.2.0.5)"
+        type: string
 
 permissions:
   contents: read
@@ -43,29 +47,24 @@ jobs:
     # Needed by the release attach step on the apk leg.
     permissions:
       contents: write
-    # Keeps the keystore secrets out of reach of workflows on other branches. Add a
+    # Holds the keystore secrets, so only jobs that name it get them. Any branch can. Add a
     # required reviewer under Settings > Environments if you want runs that touch the
     # signing key to need approval.
-    environment: android-release
+    environment:
+      name: android-release
+      # Only used for its secrets, so keep it off the Deployments page
+      deployment: false
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - flavor: prod
-            target: apk
-            ext: apk
-            # Ignoring gradle's own outputs/apk/ copy; flutter mirrors the APK here.
-            outdir: build/app/outputs/flutter-apk
-            artifact: bluebubbles-android-apk
-            filename: bluebubbles-app-prod-release.apk
-          - flavor: prodNoAa
-            target: appbundle
-            ext: aab
-            outdir: build/app/outputs/bundle
-            artifact: bluebubbles-android-aab-store
-            filename: bluebubbles-app-prodNoAa-release.aab
+        flavor: ${{ fromJSON(inputs.nightly_version && '["alpha"]' || '["prod", "prodNoAa"]') }}
+    env:
+      TARGET: ${{ matrix.flavor == 'prodNoAa' && 'appbundle' || 'apk' }}
+      EXT: ${{ matrix.flavor == 'prodNoAa' && 'aab' || 'apk' }}
+      # Ignoring gradle's own outputs/apk/ copy; flutter mirrors the APK in flutter-apk.
+      OUTDIR: build/app/outputs/${{ matrix.flavor == 'prodNoAa' && 'bundle' || 'flutter-apk' }}
     steps:
       # Nothing here pushes, and the default leaves the GITHUB_TOKEN in .git/config
       # where a gradle plugin or pub build hook could read it back out.
@@ -146,13 +145,16 @@ jobs:
       # Has to go through the flutter tool rather than gradlew directly - flutter build
       # is what refreshes android/local.properties with flutter.versionCode from
       # pubspec.yaml, and build.gradle folds that into the final versionCode.
-      - name: Build ${{ matrix.target }} (${{ matrix.flavor }})
+      - name: Build ${{ env.TARGET }} (${{ matrix.flavor }})
         # build.gradle falls back to debug signing when key.properties is missing so
         # contributors and PR checks can build. This one gets published, so turn that
         # fallback into a hard error.
         env:
           BB_REQUIRE_RELEASE_SIGNING: "true"
-        run: fvm flutter build ${{ matrix.target }} --release --flavor ${{ matrix.flavor }} --no-pub
+          NIGHTLY_VERSION: ${{ inputs.nightly_version }}
+        run: |
+          fvm flutter build ${{ env.TARGET }} --release --flavor ${{ matrix.flavor }} --no-pub \
+            ${NIGHTLY_VERSION:+"--build-name=$NIGHTLY_VERSION"}
 
       # Only the gradle build needs the keystore, so drop it before anything else runs.
       - name: Remove signing material
@@ -165,30 +167,30 @@ jobs:
       # the name. One variant per job means exactly one match.
       - name: Collect artifact
         run: |
-          mapfile -t found < <(find "${{ matrix.outdir }}" -type f -name "*.${{ matrix.ext }}")
+          mapfile -t found < <(find "${{ env.OUTDIR }}" -type f -name "*.${{ env.EXT }}")
           if [ "${#found[@]}" -ne 1 ]; then
-            echo "::error::Expected exactly one .${{ matrix.ext }} under ${{ matrix.outdir }}, found ${#found[@]}: ${found[*]}"
+            echo "::error::Expected exactly one .${{ env.EXT }} under ${{ env.OUTDIR }}, found ${#found[@]}: ${found[*]}"
             echo "Everything flutter actually produced:"
             find build/app/outputs -type f \( -name '*.apk' -o -name '*.aab' \) || true
             exit 1
           fi
           mkdir -p out
-          cp "${found[0]}" "out/${{ matrix.filename }}"
+          cp "${found[0]}" "out/bluebubbles-app-${{ matrix.flavor }}-release.${{ env.EXT }}"
 
           {
-            echo "### ${{ matrix.filename }}"
+            echo "### bluebubbles-app-${{ matrix.flavor }}-release.${{ env.EXT }}"
             echo ""
             echo "- flavor: \`${{ matrix.flavor }}\`"
             echo "- version: \`$(grep '^flutter.versionName=' android/local.properties | cut -d= -f2-)\`"
-            echo "- size: $(du -h "out/${{ matrix.filename }}" | cut -f1)"
-            echo "- sha256: \`$(sha256sum "out/${{ matrix.filename }}" | cut -d' ' -f1)\`"
+            echo "- size: $(du -h "out/bluebubbles-app-${{ matrix.flavor }}-release.${{ env.EXT }}" | cut -f1)"
+            echo "- sha256: \`$(sha256sum "out/bluebubbles-app-${{ matrix.flavor }}-release.${{ env.EXT }}" | cut -d' ' -f1)\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: ${{ matrix.artifact }}
-          path: out/${{ matrix.filename }}
+          path: out/bluebubbles-app-${{ matrix.flavor }}-release.${{ env.EXT }}
+          archive: false
 
       # APK only - the bundle is for Play and stays an artifact. Fires on any tag ref,
       # which includes picking a tag in the Run workflow dropdown, not just a tag push.
@@ -198,8 +200,8 @@ jobs:
       # desktop-builds.yml, so the release would go live with the desktop artifacts
       # still missing. It also means a mistaken run only adds an asset to a draft.
       - name: Attach APK to release
-        if: ${{ matrix.target == 'apk' && startsWith(github.ref, 'refs/tags/') }}
+        if: ${{ matrix.flavor == 'prod' && startsWith(github.ref, 'refs/tags/') }}
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64
         with:
-          files: out/${{ matrix.filename }}
+          files: out/bluebubbles-app-${{ matrix.flavor }}-release.${{ env.EXT }}
           draft: true

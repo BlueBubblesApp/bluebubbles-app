@@ -65,6 +65,9 @@ bool get isStoreMsix => isMsix && Platform.resolvedExecutable.contains(r'\23344B
 
 bool get isSideloadMsix => isMsix && !isStoreMsix;
 
+/// False for the nightly and dev Android apps. Releases install next to those instead of updating them.
+bool get isReleasePackage => FilesystemSvc.packageInfo.packageName == 'com.bluebubbles.messaging';
+
 String get appVersion {
   final info = FilesystemSvc.packageInfo;
   final code = info.buildNumber;

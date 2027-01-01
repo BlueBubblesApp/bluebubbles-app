@@ -1,0 +1,171 @@
+name: Nightly
+
+# Builds master once a day if it changed, publishes the snap to edge, and posts the download links to Discord.
+# The builds are normal manual runs of the two build workflows, so desktop versions keep counting up with the others.
+
+on:
+  schedule:
+    # 9:17 PM Pacific (10:17 PM in summer), after most merges
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: nightly
+
+jobs:
+  nightly:
+    if: github.repository == 'BlueBubblesApp/bluebubbles-app' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # A failed nightly doesn't count, so its changes are built again the next day. Manual runs always build.
+      - name: Check for changes
+        id: changes
+        run: |
+          last=$(gh run list --workflow nightly.yml --branch master --status success --limit 1 --json headSha --jq '.[0].headSha // empty')
+          echo "last=$last" >> "$GITHUB_OUTPUT"
+          if [ "$last" = "$GITHUB_SHA" ] && [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            echo "No changes since the last nightly." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build
+        id: build
+        if: steps.changes.outputs.changed == 'true'
+        run: |
+          newest() {
+            gh run list --workflow "$1" --branch master --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId // 0'
+          }
+          start() {
+            local workflow=$1 before id
+            shift
+            before=$(newest "$workflow")
+            gh workflow run "$workflow" --ref master "$@" >&2
+            for _ in {1..30}; do
+              sleep 5
+              id=$(newest "$workflow")
+              if [ "$id" -gt "$before" ]; then
+                echo "$id"
+                return
+              fi
+            done
+            echo "::error::The $workflow run didn't start." >&2
+            return 1
+          }
+          desktop=$(start desktop-builds.yml -f publish_snap=true)
+          # Android builds don't have a test version of their own, so this one gets the desktop build's.
+          version=$(bash .github/scripts/test-version.sh "$(gh run view "$desktop" --json number --jq .number)")
+          test -n "$version"
+          android=$(start android-builds.yml -f nightly_version="$version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
+          echo "android=$android" >> "$GITHUB_OUTPUT"
+
+          failed=0
+          for id in "$desktop" "$android"; do
+            url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$id"
+            echo "- $url" >> "$GITHUB_STEP_SUMMARY"
+            until [ "$(gh run view "$id" --json status --jq .status || true)" = completed ]; do
+              sleep 60
+            done
+            if [ "$(gh run view "$id" --json conclusion --jq .conclusion)" != success ]; then
+              echo "::error::$url didn't succeed."
+              failed=1
+            fi
+          done
+          exit "$failed"
+
+      - name: Post to Discord
+        if: steps.changes.outputs.changed == 'true'
+        env:
+          WEBHOOK: ${{ secrets.DISCORD_NIGHTLY_WEBHOOK }}
+          LAST: ${{ steps.changes.outputs.last }}
+          VERSION: ${{ steps.build.outputs.version }}
+          DESKTOP: ${{ steps.build.outputs.desktop }}
+          ANDROID: ${{ steps.build.outputs.android }}
+        run: |
+          link() {
+            local id
+            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$1/artifacts?per_page=100" \
+              --jq ".artifacts[] | select(.name == \"$2\") | .id")
+            if [ -z "$id" ]; then
+              echo "::error::Run $1 has no artifact named $2." >&2
+              return 1
+            fi
+            echo "[$3]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$1/artifacts/$id)"
+          }
+          windows=$(link "$DESKTOP" bluebubbles_installer.exe Installer)
+          apk=$(link "$ANDROID" bluebubbles-app-alpha-release.apk APK)
+          tar_x64=$(link "$DESKTOP" bluebubbles-linux-x86_64.tar.gz x86_64)
+          tar_arm=$(link "$DESKTOP" bluebubbles-linux-aarch64.tar.gz aarch64)
+          flatpak_x64=$(link "$DESKTOP" bluebubbles-x86_64.flatpak x86_64)
+          flatpak_arm=$(link "$DESKTOP" bluebubbles-aarch64.flatpak aarch64)
+
+          # A merge commit's subject only names the branch; the PR title is the first line of its body.
+          changes=''
+          if [ -n "$LAST" ] && git merge-base --is-ancestor "$LAST" "$GITHUB_SHA"; then
+            changes=$(git log --first-parent --format='%s%x1f%b%x1e' "$LAST..$GITHUB_SHA" | awk -v pulls="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/pull" '
+              BEGIN { RS = "\036"; FS = "\037" }
+              {
+                sub(/^\n/, "", $1)
+                if ($1 == "") next
+                split($2, body, "\n")
+                title = $1
+                if (match($1, /^Merge pull request #[0-9]+/) && body[1] != "") {
+                  number = substr($1, 21, RLENGTH - 20)
+                  title = substr(body[1], 1, 100) " ([#" number "](" pulls "/" number "))"
+                }
+                print "- " title
+              }')
+          fi
+
+          message() {
+            printf '# Nightly %s\n' "$VERSION"
+            if [ -n "$changes" ]; then
+              printf '## Changes\n-# [%s...%s](%s)\n' "${LAST::7}" "${GITHUB_SHA::7}" \
+                "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/${LAST::9}...${GITHUB_SHA::9}"
+              head -n "$1" <<< "$changes"
+              if [ "$total" -gt "$1" ]; then echo "- and $((total - $1)) more"; fi
+            fi
+            printf '\n---\n\n## Downloads\n-# GitHub login required.\n'
+            printf -- '-# Nightly builds can be unstable. Desktop users should back up their data before using one.\n'
+            printf -- '- Windows: %s\n' "$windows"
+            printf -- '- Android: %s\n' "$apk"
+            printf -- '- Linux: %s, %s\n' "$tar_x64" "$tar_arm"
+            printf -- '- Flatpak: %s, %s\n' "$flatpak_x64" "$flatpak_arm"
+            printf -- '- Snap: [latest/edge](https://snapcraft.io/bluebubbles)\n'
+          }
+          # Discord's limit is 4000 characters, so list as many changes as fit.
+          total=$(wc -l <<< "$changes")
+          shown=$total
+          while [ "$shown" -gt 0 ] && [ "$(message "$shown" | wc -m)" -gt 4000 ]; do shown=$((shown - 1)); done
+          message "$shown" > message.md
+          # The summary shows the same message, so it can be checked without the webhook. GitHub doesn't have Discord's -#
+          # for small text.
+          { echo; sed 's/^-# \(.*\)/\n<sub>\1<\/sub>/' message.md; } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ -z "$WEBHOOK" ]; then
+            echo "::warning::DISCORD_NIGHTLY_WEBHOOK isn't set, so nothing was posted."
+            exit 0
+          fi
+          # Discord doesn't support --- in text, so the parts go in separate text blocks (type 10) with dividers (type 14)
+          # between them. That needs flag 32768 and with_components.
+          jq -n --rawfile text message.md '{
+            flags: 32768,
+            allowed_mentions: {parse: []},
+            components: ($text | split("\n\n---\n\n") | map([{type: 14}, {type: 10, content: .}]) | add | .[1:])
+          }' |
+            curl --fail-with-body -sS -H 'Content-Type: application/json' -d @- "$WEBHOOK?with_components=true"

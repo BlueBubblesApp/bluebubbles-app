@@ -40,4 +40,5 @@ file at the repo root (it's a declared asset and gitignored); an empty one is fi
 ## Branches
 Branch off `master`; PRs target `master`. PR checks (`.github/workflows/pr-check.yml`) run analyze, then
 unsigned Windows/Linux/Android compiles. Release builds come from `desktop-builds.yml` / `android-builds.yml` (tags or manual
-runs). Nothing deploys automatically.
+runs). `nightly.yml` builds master daily and publishes the snap to edge; nothing else
+deploys automatically.
