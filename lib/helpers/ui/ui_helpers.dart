@@ -615,22 +615,37 @@ Future<Uint8List> avatarAsBytes({
   double quality = 256,
 }) async {
   final participants = participantsOverride ?? chat.people;
-  ui.PictureRecorder pictureRecorder = ui.PictureRecorder();
-  Canvas canvas = Canvas(pictureRecorder);
-
-  await paintGroupAvatar(
+  final bytes = await _recordAsPng(
+    quality.toInt(),
+    quality.toInt(),
+    (canvas) => paintGroupAvatar(
       chat: chat,
       participants: participants,
       canvas: canvas,
       size: quality,
-      usingParticipantsOverride: participantsOverride != null);
+      usingParticipantsOverride: participantsOverride != null,
+    ),
+  );
+  return bytes!;
+}
 
-  ui.Picture picture = pictureRecorder.endRecording();
-  ui.Image image = await picture.toImage(quality.toInt(), quality.toInt());
-
-  Uint8List bytes = (await image.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
-
-  return bytes;
+/// Records what [paint] draws and encodes it as a [width] by [height] PNG. The recording and the image made from it
+/// are released before this returns, whether or not [paint] throws.
+Future<Uint8List?> _recordAsPng(int width, int height, FutureOr<void> Function(Canvas canvas) paint) async {
+  final recorder = ui.PictureRecorder();
+  ui.Picture? picture;
+  try {
+    await paint(Canvas(recorder));
+    picture = recorder.endRecording();
+    final image = await picture.toImage(width, height);
+    try {
+      return (await image.toByteData(format: ui.ImageByteFormat.png))?.buffer.asUint8List();
+    } finally {
+      image.dispose();
+    }
+  } finally {
+    (picture ?? recorder.endRecording()).dispose();
+  }
 }
 
 Future<void> paintGroupAvatar({
@@ -664,7 +679,7 @@ Future<void> paintGroupAvatar({
       Logger.warn("Failed to load/clip custom avatar!", error: e, trace: stack);
     }
     if (customAvatar != null) {
-      canvas.drawImage(await loadImage(customAvatar), const Offset(0, 0), Paint());
+      await _drawEncodedImage(canvas, customAvatar, Offset.zero);
       return;
     }
   }
@@ -725,7 +740,8 @@ Future<void> paintGroupAvatar({
                 fontFamily: icon.fontFamily,
                 color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.8)))
         ..layout()
-        ..paint(canvas, Offset(left + realSize * 0.25, top + realSize * 0.25));
+        ..paint(canvas, Offset(left + realSize * 0.25, top + realSize * 0.25))
+        ..dispose();
     } else {
       Paint paint = Paint()
         ..color =
@@ -762,7 +778,7 @@ Future<void> paintAvatar(
       final avatarBytes = await File(avatarPath).readAsBytes();
       Uint8List? contactAvatar = await clip(avatarBytes, size: size.toInt(), circle: kIsDesktop || inGroup);
       if (contactAvatar != null) {
-        canvas.drawImage(await loadImage(contactAvatar), offset, Paint());
+        await _drawEncodedImage(canvas, contactAvatar, offset);
         return;
       }
     } catch (e) {
@@ -818,7 +834,8 @@ Future<void> paintAvatar(
       ..text = TextSpan(
           text: String.fromCharCode(icon.codePoint), style: TextStyle(fontSize: fontSize, fontFamily: icon.fontFamily))
       ..layout()
-      ..paint(canvas, Offset(dx + size * 0.25, dy + size * 0.25));
+      ..paint(canvas, Offset(dx + size * 0.25, dy + size * 0.25))
+      ..dispose();
   } else {
     TextPainter text = TextPainter()
       ..textDirection = TextDirection.ltr
@@ -830,11 +847,22 @@ Future<void> paintAvatar(
       ..layout();
 
     text.paint(canvas, Offset(dx + (size - text.width) * 0.5, dy + (size - text.height) * 0.5));
+    text.dispose();
   }
 }
 
+/// Draws the image encoded in [data] at [offset]. The recording keeps the pixels; the decoded image is released here.
+Future<void> _drawEncodedImage(Canvas canvas, Uint8List data, Offset offset) async {
+  final image = await loadImage(data);
+  try {
+    canvas.drawImage(image, offset, Paint());
+  } finally {
+    image.dispose();
+  }
+}
+
+/// [data] resized to [size] and cut to a circle or left square, as a PNG. Null when [data] isn't a picture.
 Future<Uint8List?> clip(Uint8List data, {required int size, required bool circle}) async {
-  ui.Image image;
   Uint8List _data = data;
 
   // Resize the image if it's the wrong size
@@ -845,34 +873,35 @@ Future<Uint8List?> clip(Uint8List data, {required int size, required bool circle
     _data = img.encodePng(_image);
   }
 
-  image = await loadImage(_data);
+  final ui.Image source;
+  try {
+    source = await loadImage(_data);
+    // The decoder reports bytes it can't read as a plain Exception
+  } on Exception catch (e, stack) {
+    Logger.warn("Can't clip bytes that aren't a picture", error: e, trace: stack);
+    return null;
+  }
 
-  ui.PictureRecorder pictureRecorder = ui.PictureRecorder();
-  Canvas canvas = Canvas(pictureRecorder);
-  Paint paint = Paint();
-  paint.isAntiAlias = true;
-
-  Rect bounds = Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble());
-  Path path = circle ? (Path()..addOval(bounds)) : (Path()..addRect(bounds));
-
-  canvas.clipPath(path);
-
-  canvas.drawImage(image, const Offset(0, 0), paint);
-
-  ui.Picture picture = pictureRecorder.endRecording();
-  image = await picture.toImage(image.width, image.height);
-
-  Uint8List? bytes = (await image.toByteData(format: ui.ImageByteFormat.png))?.buffer.asUint8List();
-
-  return bytes;
+  try {
+    final bounds = Rect.fromLTWH(0, 0, source.width.toDouble(), source.height.toDouble());
+    return await _recordAsPng(source.width, source.height, (canvas) {
+      canvas.clipPath(circle ? (Path()..addOval(bounds)) : (Path()..addRect(bounds)));
+      canvas.drawImage(source, Offset.zero, Paint()..isAntiAlias = true);
+    });
+  } finally {
+    source.dispose();
+  }
 }
 
+/// Decodes [data], and throws when it isn't a picture. The caller owns the image and disposes it: one that is never
+/// disposed keeps its texture until the isolate group exits.
 Future<ui.Image> loadImage(Uint8List data) async {
-  final Completer<ui.Image> completer = Completer();
-  ui.decodeImageFromList(data, (ui.Image image) {
-    return completer.complete(image);
-  });
-  return completer.future;
+  final codec = await ui.instantiateImageCodec(data);
+  try {
+    return (await codec.getNextFrame()).image;
+  } finally {
+    codec.dispose();
+  }
 }
 
 @Deprecated('Use showAreYouSure() from dialog_helpers.dart instead')
