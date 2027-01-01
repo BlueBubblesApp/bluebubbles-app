@@ -127,7 +127,12 @@ class _SendProgressTracker {
   final Chat chat;
   final Completer<void> completer;
 
-  _SendProgressTracker(this.chat, this.completer);
+  /// Raises the header's estimate ([Chat.sendProgress]) when the send is still going after
+  /// [OutgoingMessageHandler.longSendAfter]. Null for a send that uploads attachments: its message shows the upload's
+  /// own progress, so the header shows none for it.
+  final Timer? longSend;
+
+  _SendProgressTracker(this.chat, this.completer, this.longSend);
 }
 
 class OutgoingMessageHandler {
@@ -195,11 +200,20 @@ class OutgoingMessageHandler {
   /// event echoing our own message arrives before the HTTP response.
   final Map<String, _SendProgressTracker> _sendProgressTrackers = {};
 
+  /// How long a send runs before the header shows an estimate of its progress.
+  @visibleForTesting
+  static Duration longSendAfter = const Duration(seconds: 5);
+
   /// Registers a tracker so that [completeSendProgressIfExists] can complete
   /// [completer] and update [chat.sendProgress] if the socket event wins the
   /// HTTP vs. socket race.
-  void registerSendProgressTracker(String tempGuid, Chat chat, Completer<void> completer) {
-    _sendProgressTrackers[tempGuid] = _SendProgressTracker(chat, completer);
+  ///
+  /// With [estimated], [chat.sendProgress] goes to 0.9 if the send is still going after [longSendAfter], and
+  /// to 1 → 0 when it completes. A send that uploads attachments passes false.
+  void registerSendProgressTracker(String tempGuid, Chat chat, Completer<void> completer, {bool estimated = true}) {
+    _sendProgressTrackers.remove(tempGuid)?.longSend?.cancel();
+    final longSend = !estimated ? null : Timer(longSendAfter, () => chat.sendProgress.value = .9);
+    _sendProgressTrackers[tempGuid] = _SendProgressTracker(chat, completer, longSend);
   }
 
   /// Called by [IncomingMessageHandler] when it receives a socket event for a
@@ -225,7 +239,9 @@ class OutgoingMessageHandler {
 
     final chat = tracker.chat;
     final completer = tracker.completer;
-    if (chat.sendProgress.value != 0) {
+    tracker.longSend?.cancel();
+    // Only a send the header estimates ends the estimate, so an upload finishing leaves another send's showing
+    if (tracker.longSend != null && chat.sendProgress.value != 0) {
       chat.sendProgress.value = 1;
       Timer(const Duration(milliseconds: 500), () {
         chat.sendProgress.value = 0;
@@ -619,7 +635,7 @@ class OutgoingMessageHandler {
   /// Sends [item], taken from [q], and completes its completer once the send is settled. Never throws.
   Future<void> _settleItem(String chatGuid, Queue<_OutgoingEntry> q, OutgoingQueueItem item) async {
     try {
-      await _handleSend(() => _dispatchItem(item), item.chat).catchError((err) async {
+      await _dispatchItem(item).catchError((err) async {
         if (!SettingsSvc.settings.cancelQueuedMessages.value) return;
         // Cancel what is still waiting behind this send. The queue may have moved on before it failed, so a later
         // item can already be in flight; only those not dispatched yet are canceled. A queue that has drained is
@@ -681,32 +697,6 @@ class OutgoingMessageHandler {
   Future<void> cancelPendingForChat(String chatGuid) =>
       _cancelEntries(_queues[chatGuid] ?? const []);
 
-  /// Wraps a send [process] with the send-progress animation:
-  ///
-  /// * A 5-second timer sets [chat.sendProgress] to 0.9 to signal a long
-  ///   send.
-  /// * When [process] completes (success or error), the timer is cancelled
-  ///   and progress is driven to 1 → 0 (unless an early socket event already
-  ///   did so via [completeSendProgressIfExists]).
-  Future<T> _handleSend<T>(Future<T> Function() process, Chat chat) {
-    final timer = Timer(const Duration(seconds: 5), () {
-      chat.sendProgress.value = .9;
-    });
-    final t = process();
-    void _finalize(dynamic _) {
-      timer.cancel();
-      if (chat.sendProgress.value != 0 && chat.sendProgress.value != 1) {
-        chat.sendProgress.value = 1;
-        Timer(const Duration(milliseconds: 500), () {
-          chat.sendProgress.value = 0;
-        });
-      }
-    }
-
-    t.then(_finalize, onError: _finalize);
-    return t;
-  }
-
   /// Fires [httpCall] and returns a future that settles with the send: after
   /// [onSuccess] or [onError] has run for the HTTP result, or as soon as the
   /// socket echo for [tempGuid] shows it was sent. It errors only on an HTTP
@@ -743,7 +733,7 @@ class OutgoingMessageHandler {
 
     // Completed by the socket echo, or by the HTTP result below
     final race = Completer<void>();
-    registerSendProgressTracker(tempGuid, chat, race);
+    registerSendProgressTracker(tempGuid, chat, race, estimated: uploads.isEmpty);
     race.future.then((_) {
       if (!httpSettled && !outcome.isCompleted) outcome.complete();
     }, onError: (_) {});
@@ -1801,6 +1791,9 @@ class OutgoingMessageHandler {
 
     latestCancelToken?.cancel('OutgoingMessageHandler disposed');
     latestCancelToken = null;
+    for (final tracker in _sendProgressTrackers.values) {
+      tracker.longSend?.cancel();
+    }
     _sendProgressTrackers.clear();
     _pendingUploads.clear();
     _unclaimedSends.clear();

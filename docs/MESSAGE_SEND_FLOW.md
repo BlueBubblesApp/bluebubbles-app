@@ -108,11 +108,9 @@ Immediately before a flying text/multipart item is queued, `send()` assigns its 
 
 `OutgoingMessageHandler._processChat()` dequeues a chat's items one at a time (one drain loop per chat, running while that chat's queue exists, so chats send in parallel) and calls `_dispatchItem()`, which routes to `sendMessage()`, `sendMultipart()`, or `sendAttachment()` based on the concrete queue item type.
 
-Each send method wraps its work in `_handleSend()`, which starts a 5-second timer that nudges `chat.sendProgress` to `0.9` if the send is still in flight (a "this is taking a while" UI signal), then drives it to `1 → 0` on completion — unless an earlier socket-triggered `completeSendProgressIfExists()` call already did so.
+Each send method calls `_sendWithRace()`, which does two things:
 
-Each send method then calls `_sendWithRace()`, which does two things:
-
-1. **Registers a send-progress tracker** keyed by tempGuid: `registerSendProgressTracker(tempGuid, chat, race)` where `race` is a `Completer<void>`.
+1. **Registers a send-progress tracker** keyed by tempGuid: `registerSendProgressTracker(tempGuid, chat, race)` where `race` is a `Completer<void>`. The tracker also owns the header's send estimate (`HeaderProgressIndicator`): a 5-second timer (`longSendAfter`) nudges `chat.sendProgress` to `0.9` if the send is still in flight, and `completeSendProgressIfExists()` drives it to `1 → 0`. A send that uploads attachments (`uploads` isn't empty) registers with `estimated: false` and never touches `chat.sendProgress`, because its message shows the upload's own progress.
 2. **Fires the HTTP call** (via the domain-specific `SendMessageInterface` method — see Step 5) and races it against the socket echo. Both paths call `completeSendProgressIfExists(tempGuid, Origin.outgoingMessageHandler | Origin.incomingMessageHandler)` when they resolve — whichever arrives first wins and removes the tracker; the second arrival is a no-op. `_sendWithRace()`'s returned future is the send's **outcome**: it completes when the socket echo arrives, or once the HTTP callback's follow-up work (GUID replacement, or error marking) has run, and errors on an HTTP failure that no echo preceded. `_processChat()` runs each item through `_settleItem()`, which awaits that outcome and only then completes the item's `completer` (exactly once; user and failure cancellations and `dispose()` complete it too), so anything awaiting the completer — the Android notification reply reads the temp row back afterwards — sees the real result.
 
 **When the queue moves on.** `_processChat()` waits for the outcome *or* a per-item release (`_queueReleases`), whichever comes first. Send routes wait for iMessage, up to 5m15s (`MessageApi.awaitsIMessageTimeout`), so `_sendWithRace()` arms a timer of `apiTimeout` (what the HTTP call used to time out at) that fires the release: the next queued send goes while this one's response is still awaited, and this item's completer still waits for its outcome. For attachment sends the timer starts only once upload progress has reached 100% for every attachment the send uploads (`uploads`, tracked in `_pendingUploads` from the isolate's `attachmentUploadProgress` events), because a large upload can outlast `apiTimeout` and moving on mid-upload would let later messages arrive first. A send with no progress events (an empty file) never arms it and holds the queue until its outcome. If a send fails after the queue moved on, the `cancelQueuedMessages` cancellation still runs, but only reaches items not yet dispatched from the same queue: once that queue has drained, later sends start a new one, which the failure leaves alone.
@@ -164,7 +162,7 @@ The server sends a `"new-message"` socket event (or Firebase push on Android) wi
 
 - **If `tempGuid` is present:** The real GUID and the tempGuid are known. `IncomingMsgHandler.handle()` is called with the `tempGuid` set, which — inside `IncomingMessageHandler._processNewMessage()`/`_processUpdatedMessage()` — calls `OutgoingMsgHandler.completeSendProgressIfExists(tempGuid, Origin.incomingMessageHandler)`. This:
   - Removes the progress tracker from `_sendProgressTrackers`
-  - Drives `chat.sendProgress` to `1` (then back to `0` after 500ms), unless it's already `0`
+  - Cancels the tracker's 5-second timer and, for a send the header estimates, drives `chat.sendProgress` to `1` (then back to `0` after 500ms), unless it's already `0`
   - Completes the `race` completer, which settles `_sendWithRace()`'s outcome so `_processChat()` moves on and the item's completer completes
   - `IncomingMessageHandler` continues processing the payload (GUID swap) in its own queue, independent of the outgoing side
 
@@ -256,7 +254,8 @@ If the HTTP call fails, `_sendWithRace()`'s `onError` branch fires, which every 
 | HTTP interface (isolate routing) | `lib/services/backend/interfaces/send_message_interface.dart` | `sendTextMessage()`, `sendTapback()`, `sendMultipartMessage()`, `sendAttachmentMessage()` |
 | HTTP isolate actions | `lib/services/backend/actions/send_message_actions.dart` | same names, run inside isolate |
 | Raw HTTP request | `lib/services/network/api/message_api.dart` | `sendText()`, `sendTapback()`, `sendMultipart()`, `sendAttachment()` |
-| HTTP + socket race | `lib/services/backend/outgoing_message_handler.dart` | `_sendWithRace()`, `_handleSend()` |
+| HTTP + socket race | `lib/services/backend/outgoing_message_handler.dart` | `_sendWithRace()` |
+| Header send estimate | `lib/services/backend/outgoing_message_handler.dart` | `registerSendProgressTracker()`, `completeSendProgressIfExists()` |
 | Progress tracker | `lib/services/backend/outgoing_message_handler.dart` | `registerSendProgressTracker()`, `completeSendProgressIfExists()` |
 | Attachment upload progress | `lib/services/backend/outgoing_message_handler.dart` | `_handleAttachmentUploadProgressEvent()`, `attachmentProgress` |
 | Out-of-order handling | `lib/services/backend/action_handler.dart` | `outOfOrderTempGuids`, 500ms grace period |
