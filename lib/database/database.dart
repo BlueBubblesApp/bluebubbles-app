@@ -43,6 +43,10 @@ class Database {
 
   static final Completer<void> initComplete = Completer();
 
+  /// ObjectBox refuses writes past 1 GB unless told otherwise, which a long message history reaches.
+  /// Desktop only: a map this large doesn't fit the address space of 32-bit Android.
+  static const int _desktopMaxDbSizeInKB = 16 * 1024 * 1024;
+
   static Future<void> init() async {
     // Web doesn't use a database currently, so do not do anything
     if (kIsWeb) return;
@@ -151,7 +155,8 @@ class Database {
         Logger.info("Successfully attached to an existing ObjectBox store", tag: "Database");
       } else {
         Logger.info("Opening new ObjectBox store from path: ${objectBoxDirectory.path}", tag: "Database");
-        store = await openStore(directory: objectBoxDirectory.path);
+        store = await openStore(
+            directory: objectBoxDirectory.path, maxDBSizeInKB: kIsDesktop ? _desktopMaxDbSizeInKB : null);
       }
     } catch (e, s) {
       Logger.error("Failed to open ObjectBox store!", error: e, trace: s, tag: "Database");
