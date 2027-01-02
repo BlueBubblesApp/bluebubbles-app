@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi' show Abi;
 import 'dart:io';
 
 import 'package:bluebubbles/env.dart';
@@ -42,6 +43,10 @@ class Database {
   static String get appDocPath => FilesystemSvc.appDocDir.path;
 
   static final Completer<void> initComplete = Completer();
+
+  /// ObjectBox refuses writes past 1 GB unless told otherwise, which a long message history reaches.
+  /// Not used on 32-bit Android, whose address space can't fit a map this large.
+  static const int _largeDbMaxSizeInKB = 16 * 1024 * 1024;
 
   static Future<void> init() async {
     // Web doesn't use a database currently, so do not do anything
@@ -151,7 +156,9 @@ class Database {
         Logger.info("Successfully attached to an existing ObjectBox store", tag: "Database");
       } else {
         Logger.info("Opening new ObjectBox store from path: ${objectBoxDirectory.path}", tag: "Database");
-        store = await openStore(directory: objectBoxDirectory.path);
+        store = await openStore(
+            directory: objectBoxDirectory.path,
+            maxDBSizeInKB: Abi.current() == Abi.androidArm ? null : _largeDbMaxSizeInKB);
       }
     } catch (e, s) {
       Logger.error("Failed to open ObjectBox store!", error: e, trace: s, tag: "Database");
