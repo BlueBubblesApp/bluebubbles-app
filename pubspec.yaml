@@ -28,7 +28,10 @@ dependencies:
   app_links: ^7.0.0
   archive: ^4.0.7
   async_task: ^1.1.1
-  audio_waveforms: ^2.0.2
+  audio_waveforms: # keeps recordings from getting stuck on Android: https://github.com/SimformSolutionsPvtLtd/audio_waveforms/issues/470
+    git:
+      url: https://github.com/BlueBubblesApp/audio_waveforms.git
+      ref: 3dea2a768b5fb8eada445c8fd014d47a820f3f91
   auto_size_text: ^3.0.0
   bitsdojo_window: ^0.1.6
   collection: ^1.19.0
