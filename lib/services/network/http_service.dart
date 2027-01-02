@@ -158,6 +158,8 @@ class HttpService implements BaseApi {
         createHttpClient: () {
           final client = HttpClient(context: userCertContext);
           client.badCertificateCallback = shouldAcceptCertificate;
+          // v1 servers close idle connections after 5 seconds, and a request sent just as one closes fails
+          client.idleTimeout = const Duration(seconds: 3);
           return client;
         },
       );
