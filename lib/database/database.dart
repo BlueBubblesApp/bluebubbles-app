@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi' show Abi;
 import 'dart:io';
 
 import 'package:bluebubbles/env.dart';
@@ -16,7 +17,6 @@ import 'package:flutter/foundation.dart';
 import 'package:get_it/get_it.dart';
 import 'package:io/io.dart';
 import 'package:path/path.dart';
-import 'database_abi_stub.dart' if (dart.library.ffi) 'database_abi_ffi.dart' as database_abi;
 
 class Database {
   static int version = 12;
@@ -45,10 +45,8 @@ class Database {
   static final Completer<void> initComplete = Completer();
 
   /// ObjectBox refuses writes past 1 GB unless told otherwise, which a long message history reaches.
-  /// Desktop and 64-bit Android only; 32-bit address spaces cannot support a 16 GB map.
+  /// Not used on 32-bit Android, whose address space can't fit a map this large.
   static const int _largeDbMaxSizeInKB = 16 * 1024 * 1024;
-
-  static bool get _canUseLargeDbSize => kIsDesktop || database_abi.is64BitAndroid;
 
   static Future<void> init() async {
     // Web doesn't use a database currently, so do not do anything
@@ -160,7 +158,7 @@ class Database {
         Logger.info("Opening new ObjectBox store from path: ${objectBoxDirectory.path}", tag: "Database");
         store = await openStore(
             directory: objectBoxDirectory.path,
-            maxDBSizeInKB: _canUseLargeDbSize ? _largeDbMaxSizeInKB : null);
+            maxDBSizeInKB: Abi.current() == Abi.androidArm ? null : _largeDbMaxSizeInKB);
       }
     } catch (e, s) {
       Logger.error("Failed to open ObjectBox store!", error: e, trace: s, tag: "Database");
